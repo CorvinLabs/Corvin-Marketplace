@@ -1251,10 +1251,18 @@ def human_required(decision: M.Entity, cfg: dict) -> bool:
     return any(str(r) in hr or str(r) not in ok for r in decision.fm["risk"])
 
 
+def _hard_linked(p: Path) -> bool:
+    """A file with a second name elsewhere (a hard link) could be another knowledge base's file - read none (review R4)."""
+    try:
+        return p.stat().st_nlink > 1
+    except OSError:
+        return True
+
+
 def _audit_records(repo: Path):
     p = repo / "kb/audit.jsonl"
     # never through a symlink: a pulled or project KB could point it at another knowledge base's log (review R3)
-    if p.is_symlink() or not p.is_file():
+    if p.is_symlink() or not p.is_file() or _hard_linked(p):
         return
     for line in p.read_text(encoding="utf-8").splitlines():
         if line.strip():
@@ -2822,6 +2830,8 @@ def load_members(repo: Path) -> tuple[list[dict], str | None]:
         return [], None
     if p.is_symlink() or not p.is_file():
         return [], "not a regular file"
+    if _hard_linked(p):
+        return [], "hard-linked to another file - refused (it could be another knowledge base's register)"
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:

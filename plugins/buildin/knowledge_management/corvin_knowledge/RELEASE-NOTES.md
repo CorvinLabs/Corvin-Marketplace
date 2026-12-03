@@ -1,5 +1,10 @@
 # Knowledge Graph — release notes
 
+## 1.4.4 (2026-12-03) - hard links
+
+- A team register or audit log that is hard-linked to another file is never read (it could be another knowledge
+  base's), like a symlinked one already was.
+
 ## 1.4.3 (2026-12-03) - robustness of history and week
 
 - `kb history` / `kb week` never read `kb/audit.jsonl` through a symlink, and a malformed line (a bare number, a
