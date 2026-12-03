@@ -1253,14 +1253,17 @@ def human_required(decision: M.Entity, cfg: dict) -> bool:
 
 def _audit_records(repo: Path):
     p = repo / "kb/audit.jsonl"
-    if not p.is_file():
+    # never through a symlink: a pulled or project KB could point it at another knowledge base's log (review R3)
+    if p.is_symlink() or not p.is_file():
         return
     for line in p.read_text(encoding="utf-8").splitlines():
         if line.strip():
             try:
-                yield json.loads(line)
+                rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if isinstance(rec, dict):          # a bare number or list is no record (it crashed every reader)
+                yield rec
 
 
 def _ts(rec: dict) -> "dt.datetime | None":
@@ -2834,11 +2837,11 @@ def load_members(repo: Path) -> tuple[list[dict], str | None]:
             return [], f"entry {i} is not a mapping"
         mid = str(r.get("member_id") or "")
         login = str(r.get("github_login") or "")
-        if not MEMBER_ID_RE.match(mid):
+        if not MEMBER_ID_RE.fullmatch(mid):
             return [], f"entry {i}: bad member_id {mid!r}"
         if mid in seen_ids:
             return [], f"duplicate member_id {mid}"
-        if login and not GITHUB_LOGIN_RE.match(login):
+        if login and not GITHUB_LOGIN_RE.fullmatch(login):
             return [], f"{mid}: bad github_login"
         if login and login.lower() in seen_logins:
             return [], f"{mid}: github_login used twice"
@@ -2870,7 +2873,7 @@ def _members_text(ms: list[dict]) -> str:
 def find_member(ms: list[dict], who: str) -> dict | None:
     """By member id, or by GitHub login (case-insensitive, as GitHub treats it)."""
     who = (who or "").strip().lstrip("@")
-    if MEMBER_ID_RE.match(who):
+    if MEMBER_ID_RE.fullmatch(who):
         return next((m for m in ms if m["member_id"] == who), None)
     return next((m for m in ms if m["github_login"] and m["github_login"].lower() == who.lower()), None)
 
@@ -2879,7 +2882,7 @@ def member_label(ms: list[dict], mid: str | None) -> str | None:
     """What a reader is shown for a stored id: the login, or 'former member', or the raw id."""
     if not mid:
         return None
-    m = find_member(ms, mid) if MEMBER_ID_RE.match(str(mid)) else None
+    m = find_member(ms, mid) if MEMBER_ID_RE.fullmatch(str(mid)) else None
     if m is None:
         return str(mid)
     if m["erased"] or not m["github_login"]:
@@ -2912,7 +2915,7 @@ def _human_only(repo: Path, actor: str, what: str, do_commit: bool) -> None:
 def member_add(repo: Path, login: str, *, name: str = "", kind: str = "human", actor: str = "kb",
                do_commit: bool = True) -> dict:
     login = (login or "").strip().lstrip("@")
-    if not GITHUB_LOGIN_RE.match(login):
+    if not GITHUB_LOGIN_RE.fullmatch(login):
         raise SystemExit(f"refused: {login!r} is not a GitHub login")
     if kind not in MEMBER_KINDS:
         raise SystemExit(f"refused: kind must be one of {MEMBER_KINDS}")
@@ -3128,9 +3131,9 @@ def week(repo: Path, week_s: str | None = None) -> dict:
             if prev is not None and status == "in_progress" and prev < ts and prev < w1 and ts > w0:
                 holders.add(who)
             if kind == "assignee":
-                who = val or None
+                who = val if isinstance(val, str) and val else None   # a malformed record never crashes the view
             else:
-                status = str(val)
+                status = val if isinstance(val, str) else ""
                 if status == "done" and w0 <= ts < w1:
                     done_by.add(who)
             prev = ts
@@ -3162,7 +3165,7 @@ def members_scan(repo: Path, ents: list[M.Entity], out: dict) -> None:
             continue
         for key in ("assignee", "collaborators"):
             for v in L.as_list(e.fm.get(key)):
-                if not MEMBER_ID_RE.match(str(v)):
+                if not MEMBER_ID_RE.fullmatch(str(v)):
                     _f(out, "W03_assignee_unknown", e, f"{key} {v!r} is not a member id (M-NNNN)")
                 elif not err and v not in known:
                     _f(out, "W03_assignee_unknown", e, f"{key} {v} is not in {MEMBERS_FILE}")

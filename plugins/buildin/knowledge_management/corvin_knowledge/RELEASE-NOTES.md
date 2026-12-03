@@ -1,5 +1,10 @@
 # Knowledge Graph — release notes
 
+## 1.4.3 (2026-12-03) - robustness of history and week
+
+- `kb history` / `kb week` never read `kb/audit.jsonl` through a symlink, and a malformed line (a bare number, a
+  list where an id belongs) no longer crashes them; member ids and logins are matched in full (Corvin-Knowledge 7d61b4a7).
+
 ## 1.4.2 (2026-12-03) - review fixes, and two limits stated plainly
 
 - A member is never assignee and collaborator of the same item at once; an `assignee:` written by hand as a list is
