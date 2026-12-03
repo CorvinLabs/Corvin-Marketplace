@@ -1,5 +1,11 @@
 # Knowledge Graph — release notes
 
+## 1.4.5 (2026-12-03) - the audit log is read again when hard-linked
+
+- 1.4.4 also refused a hard-linked `kb/audit.jsonl`. That blinded every reader of the log - including the autonomy
+  budgets and circuit breakers - while writes kept landing, so a hard-link backup (`cp -al`) let agent limits fail
+  open. Only the team register refuses a hard link now (Corvin-Knowledge 1b14e4a5).
+
 ## 1.4.4 (2026-12-03) - hard links
 
 - A team register or audit log that is hard-linked to another file is never read (it could be another knowledge

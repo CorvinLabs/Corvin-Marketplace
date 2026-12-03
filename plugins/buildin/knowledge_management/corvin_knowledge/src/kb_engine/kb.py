@@ -1262,7 +1262,9 @@ def _hard_linked(p: Path) -> bool:
 def _audit_records(repo: Path):
     p = repo / "kb/audit.jsonl"
     # never through a symlink: a pulled or project KB could point it at another knowledge base's log (review R3)
-    if p.is_symlink() or not p.is_file() or _hard_linked(p):
+    # (no hard-link refusal here: every breaker, budget and WIP reader uses this log, and a reader that saw an empty
+    # log while writes still land made the autonomy limits fail OPEN - review R5. Writers refuse a symlinked log.)
+    if p.is_symlink() or not p.is_file():
         return
     for line in p.read_text(encoding="utf-8").splitlines():
         if line.strip():
