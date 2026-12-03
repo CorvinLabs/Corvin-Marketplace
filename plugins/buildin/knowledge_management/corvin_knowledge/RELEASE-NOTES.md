@@ -1,5 +1,22 @@
 # Knowledge Graph — release notes
 
+## 1.4.0 (2026-12-03) - team members, assignment, history and the week view
+
+The kb engine (Corvin-Knowledge 9b7f4a6d, ADR-2337) now knows who works on what:
+
+- `kb member add|list|verify|unverify|deactivate|activate|erase` keeps the knowledge base's team register in
+  `kb/_meta/members.yaml`. Work items store the member id (`assignee: M-0007`), never the GitHub login.
+- `kb assign REF WHO|-` / `kb new ... --assignee WHO` set the assignee and collaborators of an initiative, epic
+  or task; `kb history REF` lists who changed what; `kb week --week YYYY-Www` derives who worked on which task.
+- `kb member erase` removes a login from the current register; items keep the id and read "former member".
+- The console uses it for the Team view, the assignee picker and the change timeline of a card (CorvinOS).
+- The engine carries the windows-binary-io patch upstream now, so this plugin, Corvin-Knowledge and the
+  CorvinOS path-gate pin are the same bytes again (until 1.3.0 the plugin shipped a different kb.py than the
+  one pinned, so an agent session could not run its own tenant KB's kb.py).
+
+Existing installs get the new engine when the plugin is updated: the next projector tick refreshes the tenant
+knowledge base's engine (`kb.tenant_upgraded`). Nothing else to do.
+
 ## 1.3.0 (2026-11-03) — the tenant knowledge base works on Windows and on multi-tenant installs
 
 Until 1.2.0 a fresh Windows install never got its knowledge base, and no install with more than one

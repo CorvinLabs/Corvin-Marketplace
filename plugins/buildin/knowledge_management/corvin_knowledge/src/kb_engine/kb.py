@@ -19,6 +19,11 @@
   kb find    TERM... [--type T] [--status S]   search titles, ids and text across everything
   kb show    REF                            one entity: path, status, links, backlinks, children
   kb baseline [--init | --init-rule RULE | --accept RULE FILE DETAIL --reason R]   shrink-only
+  kb member  add LOGIN [--name N] [--kind human|agent] | list | verify|unverify|deactivate|activate|erase REF
+                                            team members (ADR-2337): kb/_meta/members.yaml, ids on items
+  kb assign  REF WHO|- [--collaborator WHO]...   assignee of an initiative/epic/task (member id or login)
+  kb history REF                           who changed what and when (audit log, logins resolved)
+  kb week    [--week YYYY-Www]             who worked on which task in an ISO week (derived)
 
 Autonomy (ADR-2208, CONCEPT-0090 §3): actors matching kb/_meta/autonomy.yaml agent_actors are
 held to levels A1 (drafts) / A2 (build ready, non-human-required decisions) / A3 (human only)
@@ -108,6 +113,8 @@ RULES = {
     "E24_breaker_state_diverged": ("error", False), # breakers.json lost a trip the audit log records
     "W01_empty_container":      ("warning", False),
     "W02_frozen_source_written": ("warning", False),
+    "W03_assignee_unknown":     ("warning", False),  # ADR-2337: assignee/collaborator is no member id of this KB
+    "W04_members_invalid":      ("warning", False),  # ADR-2337: kb/_meta/members.yaml unreadable or malformed
     "G0_no_search_evidence":    ("error", False),   # refusal: a near-duplicate idea/concept without --link search=<hit>
     "G0_near_duplicate":        ("warning", False),  # check: a near-duplicate idea/concept that neither cites the
                                                      # older one (search/related/derived_from) nor says distinct_because
@@ -337,6 +344,7 @@ def check(ents: list[M.Entity], repo: Path = M.REPO) -> dict:
             _f(out, "G4_not_closed", e,
                f"{[r.id for r in gs['reviews']]} did not close three-consecutive-zero (calibrated, reviewer != author)")
 
+    members_scan(repo, ents, out)
     _breaker_scan(repo, out, ents)
     frozen_scan(repo, out)
     base = load_baseline(repo)
@@ -508,7 +516,7 @@ def frozen_scan(repo: Path, out: dict) -> None:
                        "knowledge written there is invisible to the KB; move it here"))
 
 
-LIST_FIELDS = {"labels", "renumbered_from", "depends_on", "related", "supersedes", "implements",
+LIST_FIELDS = {"labels", "collaborators", "renumbered_from", "depends_on", "related", "supersedes", "implements",
                "paths", "docs", "commits"}
 
 
@@ -728,6 +736,15 @@ def _recover(repo: Path) -> None:
     jp.unlink(missing_ok=True)
 
 
+def _attributed(rec: dict) -> dict:
+    """ADR-2337 D5: the member a human or an agent acts for, from KB_MEMBER (an id, never a login).
+    Attribution, not authentication: whoever runs kb sets it. A malformed value is dropped."""
+    mid = os.environ.get("KB_MEMBER", "").strip()
+    if "member" not in rec and re.match(r"^M-\d{4}$", mid):
+        return {**rec, "member": mid}
+    return rec
+
+
 def transaction(repo: Path, writes: dict[Path, tuple[str, "L.Doc | None"]], audits: list[dict],
                 msg: str, *, do_commit: bool = True, extra_paths: list[Path] = (),
                 keys: dict[Path, set[str]] | None = None) -> str | None:
@@ -784,7 +801,7 @@ def transaction(repo: Path, writes: dict[Path, tuple[str, "L.Doc | None"]], audi
             _refuse_mid_operation(repo)
         # what kb is ABOUT to write, recorded before the first byte: recovery undoes a file only
         # while it holds exactly these bytes, the audit log only by exactly this segment (R6-A1)
-        lines = "".join(json.dumps({"ts": now_iso(), **rec}, ensure_ascii=False, sort_keys=True) + "\n"
+        lines = "".join(json.dumps({"ts": now_iso(), **_attributed(rec)}, ensure_ascii=False, sort_keys=True) + "\n"
                         for rec in audits).encode("utf-8")
         jd = json.loads(jp.read_text())
         jd["planned"] = {str(p.relative_to(repo)): _sha(_doc_bytes(text, like)) for p, (text, like) in writes.items()}
@@ -1898,6 +1915,12 @@ def _new_locked(repo: Path, type_: str, title: str, *, fields: dict | None, link
     nid = _fmt_id(type_, _next_number(ents, type_))
     uid = L.ulid(int(time.time() * 1000), f"{nid}|{title}|{time.time_ns()}")
     fields = dict(fields or {})
+    assignee = fields.pop("assignee", None)
+    if assignee:
+        if type_ not in WORK_TYPES:
+            raise SystemExit(f"refused: only an initiative, epic or task has an assignee, not a {type_}")
+        _human_only(repo, actor, "assigning work", do_commit)
+        fields["assignee"] = _resolve_assignable(_members_or_refuse(repo), assignee)
     # A1 (agents draft), A3 (an agent never opens an initiative: that is prioritisation)
     if is_agent(repo, actor):
         level = "A3" if type_ == "initiative" or (type_ == "decision" and fields.get("status") not in
@@ -1986,6 +2009,9 @@ def _new_locked(repo: Path, type_: str, title: str, *, fields: dict | None, link
         raise SystemExit(f"refused: {path.relative_to(repo)} already exists")
     path.parent.mkdir(parents=True, exist_ok=True)
     audits = [dict(op="new", actor=actor, type=type_, id=nid, uid=uid, file=str(path.relative_to(repo)))]
+    if fields.get("assignee"):
+        audits.append(dict(op="assign", actor=actor, via="new", uid=uid, id=nid, field="assignee",
+                           **{"from": None, "to": fields["assignee"]}))
     for note in promoted:   # the note records it: the backlink is the derived_from edge, the audit names who
         audits += [dict(op="note_promoted", actor=actor, id=note.id, uid=note.uid, promoted_to=nid),
                    dict(op="growth_signal", signal="note_promoted", actor=actor, source=note.id, created=nid)]
@@ -2769,6 +2795,375 @@ def task(repo: Path, ref: str, to: str, *, reason: str = "", dod: str = "", via:
                     **({"follow_up": follow} if follow else {}))
 
 
+# --- team members and attribution (ADR-2337) ---------------------------------------------
+#
+# One file per KB, kb/_meta/members.yaml, written only here. A work item stores the opaque
+# member id (`assignee: M-0007`), never the GitHub login; the login is resolved at read time,
+# so erasing a member touches one file. Audit records and commit messages carry ids only.
+
+MEMBERS_FILE = "kb/_meta/members.yaml"
+MEMBER_ID_RE = re.compile(r"^M-\d{4}$")
+# GitHub's own login rule: alphanumerics and single inner hyphens, max 39
+GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+MEMBER_KINDS = ("human", "agent")
+FORMER_MEMBER = "former member"
+_MEMBERS_HEADER = ("# Team members (ADR-2337). Written only by `kb member`; never edit by hand.\n"
+                   "# Work items and audit records carry the member_id; the login lives here only.\n")
+
+
+def load_members(repo: Path) -> tuple[list[dict], str | None]:
+    """(members, error). A missing file is no members, not an error; a malformed one is
+    reported (W04) and read as no members, so a typo never stops the board."""
+    p = repo / MEMBERS_FILE
+    if not p.exists():
+        return [], None
+    if p.is_symlink() or not p.is_file():
+        return [], "not a regular file"
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        return [], f"unreadable: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
+    rows = data.get("members") if isinstance(data, dict) else None
+    if rows is None:
+        return [], None if data == {} else "no `members:` list"
+    if not isinstance(rows, list):
+        return [], "`members:` is not a list"
+    out, seen_ids, seen_logins = [], set(), set()
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            return [], f"entry {i} is not a mapping"
+        mid = str(r.get("member_id") or "")
+        login = str(r.get("github_login") or "")
+        if not MEMBER_ID_RE.match(mid):
+            return [], f"entry {i}: bad member_id {mid!r}"
+        if mid in seen_ids:
+            return [], f"duplicate member_id {mid}"
+        if login and not GITHUB_LOGIN_RE.match(login):
+            return [], f"{mid}: bad github_login"
+        if login and login.lower() in seen_logins:
+            return [], f"{mid}: github_login used twice"
+        if r.get("kind", "human") not in MEMBER_KINDS:
+            return [], f"{mid}: kind must be one of {MEMBER_KINDS}"
+        seen_ids.add(mid)
+        if login:
+            seen_logins.add(login.lower())
+        out.append(dict(member_id=mid, github_login=login, display_name=str(r.get("display_name") or ""),
+                        kind=r.get("kind", "human"), verified=bool(r.get("verified")),
+                        active=bool(r.get("active", True)), erased=bool(r.get("erased")),
+                        added=str(r.get("added") or "")))
+    return out, None
+
+
+def _members_or_refuse(repo: Path) -> list[dict]:
+    ms, err = load_members(repo)
+    if err:
+        raise SystemExit(f"refused: {MEMBERS_FILE} is invalid ({err}) — repair it before changing members")
+    return ms
+
+
+def _members_text(ms: list[dict]) -> str:
+    rows = [{k: m[k] for k in ("member_id", "github_login", "display_name", "kind", "verified", "active",
+                               "erased", "added")} for m in ms]
+    return _MEMBERS_HEADER + yaml.safe_dump({"members": rows}, sort_keys=False, allow_unicode=True, width=100)
+
+
+def find_member(ms: list[dict], who: str) -> dict | None:
+    """By member id, or by GitHub login (case-insensitive, as GitHub treats it)."""
+    who = (who or "").strip().lstrip("@")
+    if MEMBER_ID_RE.match(who):
+        return next((m for m in ms if m["member_id"] == who), None)
+    return next((m for m in ms if m["github_login"] and m["github_login"].lower() == who.lower()), None)
+
+
+def member_label(ms: list[dict], mid: str | None) -> str | None:
+    """What a reader is shown for a stored id: the login, or 'former member', or the raw id."""
+    if not mid:
+        return None
+    m = find_member(ms, mid) if MEMBER_ID_RE.match(str(mid)) else None
+    if m is None:
+        return str(mid)
+    if m["erased"] or not m["github_login"]:
+        return FORMER_MEMBER
+    return m["github_login"]
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join((name or "").split())
+    if len(name) > 80 or any(ord(c) < 32 for c in name):
+        raise SystemExit("refused: display name: one line, at most 80 characters")
+    return name
+
+
+def _write_members(repo: Path, ms: list[dict], audit: dict, msg: str, do_commit: bool) -> str | None:
+    p = repo / MEMBERS_FILE
+    like = L.parse(p) if p.exists() else None
+    if p.exists() and (like.fm_err or "").startswith(("not_utf8", "mixed")):
+        raise SystemExit(f"refused: {MEMBERS_FILE} is not plain UTF-8 text")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return transaction(repo, {p: (_members_text(ms), like)}, [audit], msg, do_commit=do_commit)
+
+
+def _human_only(repo: Path, actor: str, what: str, do_commit: bool) -> None:
+    if is_agent(repo, actor):
+        refuse(repo, "A3_human_only", f"{actor}: {what} is a human's decision (A3)", detail=what,
+               actor=actor, do_commit=do_commit)
+
+
+def member_add(repo: Path, login: str, *, name: str = "", kind: str = "human", actor: str = "kb",
+               do_commit: bool = True) -> dict:
+    login = (login or "").strip().lstrip("@")
+    if not GITHUB_LOGIN_RE.match(login):
+        raise SystemExit(f"refused: {login!r} is not a GitHub login")
+    if kind not in MEMBER_KINDS:
+        raise SystemExit(f"refused: kind must be one of {MEMBER_KINDS}")
+    name = _clean_name(name)
+    with kb_lock(repo):
+        _human_only(repo, actor, "adding a team member", do_commit)
+        ms = _members_or_refuse(repo)
+        if find_member(ms, login):
+            raise SystemExit(f"refused: {login} is already {find_member(ms, login)['member_id']}")
+        n = max((int(m["member_id"][2:]) for m in ms), default=0) + 1   # never reused, erased ones included
+        if n > 9999:
+            raise SystemExit("refused: member ids are exhausted")
+        mid = f"M-{n:04d}"
+        ms.append(dict(member_id=mid, github_login=login, display_name=name, kind=kind, verified=False,
+                       active=True, erased=False, added=now_iso()))
+        sha = _write_members(repo, ms, dict(op="member_add", actor=actor, member_id=mid, kind=kind),
+                             f"kb: member {mid} added", do_commit)
+    return dict(member_id=mid, github_login=login, commit=sha)
+
+
+def member_set(repo: Path, ref: str, change: str, *, actor: str = "kb", do_commit: bool = True) -> dict:
+    """verify | unverify | deactivate | activate | erase. `verify` is the console's word after the
+    GitHub connector proved the login (ADR-2337 D4); kb itself cannot check that proof."""
+    if change not in ("verify", "unverify", "deactivate", "activate", "erase"):
+        raise SystemExit(f"refused: unknown member change {change!r}")
+    with kb_lock(repo):
+        _human_only(repo, actor, f"member {change}", do_commit)
+        ms = _members_or_refuse(repo)
+        m = find_member(ms, ref)
+        if m is None:
+            raise SystemExit(f"refused: no member {ref!r}")
+        if m["erased"]:
+            raise SystemExit(f"refused: {m['member_id']} is erased — nothing to change")
+        before = dict(m)
+        if change == "verify":
+            m["verified"] = True
+        elif change == "unverify":
+            m["verified"] = False
+        elif change == "deactivate":
+            m["active"] = False
+        elif change == "activate":
+            m["active"] = True
+        else:   # Art. 17: the login and name leave the current state; ids on items and in the audit stay
+            m.update(github_login="", display_name="", verified=False, active=False, erased=True)
+        if m == before:
+            return dict(member_id=m["member_id"], changed=False, commit=None)
+        sha = _write_members(repo, ms, dict(op=f"member_{change}", actor=actor, member_id=m["member_id"]),
+                             f"kb: member {m['member_id']} {change}", do_commit)
+    return dict(member_id=m["member_id"], changed=True, commit=sha)
+
+
+def member_list(repo: Path) -> dict:
+    ms, err = load_members(repo)
+    return dict(members=ms, error=err)
+
+
+WORK_TYPES = ("initiative", "epic", "task")
+
+
+def _resolve_assignable(ms: list[dict], who: str) -> str:
+    m = find_member(ms, who)
+    if m is None:
+        raise SystemExit(f"refused: {who!r} is not a team member of this knowledge base - add the member first "
+                         "(Tasks > Team in the console, or `kb member add <login>`)")
+    if m["erased"] or not m["active"]:
+        raise SystemExit(f"refused: {m['member_id']} is not an active member")
+    return m["member_id"]
+
+
+def assign(repo: Path, ref: str, who: str | None, *, collaborators: list[str] | None = None,
+           actor: str = "kb", via: str = "cli", do_commit: bool = True) -> dict:
+    """Set (or with who='-' clear) the assignee of an initiative, epic or task; optionally replace
+    its collaborators. Not a status change: the task state machine is untouched."""
+    with kb_lock(repo):
+        _human_only(repo, actor, "assigning work", do_commit)
+        ents = M.discover(M.load_sources(repo))
+        idx = M.Index(ents)
+        hits = [h for h in idx.resolve(ref) if h.type in WORK_TYPES]
+        if len(hits) != 1:
+            raise SystemExit(f"refused: {ref} resolves to {len(hits)} initiative/epic/task(s)")
+        e = hits[0]
+        if not e.writable:
+            raise SystemExit(f"refused: {e.id} lives in a read-only source")
+        if e.doc.fm is None:
+            raise SystemExit(f"refused: {e.id} has broken frontmatter (kb check E21)")
+        ms = _members_or_refuse(repo)
+        old = str(e.fm.get("assignee") or "") or None
+        old_c = L.as_list(e.fm.get("collaborators"))
+        new = old
+        if who is not None:
+            new = None if who.strip() in ("-", "") else _resolve_assignable(ms, who)
+        new_c = old_c
+        if collaborators is not None:
+            new_c = []
+            for c in collaborators:
+                mid = _resolve_assignable(ms, c)
+                if mid not in new_c and mid != new:
+                    new_c.append(mid)
+        if new == old and new_c == old_c:
+            return dict(id=e.id, uid=e.uid, assignee=new, collaborators=new_c, changed=False, commit=None)
+        text = e.doc.text
+        text = L.fm_set(text, "assignee", new, after="status" if "status" in e.fm else "title") if new \
+            else L.fm_remove(text, "assignee")
+        text = L.fm_set(text, "collaborators", L.yaml_list(new_c), after="assignee" if new else "title") if new_c \
+            else L.fm_remove(text, "collaborators")
+        audits = []
+        if new != old:
+            audits.append(dict(op="assign", actor=actor, via=via, uid=e.uid, id=e.id, field="assignee",
+                               **{"from": old, "to": new}))
+        if new_c != old_c:
+            audits.append(dict(op="assign", actor=actor, via=via, uid=e.uid, id=e.id, field="collaborators",
+                               **{"from": old_c, "to": new_c}))
+        sha = transaction(repo, {e.path: (text, e.doc)}, audits,
+                          f"kb: {e.id} assignee {old or '-'} -> {new or '-'}", do_commit=do_commit,
+                          keys={e.path: {"assignee", "collaborators"}})
+    return dict(id=e.id, uid=e.uid, assignee=new, collaborators=new_c, changed=True, commit=sha)
+
+
+HISTORY_KEYS = ("ts", "op", "actor", "member", "via", "field", "from", "to", "reason_len")
+
+
+def history(repo: Path, ref: str) -> dict:
+    """Who changed what and when, for one entity: its audited records, oldest first. Member ids
+    are resolved to logins at read time (an erased member reads 'former member')."""
+    ents = M.discover(M.load_sources(repo))
+    idx = M.Index(ents)
+    hits = idx.resolve(ref)
+    if len(hits) != 1:
+        raise SystemExit(f"{ref} resolves to {len(hits)} entities")
+    e = hits[0]
+    ms, _err = load_members(repo)
+    rows = []
+    for rec in _audit_records(repo):
+        if not e.uid or rec.get("uid") != e.uid:
+            continue
+        r = {k: rec[k] for k in HISTORY_KEYS if k in rec}
+        if rec.get("op") == "transition":
+            r.setdefault("field", "status")
+        if "text_len" in rec:
+            r["reason_len"] = rec["text_len"]
+        if r.get("member"):
+            r["member_login"] = member_label(ms, r["member"])
+        if r.get("field") == "assignee":
+            r["from_login"], r["to_login"] = member_label(ms, r.get("from")), member_label(ms, r.get("to"))
+        elif r.get("field") == "collaborators":
+            r["from_login"] = [member_label(ms, x) for x in L.as_list(r.get("from"))]
+            r["to_login"] = [member_label(ms, x) for x in L.as_list(r.get("to"))]
+        rows.append(r)
+    rows.sort(key=lambda r: str(r.get("ts") or ""))
+    return dict(id=e.id, uid=e.uid, type=e.type, history=rows)
+
+
+_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
+
+
+def _week_bounds(week: str | None) -> tuple[str, "dt.datetime", "dt.datetime"]:
+    if week:
+        m = _WEEK_RE.match(week)
+        if not m:
+            raise SystemExit("refused: --week is YYYY-Www (ISO week), e.g. 2026-W49")
+        try:
+            start = dt.datetime.fromisocalendar(int(m.group(1)), int(m.group(2)), 1).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            raise SystemExit(f"refused: {week} is not an ISO week")
+    else:
+        today = dt.datetime.now(dt.timezone.utc).date()
+        start = dt.datetime.combine(today - dt.timedelta(days=today.weekday()), dt.time(), dt.timezone.utc)
+    y, w, _ = start.isocalendar()
+    return f"{y}-W{w:02d}", start, start + dt.timedelta(days=7)
+
+
+def week(repo: Path, week_s: str | None = None) -> dict:
+    """Who worked on which task in one ISO week (UTC), DERIVED from the audit log: a task counts for
+    a person when it was in_progress during the week while assigned to them, or moved to done in the
+    week while assigned to them. Nothing is stored. Tasks whose start was never audited are not seen."""
+    label, w0, w1 = _week_bounds(week_s)
+    ents = M.discover(M.load_sources(repo))
+    tasks = {e.uid: e for e in ents if e.type == "task" and e.uid}
+    ms, _err = load_members(repo)
+    ev: dict[str, list[tuple["dt.datetime", str, object]]] = defaultdict(list)
+    for rec in _audit_records(repo):
+        uid = rec.get("uid")
+        if uid not in tasks:
+            continue
+        ts = _ts(rec)
+        if ts is None:
+            continue
+        if rec.get("op") == "transition":
+            ev[uid].append((ts, "status", rec.get("to")))
+        elif rec.get("op") == "assign" and rec.get("field") == "assignee":
+            ev[uid].append((ts, "assignee", rec.get("to")))
+    now = dt.datetime.now(dt.timezone.utc)
+    people: dict[str, dict] = {}
+
+    def slot(mid):
+        key = mid or "-"
+        if key not in people:
+            people[key] = dict(member_id=mid, login=member_label(ms, mid) if mid else "unassigned",
+                               in_progress=[], done=[])
+        return people[key]
+
+    for uid, evs in ev.items():
+        evs.sort(key=lambda x: x[0])
+        t = tasks[uid]
+        item = dict(id=t.id, title=t.title)
+        status, who, prev = "open", None, None
+        holders: set = set()
+        done_by: set = set()
+        # piecewise-constant (status, assignee) segments between audited events; a segment counts for
+        # the assignee of THAT segment when the task was in_progress and the segment overlaps the week
+        for ts, kind, val in evs:
+            if prev is not None and status == "in_progress" and prev < w1 and ts > w0:
+                holders.add(who)
+            if kind == "assignee":
+                who = val or None
+            else:
+                status = str(val)
+                if status == "done" and w0 <= ts < w1:
+                    done_by.add(who)
+            prev = ts
+        if prev is not None and status == "in_progress" and prev < w1 and now > w0:
+            holders.add(who)
+        for h in holders:
+            slot(h)["in_progress"].append(item)
+        for h in done_by:
+            slot(h)["done"].append(item)
+    out = sorted(people.values(), key=lambda p: (p["member_id"] is None, p["login"] or ""))
+    for p in out:
+        p["in_progress"].sort(key=lambda x: x["id"])
+        p["done"].sort(key=lambda x: x["id"])
+    return dict(week=label, start=w0.isoformat(), end=w1.isoformat(), people=out)
+
+
+def members_scan(repo: Path, ents: list[M.Entity], out: dict) -> None:
+    """W03: an assignee/collaborator that is no member id of this KB; W04: members.yaml invalid."""
+    ms, err = load_members(repo)
+    if err:
+        out["W04_members_invalid"].append(dict(file=str(repo / MEMBERS_FILE), id=None, uid=None, source="kb",
+                                               writable=True, detail=err))
+    known = {m["member_id"] for m in ms}
+    for e in ents:
+        if e.type not in WORK_TYPES or e.doc.fm is None:
+            continue
+        for key in ("assignee", "collaborators"):
+            for v in L.as_list(e.fm.get(key)):
+                if not MEMBER_ID_RE.match(str(v)):
+                    _f(out, "W03_assignee_unknown", e, f"{key} {v!r} is not a member id (M-NNNN)")
+                elif not err and v not in known:
+                    _f(out, "W03_assignee_unknown", e, f"{key} {v} is not in {MEMBERS_FILE}")
+
+
 GUIDANCE_DIR = "kb/_meta/guidance"
 # classes no proposal can avoid — produced by the KB's own sweep, not by an author's draft;
 # they stay visible in `kb learn` but never become guidance (review R2-C4)
@@ -3467,6 +3862,7 @@ def export(repo: Path, ents: list[M.Entity] | None = None, res: dict | None = No
     res = res or check(ents, repo)
     idx = M.Index(ents)
     items, reviews = [], []
+    members, _merr = load_members(repo)
     for e in ents:
         if not e.writable or not e.uid:
             continue
@@ -3503,6 +3899,10 @@ def export(repo: Path, ents: list[M.Entity] | None = None, res: dict | None = No
             implementation_ready=ready,
             completed_at=str(e.fm["completed_at"]) if e.fm.get("completed_at") else None,
             blocked_reason=e.fm.get("blocked_reason"),
+            # ADR-2337: the stored id and what a reader sees for it (login / "former member" / raw id)
+            assignee_id=str(e.fm["assignee"]) if e.fm.get("assignee") else None,
+            assignee=member_label(members, str(e.fm["assignee"])) if e.fm.get("assignee") else None,
+            collaborators=[member_label(members, str(c)) for c in L.as_list(e.fm.get("collaborators"))],
         ))
     items.sort(key=lambda x: ({"initiative": 0, "epic": 1, "task": 2}[x["kind"]], x["id"]))
     reviews.sort(key=lambda x: x["id"])
@@ -3597,6 +3997,12 @@ def show(repo: Path, ref: str) -> dict:
         out["implementation_ready"] = M.implementation_ready(e, idx)
     if e.fm.get("renumbered_from"):
         out["renumbered_from"] = e.fm["renumbered_from"]
+    if e.type in WORK_TYPES and e.doc.fm is not None:
+        ms, _err = load_members(repo)
+        a = str(e.fm.get("assignee") or "") or None
+        out["assignee"] = dict(member_id=a, login=member_label(ms, a)) if a else None
+        out["collaborators"] = [dict(member_id=str(c), login=member_label(ms, str(c)))
+                                for c in L.as_list(e.fm.get("collaborators"))]
     return out
 
 
@@ -3665,6 +4071,7 @@ def main(argv=None) -> int:
     n.add_argument("--distinct-because", help="G0: why a near-duplicate idea/concept is a different thing")
     n.add_argument("--link", action="append", default=[], help="rel=target (id, uid or URI)")
     n.add_argument("--body", default="")
+    n.add_argument("--assignee", help="member id or GitHub login of an active member (initiative/epic/task)")
     rv = sub.add_parser("review", help="the review loop: open | round | calibrate | close | status")
     rsub = rv.add_subparsers(dest="rcmd", required=True)
     ro = with_actor(rsub.add_parser("open")); ro.add_argument("--title", required=True)
@@ -3715,6 +4122,20 @@ def main(argv=None) -> int:
     fd = sub.add_parser("find"); fd.add_argument("terms", nargs="+"); fd.add_argument("--type")
     fd.add_argument("--status"); fd.add_argument("--limit", type=int, default=20)
     sh_ = sub.add_parser("show"); sh_.add_argument("ref")
+    mb = sub.add_parser("member", help="team members (ADR-2337): add | list | verify | unverify | deactivate | activate | erase")
+    msub = mb.add_subparsers(dest="mcmd", required=True)
+    ma = with_actor(msub.add_parser("add")); ma.add_argument("login")
+    ma.add_argument("--name", default=""); ma.add_argument("--kind", default="human", choices=MEMBER_KINDS)
+    msub.add_parser("list")
+    for ch in ("verify", "unverify", "deactivate", "activate", "erase"):
+        with_actor(msub.add_parser(ch)).add_argument("ref")
+    asg = with_actor(sub.add_parser("assign", help="set the assignee of an initiative/epic/task (- clears)"))
+    asg.add_argument("ref"); asg.add_argument("who", nargs="?", default=None)
+    asg.add_argument("--collaborator", action="append", default=None, help="member (repeatable; replaces the list)")
+    asg.add_argument("--no-collaborators", action="store_true", help="clear the collaborators")
+    asg.add_argument("--via", default="cli")
+    hi = sub.add_parser("history"); hi.add_argument("ref")
+    wk = sub.add_parser("week"); wk.add_argument("--week", default=None, help="ISO week YYYY-Www (default: this week, UTC)")
     b = with_actor(sub.add_parser("baseline", help="shrink the accepted-findings baseline (or --init the first one)"))
     b.add_argument("--init", action="store_true")
     b.add_argument("--init-rule", metavar="RULE", help="admit every current finding of ONE freshly introduced rule, once")
@@ -3737,7 +4158,8 @@ def main(argv=None) -> int:
             r = heal(repo, dry_run=ns.dry_run, do_commit=dc, actor=ns.actor if ns.actor != "kb" else "kb-heal")
         elif ns.cmd == "new":
             f = {k: v for k, v in (("epic", ns.epic), ("initiative", ns.initiative), ("status", ns.status),
-                                   ("definition_of_done", ns.dod), ("distinct_because", ns.distinct_because)) if v}
+                                   ("definition_of_done", ns.dod), ("distinct_because", ns.distinct_because),
+                                   ("assignee", ns.assignee)) if v}
             _kv(ns.link, "--link")   # validates key=value; a rel may repeat, so the list is kept as-is
             links = [tuple(x.split("=", 1)) for x in ns.link]
             r = new(repo, ns.type, ns.title, fields=f, links=links, body=ns.body, do_commit=dc, actor=ns.actor)
@@ -3798,6 +4220,22 @@ def main(argv=None) -> int:
             r = find(repo, ns.terms, type_=ns.type, status=ns.status, limit=ns.limit)
         elif ns.cmd == "show":
             r = show(repo, ns.ref)
+        elif ns.cmd == "member":
+            if ns.mcmd == "add":
+                r = member_add(repo, ns.login, name=ns.name, kind=ns.kind, actor=ns.actor, do_commit=dc)
+            elif ns.mcmd == "list":
+                r = member_list(repo)
+            else:
+                r = member_set(repo, ns.ref, ns.mcmd, actor=ns.actor, do_commit=dc)
+        elif ns.cmd == "assign":
+            if ns.who is None and ns.collaborator is None and not ns.no_collaborators:
+                raise SystemExit("refused: name an assignee (or - to clear) and/or --collaborator")
+            r = assign(repo, ns.ref, ns.who, collaborators=[] if ns.no_collaborators else ns.collaborator,
+                       actor=ns.actor, via=ns.via, do_commit=dc)
+        elif ns.cmd == "history":
+            r = history(repo, ns.ref)
+        elif ns.cmd == "week":
+            r = week(repo, ns.week)
         elif ns.cmd == "baseline":
             r = write_baseline(repo, init=ns.init, accept=tuple(ns.accept) if ns.accept else None,
                                reason=ns.reason, do_commit=dc, init_rule=ns.init_rule, actor=ns.actor)
