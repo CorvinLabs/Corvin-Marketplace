@@ -3124,7 +3124,8 @@ def week(repo: Path, week_s: str | None = None) -> dict:
         # piecewise-constant (status, assignee) segments between audited events; a segment counts for
         # the assignee of THAT segment when the task was in_progress and the segment overlaps the week
         for ts, kind, val in evs:
-            if prev is not None and status == "in_progress" and prev < w1 and ts > w0:
+            # a zero-length segment (two events in the same second - audit stamps are whole seconds) credits nobody
+            if prev is not None and status == "in_progress" and prev < ts and prev < w1 and ts > w0:
                 holders.add(who)
             if kind == "assignee":
                 who = val or None

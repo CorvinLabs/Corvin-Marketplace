@@ -1,5 +1,14 @@
 # Knowledge Graph — release notes
 
+## 1.4.1 (2026-12-03) - review fixes for team members
+
+- `kb week` no longer credits the previous assignee for a task that was started and handed over in the same
+  second (Corvin-Knowledge bdd7443b).
+- **Upgrade note for 1.4.x:** once a knowledge base runs this engine, the console's projection replaces an assignee
+  that was set on a knowledge-base card directly on the board with the knowledge base's own (cleared where the item
+  has none). The old value stays readable in the card's history; re-assign the card in its drawer. 1.4.0's notes said
+  "nothing else to do" - that missed this.
+
 ## 1.4.0 (2026-12-03) - team members, assignment, history and the week view
 
 The kb engine (Corvin-Knowledge 9b7f4a6d, ADR-2337) now knows who works on what:
