@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{project.title}}</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; color: #1c2030; background: #fff; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  .state { border: 1px solid #d6d9e0; border-radius: 8px; padding: 12px; margin: 8px 0; }
+  .state[hidden] { display: none; }
+  .failed { border-color: #c0392b; }
+  button { font: inherit; padding: 4px 10px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<h1>{{project.title}}</h1>
+<p>
+  <button id="load">Load</button>
+  <button id="fail">Simulate a failure</button>
+  <button id="clear">Clear</button>
+</p>
+<div id="empty" class="state">Nothing to show yet.</div>
+<div id="loading" class="state" hidden>Loading...</div>
+<div id="failed" class="state failed" role="alert" hidden>That did not work. Try again.</div>
+<ul id="filled" class="state" hidden></ul>
+<script>
+  // Four states, each reached by a real action. Replace the sample data with what the plugin provides.
+  // This page runs in a sandboxed frame without network access: do not add a request or an external script.
+  var states = ["empty", "loading", "failed", "filled"];
+  function show(name) {
+    states.forEach(function (s) { document.getElementById(s).hidden = (s !== name); });
+  }
+  document.getElementById("load").onclick = function () {
+    show("loading");
+    setTimeout(function () {
+      var list = document.getElementById("filled");
+      list.innerHTML = "";
+      ["First item", "Second item"].forEach(function (text) {
+        var li = document.createElement("li");
+        li.textContent = text;
+        list.appendChild(li);
+      });
+      show("filled");
+    }, 400);
+  };
+  document.getElementById("fail").onclick = function () { show("failed"); };
+  document.getElementById("clear").onclick = function () { show("empty"); };
+</script>
+</body>
+</html>

@@ -37,12 +37,20 @@ Placeholders (closed set): `{{project.id}}`, `{{project.title}}`, `{{project.ten
 | `dashboard` | core | - | nothing (a console page) |
 | `experiments` | kb | - | `docs/data/experiments/README.md`, `docs/data/scratch/.gitignore` (seed), rules section |
 | `acs` | claude | - | `.mcp.json` + `.corvin/local/mcp.json` (machine-local), `.corvin/forge/README.md`, rules section with the known traps |
+| `plugdev` | core | - | `plugin/` scaffold (`plugin.yaml`, `provider.py`, `panel/index.html` + `surface.yaml`, `tests/test_provider.py`, `README.md`), rules section, 3 tasks |
 
 ## Rules for changing this catalogue
 
 - A new file or fragment: add its row above in the same commit; keep every default and offered set requires-closed.
 - Never put an absolute path, a user name or a secret into a template file (a test greps for them).
 - A change to a fragment shifts what Repair writes into existing projects - bump the template `version` when the effect is visible.
+
+## Compatibility with the host (1.2.0)
+
+The role, data class and assistant access of a template are CLOSED lists in the CorvinOS host. The 1.2.0 template
+`plugin-and-panel` uses the new role `extension` ("Plugins and panels"). A host that does not know a role leaves that one template
+out (the wizard says so) and keeps every other template; a host older than that change refuses the whole catalogue on an unknown
+role. Update CorvinOS before, or together with, this plugin.
 
 ## Role templates (1.1.0)
 

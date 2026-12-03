@@ -1,0 +1,35 @@
+id: plugin-and-panel
+version: 1
+title: Plugin and panel
+description: A CorvinOS plugin with a console panel - manifest, provider, a sandbox-safe panel page and a test - with a
+  knowledge base, a task board and Claude Code rules for building it.
+role: extension
+classification: internal
+assistant_access: write
+outcome: a plugin, its panel, tests, docs
+docs_mode: nested
+features:
+- core
+- kb
+- tasks
+- graph
+- gates
+- claude
+- ldd
+- software
+- plugdev
+- dashboard
+offered:
+- core
+- kb
+- tasks
+- graph
+- gates
+- claude
+- ldd
+- software
+- plugdev
+- dashboard
+- experiments
+- acs
+- directory

@@ -44,7 +44,7 @@ def test_ids_match_directories_and_requires_point_at_real_fragments():
     fr = fragments()
     assert {"core", "kb", "tasks", "graph", "gates", "claude", "ldd", "experiments", "acs", "videos",
             "video_producer", "directory", "dashboard",
-            "software", "datasci", "marketing", "product", "sales", "legal"} == set(fr)
+            "software", "datasci", "marketing", "product", "sales", "legal", "plugdev"} == set(fr)
     for fid, f in fr.items():
         assert f["id"] == fid
         for r in (f.get("requires") or []) + (f.get("suggests") or []):
@@ -131,13 +131,13 @@ def test_plugin_manifests_agree():
     pj = json.loads((SRC.parent / "plugin.json").read_text(encoding="utf-8"))
     py = yaml.safe_load((SRC.parent / "plugin.yaml").read_text(encoding="utf-8"))
     assert pj["id"] == "plugin:buildin-knowledge_management-project_templates"
-    assert pj["version"] == py["version"] == "1.1.0"
+    assert pj["version"] == py["version"] == "1.2.0"
     assert py["plugin_id"] == "project_templates"
     assert pj["category"] == "knowledge_management" and pj["tier"] == "buildin"
     assert py["network_egress"] == "none" and py["requires_consent"] is False
 
 
-ROLES = {"software", "data_science", "marketing", "product", "sales", "legal", "video", "research", "knowledge"}
+ROLES = {"software", "data_science", "marketing", "product", "sales", "legal", "video", "research", "knowledge", "extension"}
 CLASSES = {"public", "internal", "confidential", "secret"}
 
 

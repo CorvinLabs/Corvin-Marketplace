@@ -1,0 +1,19 @@
+# The manifest the CorvinOS host reads for this plugin. Edit it together with provider.py.
+plugin_id: {{project.id}}
+plugin_type: context_retriever   # a taxonomy label: run `corvin plugin types` and choose the type that matches the job
+version: 0.1.0
+display_name: {{project.title}}
+description: "TODO: one sentence - what this plugin does and for whom."
+origin: community
+boot_layer: installed
+locality: local
+network_egress: none             # change it ONLY when the code really makes a network request, and list the hosts
+pii_risk: low                    # low | medium | high - what the plugin may see or store about people
+requires_consent: false
+audit_required: true
+console_panel:
+  label: {{project.title}}
+  route: {{project.id}}
+  icon: Puzzle
+  group: marketplace
+  # no element_kind: the plugin shows as the generic plugin inspector until the console mounts sandboxed custom panels

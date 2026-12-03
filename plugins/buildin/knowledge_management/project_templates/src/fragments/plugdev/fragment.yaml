@@ -1,0 +1,41 @@
+id: plugdev
+version: 1
+title: Plugin and panel
+description: A plugin scaffold with a console panel (manifest, provider, sandbox-safe panel page, test) and the rules for
+  building one for CorvinOS.
+requires:
+- core
+suggests:
+- kb
+- tasks
+- claude
+files:
+- src: files/plugin/README.md
+  dst: plugin/README.md
+  kind: seed
+- src: files/plugin/plugin.yaml
+  dst: plugin/plugin.yaml
+  kind: seed
+- src: files/plugin/provider.py
+  dst: plugin/provider.py
+  kind: seed
+- src: files/plugin/panel/surface.yaml
+  dst: plugin/panel/surface.yaml
+  kind: seed
+- src: files/plugin/panel/index.html
+  dst: plugin/panel/index.html
+  kind: seed
+- src: files/plugin/tests/test_provider.py
+  dst: plugin/tests/test_provider.py
+  kind: seed
+claude: files/claude.md
+seed_tasks:
+- title: Name the plugin and the one job it does
+  dod: plugin/README.md says in two sentences what the plugin does, who uses it, and which data it reads or writes (or that
+    it touches none).
+- title: Make the provider load and pass its health check
+  dod: "`python -m pytest plugin/tests` passes, and plugin/plugin.yaml declares the network and personal-data behaviour the
+    code really has."
+- title: Design the panel's states
+  dod: plugin/panel/index.html shows an empty, a loading, a failed and a filled state, each reached by a real action, and
+    it makes no network request.

@@ -1,0 +1,6 @@
+{
+  "kind": "web_surface",
+  "id": "{{project.id}}",
+  "title": "{{project.title}}",
+  "entry": "index.html"
+}
