@@ -3004,7 +3004,7 @@ def assign(repo: Path, ref: str, who: str | None, *, collaborators: list[str] | 
         new = old
         if who is not None:
             new = None if who.strip() in ("-", "") else _resolve_assignable(ms, who)
-        new_c = old_c
+        new_c = [c for c in old_c if c != new]      # the assignee is never also a collaborator (review R2)
         if collaborators is not None:
             new_c = []
             for c in collaborators:
@@ -3156,6 +3156,9 @@ def members_scan(repo: Path, ents: list[M.Entity], out: dict) -> None:
     known = {m["member_id"] for m in ms}
     for e in ents:
         if e.type not in WORK_TYPES or e.doc.fm is None:
+            continue
+        if "assignee" in e.fm and e.fm.get("assignee") is not None and not isinstance(e.fm.get("assignee"), str):
+            _f(out, "W03_assignee_unknown", e, "assignee must be ONE member id (M-NNNN), not a list or a number")
             continue
         for key in ("assignee", "collaborators"):
             for v in L.as_list(e.fm.get(key)):
@@ -3901,8 +3904,9 @@ def export(repo: Path, ents: list[M.Entity] | None = None, res: dict | None = No
             completed_at=str(e.fm["completed_at"]) if e.fm.get("completed_at") else None,
             blocked_reason=e.fm.get("blocked_reason"),
             # ADR-2337: the stored id and what a reader sees for it (login / "former member" / raw id)
-            assignee_id=str(e.fm["assignee"]) if e.fm.get("assignee") else None,
-            assignee=member_label(members, str(e.fm["assignee"])) if e.fm.get("assignee") else None,
+            assignee_id=e.fm["assignee"] if isinstance(e.fm.get("assignee"), str) and e.fm["assignee"] else None,
+            assignee=member_label(members, e.fm["assignee"])
+            if isinstance(e.fm.get("assignee"), str) and e.fm["assignee"] else None,
             collaborators=[member_label(members, str(c)) for c in L.as_list(e.fm.get("collaborators"))],
         ))
     items.sort(key=lambda x: ({"initiative": 0, "epic": 1, "task": 2}[x["kind"]], x["id"]))
@@ -4000,7 +4004,7 @@ def show(repo: Path, ref: str) -> dict:
         out["renumbered_from"] = e.fm["renumbered_from"]
     if e.type in WORK_TYPES and e.doc.fm is not None:
         ms, _err = load_members(repo)
-        a = str(e.fm.get("assignee") or "") or None
+        a = e.fm.get("assignee") if isinstance(e.fm.get("assignee"), str) and e.fm.get("assignee") else None
         out["assignee"] = dict(member_id=a, login=member_label(ms, a)) if a else None
         out["collaborators"] = [dict(member_id=str(c), login=member_label(ms, str(c)))
                                 for c in L.as_list(e.fm.get("collaborators"))]

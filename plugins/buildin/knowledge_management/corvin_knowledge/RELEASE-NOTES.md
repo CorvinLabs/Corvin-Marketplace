@@ -1,5 +1,15 @@
 # Knowledge Graph — release notes
 
+## 1.4.2 (2026-12-03) - review fixes, and two limits stated plainly
+
+- A member is never assignee and collaborator of the same item at once; an `assignee:` written by hand as a list is
+  reported by `kb check` (W03) and never shown as text on the board (Corvin-Knowledge 69606baa).
+- **Erase and git history:** `kb member erase` removes the login and name from the CURRENT register. The register's
+  own git history (`kb/_meta/members.yaml`, pushed to every clone of a shared knowledge base) still holds them; a full
+  erasure from history is a rewrite of that one file. Work items and the audit log hold ids only.
+- **"verified" is a flag, not a proof:** the console sets it after asking GitHub who a token belongs to, but anyone
+  with write access to the knowledge base can also set it with `kb member verify` (audited with its actor).
+
 ## 1.4.1 (2026-12-03) - review fixes for team members
 
 - `kb week` no longer credits the previous assignee for a task that was started and handed over in the same
