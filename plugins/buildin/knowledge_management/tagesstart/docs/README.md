@@ -52,3 +52,13 @@ per-person key (one operator per tenant); remove it with the plugin data folder.
 Unicode/bidi, injection text), an interrupted seed resumed without duplicates, a missing KB, a corrupt store and
 every refused video source. The fresh-install proof is CorvinOS
 `web-next/tests/e2e-fresh/tagesstart-website-prompt.spec.ts`, which runs the website prompt's own steps.
+
+## Personal data and erasure (GDPR Art. 17)
+
+Entries are personal (a dentist appointment) and stay on the operator's machine: the plugin store
+(`<tenant_home>/plugins/data/tagesstart/store.json`, mode 0600), a task per entry in a knowledge base, and the chat
+"Tagesstart". Console sessions carry no user identity, so no entry names a subject an erasure request could select.
+CorvinOS therefore lists the store in `erasure_handlers.UNATTRIBUTABLE_DIRS`: an Art. 17 request reports it as
+`not_erasable` (visible on the audit chain) instead of claiming it was erased. To remove data, delete the entries in the
+panel ("Remove examples" or the delete button); a deleted entry's knowledge-base task is cancelled, and the knowledge
+base keeps its git history, like every other KB change.
