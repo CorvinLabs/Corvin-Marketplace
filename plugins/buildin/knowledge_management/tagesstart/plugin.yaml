@@ -1,0 +1,38 @@
+plugin_id: tagesstart
+plugin_type: web_surface
+version: 1.0.0
+display_name: Tagesstart
+description: "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes, typed or dictated (the console's own speech-to-text), and the day read aloud (the console's own text-to-speech). Every entry is mirrored into a knowledge base task and into the chat 'Tagesstart'. Deterministic sentence parser, no LLM, no telemetry. Fully usable without a microphone."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: external
+egress_hosts:
+  # Only when the operator chooses an https video source for the welcome video instead of the
+  # bundled one (src/tagesstart_core/video.py ALLOWED_HOSTS). Nothing is contacted at boot,
+  # in the background, or for any entry.
+  - corvin-labs.com
+  - raw.githubusercontent.com
+pii_risk: medium   # entries are personal (a dentist appointment); they stay on this machine (store, knowledge base, chat)
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties:
+    kb_project:
+      type: string
+      default: tagesstart
+      description: Id of the project whose knowledge base receives the entries' tasks; when no such project exists, the tenant's own knowledge base; without either, entries are kept in the plugin only
+    welcome_video_source:
+      type: string
+      default: bundled
+      description: Where the welcome video comes from - bundled (the CorvinTV intro shipped in assets/) or an https URL on corvin-labs.com or raw.githubusercontent.com
+console_panel:
+  label: Tagesstart
+  route: tagesstart
+  icon: Sparkles
+  group: marketplace
+  element_kind: react-component
+  component: TagesstartPage

@@ -1,0 +1,53 @@
+{
+  "id": "plugin:buildin-knowledge_management-tagesstart",
+  "type": "plugin",
+  "name": "Tagesstart",
+  "version": "1.0.0",
+  "author": "CorvinLabs (Shumway + Claude)",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "knowledge_management",
+  "description": "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Tagesstart'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/tagesstart/README.md",
+  "documentation": "docs/README.md",
+  "docs_location": "docs/",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/tagesstart/src"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+  "tags": [
+    "knowledge_management",
+    "productivity",
+    "voice"
+  ],
+  "capabilities": [
+    "daily_goals",
+    "shopping_list",
+    "reminders",
+    "notes",
+    "voice_dictation",
+    "read_aloud"
+  ],
+  "entry_points": {
+    "console_panels": [
+      {
+        "id": "tagesstart-panel",
+        "title": "Tagesstart",
+        "icon": "sparkles",
+        "route": "/tagesstart",
+        "component": "TagesstartPage",
+        "category": "knowledge_management"
+      }
+    ]
+  },
+  "security_audit": {
+    "audited": false
+  }
+}
