@@ -16,7 +16,7 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
 - **Inhabited from the start** - "Add examples" (or `POST /v1/console/tagesstart/examples`) creates six starter
   entries, every one titled `Beispiel: ...` and flagged `example`; "Remove examples" deletes exactly those.
 - **Welcome video** - a short CorvinTV video (`assets/tagesstart-intro.mp4`, rendered with CorvinTV's web-slide
-  renderer by `scripts/build_intro_video.py`) is put into the chat "Tagesstart"; a bad or unreachable source shows
+  renderer and narrated in CorvinTV's voice, onyx on tts-1-hd, by `scripts/build_intro_video.py`) is put into the chat "Tagesstart"; a bad or unreachable source shows
   a sentence in the chat instead of an empty player.
 
 Deterministic: no LLM, no telemetry, no network (except an operator-chosen https video source on corvin-labs.com

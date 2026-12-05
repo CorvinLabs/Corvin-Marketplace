@@ -32,9 +32,9 @@ the KB, text nodes in React.
 
 ## Welcome video (`video.py`, `assets/tagesstart-intro.mp4`)
 
-26 s, 1280x720 H.264, ~300 KB, rendered with CorvinTV's web-slide renderer by `scripts/build_intro_video.py`.
-Silent: CorvinTV's narration voice (OpenAI `onyx`, `tts-1-hd`) needs a paid key, and the video explains itself on
-screen. Sources: `bundled` or an https URL on `corvin-labs.com`/`raw.githubusercontent.com` (no credentials, port 443);
+40 s, 1280x720 H.264 + AAC, ~690 KB, rendered with CorvinTV's web-slide renderer and narrated in CorvinTV's voice
+(OpenAI `onyx`, `tts-1-hd`) by `scripts/build_intro_video.py` (`--silent` without a key). The narration was checked by
+transcribing it back through the console's speech-to-text route. Sources: `bundled` or an https URL on `corvin-labs.com`/`raw.githubusercontent.com` (no credentials, port 443);
 everything else is refused before a fetch. A fetched file must be an MP4 (`ftyp` box) of at most 50 MB. A failure
 posts a sentence into the chat and the route answers 422 (invalid source) or 502 (unreachable); the chat's video
 player shows an error text when the browser cannot play a file (CorvinOS `components/chat/ChatVideo.tsx`).
