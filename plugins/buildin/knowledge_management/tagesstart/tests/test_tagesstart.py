@@ -9,6 +9,7 @@ import io
 import json
 import sys
 import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -314,3 +315,13 @@ def test_missing_bundled_video_is_an_error_not_an_empty_file(tmp_path):
     (fake_plugin / "assets").mkdir(parents=True)
     with pytest.raises(video.VideoSourceError, match="fehlt"):
         video.fetch_to("bundled", fake_plugin, tmp_path / "o.mp4")
+
+
+def test_a_redirect_to_another_host_is_refused():
+    h = video._CheckedRedirects()
+    req = urllib.request.Request("https://corvin-labs.com/v.mp4")
+    for target in ("http://169.254.169.254/latest/meta-data", "https://evil.example/v.mp4", "file:///etc/passwd"):
+        with pytest.raises(urllib.error.HTTPError, match="not allowed"):
+            h.redirect_request(req, io.BytesIO(b""), 302, "Found", {}, target)
+    ok = h.redirect_request(req, io.BytesIO(b""), 302, "Found", {}, "https://raw.githubusercontent.com/CorvinLabs/x/main/v.mp4")
+    assert ok.full_url.startswith("https://raw.githubusercontent.com/")

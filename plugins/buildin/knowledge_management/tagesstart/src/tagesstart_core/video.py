@@ -52,9 +52,24 @@ def check_source(source: str) -> str:
     return urllib.parse.urlunsplit(("https", u.hostname.lower(), u.path or "/", u.query, ""))
 
 
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to a source that passes :func:`check_source` itself - an allowed host must not be able
+    to send the console to another host or into the local network (adversarial review: redirect-based SSRF)."""
+
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            check_source(newurl)
+        except VideoSourceError:
+            raise urllib.error.HTTPError(newurl, code, "redirect to a host that is not allowed", headers, fp) from None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _default_opener(url: str):
     req = urllib.request.Request(url, headers={"User-Agent": "corvin-tagesstart/1"})
-    return urllib.request.urlopen(req, timeout=TIMEOUT_S)  # noqa: S310 - scheme and host checked above
+    opener = urllib.request.build_opener(_CheckedRedirects)
+    return opener.open(req, timeout=TIMEOUT_S)  # scheme and host checked above, every redirect hop checked again
 
 
 def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Callable] = None) -> int:
