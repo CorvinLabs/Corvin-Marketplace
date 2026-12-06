@@ -1,6 +1,6 @@
 plugin_id: daily_start
 plugin_type: web_surface
-version: 1.2.0
+version: 1.2.1
 display_name: Daily Start
 description: "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes, typed or dictated (the console's own speech-to-text), and the day read aloud (the console's own text-to-speech). Every entry is mirrored into the chat 'Daily Start' and, once the project 'daily-start' exists, into a task in that project's own knowledge base - never into the tenant's or operator's own knowledge base; without the project, entries stay in the plugin. Deterministic sentence parser, no LLM, no telemetry. Fully usable without a microphone."
 origin: vetted

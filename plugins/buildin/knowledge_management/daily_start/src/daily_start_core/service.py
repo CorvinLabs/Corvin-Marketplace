@@ -154,12 +154,21 @@ class DailyStart:
             s = (e.get("kb") or {}).get("state", "pending")
             kb_states[s] = kb_states.get(s, 0) + 1
         meta = data["meta"]
+        kb_owed = [e for e in data["entries"] if self._kb_owed(e)]
+        status_owed = [e for e in kb_owed if (e.get("kb") or {}).get("ref")]
         return {"entries": live, "examples_seeded": bool(meta.get("examples_seeded")),
                 "examples": sum(1 for e in live if e.get("example")),
                 "talk_sid": meta.get("talk_sid"), "video": meta.get("video"), "kb": kb_states,
                 "owed": sum(1 for e in data["entries"] if self._owed(e)),
                 "kb_errors": sum(1 for e in data["entries"] if self._owed(e) and (e.get("kb") or {}).get("error")
-                                 and (e.get("kb") or {}).get("state") != "unavailable")}
+                                 and (e.get("kb") or {}).get("state") != "unavailable"),
+                # what is owed, told apart for the panel (R2-B3): tasks still to WRITE (to the current target) and status
+                # changes (cancel / done) still to make where the task lives; and finished entries whose task could not
+                # be marked done for good (its project or task is gone)
+                "owed_new": len(kb_owed) - len(status_owed),
+                "owed_status": len(status_owed),
+                "owed_status_where": sorted({str((e.get("kb") or {}).get("where") or "") for e in status_owed} - {""}),
+                "status_detached": sum(1 for e in live if (e.get("kb") or {}).get("done_state") == "detached")}
 
     def overview(self, tz=None, lang: str = "en") -> str:
         return ov.build(self.entries(), self.now(tz), lang)
@@ -248,6 +257,10 @@ class DailyStart:
             kb = e.setdefault("kb", {"state": "pending", "ref": None, "error": None})
             if done and kb.get("ref") and kb.get("done_state") not in ("done", "detached"):
                 kb["done_state"] = "pending"
+            elif not done and kb.get("done_state") in ("pending", "failed"):
+                # reopened before its task was set done: nothing is owed any more (R2-B4). A task already done stays
+                # done - in a knowledge base done is terminal - and the entry keeps saying so (done_state "done").
+                kb["done_state"], kb["error"] = None, None
             self.store.save(data)
         self.sync()
         return self._get(entry_id)
@@ -282,15 +295,16 @@ class DailyStart:
         kb = e.setdefault("kb", {"state": "pending", "ref": None, "error": None})
         kb["state"] = "cancel_pending" if kb.get("ref") else "gone"
 
-    def seed_examples(self) -> Dict[str, Any]:
+    def seed_examples(self, tz=None) -> Dict[str, Any]:
         """Create the starter entries once. Idempotent: a second call creates nothing; a call after an
-        interrupted first one creates only what is missing and finishes the mirrors."""
+        interrupted first one creates only what is missing and finishes the mirrors. ``tz``: the person's zone - the
+        example reminder is at 15:00 THERE, not where the server runs (R2-B10)."""
         created = 0
         with self.store.lock:
             data = self.store.load()
             have = {e.get("example_key") for e in data["entries"] if e.get("example_key")}
             if not data["meta"].get("examples_seeded"):
-                now = self.now()
+                now = self.now(tz)
                 todo = [x for x in ex.EXAMPLES if x[0] not in have]
                 self._room(data, len(todo))
                 for key, kind, title, hour in todo:
@@ -409,6 +423,8 @@ class DailyStart:
             if isinstance(res, str):            # a host that returns only the id
                 res = {"ref": res}
             return "create", {"ref": res.get("ref"), "uid": res.get("uid"), "where": res.get("where")}
+        if not e.get("done"):
+            return "done", {"reopened": True}           # reopened meanwhile: never set its task done (R2-B4)
         try:
             self.host.kb_done(e)
             return "done", {"ok": True}
@@ -459,7 +475,10 @@ class DailyStart:
                 if "error" in out:
                     done["kb_failed"] += 1
         elif op == "done":
-            if out.get("ok"):
+            if out.get("reopened"):
+                if not cur.get("done") and kb.get("done_state") in ("pending", "failed"):
+                    kb["done_state"], kb["error"] = None, None
+            elif out.get("ok"):
                 kb["done_state"], kb["error"] = "done", None
             elif "mismatch" in out:
                 kb["error"] = out["mismatch"]

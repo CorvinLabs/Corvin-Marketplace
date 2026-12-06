@@ -1,5 +1,28 @@
 # Daily Start - Release Notes
 
+## 1.2.1 - review round 2: status changes where the task lives, one task even after a timeout, a parser that never guesses
+
+Needs the CorvinOS console host of the same review round (`routes/daily_start_api.py`: status changes in `kb.where`,
+idempotent creates, `POST /examples {"tz"}`). A plugin older than 1.2.0 on that console gets no knowledge-base writes.
+
+- **Status changes reach the earlier project.** After `kb_project` changed, deleting or finishing an entry whose task
+  lives in the earlier project changes it there (still registered, same uid); a project that is no longer registered
+  makes the change `detached`, and the panel says so instead of "still to be written". `state()` adds `owed_new`,
+  `owed_status`, `owed_status_where`, `status_detached`.
+- **One task per entry, also after a timeout or a crash.** The console looks for the entry's key line in the knowledge
+  base before writing and after a failed write; it retries a write only for a vanished epic.
+- **A reopened entry is never set done** by a later sync.
+- **Parser**: `viertel nach/vor`, `dreiviertel`, `quarter past/to`, `half past`, `ten past`, `noon`, `midnight`,
+  `in 2 hours` / `in 2 Stunden` (real time across daylight saving), `Friday 3pm`, `tomorrow morning` (and the other parts
+  of the day, with documented default hours), sentences that start with a time; `vier` no longer matches inside
+  `viertel` (it gave 16:00 and the title "Tel nach neun ..."). A time it cannot place is never guessed: the sentence is
+  kept as a note with `understood: false`.
+- **Examples** are seeded in the person's time zone (`seed_examples(tz=...)`).
+- **Video source**: every receive waits at most for the time left of the 60 s deadline (a trickling server ran 30 s
+  past a 3 s deadline); a malformed port, a backslash or percent-encoded separators are refused as invalid (422, not 500).
+- **Welcome video** re-rendered: slides and bullets in step with the voice (they lagged about 3 s), the Tasks board
+  promised only once the project exists, like the narration.
+
 ## 1.2.0 - review round 1: the right knowledge base, one task per entry, English throughout
 
 Needs the CorvinOS console host with `host_api = 2` (`routes/daily_start_api.py` of the same review round); with an

@@ -34,8 +34,13 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
 
 - **Today's goals, shopping list, reminders, notes** - one field takes a typed or dictated sentence:
   `Remind me tomorrow at nine about the dentist` becomes a reminder for tomorrow 09:00 in the browser's time zone.
-  German works too (`Erinnere mich morgen um neun an den Zahnarzt`, `Einkaufsliste: Milch, Brot und Eier`,
-  `Ziel: 30 Minuten spazieren`, `Notiz: ...`); anything else is kept as a note.
+  It also knows `at noon`, `at midnight`, `at half past nine`, `at quarter to ten`, `Friday 3pm`, `in 2 hours`, and a
+  sentence that starts with a time (`In 2 hours call mum`). German works too (`Erinnere mich morgen um neun an den
+  Zahnarzt`, `um viertel nach neun`, `dreiviertel zehn`, `in 2 Stunden`, `Einkaufsliste: Milch, Brot und Eier`,
+  `Ziel: 30 Minuten spazieren`, `Notiz: ...`). A part of the day without a time has a fixed hour: morning / morgens
+  09:00, noon / mittags 12:00, afternoon / nachmittags 15:00, evening / abends / tonight 18:00, night / nachts 21:00.
+  A sentence it does not understand - and a reminder whose time it cannot place for certain, such as
+  `tomorrow at midnight` - is kept as a note with the whole sentence, and the reply says so; it never guesses a time.
 - **Voice, but never required** - the microphone button uses the console's own dictation (Web Speech API,
   else `POST /v1/console/voice/transcribe`); "Read my day aloud" uses the console's own text-to-speech
   (`POST /v1/console/voice/tts`). Without a microphone or speech provider everything works by typing, and the
@@ -46,13 +51,22 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
   KB (which may be a repository that is pushed elsewhere): the entries stay in the plugin, the panel says how to create
   the project (ask "Set up Daily Start for me", or create `daily-start` from the "Plugin and panel" template), and they
   are written there once it exists. Deleting an entry cancels its task (`kb task ... cancelled`), marking it done
-  moves the task to done - only in the knowledge base the task was written to, and only on that task (its uid).
-  "Retry now" in the panel writes what is still owed.
-- **Inhabited from the start** - "Add examples" (or `POST /v1/console/daily-start/examples`) creates six starter
-  entries, every one titled `Example: ...` and flagged `example`; "Remove examples" deletes exactly those.
+  moves the task to done - only in the knowledge base the task was written to (also after the setting `kb_project`
+  changed, as long as that project is still registered), and only on that task (its uid). Each task is written once:
+  its body carries the entry's key (`- daily start id: e_...`), and a write that failed after it happened is found by
+  that key, never written twice. Reopening an entry before its task was marked done stops the done; a task already
+  done stays done (in a knowledge base done is final). "Retry now" in the panel writes what is still owed and says when
+  another update is still running or more is left; the panel tells entries still to write apart from status changes
+  still to make in an earlier project, and names finished entries whose task can no longer be marked done.
+- **Inhabited from the start** - "Add examples" (or `POST /v1/console/daily-start/examples`, body `{"tz": "<IANA zone>"}`)
+  creates six starter entries in the person's time zone, every one titled `Example: ...` and flagged `example`; "Remove
+  examples" deletes exactly those.
 - **Welcome video** - a short English CorvinTV video (`assets/daily-start-intro.mp4`, rendered with CorvinTV's
-  web-slide renderer and narrated in CorvinTV's voice, onyx on tts-1-hd, by `scripts/build_intro_video.py`) is put into
-  the chat "Daily Start"; a bad or unreachable source shows a sentence in the chat instead of an empty player.
+  web-slide renderer and narrated in CorvinTV's voice, onyx on tts-1-hd, by `scripts/build_intro_video.py`; each slide
+  lasts as long as its narration and its points appear when they are spoken) is put into the chat "Daily Start"; a bad
+  or unreachable source shows a sentence in the chat instead of an empty player.
+- **Needs a current console** - a plugin older than 1.2.0 on a current console gets no knowledge-base writes at all
+  (its entries stay in the plugin, the panel says "update the plugin"); 1.2.x needs the console host protocol 2.
 
 Deterministic: no LLM, no telemetry, no network (except an operator-chosen https video source on corvin-labs.com
 or under raw.githubusercontent.com/CorvinLabs/).
@@ -66,6 +80,7 @@ or under raw.githubusercontent.com/CorvinLabs/).
 | The copyable website prompt that installs it on a fresh system | [docs/WEBSITE-PROMPT.md](docs/WEBSITE-PROMPT.md) |
 
 Tests: `python -m pytest plugins/buildin/knowledge_management/daily_start/tests` (unit, fake host). The host with
-real, throwaway knowledge bases: CorvinOS `core/console/tests/test_daily_start_kb_mirror_e2e.py`. The end-to-end proof
+real, throwaway knowledge bases: CorvinOS `core/console/tests/test_daily_start_kb_mirror_e2e.py` and
+`core/console/tests/test_daily_start_round2_e2e.py`. The end-to-end proof
 on a fresh install is CorvinOS `web-next/tests/e2e-fresh/daily-start-website-prompt.spec.ts`. Changes per version:
 [RELEASE-NOTES.md](RELEASE-NOTES.md).

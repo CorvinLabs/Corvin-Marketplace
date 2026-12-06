@@ -606,3 +606,227 @@ def test_a_slow_trickle_is_cut_by_the_total_deadline(tmp_path, monkeypatch):
     with pytest.raises(video.VideoSourceError, match="too long"):
         video.fetch_to("https://corvin-labs.com/v.mp4", PLUGIN, tmp_path / "o.mp4", opener=lambda u: Trickle())
     assert not (tmp_path / "o.mp4").exists()
+
+
+# ── parser: review round 2 (R2-B7) - viertel/quarter/half past, noon/midnight, relative times, parts of the day, bare
+#    weekdays, sentences that start with a time; nothing time-like is lost silently ─────────────────────────────────────
+
+_R2 = [
+    # text, kind, title, due (local, minutes) - NOW is Saturday 2026-12-05 07:30 Europe/Berlin
+    ("Erinnere mich um viertel nach neun an die Bank", "reminder", "Bank", "2026-12-05T09:15"),
+    ("Erinnere mich um viertel vor zehn an die Bank", "reminder", "Bank", "2026-12-05T09:45"),
+    ("Erinnere mich um dreiviertel zehn an die Bank", "reminder", "Bank", "2026-12-05T09:45"),
+    ("Erinnere mich um viertel zehn an die Bank", "reminder", "Bank", "2026-12-05T09:15"),
+    ("Erinnere mich um zehn nach neun an die Bank", "reminder", "Bank", "2026-12-05T09:10"),
+    ("Erinnere mich um halb eins an das Essen", "reminder", "Essen", "2026-12-05T12:30"),
+    ("Remind me at quarter past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:15"),
+    ("Remind me at a quarter to ten to call Anna", "reminder", "Call Anna", "2026-12-05T09:45"),
+    ("Remind me at half past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:30"),
+    ("Remind me at ten past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:10"),
+    ("Remind me at noon to eat", "reminder", "Eat", "2026-12-05T12:00"),
+    ("Remind me tomorrow at noon about lunch", "reminder", "Lunch", "2026-12-06T12:00"),
+    ("Remind me at midnight to lock the door", "reminder", "Lock the door", "2026-12-06T00:00"),
+    ("Erinnere mich um Mitternacht an die Tür", "reminder", "Tür", "2026-12-06T00:00"),
+    ("Remind me in 2 hours to call mum", "reminder", "Call mum", "2026-12-05T09:30"),
+    ("Remind me in 30 minutes to check the oven", "reminder", "Check the oven", "2026-12-05T08:00"),
+    ("Remind me in an hour to stretch", "reminder", "Stretch", "2026-12-05T08:30"),
+    ("Remind me in half an hour to stretch", "reminder", "Stretch", "2026-12-05T08:00"),
+    ("Erinnere mich in 2 Stunden an den Topf", "reminder", "Topf", "2026-12-05T09:30"),
+    ("Erinnere mich in einer Stunde an den Topf", "reminder", "Topf", "2026-12-05T08:30"),
+    ("Erinnere mich in 10 Minuten an den Topf", "reminder", "Topf", "2026-12-05T07:40"),
+    ("Remind me Friday 3pm to call Bob", "reminder", "Call Bob", "2026-12-11T15:00"),
+    ("Remind me Friday at 3 to call Bob", "reminder", "Call Bob", "2026-12-11T15:00"),
+    ("Remind me tomorrow morning about the dentist", "reminder", "The dentist", "2026-12-06T09:00"),
+    ("Remind me tomorrow afternoon about the dentist", "reminder", "The dentist", "2026-12-06T15:00"),
+    ("Remind me tomorrow evening about the dentist", "reminder", "The dentist", "2026-12-06T18:00"),
+    ("Remind me tomorrow night about the bins", "reminder", "The bins", "2026-12-06T21:00"),
+    ("Erinnere mich um 12 am Mittag an das Essen", "reminder", "Essen", "2026-12-05T12:00"),
+    ("Erinnere mich morgen mittags an das Essen", "reminder", "Essen", "2026-12-06T12:00"),
+    ("Erinnere mich morgen nachmittags an Oma", "reminder", "Oma", "2026-12-06T15:00"),
+    ("Erinnere mich morgen Nacht an den Müll", "reminder", "Müll", "2026-12-06T21:00"),
+    ("Erinnere mich um 2 nachts an die Wäsche", "reminder", "Wäsche", "2026-12-06T02:00"),
+    ("Erinnere mich um 11 nachts an die Wäsche", "reminder", "Wäsche", "2026-12-05T23:00"),
+    ("Erinnere mich um 1 mittags an das Essen", "reminder", "Essen", "2026-12-05T13:00"),
+    ("Erinnere mich heute Morgen um 7 an Sport", "reminder", "Sport", "2026-12-05T07:00"),
+    ("Erinnere mich morgen 9 Uhr an den Zahnarzt", "reminder", "Zahnarzt", "2026-12-06T09:00"),
+    ("Erinnere mich übermorgen früh an den Arzt", "reminder", "Arzt", "2026-12-07T09:00"),
+    ("Erinnere mich morgen früh an den Arzt", "reminder", "Arzt", "2026-12-06T09:00"),
+    ("Remind me at 9 tonight to call Anna", "reminder", "Call Anna", "2026-12-05T21:00"),
+    ("Monday 9am standup", "reminder", "Standup", "2026-12-07T09:00"),
+    # a sentence that starts with a time is a reminder
+    ("In 2 hours call mum", "reminder", "Call mum", "2026-12-05T09:30"),
+    ("in 2 hours call mum", "reminder", "Call mum", "2026-12-05T09:30"),
+    ("Tomorrow at noon lunch with Ben", "reminder", "Lunch with Ben", "2026-12-06T12:00"),
+    ("Morgen um 9 Zahnarzt", "reminder", "Zahnarzt", "2026-12-06T09:00"),
+    # must stay as they were (round 1 and before)
+    ("Erinnere mich um halb neun an den Bus", "reminder", "Bus", "2026-12-05T08:30"),
+    ("Erinnere mich heute um halb drei, dass ich Oma anrufe", "reminder", "Oma anrufe", "2026-12-05T14:30"),
+    ("Erinnere mich nächsten Dienstag an die Steuer", "reminder", "Steuer", "2026-12-08T09:00"),
+    ("Erinnere mich um 23:59 an das Jahr", "reminder", "Jahr", "2026-12-05T23:59"),
+    ("Remind me tonight at 8 to call Anna", "reminder", "Call Anna", "2026-12-05T20:00"),
+    ("Remind me on Friday at 3pm to call Bob", "reminder", "Call Bob", "2026-12-11T15:00"),
+    ("Erinnere mich an den Abend mit Anna", "reminder", "Abend mit Anna", None),
+    ("Remind me to look at two options", "reminder", "Look at two options", None),
+    ("Erinnere mich an die Uhr", "reminder", "Uhr", None),
+    ("Remind me about the quarter report", "reminder", "The quarter report", None),
+    ("Erinnere mich, früh aufzustehen", "reminder", "Früh aufzustehen", None),
+    ("Morgen ist ein schöner Tag", "note", "Morgen ist ein schöner Tag", None),
+    ("Remind me to send ten to nine people", "reminder", "Send ten to nine people", None),
+    # a number word ends at a word boundary: "acht" is not the start of "achtzig" (the "vier"/"viertel" bug class)
+    ("Erinnere mich, den Preis um achtzig Cent zu senken", "reminder", "Den Preis um achtzig Cent zu senken", None),
+]
+
+
+@pytest.mark.parametrize("text,kind,title,due", _R2)
+def test_parser_round2_table(text, kind, title, due):
+    r = parse_command(text, NOW)
+    p = r.entries[0]
+    assert (p.kind, p.title, p.due.isoformat()[:16] if p.due else None) == (kind, title, due)
+    assert r.understood == (kind != "note")
+
+
+@pytest.mark.parametrize("text", [
+    "Remind me tomorrow at midnight to lock up",          # the start or the end of tomorrow? not guessed
+    "Remind me tomorrow in 2 hours to call",              # two answers
+    "Remind me at 9 in 2 hours to call",
+    "Remind me at nine-ish o'clock to call",
+    "Erinnere mich um 9 und um 10 an die Bank",
+    "Remind me at quarter past thirteen to call",
+])
+def test_a_time_the_parser_cannot_place_is_never_guessed(text):
+    r = parse_command(text, NOW)
+    assert not r.understood
+    assert r.entries[0].kind == "note" and r.entries[0].due is None and r.entries[0].title == text
+
+
+def test_relative_times_count_real_time_across_daylight_saving():
+    # 2026-03-29 02:00 CET -> 03:00 CEST: 01:30 + 2 h of real time is 04:30 summer time
+    r = parse_command("Remind me in 2 hours to call", datetime(2026, 3, 29, 1, 30, tzinfo=BERLIN))
+    assert r.entries[0].due.isoformat() == "2026-03-29T04:30:00+02:00"
+    # 2026-10-25 03:00 CEST -> 02:00 CET: 01:30 + 2 h is 02:30 winter time
+    r = parse_command("Remind me in 2 hours to call", datetime(2026, 10, 25, 1, 30, tzinfo=BERLIN))
+    assert r.entries[0].due.isoformat() == "2026-10-25T02:30:00+01:00"
+
+
+@pytest.mark.parametrize("now,expected", [
+    (datetime(2026, 3, 28, 20, 0, tzinfo=BERLIN), "2026-03-29T09:00:00+02:00"),
+    (datetime(2026, 10, 24, 20, 0, tzinfo=BERLIN), "2026-10-25T09:00:00+01:00"),
+])
+def test_tomorrow_at_nine_keeps_its_local_hour_on_a_daylight_saving_day(now, expected):
+    r = parse_command("Erinnere mich morgen um neun an den Zahnarzt", now)
+    assert r.entries[0].due.isoformat() == expected
+
+
+def test_part_of_day_defaults_are_the_documented_ones():
+    from daily_start_core import parse as ps
+    assert ps.PART_DEFAULT_HOUR == {"morning": 9, "noon": 12, "afternoon": 15, "evening": 18, "night": 21}
+    doc = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    for word in ("09:00", "12:00", "15:00", "18:00", "21:00"):
+        assert word in doc
+
+
+# ── mirrors: review round 2 (R2-B4, R2-B10) ─────────────────────────────────
+
+def test_a_reopened_entry_is_never_set_done_by_a_later_sync(tmp_path):
+    """R2-B4: done -> the KB step fails -> reopened: the next sync must not set the task done anyway (and in a knowledge
+    base done is terminal - it could never be undone)."""
+    host = FakeHost()
+    t = make(tmp_path, host)
+    (e,) = t.command("Ziel: laufen", tz=BERLIN).entries
+
+    def broken_done(entry):
+        raise RuntimeError("engine crashed")
+    host.kb_done = broken_done
+    t.set_done(e["id"], True)
+    assert t.entries()[0]["kb"]["done_state"] == "failed"
+    host.kb_done = lambda entry: host.done.append(entry["kb"]["ref"])
+    t.set_done(e["id"], False)
+    for _ in range(2):
+        t.sync()
+    got = t.entries()[0]
+    assert host.done == [], "a reopened entry's task must not be set done"
+    assert not got["done"] and got["kb"].get("done_state") is None
+    assert t.state()["owed"] == 0
+
+
+def test_a_done_already_in_flight_for_a_reopened_entry_is_dropped(tmp_path):
+    """R2-B4 at the step itself: a snapshot that is no longer done never reaches kb_done."""
+    host = FakeHost()
+    t = make(tmp_path, host)
+    (e,) = t.command("Ziel: laufen", tz=BERLIN).entries
+    snap = dict(t.entries()[0], done=False, kb=dict(t.entries()[0]["kb"], done_state="pending"))
+    op, out = t._kb_step(snap, False)
+    assert host.done == [] and out.get("reopened")
+
+
+def test_examples_are_seeded_in_the_persons_time_zone(tmp_path):
+    """R2-B10: the example reminder at 15:00 is 15:00 where the person is, not where the server is."""
+    utc_now = datetime(2026, 12, 5, 6, 30, tzinfo=ZoneInfo("UTC"))             # 07:30 in Berlin
+    t = DailyStart(tmp_path / "store.json", FakeHost(), now=lambda: utc_now)
+    t.seed_examples(tz=BERLIN)
+    rem = next(x for x in t.entries() if x["kind"] == "reminder")
+    assert rem["due"] == "2026-12-05T15:00+01:00", rem["due"]
+    t2 = DailyStart(tmp_path / "store2.json", FakeHost(), now=lambda: utc_now)
+    t2.seed_examples()
+    rem2 = next(x for x in t2.entries() if x["kind"] == "reminder")
+    assert rem2["due"] == "2026-12-05T15:00+00:00"                           # without a zone: the clock's own
+
+
+# ── video source: review round 2 (R2-B8) ────────────────────────────────────
+
+@pytest.mark.parametrize("src", [
+    "https://corvin-labs.com:abc/v.mp4", "https://corvin-labs.com:99999/v.mp4",
+    "https://raw.githubusercontent.com/CorvinLabs/x/..%5C..%5Cother/v.mp4",
+    "https://raw.githubusercontent.com/CorvinLabs/x/%252e%252e/other/v.mp4",
+    "https://raw.githubusercontent.com/CorvinLabs/x\\..\\other/v.mp4",
+    "https://corvin-labs.com/a/..%5Cb/v.mp4", "https://corvin-labs.com/a/%2e%2e/v.mp4",
+    "https://corvin-labs.com/a/../b/v.mp4", "https://corvin-labs.com/a\\b/v.mp4",
+])
+def test_odd_ports_encodings_and_backslashes_are_refused_as_invalid(src):
+    with pytest.raises(video.VideoSourceError) as exc:
+        video.check_source(src)
+    assert str(exc.value).startswith("Invalid video source")
+
+
+def test_a_real_trickling_server_is_cut_at_the_total_deadline(tmp_path, monkeypatch):
+    """R2-B8: one read must not block past the deadline. A real socket that sends one byte every 0.2 s under a promised
+    Content-Length of 1 MB: the old loop sat in read(65536) until the server gave up (here after 6 s)."""
+    import http.server
+    import socketserver
+    import threading
+    import time as _t
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", str(1 << 20))
+            self.end_headers()
+            try:
+                self.wfile.write(b"\x00\x00\x00\x18ftypisom")
+                self.wfile.flush()
+                for _ in range(30):
+                    _t.sleep(0.2)
+                    self.wfile.write(b"\x00")
+                    self.wfile.flush()
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        port = srv.server_address[1]
+        monkeypatch.setattr(video, "TOTAL_DEADLINE_S", 1)
+        t0 = _t.monotonic()
+        with pytest.raises(video.VideoSourceError, match="too long"):
+            video.fetch_to("https://corvin-labs.com/v.mp4", PLUGIN, tmp_path / "o.mp4",
+                           opener=lambda u: urllib.request.urlopen(f"http://127.0.0.1:{port}/v.mp4", timeout=15))
+        took = _t.monotonic() - t0
+        assert took < 2.5, f"cut after {took:.1f} s, the deadline is 1 s"
+        assert not (tmp_path / "o.mp4").exists()
+    finally:
+        srv.shutdown()
+        srv.server_close()

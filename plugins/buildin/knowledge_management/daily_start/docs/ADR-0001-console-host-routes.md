@@ -32,6 +32,12 @@ audit_events: [daily_start.store_migrated, daily_start.entry_created, daily_star
 > `{ref, uid, where}`, `kb_cancel(entry, reason)`, `kb_done(entry)`, `KbMismatch`). Locks for a store are held by the
 > host, not by the reloaded plugin package.
 
+> **Note 2026-12-06 - review round 2 (1.2.1):** decision 2 is refined, not changed: a status change goes to the
+> knowledge base the task LIVES in (`kb.where`), also after `kb_project` changed, while that project is registered; a
+> project that is no longer registered makes it `detached`. A create is idempotent per entry (the host searches the
+> entry's key line in the task body before and after a write). A plugin without `HOST_API` (before 1.2.0) gets no
+> knowledge-base writes from a current console. `POST /examples` takes the person's time zone.
+
 ## Context
 
 A marketplace plugin can declare a sidebar panel (`console_panel` in `plugin.yaml`), but it cannot ship a React page or

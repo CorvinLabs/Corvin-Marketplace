@@ -7,7 +7,9 @@ A source is either ``bundled`` (the CorvinTV intro shipped in this plugin's ``as
 never make the console read a local file or reach into the network around it.
 
 A fetched file is accepted only when it IS an MP4: at most 50 MB, and the ISO-BMFF ``ftyp``
-box at byte 4, downloaded within :data:`TOTAL_DEADLINE_S` (``TIMEOUT_S`` bounds each socket read). A source that is unreachable, times out, answers an error, or returns
+box at byte 4, downloaded within :data:`TOTAL_DEADLINE_S` in total: every receive waits at most for the time that is
+left (``TIMEOUT_S`` at most), so a server that trickles a byte at a time is cut at the deadline. Odd ports, backslashes and
+percent-encoded separators are refused as invalid before anything is fetched. A source that is unreachable, times out, answers an error, or returns
 something else raises :class:`VideoSourceError` with a sentence for the chat - the chat then
 shows that sentence instead of an empty player.
 """
@@ -51,16 +53,29 @@ def check_source(source: str) -> str:
         return source
     if len(source) > 500:
         raise VideoSourceError("The video source is too long.")
-    u = urllib.parse.urlsplit(source)
+    if "\\" in source:
+        raise VideoSourceError("Invalid video source: a backslash is not allowed in the address.")
+    try:
+        u = urllib.parse.urlsplit(source)
+        port = u.port                                   # ":abc" / ":99999" raise ValueError here (R2-B8: was a 500)
+    except ValueError:
+        raise VideoSourceError("Invalid video source: the address is malformed (port).") from None
     if u.scheme != "https":
         raise VideoSourceError("Invalid video source: only https addresses on corvin-labs.com or GitHub are allowed.")
     host = (u.hostname or "").lower()
-    if host not in ALLOWED_HOSTS or u.username or u.password or (u.port not in (None, 443)):
+    if host not in ALLOWED_HOSTS or u.username or u.password or (port not in (None, 443)):
         raise VideoSourceError("Invalid video source: this server is not allowed.")
     path = u.path or "/"
+    # conservative on every host: no encoded dot, slash, backslash or percent (double encoding), and the DECODED path
+    # must already be normal - no "..", ".", "//" segments (R2-B8)
+    low = path.lower()
+    if any(x in low for x in ("%2e", "%2f", "%5c", "%25")):
+        raise VideoSourceError("Invalid video source: encoded path separators are not allowed.")
+    decoded = urllib.parse.unquote(path)
+    if "\\" in decoded or posixpath.normpath(decoded) + ("/" if decoded.endswith("/") and decoded != "/" else "") != decoded:
+        raise VideoSourceError("Invalid video source: this path is not allowed (not a plain path).")
     prefix = HOST_PATH_PREFIX.get(host)
-    if prefix and (not path.startswith(prefix) or posixpath.normpath(path) + ("/" if path.endswith("/") else "") != path
-                   or "%2e" in path.lower() or "%2f" in path.lower()):
+    if prefix and not decoded.startswith(prefix):
         raise VideoSourceError("Invalid video source: this GitHub path is not allowed (only CorvinLabs repositories).")
     return urllib.parse.urlunsplit(("https", host, path, u.query, ""))
 
@@ -83,6 +98,23 @@ def _default_opener(url: str):
     req = urllib.request.Request(url, headers={"User-Agent": "corvin-daily-start/1"})
     opener = urllib.request.build_opener(_CheckedRedirects)
     return opener.open(req, timeout=TIMEOUT_S)  # scheme and host checked above, every redirect hop checked again
+
+
+def _socket_of(resp):
+    """The socket under an ``http.client.HTTPResponse`` (or None for another file-like object)."""
+    raw = getattr(getattr(resp, "fp", None), "raw", None)
+    return getattr(raw, "_sock", None)
+
+
+def _read_some(resp, n: int, left: float) -> bytes:
+    """One read that never waits past ``left`` seconds: the socket's timeout is cut to the time that is left, and
+    ``read1`` returns after ONE receive - ``read(n)`` keeps receiving until it has n bytes, so a server that trickles a byte
+    at a time held it far past the total deadline (R2-B8: deadline 3 s, cut after 30 s)."""
+    sock = _socket_of(resp)
+    if sock is None:
+        return resp.read(n)                             # not a socket-backed response (e.g. a test double)
+    sock.settimeout(max(0.05, min(TIMEOUT_S, left)))
+    return resp.read1(n)
 
 
 def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Callable] = None) -> int:
@@ -109,9 +141,16 @@ def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Call
                 deadline = time.monotonic() + TOTAL_DEADLINE_S
                 with resp:
                     while True:
-                        if time.monotonic() > deadline:
+                        left = deadline - time.monotonic()
+                        if left <= 0:
                             raise VideoSourceError(f"The video took too long to download (more than {TOTAL_DEADLINE_S} s).")
-                        chunk = resp.read(1 << 16)
+                        try:
+                            chunk = _read_some(resp, 1 << 16, left)
+                        except (TimeoutError, OSError) as exc:
+                            if time.monotonic() >= deadline or isinstance(exc, TimeoutError):
+                                raise VideoSourceError(
+                                    f"The video took too long to download (more than {TOTAL_DEADLINE_S} s).") from None
+                            raise VideoSourceError(f"The video is not reachable ({type(exc).__name__}).") from None
                         if not chunk:
                             break
                         size += len(chunk)
