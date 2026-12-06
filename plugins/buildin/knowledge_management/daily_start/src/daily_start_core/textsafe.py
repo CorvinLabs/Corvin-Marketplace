@@ -1,4 +1,4 @@
-"""Input hygiene for everything a person types or dictates into Tagesstart.
+"""Input hygiene for everything a person types or dictates into Daily Start.
 
 One function decides what an entry title or a command may look like, so the panel, the
 chat command and the examples all obey the same rule:

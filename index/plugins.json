@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "schema": "ADR-0511",
-  "generated_at": "2026-11-11T12:30:09.036150Z",
+  "generated_at": "2026-12-06T14:12:45.256489Z",
   "plugin_count": 39,
   "plugins": [
     {
@@ -1421,23 +1421,23 @@
       }
     },
     {
-      "id": "plugin:buildin-knowledge_management-tagesstart",
+      "id": "plugin:buildin-knowledge_management-daily_start",
       "type": "plugin",
-      "name": "Tagesstart",
-      "version": "1.0.0",
+      "name": "Daily Start",
+      "version": "1.1.0",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
       "tier": "buildin",
       "category": "knowledge_management",
-      "description": "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Tagesstart'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
-      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/tagesstart/README.md",
+      "description": "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Daily Start'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/daily_start/README.md",
       "documentation": "docs/README.md",
       "docs_location": "docs/",
       "distribution": {
         "supports_source": true,
         "supports_wheel": false,
-        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/tagesstart/src"
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/daily_start/src"
       },
       "dependencies": [],
       "requires_version": ">=1.0.0",
@@ -1446,8 +1446,8 @@
       "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
       "tags": [
         "knowledge_management",
-        "productivity",
-        "voice"
+        "data",
+        "media"
       ],
       "capabilities": [
         "daily_goals",
@@ -1460,11 +1460,11 @@
       "entry_points": {
         "console_panels": [
           {
-            "id": "tagesstart-panel",
-            "title": "Tagesstart",
+            "id": "daily-start-panel",
+            "title": "Daily Start",
             "icon": "sparkles",
-            "route": "/tagesstart",
-            "component": "TagesstartPage",
+            "route": "/daily-start",
+            "component": "DailyStartPage",
             "category": "knowledge_management"
           }
         ]
@@ -2891,24 +2891,24 @@
         "audited": false
       }
     },
-    "plugin:buildin-knowledge_management-tagesstart": {
-      "id": "plugin:buildin-knowledge_management-tagesstart",
+    "plugin:buildin-knowledge_management-daily_start": {
+      "id": "plugin:buildin-knowledge_management-daily_start",
       "type": "plugin",
-      "name": "Tagesstart",
-      "version": "1.0.0",
+      "name": "Daily Start",
+      "version": "1.1.0",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
       "tier": "buildin",
       "category": "knowledge_management",
-      "description": "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Tagesstart'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
-      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/tagesstart/README.md",
+      "description": "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Daily Start'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/daily_start/README.md",
       "documentation": "docs/README.md",
       "docs_location": "docs/",
       "distribution": {
         "supports_source": true,
         "supports_wheel": false,
-        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/tagesstart/src"
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/daily_start/src"
       },
       "dependencies": [],
       "requires_version": ">=1.0.0",
@@ -2917,8 +2917,8 @@
       "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
       "tags": [
         "knowledge_management",
-        "productivity",
-        "voice"
+        "data",
+        "media"
       ],
       "capabilities": [
         "daily_goals",
@@ -2931,11 +2931,11 @@
       "entry_points": {
         "console_panels": [
           {
-            "id": "tagesstart-panel",
-            "title": "Tagesstart",
+            "id": "daily-start-panel",
+            "title": "Daily Start",
             "icon": "sparkles",
-            "route": "/tagesstart",
-            "component": "TagesstartPage",
+            "route": "/daily-start",
+            "component": "DailyStartPage",
             "category": "knowledge_management"
           }
         ]
@@ -3654,23 +3654,23 @@
         }
       },
       {
-        "id": "plugin:buildin-knowledge_management-tagesstart",
+        "id": "plugin:buildin-knowledge_management-daily_start",
         "type": "plugin",
-        "name": "Tagesstart",
-        "version": "1.0.0",
+        "name": "Daily Start",
+        "version": "1.1.0",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
         "tier": "buildin",
         "category": "knowledge_management",
-        "description": "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Tagesstart'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
-        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/tagesstart/README.md",
+        "description": "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Daily Start'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/daily_start/README.md",
         "documentation": "docs/README.md",
         "docs_location": "docs/",
         "distribution": {
           "supports_source": true,
           "supports_wheel": false,
-          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/tagesstart/src"
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/daily_start/src"
         },
         "dependencies": [],
         "requires_version": ">=1.0.0",
@@ -3679,8 +3679,8 @@
         "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
         "tags": [
           "knowledge_management",
-          "productivity",
-          "voice"
+          "data",
+          "media"
         ],
         "capabilities": [
           "daily_goals",
@@ -3693,11 +3693,11 @@
         "entry_points": {
           "console_panels": [
             {
-              "id": "tagesstart-panel",
-              "title": "Tagesstart",
+              "id": "daily-start-panel",
+              "title": "Daily Start",
               "icon": "sparkles",
-              "route": "/tagesstart",
-              "component": "TagesstartPage",
+              "route": "/daily-start",
+              "component": "DailyStartPage",
               "category": "knowledge_management"
             }
           ]
@@ -5855,23 +5855,23 @@
         }
       },
       {
-        "id": "plugin:buildin-knowledge_management-tagesstart",
+        "id": "plugin:buildin-knowledge_management-daily_start",
         "type": "plugin",
-        "name": "Tagesstart",
-        "version": "1.0.0",
+        "name": "Daily Start",
+        "version": "1.1.0",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
         "tier": "buildin",
         "category": "knowledge_management",
-        "description": "Tagesstart: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Tagesstart'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
-        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/tagesstart/README.md",
+        "description": "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes. Type or dictate a sentence (\"Erinnere mich morgen um neun an den Zahnarzt\"), hear the day read aloud, and find every entry again on the Tasks board (a knowledge-base task) and in the chat 'Daily Start'. Starts with clearly marked, removable examples and a CorvinTV welcome video. Deterministic, no LLM, works without a microphone.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/knowledge_management/daily_start/README.md",
         "documentation": "docs/README.md",
         "docs_location": "docs/",
         "distribution": {
           "supports_source": true,
           "supports_wheel": false,
-          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/tagesstart/src"
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/knowledge_management/daily_start/src"
         },
         "dependencies": [],
         "requires_version": ">=1.0.0",
@@ -5880,8 +5880,8 @@
         "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
         "tags": [
           "knowledge_management",
-          "productivity",
-          "voice"
+          "data",
+          "media"
         ],
         "capabilities": [
           "daily_goals",
@@ -5894,11 +5894,11 @@
         "entry_points": {
           "console_panels": [
             {
-              "id": "tagesstart-panel",
-              "title": "Tagesstart",
+              "id": "daily-start-panel",
+              "title": "Daily Start",
               "icon": "sparkles",
-              "route": "/tagesstart",
-              "component": "TagesstartPage",
+              "route": "/daily-start",
+              "component": "DailyStartPage",
               "category": "knowledge_management"
             }
           ]

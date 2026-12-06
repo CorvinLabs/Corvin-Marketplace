@@ -1,15 +1,15 @@
-# Tagesstart - design
+# Daily Start - design
 
 ## Data and mirrors
 
 | Place | What | Written by |
 |---|---|---|
-| `<tenant_home>/plugins/data/tagesstart/store.json` (0600, folder 0700) | the truth: entries, flags, idempotency keys, the chat id, the video state | `src/tagesstart_core/store.py` (atomic replace; a corrupt file is moved aside as `store.json.corrupt-<ts>`) |
-| knowledge base task (one per entry) | title, kind, due time, example flag in the body | the console host: `kb new task` in the project `tagesstart` (bound engine, ADR-2316 D8), else the tenant KB; a delete runs `kb task <T> cancelled`, done runs `in_progress` then `done` |
-| chat "Tagesstart" (`web_chat/sessions/<sid>.json` + `.turns.jsonl`) | one side turn per command / seed / video | the console host: `chat_runtime.record_side_turn` (passes the pre-spawn gate; a refused text is withheld) |
+| `<tenant_home>/plugins/data/daily_start/store.json` (0600, folder 0700) | the truth: entries, flags, idempotency keys, the chat id, the video state | `src/daily_start_core/store.py` (atomic replace; a corrupt file is moved aside as `store.json.corrupt-<ts>`) |
+| knowledge base task (one per entry) | title, kind, due time, example flag in the body | the console host: `kb new task` in the project `daily-start` (bound engine, ADR-2316 D8), else the tenant KB; a delete runs `kb task <T> cancelled`, done runs `in_progress` then `done` |
+| chat "Daily Start" (`web_chat/sessions/<sid>.json` + `.turns.jsonl`) | one side turn per command / seed / video | the console host: `chat_runtime.record_side_turn` (passes the pre-spawn gate; a refused text is withheld) |
 
 An entry is saved first; a mirror that fails is marked `pending`/`failed` and `sync()` (run by every seed, command,
-delete and `POST /tagesstart/sync`) writes what is owed. A deleted entry stays as a tombstone until its task is
+delete and `POST /daily-start/sync`) writes what is owed. A deleted entry stays as a tombstone until its task is
 cancelled. This makes every step resumable and every repeat harmless:
 
 * `seed_examples()` creates the starter entries once (stable keys); a run interrupted half-way creates only the missing ones;
@@ -30,7 +30,7 @@ included) folded to one space; empty and over-long input (command 500, title 200
 sentence, never cut. Titles are data everywhere: argv to the KB engine (`--title=<value>`, no shell), safe YAML in
 the KB, text nodes in React.
 
-## Welcome video (`video.py`, `assets/tagesstart-intro.mp4`)
+## Welcome video (`video.py`, `assets/daily-start-intro.mp4`)
 
 40 s, 1280x720 H.264 + AAC, ~690 KB, rendered with CorvinTV's web-slide renderer and narrated in CorvinTV's voice
 (OpenAI `onyx`, `tts-1-hd`) by `scripts/build_intro_video.py` (`--silent` without a key). The narration was checked by
@@ -48,16 +48,16 @@ per-person key (one operator per tenant); remove it with the plugin data folder.
 
 ## Tests
 
-`tests/test_tagesstart.py` - 48 unit tests with a fake host, including the adversarial inputs (empty, too long,
+`tests/test_daily_start.py` - 48 unit tests with a fake host, including the adversarial inputs (empty, too long,
 Unicode/bidi, injection text), an interrupted seed resumed without duplicates, a missing KB, a corrupt store and
 every refused video source. The fresh-install proof is CorvinOS
-`web-next/tests/e2e-fresh/tagesstart-website-prompt.spec.ts`, which runs the website prompt's own steps.
+`web-next/tests/e2e-fresh/daily-start-website-prompt.spec.ts`, which runs the website prompt's own steps.
 
 ## Personal data and erasure (GDPR Art. 17)
 
 Entries are personal (a dentist appointment) and stay on the operator's machine: the plugin store
-(`<tenant_home>/plugins/data/tagesstart/store.json`, mode 0600), a task per entry in a knowledge base, and the chat
-"Tagesstart". Console sessions carry no user identity, so no entry names a subject an erasure request could select.
+(`<tenant_home>/plugins/data/daily_start/store.json`, mode 0600), a task per entry in a knowledge base, and the chat
+"Daily Start". Console sessions carry no user identity, so no entry names a subject an erasure request could select.
 CorvinOS therefore lists the store in `erasure_handlers.UNATTRIBUTABLE_DIRS`: an Art. 17 request reports it as
 `not_erasable` (visible on the audit chain) instead of claiming it was erased. To remove data, delete the entries in the
 panel ("Remove examples" or the delete button); a deleted entry's knowledge-base task is cancelled, and the knowledge

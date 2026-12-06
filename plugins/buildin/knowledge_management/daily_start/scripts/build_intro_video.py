@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Rebuild assets/tagesstart-intro.mp4 - the CorvinTV welcome video the chat shows after the install.
+"""Rebuild assets/daily-start-intro.mp4 - the CorvinTV welcome video the chat shows after the install.
 
 Rendered with CorvinTV's own deterministic web-slide renderer (plugins/buildin/media/corvintv/src/web_renderer.py,
 the corvin-labs.com look), narrated in CorvinTV's voice - OpenAI ``onyx`` on ``tts-1-hd`` (the CorvinTV default) - and
 assembled by ffmpeg (H.264 1280x720 + AAC, +faststart so the chat can start playing it before the download ends).
 Each scene lasts as long as its narration. ``--silent`` renders without narration (no key needed).
 
-    OPENAI_API_KEY=... python3 scripts/build_intro_video.py [--out assets/tagesstart-intro.mp4] [--silent]
+    OPENAI_API_KEY=... python3 scripts/build_intro_video.py [--out assets/daily-start-intro.mp4] [--silent]
 
 Needs: the CorvinTV plugin next to this one (../../media/corvintv), Python Playwright with Chromium, ffmpeg.
 """
@@ -30,17 +30,17 @@ FPS = 30
 
 VOICE, TTS_MODEL = "onyx", "tts-1-hd"     # CorvinTV's voice (corvintv src/skill.py CORVINTV_VOICE / CORVINTV_TTS_MODEL)
 NARRATION = [
-    "Willkommen bei Tagesstart. Hier siehst du deinen Tag auf einen Blick: Ziele, Einkaufsliste, Erinnerungen und Notizen.",
+    "Willkommen bei Daily Start. Hier siehst du deinen Tag auf einen Blick: Ziele, Einkaufsliste, Erinnerungen und Notizen.",
     "Ein Satz genügt. Sag oder tippe zum Beispiel: Erinnere mich morgen um neun an den Zahnarzt. Der Eintrag erscheint im "
-    "Panel, auf dem Aufgaben-Board und im Chat. Auf Wunsch liest dir Tagesstart deinen Tag vor, und ohne Mikrofon geht alles "
+    "Panel, auf dem Aufgaben-Board und im Chat. Auf Wunsch liest dir Daily Start deinen Tag vor, und ohne Mikrofon geht alles "
     "auch per Text.",
     "Damit du gleich siehst, wie es aussieht, gibt es ein paar Beispiele. Sie beginnen mit dem Wort Beispiel und lassen sich "
     "mit einem Klick wieder entfernen.",
-    "Viel Freude mit deinem Tagesstart. Du findest ihn in der Seitenleiste.",
+    "Viel Freude mit deinem Daily Start. Du findest ihn in der Seitenleiste.",
 ]
 
 SCENES = [
-    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "badge": "Neu in deiner Seitenleiste", "title": "Tagesstart",
+    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "badge": "Neu in deiner Seitenleiste", "title": "Daily Start",
                                    "accent": "Dein Tag auf einen Blick",
                                    "subtitle": "Ziele, Einkaufsliste, Erinnerungen und Notizen - getippt oder diktiert."}}, 6.0),
     ({"template": "content", "data": {"eyebrow": "So geht's", "title": "Ein Satz genügt",
@@ -53,7 +53,7 @@ SCENES = [
                                                   "\"Remove examples\" entfernt sie mit einem Klick",
                                                   "Deine eigenen Einträge bleiben, wie sie sind"]}}, 7.0),
     ({"template": "hero", "data": {"eyebrow": "CorvinTV", "title": "Guten Start!",
-                                   "subtitle": "Öffne Tagesstart in der Seitenleiste."}}, 4.0),
+                                   "subtitle": "Öffne Daily Start in der Seitenleiste."}}, 4.0),
 ]
 
 
@@ -112,13 +112,13 @@ def _encode(work: Path, i: int, frames: list[Path], dur: float, audio: Path | No
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(PLUGIN / "assets" / "tagesstart-intro.mp4"))
+    ap.add_argument("--out", default=str(PLUGIN / "assets" / "daily-start-intro.mp4"))
     ap.add_argument("--silent", action="store_true", help="no narration (no OpenAI key needed)")
     a = ap.parse_args()
     if not shutil.which("ffmpeg"):
         print("ffmpeg is required", file=sys.stderr)
         return 2
-    with tempfile.TemporaryDirectory(prefix="tagesstart-intro-") as td:
+    with tempfile.TemporaryDirectory(prefix="daily-start-intro-") as td:
         work = Path(td)
         clips = asyncio.run(_render(work, a.silent))
         cat = work / "all.txt"

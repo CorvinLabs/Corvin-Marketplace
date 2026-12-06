@@ -1,4 +1,4 @@
-"""Turn one spoken or typed sentence into Tagesstart entries - deterministic, no LLM.
+"""Turn one spoken or typed sentence into Daily Start entries - deterministic, no LLM.
 
 The same sentence always gives the same entries; nothing leaves the machine. German first,
 English understood. What it knows:

@@ -46,7 +46,7 @@ def build(entries: List[Dict[str, Any]], now: datetime, lang: str = "en") -> str
     notes = [e for e in live if e.get("kind") == "note"]
     rems = sorted((e for e in live if e.get("kind") == "reminder"), key=lambda e: e.get("due") or "9999")
     if lang == "de":
-        head = (f"Guten Morgen. Hier ist dein Tagesstart für {_DE_DAYS[now.weekday()]}, den {now.day}. "
+        head = (f"Guten Morgen. Hier ist dein Daily Start für {_DE_DAYS[now.weekday()]}, den {now.day}. "
                 f"{_DE_MONTHS[now.month - 1]}.")
     else:
         head = f"Good morning. Here is your day for {_EN_DAYS[now.weekday()]}, {_EN_MONTHS[now.month - 1]} {now.day}."

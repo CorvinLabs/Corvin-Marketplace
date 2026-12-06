@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
-BUNDLED_NAME = "tagesstart-intro.mp4"
+BUNDLED_NAME = "daily-start-intro.mp4"
 MAX_BYTES = 50 * 1024 * 1024
 TIMEOUT_S = 15
 ALLOWED_HOSTS = frozenset({"corvin-labs.com", "www.corvin-labs.com", "raw.githubusercontent.com"})
@@ -67,7 +67,7 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def _default_opener(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "corvin-tagesstart/1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "corvin-daily-start/1"})
     opener = urllib.request.build_opener(_CheckedRedirects)
     return opener.open(req, timeout=TIMEOUT_S)  # scheme and host checked above, every redirect hop checked again
 

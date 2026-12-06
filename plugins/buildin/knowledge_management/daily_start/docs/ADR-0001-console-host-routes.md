@@ -1,20 +1,28 @@
 ---
-id: tagesstart-ADR-0001
+id: daily_start-ADR-0001
+former_ids: [tagesstart-ADR-0001]
 status: proposed
 depends_on: [ADR-2267, ADR-2318, ADR-2316]
 related: [ADR-0763]
 paths:
-  - plugins/buildin/knowledge_management/tagesstart/src/tagesstart_core/
-  - repo:CorvinOS/core/console/corvin_console/routes/tagesstart_api.py
-  - repo:CorvinOS/core/console/corvin_console/web-next/src/pages/tagesstart.tsx
+  - plugins/buildin/knowledge_management/daily_start/src/daily_start_core/
+  - repo:CorvinOS/core/console/corvin_console/routes/daily_start_api.py
+  - repo:CorvinOS/core/console/corvin_console/web-next/src/pages/daily-start.tsx
 docs:
-  - plugins/buildin/knowledge_management/tagesstart/docs/README.md
-audit_events: [tagesstart.entry_created, tagesstart.entry_changed, tagesstart.entry_deleted, tagesstart.examples_seeded, tagesstart.examples_removed, tagesstart.welcome_video]
+  - plugins/buildin/knowledge_management/daily_start/docs/README.md
+audit_events: [daily_start.entry_created, daily_start.entry_changed, daily_start.entry_deleted, daily_start.examples_seeded, daily_start.examples_removed, daily_start.welcome_video]
 ---
 
-# tagesstart-ADR-0001 - The behaviour lives in the plugin, the console is its host
+# daily_start-ADR-0001 - The behaviour lives in the plugin, the console is its host
 
 **Status:** Proposed · **Date:** 2026-12-05
+
+> **Note 2026-12-06 - renamed to Daily Start:** tagesstart -> daily_start. This record was `tagesstart-ADR-0001`
+> (plugin "Tagesstart" 1.0.0, routes `/v1/console/tagesstart/*`, audit events `tagesstart.*`, host
+> `routes/tagesstart_api.py`, page `pages/tagesstart.tsx`). From 1.1.0 the plugin is "Daily Start" (`daily_start`,
+> `/v1/console/daily-start/*`, `daily_start.*`, `routes/daily_start_api.py`, `pages/daily-start.tsx`); the decision
+> itself is unchanged. The paths below name the renamed files. The earlier events stay in existing audit chains under
+> their old names.
 
 ## Context
 
@@ -26,11 +34,11 @@ every route on "installed and enabled for this tenant".
 
 ## Decision
 
-1. Everything that is Tagesstart - parser, store, examples, overview, the mirror/resume logic, the video source rule -
-   lives in `src/tagesstart_core` and imports nothing from CorvinOS.
+1. Everything that is Daily Start - parser, store, examples, overview, the mirror/resume logic, the video source rule -
+   lives in `src/daily_start_core` and imports nothing from CorvinOS.
 2. CorvinOS supplies only the host: store path, the knowledge-base mirror through the existing engines (project KB via
    the bound engine, else the tenant KB), the chat mirror through `chat_runtime.record_side_turn` (extended by an
-   optional `artifacts` list for the video), audit-first records, and the page `TagesstartPage`.
+   optional `artifacts` list for the video), audit-first records, and the page `DailyStartPage`.
 3. Status of a knowledge-base task changes only through `kb task` (cancelled on delete, in_progress → done on done).
 4. The sentence parser is deterministic; no LLM is called, so a command is free, instant and the same every time.
 

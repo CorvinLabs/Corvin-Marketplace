@@ -1,4 +1,4 @@
-"""The starter entries a new Tagesstart shows, so the panel is never an empty page.
+"""The starter entries a new Daily Start shows, so the panel is never an empty page.
 
 Every one is CLEARLY an example: its title starts with "Example:" (in the panel, the
 knowledge base and the chat alike) and it carries ``example: true``, so "Remove examples"

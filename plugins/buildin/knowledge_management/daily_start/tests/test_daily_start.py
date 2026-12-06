@@ -1,7 +1,7 @@
-"""Tagesstart plugin: parser, input hygiene, store, mirrors (resume, idempotency) and the video source rule.
+"""Daily Start plugin: parser, input hygiene, store, mirrors (resume, idempotency) and the video source rule.
 
-The host (knowledge base + chat) is a fake here; the real one is CorvinOS ``routes/tagesstart_api.py``, proven end to end by
-CorvinOS ``web-next/tests/e2e-fresh/tagesstart-website-prompt.spec.ts`` on a fresh install.
+The host (knowledge base + chat) is a fake here; the real one is CorvinOS ``routes/daily_start_api.py``, proven end to end by
+CorvinOS ``web-next/tests/e2e-fresh/daily-start-website-prompt.spec.ts`` on a fresh install.
 """
 from __future__ import annotations
 
@@ -20,13 +20,13 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 sys.path.insert(0, str(PLUGIN / "src"))
 
-from tagesstart_core import examples as ex  # noqa: E402
-from tagesstart_core import overview as ov  # noqa: E402
-from tagesstart_core import video  # noqa: E402
-from tagesstart_core.parse import parse_command  # noqa: E402
-from tagesstart_core.service import HostUnavailable, Tagesstart  # noqa: E402
-from tagesstart_core.store import MAX_ENTRIES, Store  # noqa: E402
-from tagesstart_core.textsafe import MAX_COMMAND, InputError, clean_command, clean_title  # noqa: E402
+from daily_start_core import examples as ex  # noqa: E402
+from daily_start_core import overview as ov  # noqa: E402
+from daily_start_core import video  # noqa: E402
+from daily_start_core.parse import parse_command  # noqa: E402
+from daily_start_core.service import HostUnavailable, DailyStart  # noqa: E402
+from daily_start_core.store import MAX_ENTRIES, Store  # noqa: E402
+from daily_start_core.textsafe import MAX_COMMAND, InputError, clean_command, clean_title  # noqa: E402
 
 BERLIN = ZoneInfo("Europe/Berlin")
 NOW = datetime(2026, 12, 5, 7, 30, tzinfo=BERLIN)
@@ -149,7 +149,7 @@ class FakeHost:
 
 
 def make(tmp_path, host=None):
-    return Tagesstart(tmp_path / "store.json", host or FakeHost(), now=lambda: NOW)
+    return DailyStart(tmp_path / "store.json", host or FakeHost(), now=lambda: NOW)
 
 
 def test_voice_command_lands_everywhere(tmp_path):

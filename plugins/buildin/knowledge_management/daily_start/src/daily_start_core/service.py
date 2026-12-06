@@ -1,4 +1,4 @@
-"""Tagesstart: goals, a shopping list, reminders and notes - one record, three places.
+"""Daily Start: goals, a shopping list, reminders and notes - one record, three places.
 
 The plugin's JSON store (``store.py``) is the truth the panel shows. Every new entry is also
 MIRRORED, through a host the console provides (:class:`Host`):
@@ -6,10 +6,10 @@ MIRRORED, through a host the console provides (:class:`Host`):
 * into a knowledge base as a task (title, kind and due time in its body) - so it is on the
   Tasks board and in the Knowledge Graph; a deleted entry's task is CANCELLED (the only way a
   knowledge base forgets work: its history stays);
-* into the chat "Tagesstart" as a turn - the place the console lists conversations ("Talks").
+* into the chat "Daily Start" as a turn - the place the console lists conversations ("Talks").
 
 A mirror that fails does not lose the entry: the entry is saved first, its mirror is marked
-``pending``/``failed`` and :meth:`Tagesstart.sync` (run by every seed, every command and the
+``pending``/``failed`` and :meth:`DailyStart.sync` (run by every seed, every command and the
 panel's refresh) writes what is still owed. That is also what makes an interrupted step
 resumable and a repeated one harmless: seeding twice, sending the same ``request_id`` twice,
 or deleting twice never creates or removes anything twice.
@@ -83,7 +83,7 @@ def _check_request_id(rid: Optional[str]) -> Optional[str]:
     return rid
 
 
-class Tagesstart:
+class DailyStart:
     def __init__(self, store_path: Path, host: Optional[Host] = None,
                  now: Optional[Callable[[], datetime]] = None) -> None:
         self.store = Store(store_path)
@@ -127,7 +127,7 @@ class Tagesstart:
     def _room(self, data: Dict[str, Any], n: int) -> None:
         live = sum(1 for e in data["entries"] if not e.get("deleted"))
         if live + n > MAX_ENTRIES:
-            raise InputError(f"Tagesstart keeps at most {MAX_ENTRIES} entries; delete finished ones or the examples.")
+            raise InputError(f"Daily Start keeps at most {MAX_ENTRIES} entries; delete finished ones or the examples.")
 
     def add(self, kind: str, title: str, due: Optional[datetime] = None, source: str = "panel",
             request_id: Optional[str] = None) -> CommandResult:
@@ -285,8 +285,8 @@ class Tagesstart:
             owed_talk = [e for e in data["entries"] if not e.get("deleted") and (e.get("talk") or {}).get("state") == "pending"]
         if owed_talk:
             if intro and all(e.get("example") for e in owed_talk):
-                user = "Set up Tagesstart"
-                reply = ("I added a few example entries so you can see what Tagesstart looks like: "
+                user = "Set up Daily Start"
+                reply = ("I added a few example entries so you can see what Daily Start looks like: "
                          + "; ".join(f"{KIND_LABEL_DE[e['kind']]}: {e['title']}" for e in owed_talk)
                          + ". All of them are marked as examples and can be removed with one click.")
             else:
@@ -318,7 +318,7 @@ class Tagesstart:
             kb = dict(e.get("kb") or {})
             try:
                 if e.get("deleted"):
-                    self.host.kb_cancel(kb["ref"], "Removed in Tagesstart")
+                    self.host.kb_cancel(kb["ref"], "Removed in Daily Start")
                     kb["state"] = "cancelled"
                     done["kb_cancelled"] += 1
                 elif kb.get("state") in ("pending", "failed"):
@@ -391,10 +391,10 @@ class Tagesstart:
 
 def kb_body(entry: Dict[str, Any]) -> str:
     """The body of an entry's knowledge-base task: what the entry is, never more."""
-    lines = [f"Tagesstart entry ({entry['kind']}).", "", f"- kind: {entry['kind']}"]
+    lines = [f"Daily Start entry ({entry['kind']}).", "", f"- kind: {entry['kind']}"]
     if entry.get("due"):
         lines.append(f"- due: {entry['due']}")
     if entry.get("example"):
-        lines.append("- example: yes (a starter entry; remove it in the Tagesstart panel)")
-    lines.append(f"- tagesstart id: {entry['id']}")
+        lines.append("- example: yes (a starter entry; remove it in the Daily Start panel)")
+    lines.append(f"- daily start id: {entry['id']}")
     return "\n".join(lines) + "\n"
