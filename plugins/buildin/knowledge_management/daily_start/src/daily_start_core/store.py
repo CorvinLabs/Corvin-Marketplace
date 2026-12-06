@@ -4,16 +4,20 @@ Shape (schema 1)::
 
     {"schema": 1,
      "entries": [{"id", "kind", "title", "due", "done", "example", "example_key", "source",
-                  "created_at", "deleted", "kb": {"state", "ref", "error"}, "talk": {"state"}}],
+                  "created_at", "deleted",
+                  "kb": {"state", "ref", "uid", "where", "error", "done_state"}, "talk": {"state"}}],
      "meta": {"examples_seeded": bool, "talk_sid": str|null,
               "video": {"state": "none|posted|failed", "name", "error", "at"},
               "requests": {"<request id>": ["<entry id>", ...]}}}
 
 The file is the truth for the panel. The knowledge base and the chat ("Talks") are MIRRORS:
 each entry records whether its mirror is written (``ok``), still owed (``pending``), failed
-(``failed``, retried by the next sync) or impossible here (``unavailable``: no knowledge base).
-A deleted entry stays as a tombstone (``deleted: true``) until its knowledge-base task is
-cancelled, so an interrupted delete is finished by the next sync instead of being forgotten.
+(``failed``, retried by the next sync) or not possible yet (``unavailable``: no Daily Start
+project - written as soon as one exists). A written task keeps WHERE it lives (``where``, e.g.
+``project:daily-start``) and its immutable ``uid``: a status change is only ever made in that
+knowledge base, on that task. A deleted entry stays as a tombstone (``deleted: true``) until its
+knowledge-base task is cancelled, so an interrupted delete is finished by the next sync instead
+of being forgotten.
 
 Writes go to a fresh temp file in the same folder, then ``os.replace`` (atomic on POSIX and
 Windows). A file that cannot be parsed is moved aside (``store.json.corrupt-<ts>``) and a new,
@@ -53,9 +57,13 @@ def empty() -> Dict[str, Any]:
 
 
 class Store:
-    def __init__(self, path: Path) -> None:
+    """``lock``: the host may hand in the lock for this path. A console that reloads this package when its source changes
+    must keep the locks OUTSIDE the reloaded module - otherwise requests that started before a reload and requests after it
+    hold two different locks for the same file (review round 1, B11)."""
+
+    def __init__(self, path: Path, lock: "threading.RLock | None" = None) -> None:
         self.path = Path(path)
-        self.lock = _lock_for(self.path)
+        self.lock = lock if lock is not None else _lock_for(self.path)
 
     def load(self) -> Dict[str, Any]:
         with self.lock:

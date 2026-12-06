@@ -1,12 +1,13 @@
 """The welcome video: where it may come from, and how a bad source is refused.
 
 A source is either ``bundled`` (the CorvinTV intro shipped in this plugin's ``assets/``) or an
-``https://`` URL on a short allowlist of Corvin's own hosts. Everything else - ``http://``,
+``https://`` URL on a short allowlist of Corvin's own hosts (on raw.githubusercontent.com only under
+``/CorvinLabs/`` - that host serves every GitHub user's files). Everything else - ``http://``,
 ``file://``, another host, a path - is refused before anything is fetched, so a request can
 never make the console read a local file or reach into the network around it.
 
 A fetched file is accepted only when it IS an MP4: at most 50 MB, and the ISO-BMFF ``ftyp``
-box at byte 4. A source that is unreachable, times out, answers an error, or returns
+box at byte 4, downloaded within :data:`TOTAL_DEADLINE_S` (``TIMEOUT_S`` bounds each socket read). A source that is unreachable, times out, answers an error, or returns
 something else raises :class:`VideoSourceError` with a sentence for the chat - the chat then
 shows that sentence instead of an empty player.
 """
@@ -14,7 +15,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import posixpath
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,7 +27,11 @@ from typing import Callable, Optional
 BUNDLED_NAME = "daily-start-intro.mp4"
 MAX_BYTES = 50 * 1024 * 1024
 TIMEOUT_S = 15
+#: The whole download, not one socket read: a server that trickles a byte every few seconds is cut here.
+TOTAL_DEADLINE_S = 60
 ALLOWED_HOSTS = frozenset({"corvin-labs.com", "www.corvin-labs.com", "raw.githubusercontent.com"})
+#: raw.githubusercontent.com serves EVERY GitHub user's files: only CorvinLabs' own repositories are allowed there.
+HOST_PATH_PREFIX = {"raw.githubusercontent.com": "/CorvinLabs/"}
 
 
 class VideoSourceError(RuntimeError):
@@ -47,9 +54,15 @@ def check_source(source: str) -> str:
     u = urllib.parse.urlsplit(source)
     if u.scheme != "https":
         raise VideoSourceError("Invalid video source: only https addresses on corvin-labs.com or GitHub are allowed.")
-    if (u.hostname or "").lower() not in ALLOWED_HOSTS or u.username or u.password or (u.port not in (None, 443)):
+    host = (u.hostname or "").lower()
+    if host not in ALLOWED_HOSTS or u.username or u.password or (u.port not in (None, 443)):
         raise VideoSourceError("Invalid video source: this server is not allowed.")
-    return urllib.parse.urlunsplit(("https", u.hostname.lower(), u.path or "/", u.query, ""))
+    path = u.path or "/"
+    prefix = HOST_PATH_PREFIX.get(host)
+    if prefix and (not path.startswith(prefix) or posixpath.normpath(path) + ("/" if path.endswith("/") else "") != path
+                   or "%2e" in path.lower() or "%2f" in path.lower()):
+        raise VideoSourceError("Invalid video source: this GitHub path is not allowed (only CorvinLabs repositories).")
+    return urllib.parse.urlunsplit(("https", host, path, u.query, ""))
 
 
 class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
@@ -93,8 +106,11 @@ def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Call
                     raise VideoSourceError(f"The video is not reachable (HTTP {exc.code}).") from None
                 except (urllib.error.URLError, OSError, ValueError) as exc:
                     raise VideoSourceError(f"The video is not reachable ({type(exc).__name__}).") from None
+                deadline = time.monotonic() + TOTAL_DEADLINE_S
                 with resp:
                     while True:
+                        if time.monotonic() > deadline:
+                            raise VideoSourceError(f"The video took too long to download (more than {TOTAL_DEADLINE_S} s).")
                         chunk = resp.read(1 << 16)
                         if not chunk:
                             break

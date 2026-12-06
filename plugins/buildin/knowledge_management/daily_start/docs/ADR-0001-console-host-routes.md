@@ -10,7 +10,7 @@ paths:
   - repo:CorvinOS/core/console/corvin_console/web-next/src/pages/daily-start.tsx
 docs:
   - plugins/buildin/knowledge_management/daily_start/docs/README.md
-audit_events: [daily_start.entry_created, daily_start.entry_changed, daily_start.entry_deleted, daily_start.examples_seeded, daily_start.examples_removed, daily_start.welcome_video]
+audit_events: [daily_start.store_migrated, daily_start.entry_created, daily_start.entry_changed, daily_start.entry_deleted, daily_start.examples_seeded, daily_start.examples_removed, daily_start.welcome_video]
 ---
 
 # daily_start-ADR-0001 - The behaviour lives in the plugin, the console is its host
@@ -24,6 +24,14 @@ audit_events: [daily_start.entry_created, daily_start.entry_changed, daily_start
 > itself is unchanged. The paths below name the renamed files. The earlier events stay in existing audit chains under
 > their old names.
 
+> **Note 2026-12-06 - review round 1 (1.2.0):** decision 2 is narrowed: the knowledge-base mirror goes ONLY to the
+> project `daily-start` (setting `kb_project`), never to the tenant's own knowledge base (for the operator that is a
+> repository pushed to GitHub; personal entries must stay on the machine and erasable). Without the project, entries
+> stay in the plugin and are written once it exists. A task's status is changed only in the knowledge base it was
+> written to and only on the task with the recorded uid (host protocol `host_api = 2`: `kb_create` returns
+> `{ref, uid, where}`, `kb_cancel(entry, reason)`, `kb_done(entry)`, `KbMismatch`). Locks for a store are held by the
+> host, not by the reloaded plugin package.
+
 ## Context
 
 A marketplace plugin can declare a sidebar panel (`console_panel` in `plugin.yaml`), but it cannot ship a React page or
@@ -36,8 +44,8 @@ every route on "installed and enabled for this tenant".
 
 1. Everything that is Daily Start - parser, store, examples, overview, the mirror/resume logic, the video source rule -
    lives in `src/daily_start_core` and imports nothing from CorvinOS.
-2. CorvinOS supplies only the host: store path, the knowledge-base mirror through the existing engines (project KB via
-   the bound engine, else the tenant KB), the chat mirror through `chat_runtime.record_side_turn` (extended by an
+2. CorvinOS supplies only the host: store path, the knowledge-base mirror through the existing engines (the project
+   KB via the bound engine - no other KB, see the 1.2.0 note), the chat mirror through `chat_runtime.record_side_turn` (extended by an
    optional `artifacts` list for the video), audit-first records, and the page `DailyStartPage`.
 3. Status of a knowledge-base task changes only through `kb task` (cancelled on delete, in_progress → done on done).
 4. The sentence parser is deterministic; no LLM is called, so a command is free, instant and the same every time.

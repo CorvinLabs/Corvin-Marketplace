@@ -20,7 +20,9 @@ Times: "um 9", "um 9:30", "um 9.30 Uhr", "um neun", "um halb zehn" (09:30), "um 
 "um 7 abends" (19:00), "at 9", "at 7pm". Days: heute, morgen, übermorgen, am <Wochentag>,
 today, tomorrow, on <weekday>. A time without a day is today when it is still ahead, else
 tomorrow; a day without a time is 09:00. "am Morgen"/"morgens" means in the morning, not
-tomorrow.
+tomorrow. German "am" before a day or part of the day ("um 9 am Montag") is a preposition, never
+"a.m."; "5am"/"5 am" is. "heute Abend um 8" is 20:00. After English "at"/"by" a number is a time
+only when a time-like word or the end follows ("at nine about ...", never "look at two options").
 """
 from __future__ import annotations
 
@@ -97,25 +99,38 @@ def _split_items(text: str) -> List[str]:
     return out
 
 
+# German "am" before a day or a part of the day ("um 9 am Montag", "um 3 am Abend") is a preposition, never a meridiem;
+# a meridiem is a whole word ("5am", "5 am", "5 a.m."), not the start of one ("at 5 amazing").
+_DAYISH = r"(?:" + "|".join(_WEEKDAYS) + r"|morgen|abend|nachmittag|vormittag|mittag|wochenende|\d)"
+_MERIDIEM = r"(am(?!\s+" + _DAYISH + r"\b)|pm|a\.m\.|p\.m\.)(?![a-zäöüß])"
+# After English "at"/"by" a number is a time only when a time-like word or the end follows: "at nine about the dentist",
+# "at 7pm to stretch" - never "look at two options". German "um"/"gegen" + number is always a time.
+_EN_AFTER = (r"(?=\s*(?:$|[,.;!?]|(?:to|about|that|for|tomorrow|today|tonight|on|in|and|o'?clock|this|next|please"
+             r"|morning|evening|afternoon)\b))")
+
+
 def _extract_time(rest: str):
-    """Return (rest_without_time, hour, minute) or (rest, None, None)."""
+    """Return (rest_without_time, hour, minute, meridiem) or (rest, None, None, "")."""
     m = re.search(r"\b(?:um|gegen|at|by)\s+halb\s+" + _NUM + r"(?:\s+uhr)?\b", rest, re.IGNORECASE)
     if m:
         h = (_num(m.group(1)) - 1) % 24
-        return rest[:m.start()] + " " + rest[m.end():], h, 30, m.group(0)
-    m = re.search(r"\b(?:um|gegen|at|by)\s+" + _NUM + r"(?:\s*[:.]\s*(\d{2}))?\s*(?:uhr)?\s*(am|pm|a\.m\.|p\.m\.)?",
-                  rest, re.IGNORECASE)
+        return rest[:m.start()] + " " + rest[m.end():], h, 30, ""
+    body = _NUM + r"(?:\s*[:.]\s*(\d{2}))?\s*(?:uhr\b)?\s*(?:" + _MERIDIEM + r")?"
+    m = re.search(r"\b(?:um|gegen)\s+" + body, rest, re.IGNORECASE) \
+        or re.search(r"\b(?:at|by)\s+" + body + _EN_AFTER, rest, re.IGNORECASE)
     if m:
         h = _num(m.group(1))
         mi = int(m.group(2)) if m.group(2) else 0
         ampm = (m.group(3) or "").lower().replace(".", "")
+        if ampm and not 1 <= h <= 12:
+            raise InputError("This time does not exist.")
         if ampm == "pm" and h < 12:
             h += 12
         if ampm == "am" and h == 12:
             h = 0
         if h > 23 or mi > 59:
             raise InputError("This time does not exist.")
-        return rest[:m.start()] + " " + rest[m.end():], h, mi, m.group(0)
+        return rest[:m.start()] + " " + rest[m.end():], h, mi, ampm
     return rest, None, None, ""
 
 
@@ -140,14 +155,20 @@ def _extract_day(rest: str, today):
 
 
 def _part_of_day(rest: str):
-    m = re.search(r"\b(abends|am\s+abend|nachmittags|am\s+nachmittag|in\s+the\s+evening|in\s+the\s+afternoon|tonight)\b",
-                  rest, re.IGNORECASE)
+    m = re.search(r"\b(abends|am\s+abend|nachmittags|am\s+nachmittag|in\s+the\s+evening|in\s+the\s+afternoon|tonight"
+                  r"|this\s+evening|this\s+afternoon)\b", rest, re.IGNORECASE)
     if m:
         return rest[:m.start()] + " " + rest[m.end():], True
-    m = re.search(r"\b(morgens|am\s+morgen|vormittags|am\s+vormittag|in\s+the\s+morning)\b", rest, re.IGNORECASE)
+    m = re.search(r"\b(morgens|am\s+morgen|vormittags|am\s+vormittag|in\s+the\s+morning|this\s+morning)\b", rest, re.IGNORECASE)
     if m:
         return rest[:m.start()] + " " + rest[m.end():], False
     return rest, None
+
+
+# "heute Abend", "morgen Nachmittag", "Montag Abend": a day word followed by a part of the day. Only right after a day word -
+# "an den Abend mit Anna" keeps its "Abend".
+_DAY_THEN_PART = re.compile(r"\b(heute|morgen|übermorgen|uebermorgen|" + "|".join(_WEEKDAYS) + r")\s+(abend|nachmittag|vormittag)\b",
+                            re.IGNORECASE)
 
 
 def _subject(rest: str) -> str:
@@ -169,15 +190,15 @@ def _subject(rest: str) -> str:
 
 
 def _reminder(rest: str, now: datetime) -> Parsed:
-    rest, h, mi, token = _extract_time(rest)
+    rest = _DAY_THEN_PART.sub(lambda m: f"{m.group(1)} {m.group(2)}s", rest)
+    rest, h, mi, ampm = _extract_time(rest)
     rest, day = _extract_day(rest, now.date())
     rest, evening = _part_of_day(rest)
-    if h is not None and evening is True and h < 12:
+    if h is not None and evening is True and h < 12 and ampm != "am":
         h += 12
     # "um halb drei", "um 4" without a part of the day: in everyday speech that is the afternoon,
     # nobody sets a reminder for 04:00 by saying "um vier"; an explicit "am"/"morgens" keeps it early
-    explicit_am = bool(re.search(r"\b(?:am|a\.m\.)$", token.strip(), re.IGNORECASE))
-    if h is not None and evening is None and 1 <= h <= 6 and not explicit_am:
+    if h is not None and evening is None and 1 <= h <= 6 and not ampm:
         h += 12
     title = _subject(rest)
     if h is None and day is None:

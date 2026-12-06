@@ -46,7 +46,7 @@ def clean(raw: object, *, limit: int, what: str = "Text") -> str:
     if raw is None:
         raise InputError(f"{what} is missing.")
     if not isinstance(raw, str):
-        raise InputError(f"{what} muss Text sein.")
+        raise InputError(f"{what} must be text.")
     # bound the work before normalising: NFC can expand, a megabyte of input is refused outright
     if len(raw) > limit * 8:
         raise InputError(f"{what} is too long (at most {limit} characters).")

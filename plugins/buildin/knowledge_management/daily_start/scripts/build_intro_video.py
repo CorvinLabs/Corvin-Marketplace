@@ -30,30 +30,30 @@ FPS = 30
 
 VOICE, TTS_MODEL = "onyx", "tts-1-hd"     # CorvinTV's voice (corvintv src/skill.py CORVINTV_VOICE / CORVINTV_TTS_MODEL)
 NARRATION = [
-    "Willkommen bei Daily Start. Hier siehst du deinen Tag auf einen Blick: Ziele, Einkaufsliste, Erinnerungen und Notizen.",
-    "Ein Satz genügt. Sag oder tippe zum Beispiel: Erinnere mich morgen um neun an den Zahnarzt. Der Eintrag erscheint im "
-    "Panel, auf dem Aufgaben-Board und im Chat. Auf Wunsch liest dir Daily Start deinen Tag vor, und ohne Mikrofon geht alles "
-    "auch per Text.",
-    "Damit du gleich siehst, wie es aussieht, gibt es ein paar Beispiele. Sie beginnen mit dem Wort Beispiel und lassen sich "
-    "mit einem Klick wieder entfernen.",
-    "Viel Freude mit deinem Daily Start. Du findest ihn in der Seitenleiste.",
+    "Welcome to Daily Start. Here you see your day at a glance: goals, a shopping list, reminders and notes.",
+    "One sentence is enough. Say or type, for example: Remind me tomorrow at nine about the dentist. The entry appears in "
+    "the panel and in the chat, and on the Tasks board once your Daily Start project exists. Daily Start can read your "
+    "day aloud, and without a microphone everything works by typing.",
+    "So you can see right away what it looks like, there are a few examples. They start with the word Example and can be "
+    "removed with one click.",
+    "Enjoy your Daily Start. You find it in the sidebar.",
 ]
 
 SCENES = [
-    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "badge": "Neu in deiner Seitenleiste", "title": "Daily Start",
-                                   "accent": "Dein Tag auf einen Blick",
-                                   "subtitle": "Ziele, Einkaufsliste, Erinnerungen und Notizen - getippt oder diktiert."}}, 6.0),
-    ({"template": "content", "data": {"eyebrow": "So geht's", "title": "Ein Satz genügt",
-                                      "bullets": ["Sag oder tippe: Erinnere mich morgen um neun an den Zahnarzt",
-                                                  "Der Eintrag erscheint im Panel, auf dem Aufgaben-Board und im Chat",
-                                                  "\"Read my day aloud\" liest dir den Tag vor",
-                                                  "Kein Mikrofon? Einfach tippen - alles geht auch per Text"]}}, 9.0),
-    ({"template": "content", "data": {"eyebrow": "Zum Ausprobieren", "title": "Beispiele sind markiert",
-                                      "bullets": ["Starteinträge beginnen mit \"Beispiel:\"",
-                                                  "\"Remove examples\" entfernt sie mit einem Klick",
-                                                  "Deine eigenen Einträge bleiben, wie sie sind"]}}, 7.0),
-    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "title": "Guten Start!",
-                                   "subtitle": "Öffne Daily Start in der Seitenleiste."}}, 4.0),
+    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "badge": "New in your sidebar", "title": "Daily Start",
+                                   "accent": "Your day at a glance",
+                                   "subtitle": "Goals, a shopping list, reminders and notes - typed or dictated."}}, 6.0),
+    ({"template": "content", "data": {"eyebrow": "How it works", "title": "One sentence is enough",
+                                      "bullets": ["Say or type: Remind me tomorrow at nine about the dentist",
+                                                  "The entry appears in the panel, in the chat and on the Tasks board",
+                                                  "\"Read my day aloud\" reads your day to you",
+                                                  "No microphone? Just type - everything works by text"]}}, 9.0),
+    ({"template": "content", "data": {"eyebrow": "Try it", "title": "Examples are marked",
+                                      "bullets": ["Starter entries begin with \"Example:\"",
+                                                  "\"Remove examples\" removes them with one click",
+                                                  "Your own entries stay as they are"]}}, 7.0),
+    ({"template": "hero", "data": {"eyebrow": "CorvinTV", "title": "Have a good start!",
+                                   "subtitle": "Open Daily Start in the sidebar."}}, 4.0),
 ]
 
 

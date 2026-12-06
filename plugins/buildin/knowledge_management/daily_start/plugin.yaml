@@ -1,8 +1,8 @@
 plugin_id: daily_start
 plugin_type: web_surface
-version: 1.1.0
+version: 1.2.0
 display_name: Daily Start
-description: "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes, typed or dictated (the console's own speech-to-text), and the day read aloud (the console's own text-to-speech). Every entry is mirrored into a knowledge base task and into the chat 'Daily Start'. Deterministic sentence parser, no LLM, no telemetry. Fully usable without a microphone."
+description: "Daily Start: a daily helper in the console sidebar - goals for today, a shopping list, reminders and notes, typed or dictated (the console's own speech-to-text), and the day read aloud (the console's own text-to-speech). Every entry is mirrored into the chat 'Daily Start' and, once the project 'daily-start' exists, into a task in that project's own knowledge base - never into the tenant's or operator's own knowledge base; without the project, entries stay in the plugin. Deterministic sentence parser, no LLM, no telemetry. Fully usable without a microphone."
 origin: vetted
 boot_layer: installed
 locality: local
@@ -13,7 +13,7 @@ egress_hosts:
   # in the background, or for any entry.
   - corvin-labs.com
   - raw.githubusercontent.com
-pii_risk: medium   # entries are personal (a dentist appointment); they stay on this machine (store, knowledge base, chat)
+pii_risk: medium   # entries are personal (a dentist appointment); they stay on this machine (store, the project's knowledge base, chat)
 requires_consent: false
 audit_required: true
 infrastructure_plugin: false
@@ -24,7 +24,7 @@ settings_schema:
     kb_project:
       type: string
       default: daily-start
-      description: Id of the project whose knowledge base receives the entries' tasks; when no such project exists, the tenant's own knowledge base; without either, entries are kept in the plugin only
+      description: Id of the project whose knowledge base receives the entries' tasks. Without that project, entries are kept in the plugin only (never in the tenant's own knowledge base) and written once it exists. A task is only ever changed in the knowledge base it was written to.
     welcome_video_source:
       type: string
       default: bundled
