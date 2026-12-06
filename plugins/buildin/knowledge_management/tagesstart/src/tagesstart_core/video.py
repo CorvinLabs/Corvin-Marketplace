@@ -38,17 +38,17 @@ def is_mp4_head(head: bytes) -> bool:
 def check_source(source: str) -> str:
     """Return ``"bundled"`` or the normalised https URL; raise for anything else."""
     if not isinstance(source, str) or not source.strip():
-        raise VideoSourceError("Keine Videoquelle angegeben.")
+        raise VideoSourceError("No video source given.")
     source = source.strip()
     if source == "bundled":
         return source
     if len(source) > 500:
-        raise VideoSourceError("Die Videoquelle ist zu lang.")
+        raise VideoSourceError("The video source is too long.")
     u = urllib.parse.urlsplit(source)
     if u.scheme != "https":
-        raise VideoSourceError("Ungültige Videoquelle: nur https-Adressen von corvin-labs.com oder GitHub sind erlaubt.")
+        raise VideoSourceError("Invalid video source: only https addresses on corvin-labs.com or GitHub are allowed.")
     if (u.hostname or "").lower() not in ALLOWED_HOSTS or u.username or u.password or (u.port not in (None, 443)):
-        raise VideoSourceError("Ungültige Videoquelle: dieser Server ist nicht freigegeben.")
+        raise VideoSourceError("Invalid video source: this server is not allowed.")
     return urllib.parse.urlunsplit(("https", u.hostname.lower(), u.path or "/", u.query, ""))
 
 
@@ -83,16 +83,16 @@ def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Call
             if src == "bundled":
                 path = Path(plugin_dir) / "assets" / BUNDLED_NAME
                 if not path.is_file() or path.is_symlink():
-                    raise VideoSourceError("Das Begrüßungsvideo fehlt in dieser Installation des Plugins.")
+                    raise VideoSourceError("The welcome video is missing from this installation of the plugin.")
                 with path.open("rb") as fh:
                     shutil.copyfileobj(fh, out)
             else:
                 try:
                     resp = (opener or _default_opener)(src)
                 except urllib.error.HTTPError as exc:
-                    raise VideoSourceError(f"Das Video ist nicht erreichbar (HTTP {exc.code}).") from None
+                    raise VideoSourceError(f"The video is not reachable (HTTP {exc.code}).") from None
                 except (urllib.error.URLError, OSError, ValueError) as exc:
-                    raise VideoSourceError(f"Das Video ist nicht erreichbar ({type(exc).__name__}).") from None
+                    raise VideoSourceError(f"The video is not reachable ({type(exc).__name__}).") from None
                 with resp:
                     while True:
                         chunk = resp.read(1 << 16)
@@ -100,15 +100,15 @@ def fetch_to(source: str, plugin_dir: Path, dest: Path, *, opener: Optional[Call
                             break
                         size += len(chunk)
                         if size > MAX_BYTES:
-                            raise VideoSourceError("Das Video ist größer als 50 MB und wird nicht übernommen.")
+                            raise VideoSourceError("The video is larger than 50 MB and is not taken over.")
                         out.write(chunk)
         with open(tmp, "rb") as fh:
             head = fh.read(16)
         size = os.path.getsize(tmp)
         if size == 0:
-            raise VideoSourceError("Die Videoquelle hat eine leere Datei geliefert.")
+            raise VideoSourceError("The video source delivered an empty file.")
         if not is_mp4_head(head):
-            raise VideoSourceError("Die Videoquelle hat keine MP4-Datei geliefert.")
+            raise VideoSourceError("The video source did not deliver an MP4 file.")
         os.replace(tmp, dest)
         return size
     except BaseException:

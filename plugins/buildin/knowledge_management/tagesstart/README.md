@@ -161,7 +161,7 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
   the Knowledge Graph: the project `tagesstart` when it exists, else the tenant's own KB), and a turn in the chat
   "Tagesstart" (the console's Chats list). Deleting an entry cancels its task (`kb task ... cancelled`).
 - **Inhabited from the start** - "Add examples" (or `POST /v1/console/tagesstart/examples`) creates six starter
-  entries, every one titled `Beispiel: ...` and flagged `example`; "Remove examples" deletes exactly those.
+  entries, every one titled `Example: ...` and flagged `example`; "Remove examples" deletes exactly those.
 - **Welcome video** - a short CorvinTV video (`assets/tagesstart-intro.mp4`, rendered with CorvinTV's web-slide
   renderer and narrated in CorvinTV's voice, onyx on tts-1-hd, by `scripts/build_intro_video.py`) is put into the chat "Tagesstart"; a bad or unreachable source shows
   a sentence in the chat instead of an empty player.

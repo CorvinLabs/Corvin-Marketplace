@@ -44,26 +44,26 @@ def _keep(ch: str) -> bool:
 def clean(raw: object, *, limit: int, what: str = "Text") -> str:
     """Return the cleaned text or raise :class:`InputError`."""
     if raw is None:
-        raise InputError(f"{what} fehlt.")
+        raise InputError(f"{what} is missing.")
     if not isinstance(raw, str):
         raise InputError(f"{what} muss Text sein.")
     # bound the work before normalising: NFC can expand, a megabyte of input is refused outright
     if len(raw) > limit * 8:
-        raise InputError(f"{what} ist zu lang (höchstens {limit} Zeichen).")
+        raise InputError(f"{what} is too long (at most {limit} characters).")
     text = unicodedata.normalize("NFC", raw)
     text = _WS.sub(" ", text)
     text = "".join(ch for ch in text if _keep(ch))
     text = _WS.sub(" ", text).strip()
     if not text:
-        raise InputError(f"{what} ist leer.")
+        raise InputError(f"{what} is empty.")
     if len(text) > limit:
-        raise InputError(f"{what} ist zu lang ({len(text)} Zeichen, höchstens {limit}).")
+        raise InputError(f"{what} is too long ({len(text)} characters, at most {limit}).")
     return text
 
 
 def clean_title(raw: object) -> str:
-    return clean(raw, limit=MAX_TITLE, what="Der Eintrag")
+    return clean(raw, limit=MAX_TITLE, what="The entry")
 
 
 def clean_command(raw: object) -> str:
-    return clean(raw, limit=MAX_COMMAND, what="Der Befehl")
+    return clean(raw, limit=MAX_COMMAND, what="The command")

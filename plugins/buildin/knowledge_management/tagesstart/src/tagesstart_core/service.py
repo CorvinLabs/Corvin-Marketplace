@@ -30,9 +30,9 @@ from . import parse as ps
 from .store import MAX_ENTRIES, Store
 from .textsafe import InputError, clean_command, clean_title
 
-KIND_LABEL_DE = {"goal": "Ziel", "shopping": "Einkauf", "reminder": "Erinnerung", "note": "Notiz"}
+KIND_LABEL_DE = {"goal": "Goal", "shopping": "Shopping", "reminder": "Reminder", "note": "Note"}
 KIND_LABEL_EN = {"goal": "Goal", "shopping": "Shopping", "reminder": "Reminder", "note": "Note"}
-EPIC_TITLES = {"goal": "Tagesziele", "shopping": "Einkaufsliste", "reminder": "Erinnerungen", "note": "Notizen"}
+EPIC_TITLES = {"goal": "Daily goals", "shopping": "Shopping list", "reminder": "Reminders", "note": "Notes"}
 _REQUEST_ID_MAX = 80
 
 
@@ -79,7 +79,7 @@ def _check_request_id(rid: Optional[str]) -> Optional[str]:
     if rid is None or rid == "":
         return None
     if not isinstance(rid, str) or len(rid) > _REQUEST_ID_MAX or not all(c.isalnum() or c in "-_.:" for c in rid):
-        raise InputError("request_id: höchstens 80 Zeichen aus Buchstaben, Ziffern und - _ . :")
+        raise InputError("request_id: at most 80 characters of letters, digits and - _ . :")
     return rid
 
 
@@ -111,7 +111,7 @@ class Tagesstart:
                 "talk_sid": meta.get("talk_sid"), "video": meta.get("video"), "kb": kb_states,
                 "owed": sum(1 for e in data["entries"] if self._owed(e))}
 
-    def overview(self, tz=None, lang: str = "de") -> str:
+    def overview(self, tz=None, lang: str = "en") -> str:
         return ov.build(self.entries(), self.now(tz), lang)
 
     # ── writing ──────────────────────────────────────────────────────────────
@@ -127,7 +127,7 @@ class Tagesstart:
     def _room(self, data: Dict[str, Any], n: int) -> None:
         live = sum(1 for e in data["entries"] if not e.get("deleted"))
         if live + n > MAX_ENTRIES:
-            raise InputError(f"Tagesstart hält höchstens {MAX_ENTRIES} Einträge; lösche erledigte oder Beispiele.")
+            raise InputError(f"Tagesstart keeps at most {MAX_ENTRIES} entries; delete finished ones or the examples.")
 
     def add(self, kind: str, title: str, due: Optional[datetime] = None, source: str = "panel",
             request_id: Optional[str] = None) -> CommandResult:
@@ -147,7 +147,7 @@ class Tagesstart:
         return CommandResult([self._get(e["id"])], reply, True, False)
 
     def command(self, text: str, tz=None, source: str = "panel", request_id: Optional[str] = None,
-                lang: str = "de") -> CommandResult:
+                lang: str = "en") -> CommandResult:
         rid = _check_request_id(request_id)
         result = ps.parse_command(text, self.now(tz))
         clean = " ".join(str(text).split())
@@ -168,9 +168,9 @@ class Tagesstart:
     def _repeat(self, data: Dict[str, Any], rid: str) -> CommandResult:
         ids = data["meta"]["requests"][rid]
         got = [e for e in data["entries"] if e["id"] in ids and not e.get("deleted")]
-        return CommandResult(got, "Schon erledigt: dieser Befehl wurde bereits ausgeführt. / Already done: this request was carried out before.", True, True)
+        return CommandResult(got, "Already done: this request was carried out before.", True, True)
 
-    def _reply(self, new: List[Dict[str, Any]], tz=None, understood: bool = True, lang: str = "de") -> str:
+    def _reply(self, new: List[Dict[str, Any]], tz=None, understood: bool = True, lang: str = "en") -> str:
         now = self.now(tz)
         en = lang == "en"
         labels = KIND_LABEL_EN if en else KIND_LABEL_DE
@@ -285,12 +285,12 @@ class Tagesstart:
             owed_talk = [e for e in data["entries"] if not e.get("deleted") and (e.get("talk") or {}).get("state") == "pending"]
         if owed_talk:
             if intro and all(e.get("example") for e in owed_talk):
-                user = "Tagesstart einrichten"
-                reply = ("Ich habe dir ein paar Beispiel-Einträge angelegt, damit du siehst, wie Tagesstart aussieht: "
+                user = "Set up Tagesstart"
+                reply = ("I added a few example entries so you can see what Tagesstart looks like: "
                          + "; ".join(f"{KIND_LABEL_DE[e['kind']]}: {e['title']}" for e in owed_talk)
-                         + ". Alle sind als „Beispiel“ markiert und lassen sich mit einem Klick entfernen.")
+                         + ". All of them are marked as examples and can be removed with one click.")
             else:
-                user = "Nachgetragen: " + "; ".join(e["title"] for e in owed_talk)
+                user = "Added: " + "; ".join(e["title"] for e in owed_talk)
                 reply = self._reply(owed_talk)
             try:
                 sid = self.host.talk(user, reply)

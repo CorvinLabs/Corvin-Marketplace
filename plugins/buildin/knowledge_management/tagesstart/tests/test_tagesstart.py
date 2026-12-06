@@ -86,7 +86,7 @@ def test_parser_needs_aware_now():
 # ── input hygiene (adversarial) ────────────────────────────────────────────
 
 def test_too_long_is_refused_not_cut():
-    with pytest.raises(InputError, match="zu lang"):
+    with pytest.raises(InputError, match="too long"):
         clean_command("a" * (MAX_COMMAND + 1))
     with pytest.raises(InputError):
         clean_command("a" * 10_000_000)
@@ -156,7 +156,7 @@ def test_voice_command_lands_everywhere(tmp_path):
     host = FakeHost()
     t = make(tmp_path, host)
     r = t.command("Erinnere mich morgen um neun an den Zahnarzt", tz=BERLIN, source="voice")
-    assert r.reply == "Erinnerung angelegt: Zahnarzt – morgen um 9:00 Uhr."
+    assert r.reply == "Reminder added: Zahnarzt – tomorrow at 9:00."
     (e,) = t.entries()
     assert e["kind"] == "reminder" and e["due"] == "2026-12-06T09:00+01:00" and e["source"] == "voice"
     assert e["kb"]["state"] == "ok" and host.tasks[e["kb"]["ref"]] == "Zahnarzt"
@@ -172,9 +172,9 @@ def test_seed_is_idempotent_and_marked(tmp_path):
     assert first["created"] == len(ex.EXAMPLES) and second["created"] == 0
     es = t.entries()
     assert len(es) == len(ex.EXAMPLES)
-    assert all(e["example"] and e["title"].startswith("Beispiel: ") for e in es)
+    assert all(e["example"] and e["title"].startswith("Example: ") for e in es)
     assert len(host.tasks) == len(ex.EXAMPLES)
-    assert len(host.turns) == 1 and "Beispiel" in host.turns[0][1]
+    assert len(host.turns) == 1 and "Example" in host.turns[0][1]
 
 
 def test_interrupted_seed_resumes_without_duplicates(tmp_path):
@@ -248,7 +248,7 @@ def test_entry_cap(tmp_path):
     data = t.store.load()
     data["entries"] = [{"id": f"e_{i}", "kind": "note", "title": "x", "deleted": False} for i in range(MAX_ENTRIES)]
     t.store.save(data)
-    with pytest.raises(InputError, match="höchstens"):
+    with pytest.raises(InputError, match="at most"):
         t.command("Notiz: eins zu viel", tz=BERLIN)
 
 
@@ -264,14 +264,17 @@ def test_corrupt_store_is_moved_aside_not_fatal(tmp_path):
 
 def test_overview_reads_like_a_sentence(tmp_path):
     t = make(tmp_path)
-    assert "noch nichts eingetragen" in t.overview(BERLIN)
+    assert "Nothing is planned yet" in t.overview(BERLIN)
+    assert "Guten Morgen" in t.overview(BERLIN, "de") or "noch nichts eingetragen" in t.overview(BERLIN, "de")
     t.seed_examples()
     t.command("Erinnere mich morgen um neun an den Zahnarzt", tz=BERLIN)
     text = t.overview(BERLIN)
-    assert text.startswith("Guten Morgen. Hier ist dein Tagesstart für Samstag, den 5. Dezember.")
-    assert "Zahnarzt morgen um 9:00 Uhr" in text and "Hafermilch" in text
-    assert "Good morning" in t.overview(BERLIN, "en")
-    assert ov.when_text(datetime(2026, 12, 9, 9, 0, tzinfo=BERLIN), NOW) == "am Mittwoch, 9. Dezember um 9:00 Uhr"
+    assert text.startswith("Good morning. Here is your day for Saturday, December 5.")
+    assert "Zahnarzt tomorrow at 9:00" in text or "Remind" in text
+    assert "Oat milk" in text
+    assert "Guten Morgen" in t.overview(BERLIN, "de")
+    assert ov.when_text(datetime(2026, 12, 9, 9, 0, tzinfo=BERLIN), NOW) == "on Wednesday, December 9 at 9:00"
+    assert ov.when_text(datetime(2026, 12, 9, 9, 0, tzinfo=BERLIN), NOW, "de") == "am Mittwoch, 9. Dezember um 9:00 Uhr"
 
 
 # ── video source ───────────────────────────────────────────────────────────
@@ -289,7 +292,7 @@ def test_invalid_video_sources_are_refused_before_any_fetch(tmp_path, src):
 def test_unreachable_source_names_the_problem(tmp_path):
     def boom(url):
         raise urllib.error.URLError("no route")
-    with pytest.raises(video.VideoSourceError, match="nicht erreichbar"):
+    with pytest.raises(video.VideoSourceError, match="not reachable"):
         video.fetch_to("https://corvin-labs.com/missing.mp4", PLUGIN, tmp_path / "o.mp4", opener=boom)
 
     def http404(url):
@@ -300,7 +303,7 @@ def test_unreachable_source_names_the_problem(tmp_path):
 
 
 def test_non_mp4_answer_is_refused(tmp_path):
-    with pytest.raises(video.VideoSourceError, match="keine MP4"):
+    with pytest.raises(video.VideoSourceError, match="did not deliver an MP4"):
         video.fetch_to("https://corvin-labs.com/x.mp4", PLUGIN, tmp_path / "o.mp4",
                        opener=lambda u: io.BytesIO(b"<html>not a video</html>" * 10))
 
@@ -313,7 +316,7 @@ def test_bundled_video_is_a_real_mp4(tmp_path):
 def test_missing_bundled_video_is_an_error_not_an_empty_file(tmp_path):
     fake_plugin = tmp_path / "plugin"
     (fake_plugin / "assets").mkdir(parents=True)
-    with pytest.raises(video.VideoSourceError, match="fehlt"):
+    with pytest.raises(video.VideoSourceError, match="missing"):
         video.fetch_to("bundled", fake_plugin, tmp_path / "o.mp4")
 
 

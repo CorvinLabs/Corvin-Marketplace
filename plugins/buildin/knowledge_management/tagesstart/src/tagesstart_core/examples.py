@@ -1,6 +1,6 @@
 """The starter entries a new Tagesstart shows, so the panel is never an empty page.
 
-Every one is CLEARLY an example: its title starts with "Beispiel:" (in the panel, the
+Every one is CLEARLY an example: its title starts with "Example:" (in the panel, the
 knowledge base and the chat alike) and it carries ``example: true``, so "Remove examples"
 deletes exactly these and nothing a person wrote. Each has a stable key; seeding twice never
 creates a second copy (``service.seed_examples``).
@@ -10,16 +10,16 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta
 from typing import List, Optional, Tuple
 
-PREFIX = "Beispiel: "
+PREFIX = "Example: "
 
 # (key, kind, title without prefix, hour of the reminder or None)
 EXAMPLES: List[Tuple[str, str, str, Optional[int]]] = [
-    ("goal-air", "goal", "20 Minuten an die frische Luft", None),
-    ("goal-three", "goal", "Die drei wichtigsten Dinge für heute aufschreiben", None),
-    ("shop-oatmilk", "shopping", "Hafermilch", None),
-    ("shop-apples", "shopping", "Äpfel", None),
-    ("rem-water", "reminder", "Ein Glas Wasser trinken", 15),
-    ("note-weekend", "note", "Ideen für das Wochenende sammeln", None),
+    ("goal-air", "goal", "Get 20 minutes of fresh air", None),
+    ("goal-three", "goal", "Write down the three most important things for today", None),
+    ("shop-oatmilk", "shopping", "Oat milk", None),
+    ("shop-apples", "shopping", "Apples", None),
+    ("rem-water", "reminder", "Drink a glass of water", 15),
+    ("note-weekend", "note", "Collect ideas for the weekend", None),
 ]
 
 

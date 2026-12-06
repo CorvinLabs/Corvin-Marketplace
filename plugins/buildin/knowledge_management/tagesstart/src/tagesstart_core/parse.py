@@ -91,9 +91,9 @@ def _split_items(text: str) -> List[str]:
         if p:
             out.append(clean_title(p[:1].upper() + p[1:]))
     if not out:
-        raise InputError("Die Einkaufsliste braucht mindestens einen Artikel.")
+        raise InputError("The shopping list needs at least one item.")
     if len(out) > 20:
-        raise InputError("Höchstens 20 Artikel auf einmal.")
+        raise InputError("At most 20 items at once.")
     return out
 
 
@@ -114,7 +114,7 @@ def _extract_time(rest: str):
         if ampm == "am" and h == 12:
             h = 0
         if h > 23 or mi > 59:
-            raise InputError("Diese Uhrzeit gibt es nicht.")
+            raise InputError("This time does not exist.")
         return rest[:m.start()] + " " + rest[m.end():], h, mi, m.group(0)
     return rest, None, None, ""
 
@@ -164,7 +164,7 @@ def _subject(rest: str) -> str:
             break
     s = re.sub(r"\s+(?:zu\s+)?(?:erinnern|denken)$", "", s, flags=re.IGNORECASE).strip(" ,.;:!?")
     if not s:
-        raise InputError("Woran soll ich dich erinnern? Zum Beispiel: Erinnere mich morgen um neun an den Zahnarzt.")
+        raise InputError("What should I remind you about? For example: Remind me tomorrow at nine about the dentist.")
     return clean_title(s[:1].upper() + s[1:])
 
 

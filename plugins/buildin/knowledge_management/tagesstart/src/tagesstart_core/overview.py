@@ -24,7 +24,7 @@ def _join(items: List[str], lang: str) -> str:
     return ", ".join(items[:-1]) + last + items[-1]
 
 
-def when_text(due: datetime, now: datetime, lang: str = "de") -> str:
+def when_text(due: datetime, now: datetime, lang: str = "en") -> str:
     delta = (due.date() - now.date()).days
     hm = f"{due.hour}:{due.minute:02d}"
     if lang == "de":
@@ -38,8 +38,8 @@ def when_text(due: datetime, now: datetime, lang: str = "de") -> str:
     return f"{day} at {hm}"
 
 
-def build(entries: List[Dict[str, Any]], now: datetime, lang: str = "de") -> str:
-    lang = "en" if lang == "en" else "de"
+def build(entries: List[Dict[str, Any]], now: datetime, lang: str = "en") -> str:
+    lang = "de" if lang == "de" else "en"
     live = [e for e in entries if not e.get("deleted") and not e.get("done")]
     goals = [e["title"] for e in live if e.get("kind") == "goal"]
     shop = [e["title"] for e in live if e.get("kind") == "shopping"]
