@@ -43,7 +43,7 @@ NARRATION = [
     "Welcome to Daily Start. Here you see your day at a glance: goals, a shopping list, reminders and notes.",
     "One sentence is enough. Say or type, for example: Remind me tomorrow at nine about the dentist. The entry appears in "
     "the panel and in the chat, and on the Tasks board once your Daily Start project exists. Read my day aloud reads "
-    "your day to you, and without a microphone everything works by typing.",
+    "your day to you. Without a microphone, everything works by typing.",
     "So you can see right away what it looks like, there are a few examples. They start with the word Example, and remove "
     "examples takes them out with one click. Your own entries stay as they are.",
     "Have a good start. You find Daily Start in the sidebar.",
@@ -67,8 +67,10 @@ SCENES = [
                                    "subtitle": "You find Daily Start in the sidebar."}}, 4.0),
 ]
 #: Which bullet each narration SENTENCE introduces (CorvinTV beats, ADR-2245): written here by hand, not by a model - a
-#: bullet then rises when its sentence starts. A bullet without a beat is revealed where the narration names it.
-BEATS = [None, [None, 0, 1, 2], [None, 0, 2], None]
+#: bullet then rises when its sentence starts, and the highlight moves to it. A bullet without a beat is revealed where the
+#: narration names it - and keeps the highlight on the bullet before (review round 3: "No microphone?" rose ~0.7 s after
+#: the word, with the highlight still on "Read my day aloud"), so every bullet of scene 2 has its own sentence and beat.
+BEATS = [None, [None, 0, 1, 2, 3], [None, 0, 2], None]
 
 
 def _tts(text: str, out: Path) -> float:

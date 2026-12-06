@@ -1,5 +1,33 @@
 # Daily Start - Release Notes
 
+## 1.2.2 - review round 3: a parser that would rather not understand than be wrong, examples in your zone, video in step
+
+Needs the CorvinOS console host of the same review round (`routes/daily_start_api.py`: `POST /sync {"tz"}` fixes
+floating examples, the video error's `kind` decides 422/502). With an older console a floating example stays floating
+(shown at 15:00 of the server's zone, not written to the knowledge base) until examples are seeded again with a zone.
+
+- **Parser: nothing silently wrong** (R3-B1). 126 new review sentences plus 135 more (daylight saving, the year change,
+  midnight, short weekday names, dates, ambiguous days) - `tests/parser_table_r3.tsv`, 262 rows, 0 silently wrong.
+  New: `um 18 Uhr 30` / `18 Uhr dreißig`, `halb sieben abends`, `at 6 30pm`, `in 3 hours and 20 minutes` / `in 2
+  Stunden und 30 Minuten`, `Mon`/`Tue`/`Thurs`/`Fri`... and `Mo`/`Di`/`Do`... in a time context, `next week Tuesday`,
+  `morgen früh um 6` (06:00, was 18:00), `tonight at 1` / `heute Nacht um 1` (01:00 after this evening, was 13:00 or
+  01:00 of today), `at 3 in the night`. Kept as a note instead of guessed: a number left in a timed reminder's title (`at
+  9 or 10`, `30 minutes before the meeting at 3`, `at 8 am Montag`), dates (`on the 15th`, `am 15.`, `12/24`, `Dec 24` -
+  not supported), holidays, events (`before lunch`), periods (`next week`), repetitions (`every Monday`, `mittwochs`),
+  ambiguous days (`on Monday` on a Monday, `next Tuesday` on a Monday, `tomorrow night at 2`, `tonight at 5`), a part of
+  the day that contradicts the time (`tomorrow afternoon at 9`), and a time explicitly today that has passed (`today at
+  9` at 10:00 - it was stored in the past without any mark).
+- **Daylight saving** (R3-B6): a time the clock skips (`tomorrow at 2:30am` on 2026-03-29, Europe/Berlin) is kept as a
+  note instead of being stored as a time that does not exist; the repeated hour in October is its first occurrence
+  (summer time) - documented and tested.
+- **Examples from a chat build** (R3-B5): seeded without the person's zone, the example reminder is `floating` - not in
+  the knowledge base yet, shown as "15:00, your time" - and `pin_floating(tz)` fixes it where the person is (the panel's
+  first load); `state()` adds `floating`. With a zone it is fixed at once, as before.
+- **Video errors carry their kind** (R3-B7): `VideoSourceError.kind` is `invalid` or `unreachable`; "The video took too
+  long to download" is the source's fault (502), not a bad request.
+- **Welcome video** re-rendered (onyx, tts-1-hd): the fourth point of the second slide has its own sentence and beat - it
+  rises 0.25 s before it is spoken and takes the highlight (it rose ~0.7 s late, the highlight stayed on point three).
+
 ## 1.2.1 - review round 2: status changes where the task lives, one task even after a timeout, a parser that never guesses
 
 Needs the CorvinOS console host of the same review round (`routes/daily_start_api.py`: status changes in `kb.where`,

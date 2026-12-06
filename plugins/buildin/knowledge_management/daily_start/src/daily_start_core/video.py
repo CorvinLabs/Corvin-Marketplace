@@ -37,7 +37,23 @@ HOST_PATH_PREFIX = {"raw.githubusercontent.com": "/CorvinLabs/"}
 
 
 class VideoSourceError(RuntimeError):
-    """``str(exc)`` is the sentence shown in the chat."""
+    """``str(exc)`` is the sentence shown in the chat. ``kind`` says whose fault it is, so a host never has to read the
+    sentence to decide (R3-B7: "The video took too long to download" matched a text search for "too long" and was answered
+    422 like a bad address): ``"invalid"`` - the source itself is refused before anything is fetched (the request is
+    wrong, 422); ``"unreachable"`` - the source was allowed but did not deliver a usable MP4 (the far side or this
+    installation, 502)."""
+
+    KINDS = ("invalid", "unreachable")
+
+    def __init__(self, message: str, kind: str = "unreachable") -> None:
+        if kind not in self.KINDS:
+            raise ValueError(f"kind must be one of {self.KINDS}")
+        super().__init__(message)
+        self.kind = kind
+
+
+def _invalid(message: str) -> VideoSourceError:
+    return VideoSourceError(message, kind="invalid")
 
 
 def is_mp4_head(head: bytes) -> bool:
@@ -47,36 +63,36 @@ def is_mp4_head(head: bytes) -> bool:
 def check_source(source: str) -> str:
     """Return ``"bundled"`` or the normalised https URL; raise for anything else."""
     if not isinstance(source, str) or not source.strip():
-        raise VideoSourceError("No video source given.")
+        raise _invalid("No video source given.")
     source = source.strip()
     if source == "bundled":
         return source
     if len(source) > 500:
-        raise VideoSourceError("The video source is too long.")
+        raise _invalid("The video source is too long.")
     if "\\" in source:
-        raise VideoSourceError("Invalid video source: a backslash is not allowed in the address.")
+        raise _invalid("Invalid video source: a backslash is not allowed in the address.")
     try:
         u = urllib.parse.urlsplit(source)
         port = u.port                                   # ":abc" / ":99999" raise ValueError here (R2-B8: was a 500)
     except ValueError:
-        raise VideoSourceError("Invalid video source: the address is malformed (port).") from None
+        raise _invalid("Invalid video source: the address is malformed (port).") from None
     if u.scheme != "https":
-        raise VideoSourceError("Invalid video source: only https addresses on corvin-labs.com or GitHub are allowed.")
+        raise _invalid("Invalid video source: only https addresses on corvin-labs.com or GitHub are allowed.")
     host = (u.hostname or "").lower()
     if host not in ALLOWED_HOSTS or u.username or u.password or (port not in (None, 443)):
-        raise VideoSourceError("Invalid video source: this server is not allowed.")
+        raise _invalid("Invalid video source: this server is not allowed.")
     path = u.path or "/"
     # conservative on every host: no encoded dot, slash, backslash or percent (double encoding), and the DECODED path
     # must already be normal - no "..", ".", "//" segments (R2-B8)
     low = path.lower()
     if any(x in low for x in ("%2e", "%2f", "%5c", "%25")):
-        raise VideoSourceError("Invalid video source: encoded path separators are not allowed.")
+        raise _invalid("Invalid video source: encoded path separators are not allowed.")
     decoded = urllib.parse.unquote(path)
     if "\\" in decoded or posixpath.normpath(decoded) + ("/" if decoded.endswith("/") and decoded != "/" else "") != decoded:
-        raise VideoSourceError("Invalid video source: this path is not allowed (not a plain path).")
+        raise _invalid("Invalid video source: this path is not allowed (not a plain path).")
     prefix = HOST_PATH_PREFIX.get(host)
     if prefix and not decoded.startswith(prefix):
-        raise VideoSourceError("Invalid video source: this GitHub path is not allowed (only CorvinLabs repositories).")
+        raise _invalid("Invalid video source: this GitHub path is not allowed (only CorvinLabs repositories).")
     return urllib.parse.urlunsplit(("https", host, path, u.query, ""))
 
 

@@ -4,7 +4,7 @@ Shape (schema 1)::
 
     {"schema": 1,
      "entries": [{"id", "kind", "title", "due", "done", "example", "example_key", "source",
-                  "created_at", "deleted",
+                  "created_at", "deleted", ["floating": true, "floating_hour": int],
                   "kb": {"state", "ref", "uid", "where", "error", "done_state"}, "talk": {"state"}}],
      "meta": {"examples_seeded": bool, "talk_sid": str|null,
               "video": {"state": "none|posted|failed", "name", "error", "at"},
@@ -17,7 +17,8 @@ project - written as soon as one exists). A written task keeps WHERE it lives (`
 ``project:daily-start``) and its immutable ``uid``: a status change is only ever made in that
 knowledge base, on that task. A deleted entry stays as a tombstone (``deleted: true``) until its
 knowledge-base task is cancelled, so an interrupted delete is finished by the next sync instead
-of being forgotten.
+of being forgotten. ``floating`` marks an example whose due time is a wall-clock hour not yet fixed in the person's
+time zone (seeded without one); it is not mirrored to the knowledge base until it is fixed (``pin_floating``).
 
 Writes go to a fresh temp file in the same folder, then ``os.replace`` (atomic on POSIX and
 Windows). A file that cannot be parsed is moved aside (``store.json.corrupt-<ts>``) and a new,

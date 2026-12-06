@@ -26,7 +26,11 @@ Rules the mirror keeps (review round 1):
 * one sync at a time per store (``mirror_lock``), and each result is merged into the entry as it is
   NOW - a delete or "done" that arrives while its task is being created is carried out right after;
 * every sync does a bounded amount of work (:data:`SYNC_MAX_KB_OPS`, :data:`SYNC_MAX_SECONDS`); what is
-  left stays owed for the next one.
+  left stays owed for the next one;
+* an example seeded WITHOUT the person's time zone (a chat build runs on the server, which does not know the browser's
+  zone) is ``floating``: its due time is a wall-clock hour ("15:00 wherever the person is"), not yet an instant. It is
+  not written to the knowledge base until :meth:`DailyStart.pin_floating` fixes it in the person's zone - the panel does
+  that on its first load (R3-B5: a UTC server put "15:00" at 16:00 for a person in Berlin).
 
 No LLM is involved anywhere; ``parse.py`` is a deterministic sentence parser.
 """
@@ -157,6 +161,7 @@ class DailyStart:
         kb_owed = [e for e in data["entries"] if self._kb_owed(e)]
         status_owed = [e for e in kb_owed if (e.get("kb") or {}).get("ref")]
         return {"entries": live, "examples_seeded": bool(meta.get("examples_seeded")),
+                "floating": sum(1 for e in live if e.get("floating")),
                 "examples": sum(1 for e in live if e.get("example")),
                 "talk_sid": meta.get("talk_sid"), "video": meta.get("video"), "kb": kb_states,
                 "owed": sum(1 for e in data["entries"] if self._owed(e)),
@@ -298,7 +303,9 @@ class DailyStart:
     def seed_examples(self, tz=None) -> Dict[str, Any]:
         """Create the starter entries once. Idempotent: a second call creates nothing; a call after an
         interrupted first one creates only what is missing and finishes the mirrors. ``tz``: the person's zone - the
-        example reminder is at 15:00 THERE, not where the server runs (R2-B10)."""
+        example reminder is at 15:00 THERE, not where the server runs (R2-B10). Without ``tz`` the reminder is
+        ``floating`` (R3-B5): 15:00 in the server's zone for now, fixed in the person's zone by :meth:`pin_floating`,
+        and not written to the knowledge base before that."""
         created = 0
         with self.store.lock:
             data = self.store.load()
@@ -308,13 +315,39 @@ class DailyStart:
                 todo = [x for x in ex.EXAMPLES if x[0] not in have]
                 self._room(data, len(todo))
                 for key, kind, title, hour in todo:
-                    data["entries"].append(self._new_entry(kind, ex.PREFIX + title, ex.due_for(hour, now), "example",
-                                                           example_key=key))
+                    e = self._new_entry(kind, ex.PREFIX + title, ex.due_for(hour, now), "example", example_key=key)
+                    if tz is None and hour is not None:
+                        e["floating"], e["floating_hour"] = True, hour
+                    data["entries"].append(e)
                     created += 1
                 data["meta"]["examples_seeded"] = True
                 self.store.save(data)
         out = self.sync(intro=created > 0)
         return {"created": created, **out}
+
+    def pin_floating(self, tz) -> int:
+        """Fix every floating example in the person's zone ``tz`` (the next ``floating_hour`` there) and write what that
+        makes owed. Returns how many were fixed; 0 when there is nothing floating (then nothing is written)."""
+        if tz is None:
+            raise ValueError("pin_floating needs the person's time zone")
+        n, changed = 0, False
+        with self.store.lock:
+            data = self.store.load()
+            now = self.now(tz)
+            for e in data["entries"]:
+                if not e.get("floating"):
+                    continue
+                changed = True
+                if not e.get("deleted"):
+                    e["due"] = _iso(ex.due_for(int(e.get("floating_hour") or 15), now))
+                    n += 1
+                e.pop("floating", None)
+                e.pop("floating_hour", None)
+            if changed:
+                self.store.save(data)
+        if n:
+            self.sync()
+        return n
 
     # ── mirrors ──────────────────────────────────────────────────────────────
     @staticmethod
@@ -322,6 +355,8 @@ class DailyStart:
         kb = e.get("kb") or {}
         if e.get("deleted"):
             return kb.get("state") == "cancel_pending"
+        if e.get("floating") and not kb.get("ref"):
+            return False                                   # its time is not fixed yet: written once pinned (R3-B5)
         if not kb.get("ref"):
             return kb.get("state", "pending") in ("pending", "failed", "unavailable")
         return kb.get("done_state") in ("pending", "failed")

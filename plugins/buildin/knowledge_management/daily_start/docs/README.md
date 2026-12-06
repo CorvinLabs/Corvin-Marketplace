@@ -40,6 +40,15 @@ Review round 2 (1.2.1):
 | A plugin older than 1.2.0 (no `HOST_API`) gets no knowledge-base writes from a current console ("update the plugin") | its `kb_create` result (now a dict) was stored as the task id |
 | Examples are seeded in the person's zone (`POST /examples {"tz": ...}`, `seed_examples(tz=...)`) | a UTC server put the 15:00 example at 16:00 in Berlin (R2-B10) |
 
+Review round 3 (1.2.2):
+
+| Rule | Why |
+|---|---|
+| An example seeded WITHOUT a zone is `floating` (`floating_hour`): not written to the knowledge base, shown as "15:00, your time", fixed by `pin_floating(tz)` - the host calls it on `POST /sync {"tz"}` (the panel's first load), `POST /command` and `POST /examples` with a `tz` (audited as `daily_start.entry_changed`, `to: zone_fixed`); with a zone it is fixed at once | a chat build seeds on the server; a UTC host put the 15:00 example at "Tomorrow 16:00" for a Berlin browser (R3-B5) |
+| `VideoSourceError.kind` says whose fault a video failure is: `invalid` (refused before a fetch -> 422) or `unreachable` (allowed, but no usable MP4 -> 502); the host reads the kind, never the sentence | "The video took too long to download" matched a text search for "too long" and was answered 422 (R3-B7) |
+| The parser keeps a sentence as a note rather than set a reminder at a time the sentence did not say (see below) | 16 of 126 new review sentences were stored at a wrong time with `understood: true` (R3-B1), e.g. "heute um 18 Uhr 30" at 18:00, "on the 15th at 10" tomorrow, "tonight at 1" 13:00 |
+| A time the person's clock skips (daylight saving starts) is not guessed; the repeated hour is its first occurrence | "tomorrow at 2:30am" on 2026-03-29 was stored as 02:30+01:00, a time that does not exist (R3-B6) |
+
 ## The sentence parser (`parse.py`)
 
 Deterministic, German and English; see the module docstring for the full table. Rules worth knowing:
@@ -60,10 +69,26 @@ night / nachts 21:00 (with a time they pick the half of the day: `um 2 nachts` 0
 `um 1 mittags` 13:00). A sentence that STARTS with a time of day or a relative time is a reminder (`In 2 hours call
 mum`); a bare day is not enough (`Morgen ist ein schöner Tag` stays a note).
 
-Nothing is guessed: a sentence not understood is kept as a note and the reply says so; a reminder whose time cannot be
-placed for certain (`tomorrow at midnight`, two times, `tomorrow in 2 hours`, a time word left in the title) is kept as
-a note with the whole sentence and `understood: false` - never a reminder at a wrong time. Tables:
-`test_parser_round1_table`, `test_parser_round2_table`, `test_a_time_the_parser_cannot_place_is_never_guessed`.
+Since 1.2.2 (review round 3, R3-B1/B6): `um 18 Uhr 30`, `18 Uhr dreißig`, `halb sieben abends`, `at 6 30pm`, `in 3
+hours and 20 minutes`, `in 2 Stunden und 30 Minuten`, short weekday names (`Mon at 9`, `thurs at 9`, `Do um 9`, `am Fr`;
+German ones only capitalised, `So` only after `am`), `next week Tuesday` / `Dienstag nächste Woche`, `morgen früh um 6`
+06:00, `tonight at 1` / `heute Nacht um 1` 01:00 after this evening, `at 3 in the night` 03:00.
+
+Nothing is guessed - rather not understood than silently wrong: a sentence not understood is kept as a note and the reply
+says so; a reminder whose time cannot be placed for certain is kept as a note with the whole sentence and `understood:
+false` - never a reminder at a wrong time. That covers (module docstring of `parse.py` for the full list): a number left
+in the title of a reminder that has a time (`at 9 or 10`, `30 minutes before the meeting at 3`); time words left over
+(`tomorrow at midnight`, `at half nine`, `between 9 and 10`, `at 9 UTC`); dates (not supported: `on the 15th`, `am
+24.12.`, `12/24`, `Dec 24`), holidays, events (`before lunch`), periods (`next week`), repetitions (`every Monday`,
+`mittwochs`); an ambiguous day (`on Monday` said on a Monday, `next Tuesday` while that Tuesday is this week, `this
+Monday` when it is past, `tomorrow night at 2`, `tonight at 5`); a part of the day that contradicts the time (`tomorrow
+afternoon at 9`); a time explicitly today that has passed (`today at 9` at 10:00 - decision: not saved rather than marked
+overdue, because a reminder that can never ring is useless and "tomorrow" or "pm" would be a guess; the sentence stays
+visible as a note); a time skipped by daylight saving (`2:30am` on 2026-03-29 in Europe/Berlin - decision: not moved to
+03:30, which would be a guess the reply does not show). The hour repeated when daylight saving ends is its first
+occurrence (`fold=0`, +02:00). Tables: `tests/parser_table_r3.tsv` (262 rows: the 127 probe lines of review round 3 and
+135 more, incl. daylight saving, the year change and midnight; `test_parser_round3_table`), `test_parser_round1_table`,
+`test_parser_round2_table`, `test_a_time_the_parser_cannot_place_is_never_guessed`.
 
 ## Input hygiene (`textsafe.py`)
 
@@ -74,19 +99,23 @@ the KB, text nodes in React.
 
 ## Welcome video (`video.py`, `assets/daily-start-intro.mp4`)
 
-46 s, English, 1280x720 H.264 + AAC, ~740 KB, rendered with CorvinTV's web-slide renderer and narrated in CorvinTV's
+45 s, English, 1280x720 H.264 + AAC, ~740 KB, rendered with CorvinTV's web-slide renderer and narrated in CorvinTV's
 voice (OpenAI `onyx`, `tts-1-hd`) by `scripts/build_intro_video.py` (`--silent` without a key). Since 1.2.1 (R2-B12)
 each slide lasts as long as its narration segment (ffprobe), the voice starts 0.7 s after the slide (the title has
 landed), the bullets rise when their sentence starts (CorvinTV's cue timeline with hand-written beats, ADR-2245), and
 the audio is one track encoded once; `--timing` writes the cues. Checked by transcribing it back (whisper word times:
-every bullet appears 0.0-0.3 s before its words; before, 2-4 s after) and by frames of every scene; the second slide
+every bullet appears 0.0-0.3 s before its words; before, 2-4 s after) and by frames of every scene. Since 1.2.2 every
+bullet of the second slide has its own sentence and beat ("Read my day aloud reads your day to you. Without a
+microphone, everything works by typing."): "No microphone?" rose ~0.7 s after "microphone" with the highlight left on
+the bullet before; now it rises 0.25 s before "Without" and takes the highlight; the second slide
 says the Tasks board only "once your Daily Start project exists", like the voice. Sources: `bundled` or an https URL on
 `corvin-labs.com` or under `raw.githubusercontent.com/CorvinLabs/` (that host serves every GitHub user; no credentials,
 port 443 or none - a malformed port is refused as invalid -, no `..`, no backslash, no percent-encoded `.`, `/`, `\` or
 `%` in the path); everything else is refused before a fetch. A fetched file must be an MP4 (`ftyp` box) of at most
 50 MB, downloaded within 60 s in total: every receive waits at most for the time that is left (15 s per receive at
 most), so a server that trickles a byte at a time is cut at the deadline. A failure
-posts a sentence into the chat and the route answers 422 (invalid source) or 502 (unreachable); the chat's video
+posts a sentence into the chat and the route answers 422 (`VideoSourceError.kind == "invalid"`: the source is refused)
+or 502 (`"unreachable"`: allowed, but no usable MP4 - also a download that took too long); the chat's video
 player shows an error text when the browser cannot play a file (CorvinOS `components/chat/ChatVideo.tsx`).
 
 ## Privacy
@@ -103,7 +132,7 @@ per-person key (one operator per tenant); remove it with the plugin data folder.
 during a create, sync budget, host locks), including the adversarial inputs (empty, too long,
 Unicode/bidi, injection text), an interrupted seed resumed without duplicates, a missing KB, a corrupt store and
 every refused video source, and a real trickling socket cut at the deadline. CorvinOS
-`core/console/tests/test_daily_start_kb_mirror_e2e.py` and `test_daily_start_round2_e2e.py` run the real host against
+`core/console/tests/test_daily_start_kb_mirror_e2e.py`, `test_daily_start_round2_e2e.py` and `test_daily_start_round3_e2e.py` run the real host against
 throwaway knowledge bases made by the Knowledge Graph plugin's `kb_init.py`. The fresh-install proof is CorvinOS
 `web-next/tests/e2e-fresh/daily-start-website-prompt.spec.ts`, which runs the website prompt's own steps.
 

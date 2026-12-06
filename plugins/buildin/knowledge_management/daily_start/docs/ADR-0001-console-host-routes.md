@@ -38,6 +38,12 @@ audit_events: [daily_start.store_migrated, daily_start.entry_created, daily_star
 > entry's key line in the task body before and after a write). A plugin without `HOST_API` (before 1.2.0) gets no
 > knowledge-base writes from a current console. `POST /examples` takes the person's time zone.
 
+> **Note 2026-12-06 - review round 3 (1.2.2):** the decisions stand. Two additions to the host contract: an example
+> seeded without the person's zone is `floating` and is not mirrored until the host calls `pin_floating(tz)` with a zone
+> the BROWSER sent (`POST /sync {"tz"}` - the panel's first load -, `POST /command` / `POST /examples` with `tz`), never
+> the host's own; and the welcome-video route decides 422/502 from `VideoSourceError.kind`, not from the error's text
+> (a plugin without `kind`: only its exact refusal sentences are 422).
+
 ## Context
 
 A marketplace plugin can declare a sidebar panel (`console_panel` in `plugin.yaml`), but it cannot ship a React page or

@@ -34,13 +34,22 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
 
 - **Today's goals, shopping list, reminders, notes** - one field takes a typed or dictated sentence:
   `Remind me tomorrow at nine about the dentist` becomes a reminder for tomorrow 09:00 in the browser's time zone.
-  It also knows `at noon`, `at midnight`, `at half past nine`, `at quarter to ten`, `Friday 3pm`, `in 2 hours`, and a
-  sentence that starts with a time (`In 2 hours call mum`). German works too (`Erinnere mich morgen um neun an den
-  Zahnarzt`, `um viertel nach neun`, `dreiviertel zehn`, `in 2 Stunden`, `Einkaufsliste: Milch, Brot und Eier`,
-  `Ziel: 30 Minuten spazieren`, `Notiz: ...`). A part of the day without a time has a fixed hour: morning / morgens
-  09:00, noon / mittags 12:00, afternoon / nachmittags 15:00, evening / abends / tonight 18:00, night / nachts 21:00.
-  A sentence it does not understand - and a reminder whose time it cannot place for certain, such as
-  `tomorrow at midnight` - is kept as a note with the whole sentence, and the reply says so; it never guesses a time.
+  It also knows `at noon`, `at midnight`, `at half past nine`, `at quarter to ten`, `Friday 3pm`, `Mon at 9`, `in 2 hours`,
+  `in 3 hours and 20 minutes`, `next week Tuesday`, `tonight at 1` (01:00 after this evening), and a sentence that
+  starts with a time (`In 2 hours call mum`). German works too (`Erinnere mich morgen um neun an den Zahnarzt`,
+  `um viertel nach neun`, `dreiviertel zehn`, `um 18 Uhr 30`, `halb sieben abends`, `Do um 9`, `in 2 Stunden`,
+  `Einkaufsliste: Milch, Brot und Eier`, `Ziel: 30 Minuten spazieren`, `Notiz: ...`). A part of the day without a time
+  has a fixed hour: morning / morgens 09:00, noon / mittags 12:00, afternoon / nachmittags 15:00, evening / abends /
+  tonight 18:00, night / nachts 21:00.
+  **It never guesses a time.** A sentence it does not understand is kept as a note with the whole sentence, and the reply
+  says so ("Saved the sentence as a note"). So is every reminder whose time it cannot place for certain: two times (`at
+  9 or 10`), a number left over (`30 minutes before the meeting at 3`), a date (`on the 15th`, `am 24.12.`, `Dec 24` -
+  dates are not supported), a holiday, an event (`after lunch`), a period (`next week`), a repetition (`every Monday`),
+  an ambiguous day (`on Monday` said on a Monday, `next Tuesday` said on a Monday), a part of the day that contradicts
+  the time (`tomorrow afternoon at 9`), a time explicitly today that has already passed (`today at 9` said at 10), and a
+  time the clock skips when daylight saving starts (`2:30am` on the last Sunday of March). The hour that comes twice
+  when it ends is its first occurrence (summer time). 262 sentences and what each gives:
+  `tests/parser_table_r3.tsv`.
 - **Voice, but never required** - the microphone button uses the console's own dictation (Web Speech API,
   else `POST /v1/console/voice/transcribe`); "Read my day aloud" uses the console's own text-to-speech
   (`POST /v1/console/voice/tts`). Without a microphone or speech provider everything works by typing, and the
@@ -60,7 +69,10 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
   still to make in an earlier project, and names finished entries whose task can no longer be marked done.
 - **Inhabited from the start** - "Add examples" (or `POST /v1/console/daily-start/examples`, body `{"tz": "<IANA zone>"}`)
   creates six starter entries in the person's time zone, every one titled `Example: ...` and flagged `example`; "Remove
-  examples" deletes exactly those.
+  examples" deletes exactly those. Seeded WITHOUT a zone (a chat build runs on the server, which does not know the
+  browser's zone), the example reminder is `floating` - "15:00 wherever you are": the panel shows it as "15:00, your
+  time", it is not written to the knowledge base yet, and the panel's first load fixes it in the browser's zone
+  (`POST /v1/console/daily-start/sync {"tz": ...}`) before it is written.
 - **Welcome video** - a short English CorvinTV video (`assets/daily-start-intro.mp4`, rendered with CorvinTV's
   web-slide renderer and narrated in CorvinTV's voice, onyx on tts-1-hd, by `scripts/build_intro_video.py`; each slide
   lasts as long as its narration and its points appear when they are spoken) is put into the chat "Daily Start"; a bad
@@ -81,6 +93,6 @@ or under raw.githubusercontent.com/CorvinLabs/).
 
 Tests: `python -m pytest plugins/buildin/knowledge_management/daily_start/tests` (unit, fake host). The host with
 real, throwaway knowledge bases: CorvinOS `core/console/tests/test_daily_start_kb_mirror_e2e.py` and
-`core/console/tests/test_daily_start_round2_e2e.py`. The end-to-end proof
+`core/console/tests/test_daily_start_round2_e2e.py`, `core/console/tests/test_daily_start_round3_e2e.py`. The end-to-end proof
 on a fresh install is CorvinOS `web-next/tests/e2e-fresh/daily-start-website-prompt.spec.ts`. Changes per version:
 [RELEASE-NOTES.md](RELEASE-NOTES.md).

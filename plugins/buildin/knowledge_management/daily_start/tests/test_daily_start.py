@@ -169,8 +169,8 @@ def test_voice_command_lands_everywhere(tmp_path):
 def test_seed_is_idempotent_and_marked(tmp_path):
     host = FakeHost()
     t = make(tmp_path, host)
-    first = t.seed_examples()
-    second = t.seed_examples()
+    first = t.seed_examples(tz=BERLIN)
+    second = t.seed_examples(tz=BERLIN)
     assert first["created"] == len(ex.EXAMPLES) and second["created"] == 0
     es = t.entries()
     assert len(es) == len(ex.EXAMPLES)
@@ -182,10 +182,10 @@ def test_seed_is_idempotent_and_marked(tmp_path):
 def test_interrupted_seed_resumes_without_duplicates(tmp_path):
     host = FakeHost(fail_kb=3, fail_talk=1)
     t = make(tmp_path, host)
-    t.seed_examples()
+    t.seed_examples(tz=BERLIN)
     st = t.state()
     assert st["owed"] > 0 and st["kb"].get("failed", 0) == 3
-    t.seed_examples()                                 # the "same step again" after the interruption
+    t.seed_examples(tz=BERLIN)                        # the "same step again" after the interruption
     st = t.state()
     assert st["owed"] == 0 and st["kb"] == {"ok": len(ex.EXAMPLES)}
     assert len(host.tasks) == len(ex.EXAMPLES)        # no task written twice
@@ -217,7 +217,7 @@ def test_delete_cancels_the_task_and_repeated_delete_is_noop(tmp_path):
 def test_remove_examples_only_removes_examples(tmp_path):
     host = FakeHost()
     t = make(tmp_path, host)
-    t.seed_examples()
+    t.seed_examples(tz=BERLIN)
     t.command("Ziel: Eigenes Ziel", tz=BERLIN)
     assert t.delete_examples() == len(ex.EXAMPLES)
     assert [e["title"] for e in t.entries()] == ["Eigenes Ziel"]
@@ -647,7 +647,8 @@ _R2 = [
     ("Erinnere mich um 2 nachts an die Wäsche", "reminder", "Wäsche", "2026-12-06T02:00"),
     ("Erinnere mich um 11 nachts an die Wäsche", "reminder", "Wäsche", "2026-12-05T23:00"),
     ("Erinnere mich um 1 mittags an das Essen", "reminder", "Essen", "2026-12-05T13:00"),
-    ("Erinnere mich heute Morgen um 7 an Sport", "reminder", "Sport", "2026-12-05T07:00"),
+    # R3-B1: "heute Morgen um 7" said at 07:30 is in the past - kept as a note now (see the round 3 table)
+    ("Erinnere mich heute Morgen um 8 an Sport", "reminder", "Sport", "2026-12-05T08:00"),
     ("Erinnere mich morgen 9 Uhr an den Zahnarzt", "reminder", "Zahnarzt", "2026-12-06T09:00"),
     ("Erinnere mich übermorgen früh an den Arzt", "reminder", "Arzt", "2026-12-07T09:00"),
     ("Erinnere mich morgen früh an den Arzt", "reminder", "Arzt", "2026-12-06T09:00"),
@@ -692,6 +693,7 @@ def test_parser_round2_table(text, kind, title, due):
     "Remind me at nine-ish o'clock to call",
     "Erinnere mich um 9 und um 10 an die Bank",
     "Remind me at quarter past thirteen to call",
+    "Erinnere mich heute Morgen um 7 an Sport",          # R3-B1: explicitly today and already past (it is 07:30)
 ])
 def test_a_time_the_parser_cannot_place_is_never_guessed(text):
     r = parse_command(text, NOW)
@@ -830,3 +832,134 @@ def test_a_real_trickling_server_is_cut_at_the_total_deadline(tmp_path, monkeypa
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ── parser: review round 3 (R3-B1, R3-B6) - nothing is set silently at a wrong time ──────────────────────────────────
+
+def _table_rows():
+    rows = []
+    for line in (HERE / "parser_table_r3.tsv").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            now, text, expected, source = line.split("\t")
+            rows.append(pytest.param(now, text, expected, id=f"{source}:{now[5:16]}:{text[:60]}"))
+    return rows
+
+
+_TABLE = _table_rows()
+
+
+def test_the_round3_table_has_every_review_sentence_and_sixty_more():
+    sources = [p.id.split(":", 1)[0] for p in _TABLE]
+    assert sources.count("review-r3") == 127                     # the 126 review sentences, one at two DST dates
+    assert len(_TABLE) - sources.count("review-r3") >= 60
+
+
+@pytest.mark.parametrize("now,text,expected", _TABLE)
+def test_parser_round3_table(now, text, expected):
+    """Each sentence gives exactly the expected entry - or is kept as a note ("not sure"); never a reminder at a time the
+    sentence did not say. A time that is right but at the wrong place is as wrong as a wrong time."""
+    try:
+        r = parse_command(text, datetime.fromisoformat(now).replace(tzinfo=BERLIN))
+    except InputError:
+        assert expected == "error"
+        return
+    e = r.entries[0]
+    got = "note" if not r.understood else f"{e.kind}|{e.title}|{e.due.isoformat(timespec='minutes') if e.due else '-'}"
+    assert got == expected
+    if not r.understood:
+        assert e.kind == "note" and e.title == text and e.due is None
+
+
+def test_a_number_left_in_a_timed_reminder_is_never_dropped():
+    """R3-B1: "heute um 18 Uhr 30" was stored at 18:00 titled "30 an das Training"; any number left in the title of a
+    reminder that has a time means the parser did not take all of it."""
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
+    assert parse_command("Erinnere mich heute um 18 Uhr 30 an das Training", now).entries[0].due.isoformat()[:16] \
+        == "2026-12-07T18:30"
+    for text in ("Remind me tomorrow at 9 or 10 to call Bob", "Remind me at 9 and at 5 to drink water",
+                 "Remind me tomorrow at nine or ten to call Bob", "Remind me at 8 am Montag an den Termin"):
+        assert not parse_command(text, now).understood, text
+    # a reminder without any time keeps its numbers - there is no time to be wrong about
+    assert parse_command("Remind me to look at 2 options", now).understood
+
+
+def test_a_time_skipped_by_daylight_saving_is_not_guessed_and_the_repeated_hour_is_the_first():
+    """R3-B6: 02:30 on 2026-03-29 does not exist in Europe/Berlin - it was stored as 02:30+01:00. The hour that comes
+    twice on 2026-10-25 is its first occurrence (fold=0, summer time +02:00) - documented, not guessed."""
+    r = parse_command("Remind me tomorrow at 2:30am to check the clock", datetime(2026, 3, 28, 20, 0, tzinfo=BERLIN))
+    assert not r.understood and r.entries[0].due is None
+    r = parse_command("Remind me tomorrow at 3am to check the clock", datetime(2026, 3, 28, 20, 0, tzinfo=BERLIN))
+    assert r.entries[0].due.isoformat() == "2026-03-29T03:00:00+02:00"
+    r = parse_command("Remind me tomorrow at 2:30am to check the clock", datetime(2026, 10, 24, 20, 0, tzinfo=BERLIN))
+    assert r.entries[0].due.isoformat() == "2026-10-25T02:30:00+02:00"
+    assert r.entries[0].due.fold == 0
+
+
+# ── examples without a zone: review round 3 (R3-B5) ───────────────────────
+
+def test_examples_seeded_without_a_zone_float_until_the_panel_fixes_them(tmp_path):
+    """R3-B5: a chat build seeds on a UTC server; the Berlin browser then showed the example at "Tomorrow 16:00". Without
+    a zone the example reminder is floating - kept out of the knowledge base - until pin_floating() fixes it at 15:00
+    in the person's zone; WITH a zone it is fixed at once (both must work: the build script may send either)."""
+    utc_now = datetime(2026, 12, 5, 6, 30, tzinfo=ZoneInfo("UTC"))             # 07:30 in Berlin
+    host = FakeHost()
+    t = DailyStart(tmp_path / "store.json", host, now=lambda: utc_now)
+    t.seed_examples()
+    rem = next(x for x in t.entries() if x["kind"] == "reminder")
+    assert rem["floating"] is True and rem["floating_hour"] == 15
+    assert t.state()["floating"] == 1
+    assert "Example: Drink a glass of water" not in host.tasks.values()        # not mirrored with a provisional time
+    assert len(host.tasks) == len(t.entries()) - 1
+    assert t.pin_floating(BERLIN) == 1
+    rem = next(x for x in t.entries() if x["kind"] == "reminder")
+    assert rem["due"] == "2026-12-05T15:00+01:00" and "floating" not in rem
+    assert "Example: Drink a glass of water" in host.tasks.values()            # written now, with the fixed time
+    assert t.state()["floating"] == 0
+    assert t.pin_floating(BERLIN) == 0                                         # once only: a later zone changes nothing
+    # with a zone: fixed at once, never floating
+    t2 = DailyStart(tmp_path / "store2.json", FakeHost(), now=lambda: utc_now)
+    t2.seed_examples(tz=BERLIN)
+    rem2 = next(x for x in t2.entries() if x["kind"] == "reminder")
+    assert rem2["due"] == "2026-12-05T15:00+01:00" and "floating" not in rem2 and t2.state()["floating"] == 0
+
+
+def test_a_deleted_floating_example_is_never_written(tmp_path):
+    host = FakeHost()
+    t = DailyStart(tmp_path / "store.json", host, now=lambda: datetime(2026, 12, 5, 6, 30, tzinfo=ZoneInfo("UTC")))
+    t.seed_examples()
+    rem = next(x for x in t.entries() if x["kind"] == "reminder")
+    t.delete(rem["id"])
+    assert t.pin_floating(BERLIN) == 0
+    assert "Example: Drink a glass of water" not in host.tasks.values()
+
+
+# ── video source errors carry their kind: review round 3 (R3-B7) ───────────
+
+def test_video_errors_say_whose_fault_without_reading_the_sentence(tmp_path, monkeypatch):
+    """R3-B7: the host answered "The video took too long to download" with 422 because it searched the text for "too
+    long" (meant for "The video source is too long."). The kind is an attribute now."""
+    with pytest.raises(video.VideoSourceError) as exc:
+        video.check_source("x" * 600)
+    assert exc.value.kind == "invalid" and "too long" in str(exc.value)
+    with pytest.raises(video.VideoSourceError) as exc:
+        video.check_source("http://corvin-labs.com/v.mp4")
+    assert exc.value.kind == "invalid"
+    clock = {"t": 0.0}
+    monkeypatch.setattr(video, "TOTAL_DEADLINE_S", 60)
+    monkeypatch.setattr(video.time, "monotonic", lambda: clock["t"])
+
+    class Trickle(io.BytesIO):
+        def read(self, n=-1):
+            clock["t"] += 10.0
+            return b"\x00\x00\x00\x18ftypisom" if clock["t"] < 200 else b""
+    with pytest.raises(video.VideoSourceError) as exc:
+        video.fetch_to("https://corvin-labs.com/v.mp4", PLUGIN, tmp_path / "o.mp4", opener=lambda u: Trickle())
+    assert "too long" in str(exc.value) and exc.value.kind == "unreachable"
+
+    def refused(u):
+        raise urllib.error.URLError("refused")
+    with pytest.raises(video.VideoSourceError) as exc:
+        video.fetch_to("https://corvin-labs.com/v.mp4", PLUGIN, tmp_path / "o.mp4", opener=refused)
+    assert exc.value.kind == "unreachable"
+    with pytest.raises(ValueError):
+        video.VideoSourceError("x", kind="other")

@@ -1,0 +1,265 @@
+# Daily Start parser table (review round 3, R3-B1): now (Europe/Berlin, local)	sentence	expected	source
+# expected: "note" (kept as a note, understood false) | "error" (refused with a sentence) | kind|title|due (local, with offset) or "-"
+# source review-r3 = the 127 probe lines of review round 3 (126 sentences, one at two daylight-saving dates); own / own-adv = added in fix round 3
+2026-12-07T10:00	Erinnere mich am Mittwoch um 14 Uhr an das Meeting	reminder|Meeting|2026-12-09T14:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich übermorgen früh an die Steuererklärung	reminder|Steuererklärung|2026-12-09T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me next week Monday 8:15 about the standup	reminder|The standup|2026-12-14T08:15+01:00	review-r3
+2026-12-07T10:00	Remind me next Monday at 8:15 about the standup	reminder|The standup|2026-12-14T08:15+01:00	review-r3
+2026-12-07T10:00	Erinnere mich heute um 18 Uhr 30 an das Training	reminder|Training|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Erinnere mich in einer halben Stunde an den Tee	reminder|Tee|2026-12-07T10:30+01:00	review-r3
+2026-12-07T10:00	Erinnere mich heute Nacht um 1 an die Wäsche	reminder|Wäsche|2026-12-08T01:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 12:30pm to eat	reminder|Eat|2026-12-07T12:30+01:00	review-r3
+2026-12-07T10:00	Remind me on the 15th at 10 to pay rent	note	review-r3
+2026-12-07T10:00	Erinnere mich am 24.12. um 18 Uhr an die Bescherung	note	review-r3
+2026-03-28T20:00	Erinnere mich morgen um 2:30 an die Zeitumstellung	reminder|Zeitumstellung|2026-03-29T14:30+02:00	review-r3
+2026-03-28T20:00	Remind me tomorrow at 2:30am to check the clock	note	review-r3
+2026-10-24T20:00	Remind me tomorrow at 2:30am to check the clock	reminder|Check the clock|2026-10-25T02:30+02:00	review-r3
+2026-12-07T10:00	Remind me Friday at 3 to call Bob	reminder|Call Bob|2026-12-11T15:00+01:00	review-r3
+2026-12-07T10:00	Remind me Friday 3pm to call Bob	reminder|Call Bob|2026-12-11T15:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich Freitag um 3 an Bob	reminder|Bob|2026-12-11T15:00+01:00	review-r3
+2026-12-07T10:00	Remind me tomorrow at 9 or 10 to call Bob	note	review-r3
+2026-12-07T10:00	Erinnere mich morgen um 9 oder 10 an Bob	note	review-r3
+2026-12-07T10:00	Remind me at 5 to call Bob	reminder|Call Bob|2026-12-07T17:00+01:00	review-r3
+2026-12-07T10:00	Remind me tonight at 11 to lock the door	reminder|Lock the door|2026-12-07T23:00+01:00	review-r3
+2026-12-07T10:00	Remind me tomorrow evening to water the plants	reminder|Water the plants|2026-12-08T18:00+01:00	review-r3
+2026-12-07T10:00	Remind me in 90 minutes to stretch	reminder|Stretch|2026-12-07T11:30+01:00	review-r3
+2026-12-07T10:00	Remind me in two weeks to renew the passport	reminder|Renew the passport|2026-12-21T10:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich nächste Woche an den Friseur	note	review-r3
+2026-12-07T10:00	Remind me next week to call grandma	note	review-r3
+2026-12-07T10:00	Erinnere mich Ende des Monats an die Miete	note	review-r3
+2026-12-07T10:00	Remind me at the end of the day to commit	note	review-r3
+2026-12-07T10:00	Remind me at 25:00 to sleep	error	review-r3
+2026-12-07T10:00	Erinnere mich um viertel nach neun an die Medizin	reminder|Medizin|2026-12-08T09:15+01:00	review-r3
+2026-12-07T10:00	Erinnere mich um zwanzig nach acht an den Bus	reminder|Bus|2026-12-08T08:20+01:00	review-r3
+2026-12-07T10:00	Remind me at twenty past eight to catch the bus	reminder|Catch the bus|2026-12-08T08:20+01:00	review-r3
+2026-12-07T10:00	Remind me at 7:45 tomorrow to leave	reminder|Leave|2026-12-08T07:45+01:00	review-r3
+2026-12-07T10:00	Remind me tomorrow at 7.45 to leave	reminder|Leave|2026-12-08T07:45+01:00	review-r3
+2026-12-07T10:00	Remind me at 9 on Tuesday to call the bank	reminder|Call the bank|2026-12-08T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me on Tuesday at 9 to call the bank	reminder|Call the bank|2026-12-08T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me this Sunday to call mom	reminder|Call mom|2026-12-13T09:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich kommenden Montag um 9 an den Arzt	reminder|Arzt|2026-12-14T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me in 3 hours and 20 minutes to check the oven	reminder|Check the oven|2026-12-07T13:20+01:00	review-r3
+2026-12-07T10:00	Erinnere mich in 2 Stunden und 30 Minuten an den Ofen	reminder|Ofen|2026-12-07T12:30+01:00	review-r3
+2026-12-07T10:00	Remind me at 6 in the morning to run	reminder|Run|2026-12-08T06:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich um 6 an den Lauf	reminder|Lauf|2026-12-07T18:00+01:00	review-r3
+2026-12-07T10:00	Remind me tomorrow at noon to call Bob	reminder|Call Bob|2026-12-08T12:00+01:00	review-r3
+2026-12-07T10:00	Remind me at noon tomorrow to call Bob	reminder|Call Bob|2026-12-08T12:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich morgen Mittag an das Essen	reminder|Essen|2026-12-08T12:00+01:00	review-r3
+2026-12-07T10:00	Remind me Monday morning to file the report	note	review-r3
+2026-12-07T10:00	Remind me Monday to file the report	note	review-r3
+2026-12-07T10:00	Remind me Mon at 9 to file the report	note	review-r3
+2026-12-07T10:00	Remind me on 12/24 at 6pm to call home	note	review-r3
+2026-12-07T10:00	Remind me on Dec 24 at 6pm to call home	note	review-r3
+2026-12-07T10:00	Remind me at 9 to call the 3 o'clock guy	note	review-r3
+2026-12-07T10:00	Remind me at 9 about the 10:30 meeting	note	review-r3
+2026-12-07T10:00	Erinnere mich um 9 an das Meeting um 10	note	review-r3
+2026-12-07T10:00	Remind me to call Bob at 4	reminder|Call Bob|2026-12-07T16:00+01:00	review-r3
+2026-12-07T10:00	Remind me to call Bob tomorrow	reminder|Call Bob|2026-12-08T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me to send the report by Friday	note	review-r3
+2026-12-07T10:00	Remind me before lunch to email Anna	note	review-r3
+2026-12-07T10:00	Remind me after the meeting to email Anna	note	review-r3
+2026-12-07T10:00	Erinnere mich nach dem Mittagessen an Anna	note	review-r3
+2026-12-07T10:00	Remind me at half nine to leave	note	review-r3
+2026-12-07T10:00	Remind me at quarter to midnight to sleep	note	review-r3
+2026-12-07T10:00	In half an hour call mum	reminder|Call mum|2026-12-07T10:30+01:00	review-r3
+2026-12-07T10:00	Tomorrow morning gym	note	review-r3
+2026-12-07T10:00	At noon lunch with Sarah	reminder|Lunch with Sarah|2026-12-07T12:00+01:00	review-r3
+2026-12-07T10:00	Morgen um viertel nach neun Zahnarzt	reminder|Zahnarzt|2026-12-08T09:15+01:00	review-r3
+2026-12-07T10:00	Next Monday at 8:15 standup	reminder|Standup|2026-12-14T08:15+01:00	review-r3
+2026-12-07T10:00	In 2 hours check oven	reminder|Check oven|2026-12-07T12:00+01:00	review-r3
+2026-12-07T10:00	Heute Abend Kino	note	review-r3
+2026-12-07T10:00	Friday 3pm call Bob	reminder|Call Bob|2026-12-11T15:00+01:00	review-r3
+2026-12-07T10:00	Morgen ist ein schöner Tag	note	review-r3
+2026-12-07T10:00	Am Montag war ich beim Arzt	note	review-r3
+2026-12-07T10:00	Today I learned regex	note	review-r3
+2026-12-07T10:00	At least buy milk	note	review-r3
+2026-12-07T10:00	Remind me at 9 on 31st to pay	note	review-r3
+2026-12-07T10:00	Remind me at 8 am Montag an den Termin	note	review-r3
+2026-12-07T10:00	Erinnere mich Montag um 8 am Abend an den Termin	note	review-r3
+2026-12-07T10:00	Remind me in an hour to call	reminder|Call|2026-12-07T11:00+01:00	review-r3
+2026-12-07T10:00	Remind me in a minute to call	reminder|Call|2026-12-07T10:01+01:00	review-r3
+2026-12-07T10:00	Remind me in 0 minutes to call	note	review-r3
+2026-12-07T10:00	Remind me in 999 days to call	reminder|Call|2029-09-01T11:00+02:00	review-r3
+2026-12-07T10:00	Remind me in 2 hours tomorrow to call	note	review-r3
+2026-12-07T10:00	Remind me midnight to sleep	reminder|Sleep|2026-12-08T00:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 12 to eat	reminder|Eat|2026-12-07T12:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 12am to sleep	reminder|Sleep|2026-12-08T00:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 0:30 to sleep	reminder|Sleep|2026-12-08T00:30+01:00	review-r3
+2026-12-07T10:00	Erinnere mich um 0 Uhr an Silvester	note	review-r3
+2026-12-07T10:00	Erinnere mich um 12 an das Mittagessen	reminder|Mittagessen|2026-12-07T12:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich um 7 an den Wecker	reminder|Wecker|2026-12-08T07:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 7 to wake up	reminder|Wake up|2026-12-08T07:00+01:00	review-r3
+2026-12-07T10:00	Remind me 7 to wake up	note	review-r3
+2026-12-07T10:00	Remind me at seven-thirty to wake up	note	review-r3
+2026-12-07T10:00	Remind me at 7 30 to wake up	note	review-r3
+2026-12-07T10:00	Remind me tonight at 1 to take the pill	reminder|Take the pill|2026-12-08T01:00+01:00	review-r3
+2026-12-07T10:00	Remind me tonight at 1am to take the pill	reminder|Take the pill|2026-12-08T01:00+01:00	review-r3
+2026-12-07T10:00	Remind me today at 9 to call	note	review-r3
+2026-12-07T10:00	Erinnere mich heute um 8 an den Bus	note	review-r3
+2026-12-07T10:00	Remind me tomorrow night at 2 to check	note	review-r3
+2026-12-07T10:00	Erinnere mich morgen Nacht um 2 an den Server	note	review-r3
+2026-12-07T10:00	Erinnere mich heute um 18:30 an das Training	reminder|Training|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Erinnere mich heute um 18.30 Uhr an das Training	reminder|Training|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Erinnere mich heute um 18 Uhr dreißig an das Training	reminder|Training|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Remind me at 6 30pm to cook	reminder|Cook|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Remind me at 6:30 pm to cook	reminder|Cook|2026-12-07T18:30+01:00	review-r3
+2026-12-07T10:00	Remind me Tue at 9 to call	reminder|Call|2026-12-08T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me thurs at 9 to call	reminder|Call|2026-12-10T09:00+01:00	review-r3
+2026-12-07T10:00	Erinnere mich Mo um 9 an den Arzt	note	review-r3
+2026-12-07T10:00	Remind me on the 3rd to pay	note	review-r3
+2026-12-07T10:00	Remind me on 3 January to pay	note	review-r3
+2026-12-07T10:00	Erinnere mich am 3. Januar an die Steuer	note	review-r3
+2026-12-07T10:00	Erinnere mich am 15. um 10 an die Miete	note	review-r3
+2026-12-07T10:00	Remind me at 9 and at 5 to drink water	note	review-r3
+2026-12-07T10:00	Remind me between 9 and 10 to call	note	review-r3
+2026-12-07T10:00	Erinnere mich zwischen 9 und 10 an den Anruf	note	review-r3
+2026-12-07T10:00	Remind me at 9ish to call	note	review-r3
+2026-12-07T10:00	Remind me around 9 to call	reminder|Call|2026-12-08T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me at about 9 to call	note	review-r3
+2026-12-07T10:00	Remind me in 1.5 hours to call	note	review-r3
+2026-12-07T10:00	Remind me in 45 mins to call	reminder|Call|2026-12-07T10:45+01:00	review-r3
+2026-12-07T10:00	Remind me in half an hour and 10 minutes to call	note	review-r3
+2026-12-07T10:00	Remind me 30 minutes before the meeting at 3 to prepare	note	review-r3
+2026-12-07T10:00	Remind me every day at 9 to stretch	note	review-r3
+2026-12-07T10:00	Erinnere mich jeden Montag um 9 an den Müll	note	review-r3
+2026-12-07T10:00	Remind me every Monday at 9 to put out the trash	note	review-r3
+2026-12-07T10:00	Remind me at 9 a.m. on Friday to call	reminder|Call|2026-12-11T09:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 9 in the evening to call	reminder|Call|2026-12-07T21:00+01:00	review-r3
+2026-12-07T10:00	Remind me at 11 in the morning to call	reminder|Call|2026-12-07T11:00+01:00	review-r3
+2026-12-07T10:00	Remind me Friday night to call	reminder|Call|2026-12-11T21:00+01:00	review-r3
+2026-12-07T10:00	Remind me Saturday morning at 10 to shop	reminder|Shop|2026-12-12T10:00+01:00	review-r3
+2026-12-07T10:00	Remind me tomorrow at 9 to call the dentist	reminder|Call the dentist|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich heute um halb sieben abends an das Essen	reminder|Essen|2026-12-07T18:30+01:00	own
+2026-12-07T10:00	Erinnere mich halb sieben abends an das Essen	reminder|Essen|2026-12-07T18:30+01:00	own
+2026-12-07T10:00	Erinnere mich heute um 18:30 Uhr an das Training	reminder|Training|2026-12-07T18:30+01:00	own
+2026-12-07T10:00	Erinnere mich morgen um 7 Uhr 15 an den Zug	reminder|Zug|2026-12-08T07:15+01:00	own
+2026-12-07T10:00	Erinnere mich morgen um 9 Uhr 2 Brote zu kaufen	note	own
+2026-12-07T10:00	Erinnere mich morgen um 9 Uhr fünfzehn an den Zug	reminder|Zug|2026-12-08T09:15+01:00	own
+2026-12-07T10:00	Remind me at 7 45pm to cook	reminder|Cook|2026-12-07T19:45+01:00	own
+2026-12-07T10:00	Remind me tomorrow at 9 or at 10 to call Bob	note	own
+2026-12-07T10:00	Remind me tomorrow at nine or ten to call Bob	note	own
+2026-12-07T10:00	Erinnere mich morgen um neun oder zehn an Bob	note	own
+2026-12-07T10:00	Remind me 15 minutes before the call at 4 to prepare	note	own
+2026-12-07T10:00	Remind me half an hour before the meeting at 3 to prepare	note	own
+2026-12-07T10:00	Erinnere mich vor dem Termin um 3 an die Unterlagen	note	own
+2026-12-07T10:00	Remind me in 1 hour 30 minutes to stretch	reminder|Stretch|2026-12-07T11:30+01:00	own
+2026-12-07T10:00	Remind me in 2 hours and 15 minutes to stretch	reminder|Stretch|2026-12-07T12:15+01:00	own
+2026-12-07T10:00	Remind me in 15 minutes and 2 hours to stretch	note	own
+2026-12-07T10:00	Remind me in a few minutes to stretch	note	own
+2026-12-07T10:00	Erinnere mich in ein paar Minuten an den Tee	note	own
+2026-12-07T10:00	Remind me on the 24th to call home	note	own
+2026-12-07T10:00	Remind me on 24 December at 6pm to call home	note	own
+2026-12-07T10:00	Remind me on December 24 to call home	note	own
+2026-12-07T10:00	Erinnere mich am 24. Dezember an die Bescherung	note	own
+2026-12-07T10:00	Erinnere mich am 01.01.2027 an die Steuer	note	own
+2026-12-07T10:00	Remind me on 2027-01-03 to pay	note	own
+2026-12-07T10:00	Remind me on the first to pay rent	note	own
+2026-12-07T10:00	Erinnere mich am ersten an die Miete	note	own
+2026-12-07T10:00	Erinnere mich an Weihnachten an die Geschenke	note	own
+2026-12-07T10:00	Remind me on Christmas to call grandma	note	own
+2026-12-07T10:00	Remind me to buy Christmas presents	reminder|Buy Christmas presents|-	own
+2026-12-07T10:00	Remind me tomorrow at 9 about the January report	note	own
+2026-12-07T10:00	Remind me Wed at 9 to call	reminder|Call|2026-12-09T09:00+01:00	own
+2026-12-07T10:00	Remind me Fri 3pm to call Bob	reminder|Call Bob|2026-12-11T15:00+01:00	own
+2026-12-07T10:00	Remind me on Thu to call Bob	reminder|Call Bob|2026-12-10T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich Do um 9 an den Arzt	reminder|Arzt|2026-12-10T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich am Fr an die Steuer	reminder|Steuer|2026-12-11T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich am So an Oma	reminder|Oma|2026-12-13T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich so um 9 an den Bus	reminder|So an den Bus|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Remind me what to do at 9	reminder|What to do|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Remind me to enjoy the sun at noon	reminder|Enjoy the sun|2026-12-07T12:00+01:00	own
+2026-12-07T10:00	Remind me tomorrow to call Bob by Friday	note	own
+2026-12-07T10:00	Remind me Tuesday or Wednesday to call Bob	note	own
+2026-12-07T10:00	Remind me next Tuesday to call Bob	note	own
+2026-12-10T10:00	Remind me next Tuesday to call Bob	reminder|Call Bob|2026-12-15T09:00+01:00	own
+2026-12-09T10:00	Remind me this Monday to call Bob	note	own
+2026-12-07T10:00	Remind me next week on Tuesday to call Bob	reminder|Call Bob|2026-12-15T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich Dienstag nächste Woche an Bob	reminder|Bob|2026-12-15T09:00+01:00	own
+2026-12-07T10:00	Remind me on Monday to call Bob	note	own
+2026-12-07T10:00	Remind me next Monday to call Bob	reminder|Call Bob|2026-12-14T09:00+01:00	own
+2026-12-07T10:00	Remind me every morning to stretch	note	own
+2026-12-07T10:00	Erinnere mich täglich um 8 an die Tabletten	note	own
+2026-12-07T10:00	Remind me at the weekend to clean	note	own
+2026-12-07T10:00	Erinnere mich am Wochenende ans Putzen	note	own
+2026-12-07T10:00	Remind me this morning at 9 to call	note	own
+2026-12-07T10:00	Remind me this evening to call	reminder|Call|2026-12-07T18:00+01:00	own
+2026-12-07T22:00	Remind me tonight to lock the door	note	own
+2026-12-07T22:00	Erinnere mich heute Abend an die Tür	note	own
+2026-12-07T10:00	Erinnere mich heute an den Müll	note	own
+2026-12-07T08:00	Erinnere mich heute an den Müll	reminder|Müll|2026-12-07T09:00+01:00	own
+2026-12-07T10:00	Remind me today at 11 to call	reminder|Call|2026-12-07T11:00+01:00	own
+2026-12-07T10:00	Remind me today at 10 to call	note	own
+2026-12-08T00:30	Remind me tonight at 1 to take the pill	reminder|Take the pill|2026-12-08T01:00+01:00	own
+2026-12-07T10:00	Remind me tonight at 5 to check the server	note	own
+2026-12-07T10:00	Remind me tonight at 6 to cook	reminder|Cook|2026-12-07T18:00+01:00	own
+2026-12-07T10:00	Remind me tonight at 9pm to call	reminder|Call|2026-12-07T21:00+01:00	own
+2026-12-07T10:00	Erinnere mich heute Nacht um 3 an das Backup	reminder|Backup|2026-12-08T03:00+01:00	own
+2026-12-07T10:00	Erinnere mich heute Nacht um 23 Uhr an die Tür	reminder|Tür|2026-12-07T23:00+01:00	own
+2026-12-07T10:00	Remind me Friday night at 1 to check	note	own
+2026-12-07T10:00	Erinnere mich um 2 nachts an die Wäsche	reminder|Wäsche|2026-12-08T02:00+01:00	own
+2026-12-07T10:00	Remind me tomorrow tonight to call	note	own
+2026-03-28T20:00	Remind me tomorrow at 2am to check the clock	note	own
+2026-03-28T20:00	Erinnere mich morgen um 2:30 Uhr früh an die Uhr	note	own
+2026-03-28T20:00	Remind me tomorrow at 3am to check the clock	reminder|Check the clock|2026-03-29T03:00+02:00	own
+2026-03-28T20:00	Remind me tomorrow at 1:59am to check the clock	reminder|Check the clock|2026-03-29T01:59+01:00	own
+2026-03-29T01:30	Remind me in 1 hour to check the clock	reminder|Check the clock|2026-03-29T03:30+02:00	own
+2026-03-29T01:30	Remind me at 2:30am to check the clock	note	own
+2026-10-24T20:00	Remind me tomorrow at 2:30am to check the clock	reminder|Check the clock|2026-10-25T02:30+02:00	own
+2026-10-25T00:30	Remind me at 1:30am to check the clock	reminder|Check the clock|2026-10-25T01:30+02:00	own
+2026-10-25T01:30	Remind me in 1 hour and 30 minutes to check the clock	reminder|Check the clock|2026-10-25T02:00+01:00	own
+2026-12-31T22:00	Remind me tomorrow at 9 to call grandma	reminder|Call grandma|2027-01-01T09:00+01:00	own
+2026-12-31T23:00	Remind me at midnight to toast	reminder|Toast|2027-01-01T00:00+01:00	own
+2026-12-31T23:30	Remind me in 2 hours to sleep	reminder|Sleep|2027-01-01T01:30+01:00	own
+2026-12-31T10:00	Erinnere mich Freitag um 3 an Bob	reminder|Bob|2027-01-01T15:00+01:00	own
+2026-12-28T10:00	Remind me next Monday to file the taxes	reminder|File the taxes|2027-01-04T09:00+01:00	own
+2026-12-31T10:00	Erinnere mich übermorgen an die Steuer	reminder|Steuer|2027-01-02T09:00+01:00	own
+2026-12-31T23:59	Remind me at 0:01 to sleep	reminder|Sleep|2027-01-01T00:01+01:00	own
+2026-12-07T23:30	Remind me at midnight to lock up	reminder|Lock up|2026-12-08T00:00+01:00	own
+2026-12-07T10:00	Remind me at 12:00am to lock up	reminder|Lock up|2026-12-08T00:00+01:00	own
+2026-12-07T10:00	Erinnere mich um 24 Uhr an die Tür	error	own
+2026-12-07T10:00	Erinnere mich um 0:00 an die Tür	reminder|Tür|2026-12-08T00:00+01:00	own
+2026-12-07T10:00	Remind me tomorrow at 9 to buy 2 apples	note	own
+2026-12-07T10:00	Remind me to look at 2 options	reminder|Look at 2 options|-	own
+2026-12-07T10:00	Erinnere mich morgen an eine wichtige Sache	reminder|Eine wichtige Sache|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich morgen an die Zwei-Faktor-Anmeldung	reminder|Zwei-Faktor-Anmeldung|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Remind me to prepare Friday's talk	reminder|Prepare Friday's talk|-	own
+2026-12-07T10:00	Remind me at 9 to prepare Friday's talk	reminder|Prepare Friday's talk|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Mon 9am standup	note	own
+2026-12-07T10:00	Do 9 push-ups	note	own
+2026-12-07T10:00	Fri 3pm call Bob	reminder|Call Bob|2026-12-11T15:00+01:00	own
+2026-12-07T10:00	Do um 9 Zahnarzt	reminder|Zahnarzt|2026-12-10T09:00+01:00	own
+2026-12-07T10:00	Remind me later to call Bob	reminder|Later to call Bob|-	own
+2026-12-07T10:00	Remind me in an hour and a half to stretch	reminder|Stretch|2026-12-07T11:30+01:00	own
+2026-12-07T10:00	Remind me tonight at 5am to check the server	reminder|Check the server|2026-12-08T05:00+01:00	own
+2026-12-07T10:00	Remind me tonight at 5pm to cook	reminder|Cook|2026-12-07T17:00+01:00	own
+2026-12-07T10:00	Remind me tonight at 2 to check the server	reminder|Check the server|2026-12-08T02:00+01:00	own
+2026-12-07T10:00	Erinnere mich morgen früh um 6 an den Lauf	reminder|Lauf|2026-12-08T06:00+01:00	own
+2026-12-07T10:00	Erinnere mich morgen um 6 Uhr früh an den Lauf	reminder|Lauf|2026-12-08T06:00+01:00	own
+2026-12-07T10:00	Erinnere mich morgen früh an den Arzt	reminder|Arzt|2026-12-08T09:00+01:00	own
+2026-12-07T10:00	Erinnere mich, früh aufzustehen	reminder|Früh aufzustehen|-	own
+2026-12-07T10:00	Remind me tomorrow afternoon at 9 to call	note	own-adv
+2026-12-07T10:00	Remind me tomorrow morning at 9pm to call	note	own-adv
+2026-12-07T10:00	Erinnere mich um 21 Uhr morgens an Bob	note	own-adv
+2026-12-07T10:00	Erinnere mich um 21 Uhr abends an Bob	reminder|Bob|2026-12-07T21:00+01:00	own-adv
+2026-12-07T10:00	Remind me at 3 in the night to call	reminder|Call|2026-12-08T03:00+01:00	own-adv
+2026-12-07T10:00	Remind me at 3 in the afternoon to call	reminder|Call|2026-12-07T15:00+01:00	own-adv
+2026-12-07T10:00	Erinnere mich um 7 nachts an Bob	note	own-adv
+2026-12-07T10:00	Erinnere mich heute Abend um 4 an Bob	note	own-adv
+2026-12-07T10:00	Erinnere mich Mittwochs um 9 an Bob	note	own-adv
+2026-12-07T10:00	Remind me Wednesdays at 9 to call	note	own-adv
+2026-12-07T10:00	Remind me Friday after next to call	note	own-adv
+2026-12-07T10:00	Erinnere mich übernächsten Freitag an Bob	note	own-adv
+2026-12-07T10:00	Remind me in 10 minutes or so to call	note	own-adv
+2026-12-07T10:00	Erinnere mich in 2 oder 3 Stunden an Bob	note	own-adv
+2026-12-07T10:00	Remind me two hours from now to call	note	own-adv
+2026-12-07T10:00	Remind me an hour from now to call	note	own-adv
+2026-12-07T10:00	Erinnere mich um 9 Uhr MEZ an Bob	note	own-adv
+2026-12-07T10:00	Remind me at 9 UTC to call	note	own-adv
+2026-12-07T10:00	Remind me after 9 to call	note	own-adv
+2026-12-07T10:00	Erinnere mich bis 9 an Bob	note	own-adv
+2026-12-07T10:00	Remind me the day after tomorrow at 9 to call	reminder|Call|2026-12-09T09:00+01:00	own-adv
+2026-12-07T10:00	Remind me in 2 weeks and 3 days to call	reminder|Call|2026-12-24T10:00+01:00	own-adv
+2026-12-07T10:00	Erinnere mich um halb zehn abends an Bob	reminder|Bob|2026-12-07T21:30+01:00	own-adv
+2026-12-07T10:00	Erinnere mich am Mi. um 9 an Bob	reminder|Bob|2026-12-09T09:00+01:00	own-adv
+2026-12-07T10:00	Remind me tomorrow at 9 to call mom at 10	note	own-adv
+2026-12-07T10:00	Remind me at 9 in 3 days to call	note	own-adv
