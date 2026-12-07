@@ -49,6 +49,13 @@ audit_events: [daily_start.store_migrated, daily_start.entry_created, daily_star
 > takes: mirror, then store), so two panel loads at once audit one `daily_start.entry_changed to: zone_fixed`. The
 > parser changes of 1.2.3 stay inside the plugin.
 
+> **Note 2026-12-07 - review round 5 (1.2.4):** the decisions stand. One change to the host contract: in `POST /sync`
+> and `POST /examples` the zone is a hint - a well-formed name the host cannot resolve (`Etc/Unknown`, which Chromium
+> reports on some hosts) is "no zone": nothing is fixed, the sync runs, and the name comes back as `zone_unknown`
+> (it answered 422 and the panel's first load failed). `POST /command` still refuses an unresolvable zone (422, with a
+> sentence saying what to do) rather than place a time in another zone; the 1.2.4 panel sends the browser's UTC offset
+> instead of `Etc/Unknown`. The parser's closed principle (1.2.4) stays inside the plugin.
+
 ## Context
 
 A marketplace plugin can declare a sidebar panel (`console_panel` in `plugin.yaml`), but it cannot ship a React page or

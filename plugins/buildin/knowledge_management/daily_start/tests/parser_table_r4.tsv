@@ -3,12 +3,13 @@
 # r4-dev = developer reminders with numbers (target: a reminder; the few notes are named in the README);
 # r4-adv = a second number where a time stands (target: note); r4-typo = misspelt day words (target: note);
 # r4-real = real words close to a day word; r4-eve = 7-11 o'clock next to an evening thing, 1-6 next to a morning thing
+# round 5 (R5-B2): 12 rows changed - 7-11 o'clock without a day, am/pm or a part of the day is a note (was the next such hour)
 2026-12-07T10:00	Remind me tomorrow at 9 to review PR 123	reminder|Review PR 123|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 4pm to call Bob about PR 123	reminder|Call Bob about PR 123|2026-12-07T16:00+01:00	r4-dev
 2026-12-07T10:00	Erinnere mich morgen um 9 an Ticket 4711	reminder|Ticket 4711|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 10 to deploy v2	reminder|Deploy v2|2026-12-08T10:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 3pm to bump node to 22	reminder|Bump node to 22|2026-12-07T15:00+01:00	r4-dev
-2026-12-07T10:00	Remind me at 11 to fix issue #42	reminder|Fix issue #42|2026-12-07T11:00+01:00	r4-dev
+2026-12-07T10:00	Remind me at 11 to fix issue #42	note	r4-dev
 2026-12-07T10:00	Remind me Friday at 2pm to write the sprint 14 retro	reminder|Write the sprint 14 retro|2026-12-11T14:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 2pm to review 3 PRs	reminder|Review 3 PRs|2026-12-07T14:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 6pm to buy 2 apples	reminder|Buy 2 apples|2026-12-07T18:00+01:00	r4-dev
@@ -27,15 +28,15 @@
 2026-12-07T10:00	Erinnere mich übermorgen um 9 an die Bewerbung bei Firma 3	reminder|Bewerbung bei Firma 3|2026-12-09T09:00+01:00	r4-dev
 2026-12-07T10:00	Erinnere mich morgen um 9 an Kapitel 3 der Doku	reminder|Kapitel 3 der Doku|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 about the 2026 budget	reminder|The 2026 budget|2026-12-08T09:00+01:00	r4-dev
-2026-12-07T10:00	Remind me at 10:30 about the Q4 review	reminder|The Q4 review|2026-12-07T10:30+01:00	r4-dev
+2026-12-07T10:00	Remind me at 10:30 about the Q4 review	note	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 to email the 3 candidates	reminder|Email the 3 candidates|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 5pm to water the plants (2 cups)	reminder|Water the plants (2 cups)|2026-12-07T17:00+01:00	r4-dev
 2026-12-07T10:00	In 10 minutes check the 2 builds	reminder|Check the 2 builds|2026-12-07T10:10+01:00	r4-dev
 2026-12-07T10:00	Erinnere mich Donnerstag um 14 Uhr an das 1:1 mit Lisa	reminder|1:1 mit Lisa|2026-12-10T14:00+01:00	r4-dev
-2026-12-07T10:00	Remind me at 11 to merge PR-512	reminder|Merge PR-512|2026-12-07T11:00+01:00	r4-dev
+2026-12-07T10:00	Remind me at 11 to merge PR-512	note	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 to rotate the API keys for service-42	reminder|Rotate the API keys for service-42|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 4pm to bump the version to 2.0	reminder|Bump the version to 2.0|2026-12-07T16:00+01:00	r4-dev
-2026-12-07T10:00	Remind me at 9 to check the p99 latency	reminder|Check the p99 latency|2026-12-08T09:00+01:00	r4-dev
+2026-12-07T10:00	Remind me at 9 to check the p99 latency	note	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 10 to update Jira ticket ABC-1234	reminder|Update Jira ticket ABC-1234|2026-12-08T10:00+01:00	r4-dev
 2026-12-07T10:00	Erinnere mich um 16 Uhr an das Release 7	reminder|Release 7|2026-12-07T16:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 2pm to close 5 stale issues	reminder|Close 5 stale issues|2026-12-07T14:00+01:00	r4-dev
@@ -45,7 +46,7 @@
 2026-12-07T10:00	Erinnere mich morgen um 10 an die Migration auf Postgres 16	reminder|Migration auf Postgres 16|2026-12-08T10:00+01:00	r4-dev
 2026-12-07T10:00	Remind me in 2h to check CI	reminder|Check CI|2026-12-07T12:00+01:00	r4-dev
 2026-12-07T10:00	Remind me in 30min to check CI	reminder|Check CI|2026-12-07T10:30+01:00	r4-dev
-2026-12-07T10:00	Remind me at 9 o'clock to call	reminder|Call|2026-12-08T09:00+01:00	r4-dev
+2026-12-07T10:00	Remind me at 9 o'clock to call	note	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 to buy 2 apples	reminder|Buy 2 apples|2026-12-08T09:00+01:00	r4-dev
 2026-12-07T10:00	Remind me at 3pm to answer the 2 emails from Bob	reminder|Answer the 2 emails from Bob|2026-12-07T15:00+01:00	r4-dev
 2026-12-07T10:00	Erinnere mich um 17 Uhr an die 4 offenen Reviews	reminder|4 offenen Reviews|2026-12-07T17:00+01:00	r4-dev
@@ -56,7 +57,7 @@
 2026-12-07T10:00	Remind me at 1pm to review 2 RFCs and 1 design doc	note	r4-dev
 2026-12-07T10:00	Remind me at 3pm to give 5 minutes of feedback	note	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 to check the 3 failing tests	reminder|Check the 3 failing tests|2026-12-08T09:00+01:00	r4-dev
-2026-12-07T10:00	Remind me at 10 to ping 2 reviewers	reminder|Ping 2 reviewers|2026-12-08T10:00+01:00	r4-dev
+2026-12-07T10:00	Remind me at 10 to ping 2 reviewers	note	r4-dev
 2026-12-07T10:00	Remind me in 3 days to renew the TLS cert for api-2	reminder|Renew the TLS cert for api-2|2026-12-10T10:00+01:00	r4-dev
 2026-12-07T10:00	Remind me tomorrow at 9 to 10 to call	note	r4-adv
 2026-12-07T10:00	Remind me at 9 to call Bob or 10	note	r4-adv
@@ -98,11 +99,11 @@
 2026-12-07T10:00	Remind me on Wednsday to call the bank	note	r4-typo
 2026-12-07T10:00	Remind me todya at 5pm to call	note	r4-typo
 2026-12-07T10:00	Erinnere mich hetue um 17 Uhr an die Bank	note	r4-typo
-2026-12-07T10:00	Remind me @ 9 to call	reminder|Call|2026-12-08T09:00+01:00	r4-typo
+2026-12-07T10:00	Remind me @ 9 to call	note	r4-typo
 2026-12-07T10:00	Remind me Christmas Eve to call grandma	note	r4-typo
 2026-12-07T10:00	Remind me Christmas morning to call grandma	note	r4-typo
 2026-12-07T10:00	Erinnere mich Heiligabend um 18 Uhr an die Bescherung	note	r4-typo
-2026-12-07T10:00	Erinnere mich um 9 an die Leute	reminder|Leute|2026-12-08T09:00+01:00	r4-real
+2026-12-07T10:00	Erinnere mich um 9 an die Leute	note	r4-real
 2026-12-07T10:00	Remind me at 3pm to call Morgan	note	r4-real
 2026-12-07T10:00	Remind me at 5pm to order a sundae	reminder|Order a sundae|2026-12-07T17:00+01:00	r4-real
 2026-12-07T10:00	Erinnere mich um 14 Uhr an die Montage	reminder|Montage|2026-12-07T14:00+01:00	r4-real
@@ -121,15 +122,15 @@
 2026-12-07T10:00	Remind me at 7pm to cook dinner	reminder|Cook dinner|2026-12-07T19:00+01:00	r4-eve
 2026-12-07T10:00	Erinnere mich um 8 Uhr abends an den Elternabend	reminder|Elternabend|2026-12-07T20:00+01:00	r4-eve
 2026-12-07T10:00	Erinnere mich morgen Abend um 8 an das Kino	reminder|Kino|2026-12-08T20:00+01:00	r4-eve
-2026-12-07T10:00	Remind me at 8 to have breakfast	reminder|Have breakfast|2026-12-08T08:00+01:00	r4-eve
-2026-12-07T10:00	Erinnere mich um 9 an den Zahnarzt	reminder|Zahnarzt|2026-12-08T09:00+01:00	r4-eve
+2026-12-07T10:00	Remind me at 8 to have breakfast	note	r4-eve
+2026-12-07T10:00	Erinnere mich um 9 an den Zahnarzt	note	r4-eve
 2026-12-07T10:00	Erinnere mich um 7 Uhr morgens ans Frühstück	reminder|Frühstück|2026-12-08T07:00+01:00	r4-eve
 2026-12-07T10:00	Remind me at 6pm to cook dinner	reminder|Cook dinner|2026-12-07T18:00+01:00	r4-eve
 2026-12-07T10:00	Remind me at 3 to pick up the kids	reminder|Pick up the kids|2026-12-07T15:00+01:00	r4-eve
 2026-12-07T10:00	Erinnere mich um 10 an den Spieleabend	note	r4-eve
 2026-12-07T19:00	Erinnere mich um 8 an den Elternabend	note	r4-eve
 2026-12-07T06:00	Remind me at 7 to cook dinner	note	r4-eve
-2026-12-07T06:00	Erinnere mich um 8 ans Frühstück	reminder|Frühstück|2026-12-07T08:00+01:00	r4-eve
-2026-12-07T06:00	Remind me at 8 to have breakfast	reminder|Have breakfast|2026-12-07T08:00+01:00	r4-eve
+2026-12-07T06:00	Erinnere mich um 8 ans Frühstück	note	r4-eve
+2026-12-07T06:00	Remind me at 8 to have breakfast	note	r4-eve
 2026-12-08T10:00	Remind me tomorow at 11 to call the bank	note	r4-typo
 2026-12-09T10:00	Remind me on Wendesday at 9 to call	note	r4-typo

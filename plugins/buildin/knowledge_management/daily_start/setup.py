@@ -2,7 +2,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="corvin-daily-start",
-    version="1.2.3",
+    version="1.2.4",
     description="Daily Start: goals, shopping list, reminders and notes for the CorvinOS console",
     license="Apache-2.0",
     package_dir={"": "src"},

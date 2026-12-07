@@ -65,9 +65,14 @@ def test_unknown_sentence_is_kept_as_note():
     assert not r.understood and r.entries[0].kind == "note"
 
 
-def test_time_already_past_today_goes_to_tomorrow():
-    r = parse_command("Erinnere mich um 7 an Sport", datetime(2026, 12, 5, 20, 0, tzinfo=BERLIN))
-    assert r.entries[0].due.isoformat()[:16] == "2026-12-06T07:00"
+def test_a_time_already_past_today_goes_to_tomorrow_only_when_it_has_one_reading():
+    """A time without a day is today when still ahead, else tomorrow - when the time has ONE reading (13-23 o'clock, a
+    leading zero, am/pm). "um 7" said at 20:00 has two (07:00 tomorrow? 19:00 has passed too): a note (R5-B2)."""
+    evening = datetime(2026, 12, 5, 20, 0, tzinfo=BERLIN)
+    assert parse_command("Erinnere mich um 07:00 an Sport", evening).entries[0].due.isoformat()[:16] == "2026-12-06T07:00"
+    assert parse_command("Remind me at 7am to run", evening).entries[0].due.isoformat()[:16] == "2026-12-06T07:00"
+    assert parse_command("Erinnere mich um 19 Uhr an Sport", evening).entries[0].due.isoformat()[:16] == "2026-12-06T19:00"
+    assert not parse_command("Erinnere mich um 7 an Sport", evening).understood
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "\n\t", "Erinnere mich morgen um neun", "Erinnere mich um 25 Uhr an X",
@@ -349,7 +354,7 @@ def test_a_redirect_to_another_host_is_refused():
     ("Remind me to look at two options", "Look at two options", None),
     ("Remind me to look at 2 options", "Look at 2 options", None),
     ("Remind me tomorrow at nine about the dentist", "The dentist", "2026-12-06T09:00"),
-    ("Remind me at nine to stretch", "Stretch", "2026-12-05T09:00"),
+    ("Remind me at nine to stretch", "note", None),               # R5-B2: 09:00 or 21:00? both ahead at 07:30
     ("Remind me tomorrow at 9", None, None),
 ])
 def test_parser_round1_table(text, title, due):
@@ -357,7 +362,11 @@ def test_parser_round1_table(text, title, due):
         with pytest.raises(InputError):
             parse_command(text, NOW)
         return
-    p = parse_command(text, NOW).entries[0]
+    r = parse_command(text, NOW)
+    p = r.entries[0]
+    if title == "note":
+        assert not r.understood and p.kind == "note" and p.title == text and p.due is None
+        return
     assert p.kind == "reminder"
     assert (p.title, p.due.isoformat()[:16] if p.due else None) == (title, due)
 
@@ -574,9 +583,9 @@ def test_three_syncs_and_a_delete_during_the_create_leave_one_task_each(tmp_path
         th.join(10)
     t.sync()
     assert len(host.tasks) == 2, host.tasks
-    gone = next(k for k, v in host.tasks.items() if v == "wird geloescht")
+    gone = next(k for k, v in host.tasks.items() if v == "Wird geloescht")    # a note's title starts with a capital (R5)
     assert host.cancelled == [gone]
-    assert [e["title"] for e in t.store.load()["entries"]] == ["wird erledigt"]
+    assert [e["title"] for e in t.store.load()["entries"]] == ["Wird erledigt"]
 
 
 # ── video source: review round 1 (B12) ────────────────────────────────────────
@@ -612,17 +621,19 @@ def test_a_slow_trickle_is_cut_by_the_total_deadline(tmp_path, monkeypatch):
 #    weekdays, sentences that start with a time; nothing time-like is lost silently ─────────────────────────────────────
 
 _R2 = [
-    # text, kind, title, due (local, minutes) - NOW is Saturday 2026-12-05 07:30 Europe/Berlin
-    ("Erinnere mich um viertel nach neun an die Bank", "reminder", "Bank", "2026-12-05T09:15"),
-    ("Erinnere mich um viertel vor zehn an die Bank", "reminder", "Bank", "2026-12-05T09:45"),
-    ("Erinnere mich um dreiviertel zehn an die Bank", "reminder", "Bank", "2026-12-05T09:45"),
-    ("Erinnere mich um viertel zehn an die Bank", "reminder", "Bank", "2026-12-05T09:15"),
-    ("Erinnere mich um zehn nach neun an die Bank", "reminder", "Bank", "2026-12-05T09:10"),
+    # text, kind, title, due (local, minutes) - NOW is Saturday 2026-12-05 07:30 Europe/Berlin. Since round 5 (R5-B2)
+    # 7-11 o'clock without a day, am/pm or a part of the day is a note ("at 9:15" at 07:30: 09:15 or 21:15?), so the
+    # clock forms carry a day here; the forms without one are in test_round5_seven_to_eleven_without_a_day_is_a_note
+    ("Erinnere mich morgen um viertel nach neun an die Bank", "reminder", "Bank", "2026-12-06T09:15"),
+    ("Erinnere mich morgen um viertel vor zehn an die Bank", "reminder", "Bank", "2026-12-06T09:45"),
+    ("Erinnere mich morgen um dreiviertel zehn an die Bank", "reminder", "Bank", "2026-12-06T09:45"),
+    ("Erinnere mich morgen um viertel zehn an die Bank", "reminder", "Bank", "2026-12-06T09:15"),
+    ("Erinnere mich morgen um zehn nach neun an die Bank", "reminder", "Bank", "2026-12-06T09:10"),
     ("Erinnere mich um halb eins an das Essen", "reminder", "Essen", "2026-12-05T12:30"),
-    ("Remind me at quarter past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:15"),
-    ("Remind me at a quarter to ten to call Anna", "reminder", "Call Anna", "2026-12-05T09:45"),
-    ("Remind me at half past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:30"),
-    ("Remind me at ten past nine to call Anna", "reminder", "Call Anna", "2026-12-05T09:10"),
+    ("Remind me tomorrow at quarter past nine to call Anna", "reminder", "Call Anna", "2026-12-06T09:15"),
+    ("Remind me tomorrow at a quarter to ten to call Anna", "reminder", "Call Anna", "2026-12-06T09:45"),
+    ("Remind me tomorrow at half past nine to call Anna", "reminder", "Call Anna", "2026-12-06T09:30"),
+    ("Remind me tomorrow at ten past nine to call Anna", "reminder", "Call Anna", "2026-12-06T09:10"),
     ("Remind me at noon to eat", "reminder", "Eat", "2026-12-05T12:00"),
     ("Remind me tomorrow at noon about lunch", "reminder", "Lunch", "2026-12-06T12:00"),
     ("Remind me at midnight to lock the door", "reminder", "Lock the door", "2026-12-06T00:00"),
@@ -660,7 +671,7 @@ _R2 = [
     ("Tomorrow at noon lunch with Ben", "reminder", "Lunch with Ben", "2026-12-06T12:00"),
     ("Morgen um 9 Zahnarzt", "reminder", "Zahnarzt", "2026-12-06T09:00"),
     # must stay as they were (round 1 and before)
-    ("Erinnere mich um halb neun an den Bus", "reminder", "Bus", "2026-12-05T08:30"),
+    ("Erinnere mich um halb neun an den Bus", "note", "Erinnere mich um halb neun an den Bus", None),  # R5-B2,
     ("Erinnere mich heute um halb drei, dass ich Oma anrufe", "reminder", "Oma anrufe", "2026-12-05T14:30"),
     ("Erinnere mich nächsten Dienstag an die Steuer", "reminder", "Steuer", "2026-12-08T09:00"),
     ("Erinnere mich um 23:59 an das Jahr", "reminder", "Jahr", "2026-12-05T23:59"),
@@ -998,8 +1009,8 @@ def test_parser_round4_table(now, text, expected, source):
 
 def test_round4_developer_reminders_with_numbers_are_reminders():
     """R4-B2: 32 of 33 developer reminders with a number in the title became notes ("review PR 123", "deploy v2"). The
-    table holds 55 such sentences; the parser 1.2.2 kept 54 of them as notes. Now at most these five - a number that may
-    be a time stays a note (named in the README)."""
+    table holds 55 such sentences; the parser 1.2.2 kept 54 of them as notes. Now these - a number that may be a time
+    stays a note (named in the README); since round 5 also 7-11 o'clock without a day or am/pm (R5-B2)."""
     dev = [p.values for p in _TABLE_R4 if p.values[3] == "r4-dev"]
     assert len(dev) >= 40
     notes = sorted(text for now, text, expected, _ in dev if expected == "note")
@@ -1009,6 +1020,9 @@ def test_round4_developer_reminders_with_numbers_are_reminders():
         "Erinnere mich um 14 Uhr an das Meeting in Raum 2.04",
         "Remind me at 1pm to review 2 RFCs and 1 design doc",      # "and 1": a second time?
         "Remind me at 3pm to give 5 minutes of feedback",          # a duration: "5 minutes before"?
+        # R5-B2: 7-11 o'clock said at 10:00 without a day or am/pm - 11:00 or 23:00? 10:00 has passed: tomorrow or 22:00?
+        "Remind me at 11 to fix issue #42", "Remind me at 10:30 about the Q4 review", "Remind me at 11 to merge PR-512",
+        "Remind me at 9 to check the p99 latency", "Remind me at 9 o'clock to call", "Remind me at 10 to ping 2 reviewers",
     ])
 
 
@@ -1065,43 +1079,44 @@ def test_round4_a_misspelt_day_word_is_never_a_reminder_on_another_day(shape, wo
 
 
 def test_round4_real_words_close_to_a_day_word_are_measured_and_placed():
-    """Every word the typo check lets through is within its distance of a day word (the list is measured, not padded),
-    and a real word is a title only after an article - where a day stands it may be the day mistyped."""
+    """A real word close to a day word is a title after an article - where a day stands it may be the day mistyped.
+    Since round 5 the measured list covers every time word (``near_words.py``, R5-B1)."""
     from daily_start_core import parse as P
-    assert all(P._near_day_word(w) for w in P._NEAR_DAY_REAL)
+    assert all(P.near_time_word(w) for w in P._REAL_NEAR_DAY | P._REAL_NEAR_OTHER)
+    assert all(P.near_time_word(w) == "day" for w in P._REAL_NEAR_DAY)
     now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
-    assert parse_command("Erinnere mich um 9 an die Leute", now).entries[0].title == "Leute"
+    assert parse_command("Erinnere mich morgen um 9 an die Leute", now).entries[0].title == "Leute"
     assert parse_command("Remind me at 5pm to order a sundae", now).understood
     for text in ("Erinnere mich morgan um 11 an die Bank", "Erinnere mich um 11 an die Bank leute",
                  "Remind me at 3pm to call Morgan", "Remind me tmrw at 9 to call", "Remind me tonite at 9 to call",
                  "Remind me Christmas Eve to call grandma", "Erinnere mich Heiligabend um 18 Uhr an die Bescherung"):
         assert not parse_command(text, now).understood, text
-    assert parse_command("Remind me @ 9 to call", now).entries[0].due.isoformat()[:16] == "2026-12-08T09:00"
+    assert parse_command("Remind me @ 3 to call", now).entries[0].due.isoformat()[:16] == "2026-12-07T15:00"
     assert parse_command("Remind me to buy Christmas presents", now).understood
 
 
 @pytest.mark.skipif(not Path("/usr/share/dict/american-english").exists() or not Path("/usr/share/dict/ngerman").exists(),
                     reason="the measurement needs the system word lists")
-def test_round4_the_real_word_list_covers_both_dictionaries():
-    """The measurement behind ``_NEAR_DAY_REAL``: every dictionary word the typo check would take for a day word is
-    either listed as a real word or a form of a day itself (plural, adverb: "Mondays", "freitags")."""
-    from daily_start_core import parse as P
-    words = set()
-    for f in ("/usr/share/dict/american-english", "/usr/share/dict/ngerman"):
-        words |= {w.strip().lower() for w in open(f, encoding="utf-8", errors="ignore") if "'" not in w}
-    hits = {w for w in words if len(w) >= 4 and w not in P._WEEKDAYS and w not in P._DAY_WORDS and P._near_day_word(w)}
-    day_forms = {w for w in hits if any(w.startswith(d) for d in P._DAY_WORDS)}
-    # "Sontag" is in the dictionary as a name, and it is the most common way to mistype "Sonntag": a day, on purpose
-    assert hits - day_forms - P._NEAR_DAY_REAL == {"sontag"}
+def test_round5_the_real_word_list_is_the_measured_one():
+    """``near_words.py`` is exactly what ``scripts/build_near_words.py`` measures from both word lists (R5-B1): no word
+    added by hand to silence a test, none missing."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_near_words", PLUGIN / "scripts" / "build_near_words.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert (PLUGIN / "src" / "daily_start_core" / "near_words.py").read_text(encoding="utf-8") == mod.render(*mod.measure())
 
 
 def test_round4_seven_to_eleven_next_to_an_evening_thing_is_not_guessed():
-    """R4-B3: "um halb 8 an das Abendessen" was stored for 07:30, "um 8 an den Elternabend" for 08:00."""
+    """R4-B3: "um halb 8 an das Abendessen" was stored for 07:30, "um 8 an den Elternabend" for 08:00. Since round 5 a
+    reading is never taken against the half of the day the title names - with a day too."""
     now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
     for text in ("erinnere mich um halb 8 an das Abendessen", "Erinnere mich um 8 an den Elternabend",
-                 "Remind me at 7 to cook dinner", "Erinnere mich morgen um 8 ans Kino", "Erinnere mich um 6 ans Frühstück"):
+                 "Remind me at 7 to cook dinner", "Erinnere mich morgen um 8 ans Kino", "Erinnere mich um 6 ans Frühstück",
+                 "Remind me tomorrow at 7 to cook dinner", "Remind me at 3 to have breakfast"):
         assert not parse_command(text, now).understood, text
     assert _got("2026-12-07T10:00", "Erinnere mich um 8 Uhr abends an den Elternabend") \
         == "reminder|Elternabend|2026-12-07T20:00+01:00"
-    assert _got("2026-12-07T10:00", "Remind me at 8 to have breakfast") == "reminder|Have breakfast|2026-12-08T08:00+01:00"
-    assert _got("2026-12-07T10:00", "Erinnere mich um 9 an den Zahnarzt") == "reminder|Zahnarzt|2026-12-08T09:00+01:00"
+    assert _got("2026-12-07T10:00", "Remind me tomorrow at 8 to have breakfast") \
+        == "reminder|Have breakfast|2026-12-08T08:00+01:00"
+    assert _got("2026-12-07T10:00", "Erinnere mich morgen um 9 an den Zahnarzt") == "reminder|Zahnarzt|2026-12-08T09:00+01:00"

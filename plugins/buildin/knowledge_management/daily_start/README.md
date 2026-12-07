@@ -42,23 +42,25 @@ First-party CorvinOS plugin (`buildin`, vetted, no consent needed): a daily help
   has a fixed hour: morning / morgens 09:00, noon / mittags 12:00, afternoon / nachmittags 15:00, evening / abends /
   tonight 18:00, night / nachts 21:00.
   `in 30min`, `in 2h`, `@ 9` and `at 9 o'clock` work as well.
-  **It never guesses a time.** A sentence it does not understand is kept as a note with the whole sentence, and the reply
-  says so ("Saved the sentence as a note"). So is every reminder whose time it cannot place for certain: two times (`at
-  9 or 10`, `at 9 to 10`), a number where a time could stand (`30 minutes before the meeting at 3`, `tomorrow call the
-  dentist 10`), a misspelt day (`tomorow`, `morgn`, `Wendesday`, `tmrw` - one wrong letter would otherwise move the
-  reminder to another day), a date (`on the 15th`, `am 24.12.`, `Dec 24` - dates are not supported), a holiday
-  (`Christmas Eve`, `an Silvester`), an event (`after lunch`), a period (`next week`), a repetition (`every Monday`), an
-  ambiguous day (`on Monday` said on a Monday, `next Tuesday` said on a Monday), a part of the day that contradicts the
-  time (`tomorrow afternoon at 9`), 7-11 o'clock next to an evening thing (`um halb 8 an das Abendessen`, `at 7 to cook
-  dinner` - say `19:30` or `abends`), a time explicitly today that has already passed (`today at 9` said at 10), and a
-  time the clock skips when daylight saving starts (`2:30am` on the last Sunday of March). The hour that comes twice
-  when it ends is its first occurrence (summer time). Numbers in the title stay title: `review PR 123`, `Ticket 4711`,
-  `deploy v2`, `fix issue #42`, `3 PRs`, `the Q4 review`, `buy 2 apples` - a number counts as a possible time only where
-  a time would stand (next to the time, after `or`/`and`/`at`/`bis`/`after` ..., with a unit or `Uhr`/`pm`, or `h:mm`).
-  Still kept as notes, because the number could be a time: a dotted number (`Python 3.12`, `Raum 2.04`), `and 1 ...`,
-  a duration (`5 minutes of feedback`); and a real word that is one letter from a day where a day could stand (`call
-  Morgan` - `an die Leute` is fine). 262 + 130 sentences and what each gives: `tests/parser_table_r3.tsv`,
-  `tests/parser_table_r4.tsv`.
+  **It never guesses a time** - within the grammar it documents (`docs/README.md`, "Reminders that ring for sure"), and
+  a property test checks that over the whole generated space: every day word (DE/EN) x 12 sentence shapes x every hour
+  x six times of day, and ~112 000 typos of the day words (`tests/test_parser_round5.py`). A sentence it is not sure
+  about is kept as a note with the whole sentence, and the reply says so ("Saved the sentence as a note"). In short:
+  a clock time 1-12 alone has two readings - with a day the fixed rule decides (`tomorrow at 9` 09:00, `Friday at 3`
+  15:00), without one `at 3` is 15:00 today while that is ahead, but **7-11 o'clock alone is always a note** (`at 8`
+  said at 18:38 - tonight or tomorrow morning?): write `at 8pm`, `um 20 Uhr`, `heute Abend um 8`, `tomorrow at 8` or
+  `um 08:00`. A word that looks like a day or time word but is not one exactly (`tomrow`, `wensday`, `Donstag`,
+  `evning`, `tmrw` - every word within two letters, one for short words) keeps the sentence a note; real words that
+  close stay title (`an die Leute`, `Morgen um 7 joggen`). Also notes: two times (`at 9 or 10`, `at 3, 4 at the
+  latest`), a number where a time could stand (`tomorrow call the dentist 10`), a date (`on the 15th`, `am 24.12.` -
+  dates are not supported), a holiday, an event (`after lunch`), a period (`next week`), a repetition (`every
+  Monday`), an ambiguous day (`on Monday` said on a Monday), `tomorrow` said between 00:00 and 04:00, a part of the day
+  that contradicts the time, a time explicitly today that has passed, a time the clock skips when daylight saving
+  starts. `in 3 days` keeps the wall time across a daylight-saving change; `in 2 hours` is real time. Numbers in the
+  title stay title: `review PR 123`, `Ticket 4711`, `deploy v2`, `fix issue #42`, `3 PRs`, `buy 2 apples` - a number
+  counts as a possible time only where a time would stand. Still kept as notes, because the number could be a time: a
+  dotted number (`Python 3.12`, `release 3.4.1`), `and 2 ...`, a duration (`5 minutes of feedback`). 262 + 130
+  sentences and what each gives: `tests/parser_table_r3.tsv`, `tests/parser_table_r4.tsv`.
 - **Voice, but never required** - the microphone button uses the console's own dictation (Web Speech API,
   else `POST /v1/console/voice/transcribe`); "Read my day aloud" uses the console's own text-to-speech
   (`POST /v1/console/voice/tts`). Without a microphone or speech provider everything works by typing, and the

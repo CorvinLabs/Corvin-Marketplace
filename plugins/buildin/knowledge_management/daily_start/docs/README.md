@@ -111,14 +111,69 @@ Since 1.2.3 (review round 4):
   in 12 sentence shapes (27 822 sentences): 1.2.2 saved 24 196 at another time or without one, 1.2.3 none.
 - **English `X to Y` is a span unless it is a clock phrase**: `at 9 to 10` was 09:51; only `five/ten/twenty/twenty-five
   to` an hour that does not follow (`at ten to nine` 08:50) is a time, `at 5 to 6` is a note.
-- **Evening and morning things** (R4-B3): 7-11 o'clock without am/pm or a part of the day is the next such hour (the
-  morning when the evening is still ahead); next to an evening thing in the title (`Abend...`, `dinner`, `supper`,
-  `Kino`, `cinema`, `movie`, `theater`, `concert`, `party`, `evening`, `night`, `Nacht`, `drinks`) it is a note
-  (`um halb 8 an das Abendessen` was 07:30). Likewise 1-6 o'clock (read as afternoon) next to a morning thing
-  (`Frühstück`, `breakfast`, `brunch`, `morning`, `aufstehen`, `wecker`, `wake up`, `Morgen...`).
+- **Evening and morning things** (R4-B3): a clock time next to an evening thing in the title (`Abend...`, `dinner`,
+  `supper`, `Kino`, `cinema`, `movie`, `theater`, `concert`, `party`, `evening`, `night`, `Nacht`, `drinks`) is a note
+  when it would be read as a morning hour (`morgen um halb 8 an das Abendessen`), and next to a morning thing
+  (`Frühstück`, `breakfast`, `brunch`, `morning`, `aufstehen`, `wecker`, `wake up`, `Morgen...`) when it would be read
+  as an afternoon or evening hour (`um 6 ans Frühstück`). Until 1.2.3 a 7-11 o'clock time without a day was "the next
+  such hour" on the 24-hour clock - said in the evening, the next MORNING (R5-B2); since 1.2.4 see below.
 - Also: `in 30min`, `in 2h`, `in 2 Std.` are relative times; `in 30m` / `in 2h30` are notes (not a reminder without a
   time); `@ 9` is `at 9`; `at 9 o'clock` is 09:00; a holiday without a preposition (`Christmas Eve`, `Heiligabend`,
   `Christmas morning`) is a note; `ans`/`ins` are cut from the title like `an das`.
+
+Since 1.2.4 (review round 5) the parser follows one closed principle instead of a list of cases - five review
+rounds each found a new class of silently wrong times (typos, evening hours, dates, numbers). It is written for the
+person below and held by a property test over the whole generated language space.
+
+### Reminders that ring for sure
+
+A reminder gets a time only when the parser is sure; otherwise your sentence is kept as a note, word for word, and the
+reply says so. You can always see which one happened. To get a reminder that rings, write it like this:
+
+| Part | You write | It means |
+|---|---|---|
+| Start | `Remind me ...` / `Erinnere mich ...`, or a sentence that starts with the time (`Tomorrow at 9 ...`, `In 2 hours ...`) | a reminder |
+| Day | `today`, `tomorrow`, `the day after tomorrow`, `heute`, `morgen`, `übermorgen`; a weekday (`on Friday`, `am Freitag`, `Friday at 3`, `Fri 3pm`); `next week Tuesday` | that day |
+| Clock time | `at 3pm`, `at 9am`, `um 15 Uhr`, `um 21:30`, `um 08:00` (a leading zero), `at noon`, `at midnight`, `um Mitternacht` | exactly that time |
+| Clock time 1-12 alone | `at 9`, `um 9`, `um 9 Uhr`, `at 9:30`, `um halb 10`, `at quarter past 9` | see "One reading" below |
+| Part of the day | `in the morning` / `morgens` (09:00), `at noon` / `mittags` (12:00), `in the afternoon` / `nachmittags` (15:00), `in the evening` / `abends` / `tonight` (18:00), `at night` / `nachts` (21:00) - with a clock time it picks the half of the day: `at 8 in the evening` 20:00, `um 7 morgens` 07:00 | that part |
+| From now | `in 20 minutes`, `in 2 hours`, `in 3 hours and 20 minutes`, `in einer halben Stunde`; `in 3 days`, `in a week` | minutes and hours: real time; days and weeks: the same wall-clock time that many days on (also across a daylight-saving change) |
+
+**One reading.** `at 9` has two readings, 09:00 and 21:00. The parser places it only when exactly one can be meant:
+
+- With a later day (`tomorrow`, `Friday`, `übermorgen`) a fixed rule decides: 1-6 o'clock is the afternoon, 7-11 the
+  morning, 12 noon - `tomorrow at 9` is 09:00, `Friday at 3` is 15:00. For the other half, say so (`tomorrow at 9pm`,
+  `morgen um 21 Uhr`, `morgen Abend um 9`).
+- Without a day, or with `today`/`heute`: 1-6 o'clock is the afternoon TODAY when that is still ahead and the night
+  hour is gone (`at 3` said at 10:00 is 15:00; `um halb drei` 14:30; `at 12` before noon is 12:00). **7-11 o'clock
+  alone is always a note** - said at 18:38, `at 8` may be tonight or tomorrow morning; said at 08:00, `at 9` may be 09:00
+  or 21:00. Write `at 8pm`, `um 20 Uhr`, `heute Abend um 8`, `tomorrow at 8` or `um 08:00`.
+- A reminder without a day is never moved to tomorrow when its time has passed (`at 3` said at 16:00 is a note); a
+  time with one reading is (`um 15 Uhr` said at 16:00 is tomorrow 15:00, `at 9am` said at 10:00 tomorrow 09:00).
+- The title must not contradict the half of the day (`at 3 to have breakfast`, `tomorrow at 7 to cook dinner`: notes).
+
+**Always a note** (never a guess): a word that looks like a day or time word but is not one exactly - every word
+within two letters of one (one letter for words under 5 letters): `tomrow`, `wensday`, `Donstag`, `evning`,
+`nachmitags`, `tmrw`; real words that close stay in the title (`an die Leute`, `fix the light`, `Morgen um 7 joggen`)
+unless they stand where the day or time would (`Erinnere mich morgan um 11`, `at 9 in the mourning`, `on Fray at 9`).
+Also: two times (`at 9 or 10`, `at 3, 4 at the latest`), a number where a time could stand (`tomorrow call the dentist
+10`), a date (`on the 15th`, `am 24.12.`), a holiday, an event (`after lunch`), a period (`next week`), a repetition
+(`every Monday`), an ambiguous day (`on Monday` said on a Monday), `tomorrow`/`morgen`/`übermorgen` said between 00:00
+and 04:00 (the day that has just begun, or the next? - use the weekday), a time today that has passed, a time the clock
+skips when daylight saving starts.
+
+**What "it never guesses a time" covers - and how it is checked.** `tests/test_parser_round5.py` generates the language
+space above: every day word (DE/EN) x 12 sentence shapes x hours 1-23 x six times of "now" (00:30, 07:00, 10:00, 13:30,
+18:38, 22:30) - 15 276 sentences - plus 762 without a day, plus every typo of every day word within the distance above
+(~112 000: one edit with any letter, two edits made of the word's own letters, each in one rotating shape), and holds
+the parser to an oracle written from this table: no sentence gets a time the table does not give. Measured with a
+wider generator (review evidence `fix-round5-b/scripts/genprobe.py`, two-edit typos also with common letters: 122 653
+typos): 1.2.3 stored 31 469 typos and 647 correct sentences at a time the table does not give, 1.2.4 none. Not
+covered by the claim: typos further than the distance above (a 4-letter word two letters off a day word is still a
+note where the missing day would stand: `Remind me mnay at 3pm`), two typos in one sentence, words the vocabulary does
+not list. The
+real words are measured (`src/daily_start_core/near_words.py`, generated by `scripts/build_near_words.py` from the
+system word lists `american-english` + `ngerman`, 517 + 4065 words; a test fails when it differs).
 
 ## Input hygiene (`textsafe.py`)
 
