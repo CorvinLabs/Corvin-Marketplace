@@ -87,8 +87,38 @@ overdue, because a reminder that can never ring is useless and "tomorrow" or "pm
 visible as a note); a time skipped by daylight saving (`2:30am` on 2026-03-29 in Europe/Berlin - decision: not moved to
 03:30, which would be a guess the reply does not show). The hour repeated when daylight saving ends is its first
 occurrence (`fold=0`, +02:00). Tables: `tests/parser_table_r3.tsv` (262 rows: the 127 probe lines of review round 3 and
-135 more, incl. daylight saving, the year change and midnight; `test_parser_round3_table`), `test_parser_round1_table`,
-`test_parser_round2_table`, `test_a_time_the_parser_cannot_place_is_never_guessed`.
+135 more, incl. daylight saving, the year change and midnight; `test_parser_round3_table`), `tests/parser_table_r4.tsv`
+(130 rows, review round 4; `test_parser_round4_table`), `test_parser_round1_table`, `test_parser_round2_table`,
+`test_a_time_the_parser_cannot_place_is_never_guessed`.
+
+Since 1.2.3 (review round 4):
+
+- **A number in the title is title, unless it stands where a time would** (R4-B2). Until 1.2.2 every digit in a timed
+  reminder's title made it a note - 54 of 55 developer reminders (`review PR 123`, `deploy v2`, `3 PRs`). Now a number
+  counts only: right next to the part taken as the time or day (`at 9 to 10`, `tomorrow 10 call the bank`; `_cut`
+  leaves a whitespace mark there), after a time cue (`or`, `and`, `at`, `um`, `by`, `bis`, `before`, `after`, `vor`,
+  `nach`, `until`, `from`, `between`, `around`, `gegen`, `about` ...; not `to` - `bump node to 22` is a title), with a
+  unit or clock word (`30 minutes`, `21h`, `3 o'clock`, `8 Uhr`, `5pm`), as `h:mm`, or at the very end of a title whose
+  reminder has a day but no time (`tomorrow call the dentist 10`). A number glued to a token (`v2`, `Q4`, `#42`, `5k`,
+  `PR-123`) never counts. Still notes (5 of the 55, `test_round4_developer_reminders_with_numbers_are_reminders`): a
+  dotted number (`Python 3.12`, `1.29`, `Raum 2.04` - could be 3:12), `and 1 design doc`, `5 minutes of feedback`.
+- **A misspelt day word is a note** (R4-B1). One edit (a letter missing, extra, wrong, two swapped) from `tomorrow`,
+  `today`, `tonight`, `heute`, `morgen`, `übermorgen` or a full weekday name - two for names of 8+ letters (`tommorow`)
+  - and chat spellings (`tmrw`, `tonite`). Real words that close were measured against `/usr/share/dict/american-english`
+  and `ngerman` and are titles after an article (`an die Leute`, `order a sundae`, `die Montage`); without one, first,
+  last, after a day preposition or next to the time they may be the day mistyped (`morgan um 11`, `call Morgan`) and stay
+  notes. Short names (`Wed`, `Thu`) are not checked - too short to tell. Measured: every one-edit variant of 22 day words
+  in 12 sentence shapes (27 822 sentences): 1.2.2 saved 24 196 at another time or without one, 1.2.3 none.
+- **English `X to Y` is a span unless it is a clock phrase**: `at 9 to 10` was 09:51; only `five/ten/twenty/twenty-five
+  to` an hour that does not follow (`at ten to nine` 08:50) is a time, `at 5 to 6` is a note.
+- **Evening and morning things** (R4-B3): 7-11 o'clock without am/pm or a part of the day is the next such hour (the
+  morning when the evening is still ahead); next to an evening thing in the title (`Abend...`, `dinner`, `supper`,
+  `Kino`, `cinema`, `movie`, `theater`, `concert`, `party`, `evening`, `night`, `Nacht`, `drinks`) it is a note
+  (`um halb 8 an das Abendessen` was 07:30). Likewise 1-6 o'clock (read as afternoon) next to a morning thing
+  (`Frühstück`, `breakfast`, `brunch`, `morning`, `aufstehen`, `wecker`, `wake up`, `Morgen...`).
+- Also: `in 30min`, `in 2h`, `in 2 Std.` are relative times; `in 30m` / `in 2h30` are notes (not a reminder without a
+  time); `@ 9` is `at 9`; `at 9 o'clock` is 09:00; a holiday without a preposition (`Christmas Eve`, `Heiligabend`,
+  `Christmas morning`) is a note; `ans`/`ins` are cut from the title like `an das`.
 
 ## Input hygiene (`textsafe.py`)
 

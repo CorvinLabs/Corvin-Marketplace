@@ -51,13 +51,22 @@ options"). Number words end at a word boundary ("vier" never matches the start o
 Nothing is guessed silently - rather not understood than wrong (review round 3, R3-B1). The whole sentence is kept as a
 note and ``understood`` is False - never a reminder at a wrong time - when:
 
-* a reminder that has a time still has a number (digit or number word) in its title: "at 9 or 10", "at 9 and at 5",
-  "30 minutes before the meeting at 3", "at 8 am Montag" ("ein"/"eine"... are articles, not numbers; a reminder WITHOUT a
-  time keeps its numbers: "Remind me to look at 2 options");
+* a reminder that has a time still has a number (digit or number word) where a time could stand (review round 4,
+  R4-B2): next to the time or day taken ("at 9 to 10", "tomorrow 10 call the bank"), after a time cue ("at 9 or 10",
+  "at 9 and at 5", "bis 10", "after 11"), with a unit or clock word ("30 minutes before the meeting at 3", "3 o'clock",
+  "16 Uhr"), as h:mm, or last in a title whose reminder has a day but no time ("tomorrow call the dentist 10"). Any
+  other number is title: "review PR 123", "Ticket 4711", "deploy v2", "3 PRs", "buy 2 apples" ("ein"/"eine"... are
+  articles, not numbers; a reminder WITHOUT a time keeps all its numbers: "Remind me to look at 2 options"). A dotted
+  number ("Python 3.12", "Raum 2.04") is still taken for a possible time;
+* a word is one letter from a day word ("tomorow", "morgn", "Wendesday", "tommorow" for the long ones, "tmrw") - a real
+  word that close ("Leute", "Morgan") only where a day could stand, not after an article (R4-B1);
+* 7-11 o'clock without am/pm or a part of the day next to an evening thing ("um halb 8 an das Abendessen", "at 7 to cook
+  dinner"), 1-6 o'clock next to a morning thing ("um 6 ans Frühstück") - R4-B3; an English span "at 9 to 10", "at 5 to
+  6" (only "five/ten/twenty/twenty-five to" an hour that does not follow is a time: "at ten to nine" 08:50);
 * a time-like word is left in the title ("at quarter-ish nine", "tomorrow at midnight", "at half nine", "at 9ish",
   "between 9 and 10", "after 9", "in about 10 minutes", "two hours from now", "at 9 UTC" / "9 Uhr MEZ");
 * it names a calendar date - dates are not supported ("on the 15th", "am 15.", "24.12.", "12/24", "Dec 24", "Dezember",
-  "on the first"), a holiday ("an Silvester", "on Christmas"), an event ("before lunch", "nach dem Mittagessen"), a
+  "on the first"), a holiday ("an Silvester", "on Christmas", "Christmas Eve", "Heiligabend"), an event ("before lunch", "nach dem Mittagessen"), a
   period ("next week", "Ende des Monats", "the weekend"), a repetition ("every Monday", "jeden Montag", "mittwochs",
   "täglich") or a weekday it does not take ("by Friday", "Tuesday or Wednesday", "Friday after next");
 * the day is ambiguous: a weekday said on that same weekday ("on Monday" on a Monday - today or in a week?), "next
@@ -70,11 +79,15 @@ note and ``understood`` is False - never a reminder at a wrong time - when:
   last Saturday of March in Europe/Berlin; R3-B6). The hour that comes TWICE when the clocks go back is its first
   occurrence (``fold=0``, still summer time: "2:30am" on the last Sunday of October is 02:30+02:00).
 
-The full table of what each of 262 sentences gives is ``tests/parser_table_r3.tsv``.
+Also understood (R4-B1): "in 30min", "in 2h", "in 2 Std.", "@ 9", "at 9 o'clock"; "in 30m", "in 2h30", "at ten-ish" are
+notes - never a reminder without the time it named.
+
+The full tables of what each of 262 + 130 sentences gives are ``tests/parser_table_r3.tsv`` and ``tests/parser_table_r4.tsv``.
 """
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -168,8 +181,15 @@ def _split_items(text: str) -> List[str]:
     return out
 
 
+# Where a part of the sentence was taken as a time or a day, ``_cut`` leaves this mark - so a number right next to a time
+# the parser took ("at 9 to 10", "tomorrow 10 call") can be told from a number in the title ("at 9 to buy 2 apples";
+# review round 4, R4-B2). It is a whitespace character (EM QUAD), so every ``\s`` in the patterns reads it as a space;
+# one typed into a sentence is replaced by a plain space first (``_reminder``), and ``_subject`` removes it.
+_MARK = "\u2001"
+
+
 def _cut(rest: str, m: "re.Match[str]") -> str:
-    return rest[:m.start()] + " " + rest[m.end():]
+    return rest[:m.start()] + " " + _MARK + " " + rest[m.end():]
 
 
 # German "am" before a day or a part of the day ("um 9 am Montag", "um 3 am Abend") is a preposition, never a meridiem;
@@ -184,13 +204,13 @@ _EN_AFTER = (r"(?=\s*(?:$|[,.;!?]|(?:to|about|that|for|tomorrow|today|tonight|on
 _PREP = r"(?:\b(?:um|gegen|at|by|around|ca\.?)\s+)?"
 
 _RELATIVE_UNITS = {"minute": 1, "minuten": 1, "minutes": 1, "min": 1, "mins": 1, "stunde": 60, "stunden": 60,
-                   "hour": 60, "hours": 60, "hr": 60, "hrs": 60, "tag": 1440, "tagen": 1440, "tage": 1440, "day": 1440,
+                   "hour": 60, "hours": 60, "hr": 60, "hrs": 60, "h": 60, "std": 60, "tag": 1440, "tagen": 1440, "tage": 1440, "day": 1440,
                    "days": 1440, "woche": 10080, "wochen": 10080, "week": 10080, "weeks": 10080}
 _RELATIVE = re.compile(
     r"\bin\s+(?P<n>\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|"
     r"forty-five|fifty|einer|einem|eins|ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf|fünfzehn|zwanzig|"
-    r"dreißig|dreissig|vierzig|fünfundvierzig|fünfzig)\s+(?P<u>minuten|minutes|minute|mins|min|stunden|stunde|hours|hour|"
-    r"hrs|hr|tagen|tage|tag|days|day|wochen|woche|weeks|week)\b", re.IGNORECASE)
+    r"dreißig|dreissig|vierzig|fünfundvierzig|fünfzig)(?:\s+|(?<=\d))(?P<u>minuten|minutes|minute|mins|min|stunden|stunde|"
+    r"hours|hour|hrs|hr|h|std|tagen|tage|tag|days|day|wochen|woche|weeks|week)\b\.?", re.IGNORECASE)
 _RELATIVE_WORDS = {"thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50, "dreißig": 30, "dreissig": 30, "vierzig": 40,
                    "fünfundvierzig": 45, "fünfzig": 50, "a": 1, "an": 1, "einem": 1}
 _RELATIVE_FIXED = re.compile(
@@ -220,14 +240,14 @@ def _extract_relative(rest: str) -> Tuple[str, Optional[timedelta]]:
             raise _NotSure()                      # "in 2 minutes and 3 hours": not a sum anybody says
         total += _rel_count(m2.group("n")) * unit2
         end = m2.end()
-    return rest[:m.start()] + " " + rest[end:], timedelta(minutes=total)
+    return rest[:m.start()] + " " + _MARK + " " + rest[end:], timedelta(minutes=total)
 
 
 _RELATIVE_MORE = re.compile(
     r"\s*(?:,\s*)?(?:(?:and|und)\s+)?(?P<n>\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|"
     r"twenty|thirty|forty|forty-five|fifty|einer|einem|eins|ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf|"
-    r"fünfzehn|zwanzig|dreißig|dreissig|vierzig|fünfundvierzig|fünfzig)\s+(?P<u>minuten|minutes|minute|mins|min|stunden|"
-    r"stunde|hours|hour|hrs|hr|tagen|tage|tag|days|day)\b", re.IGNORECASE)
+    r"fünfzehn|zwanzig|dreißig|dreissig|vierzig|fünfundvierzig|fünfzig)(?:\s+|(?<=\d))(?P<u>minuten|minutes|minute|mins|"
+    r"min|stunden|stunde|hours|hour|hrs|hr|h|std|tagen|tage|tag|days|day)\b\.?", re.IGNORECASE)
 
 
 def _rel_count(tok: str) -> int:
@@ -248,7 +268,7 @@ _UHR_MIN = (r"(?:\s+(?P<m3>\d{2}|" + "|".join(sorted(_MIN_WORDS, key=len, revers
             r"(?=\s*(?:$|[,.;!?]|(?:an|am|um|zu|zum|zur|dass|daran|für|fuer|heute|morgen|übermorgen|uebermorgen|abends|"
             r"morgens|nachts|nachmittags|vormittags|mittags|früh|bitte|und|to|about)\b)))?")
 _BODY = (r"(?P<h>" + _NUM_RAW + r")(?:\s*[:.]\s*(?P<m>\d{2})(?!\d)|\s+(?P<m2>\d{2})(?=\s*" + _MER + r"))?"
-         r"(?:\s*uhr\b" + _UHR_MIN + r")?\s*(?P<ap>" + _MER + r")?")
+         r"(?:\s*uhr\b" + _UHR_MIN + r")?\s*(?P<ap>" + _MER + r")?(?:\s*o['’]?clock\b)?")
 
 
 def _extract_time(rest: str):
@@ -291,6 +311,11 @@ def _extract_time(rest: str):
     if m and m.group(0).lower().startswith(("um", "gegen", "at", "by", "around")):  # "ten to nine people" is no time
         mins, named = _num(m.group(1)), _num(m.group(3))
         if not 1 <= mins <= 29 or not 1 <= named <= 12:
+            raise _NotSure()
+        if m.group(2).lower() in ("to", "before") and "minute" not in m.group(0).lower() and (
+                mins not in (5, 10, 20, 25) or named == mins + 1):
+            # English "at 9 to 10" is a span, not 09:51; "at 5 to 6" is 17:00-18:00 or 17:55 - only "five/ten/twenty/
+            # twenty-five to" an hour that does not follow it is a time ("at ten to nine" 08:50; review round 4)
             raise _NotSure()
         before = m.group(2).lower() in ("vor", "to", "before")
         return _cut(rest, m), (named - 1) % 24 if before else named, 60 - mins if before else mins, "", "derived"
@@ -392,7 +417,7 @@ def _extract_weekday(rest: str, today):
         raise _NotSure()                        # "next Tuesday" said on a Monday: tomorrow or in eight days?
     elif prep in _THIS_WORDS and today.weekday() + delta > 6:
         raise _NotSure()                        # "this Monday" said on a Wednesday: the one gone or the one coming?
-    return rest[:start] + " " + rest[end:], today + timedelta(days=delta)
+    return rest[:start] + " " + _MARK + " " + rest[end:], today + timedelta(days=delta)
 
 
 def _extract_day(rest: str, today):
@@ -494,6 +519,7 @@ _RESIDUE = re.compile(
     r"|\bum\s+\d{1,2}\b"
     r"|\bin\s+(?:\d+(?:[.,]\d+)?|an?|einer?|einem|half|a\s+few|a\s+couple\s+of|ein\s+paar|einigen|wenigen|several)\s+"
     r"(?:hours?|minutes?|mins?|stunden?|minuten?|days?|tagen?|weeks?|wochen?|months?|monaten?)\b"
+    r"|\bin\s+\d+(?:[.,]\d+)?\s*(?:m|s|sec|secs|sek|d|w|wk|wks|t|mo|mon|mth|y|yr|yrs|j)\b|\bin\s+\d+[a-zäöü]"
     r"|\b(?:in\s+the\s+(?:morning|afternoon|evening)|at\s+night|am\s+(?:abend|morgen|nachmittag|vormittag|mittag))\b"
     # a repeating reminder is not supported - a single one would be silently wrong
     r"|\b(?:every|each|jeden|jede|jedes|täglich|taeglich|daily|weekly|wöchentlich|woechentlich|monthly|monatlich|hourly|"
@@ -516,7 +542,7 @@ _RESIDUE = re.compile(
     r"tage|wochen?)\b(?!-)"
     r"|\b(?:after|before|until|till|bis|vor|nach|ab|from|than)\s+\d{1,2}(?:[:.]\d{2})?(?![\d.,])"
     # "Remind me 7 to wake up", "at half nine", "at 7 30", "between 9 and 10", "at 9ish": a number where the time would be
-    r"|^\d{1,2}\s+(?:to|an|about|that|dass|zu)\b|\b\d{1,2}\s*-?\s*ish\b"
+    r"|^\d{1,2}\s+(?:to|an|about|that|dass|zu)\b|\b(?:\d{1,2}|" + _NUMWORD_TIME + r")\s*-?\s*ish\b"
     r"|^(?:at|um|around|gegen|between|zwischen|by|from|ab|about|ca\.?)\s+(?:about\s+|ca\.?\s+|etwa\s+|half\s+|quarter\s+)?"
     r"(?:\d|(?:" + _NUMWORD_TIME + r")(?![" + _L + r"]))",
     re.IGNORECASE)
@@ -529,22 +555,140 @@ _NAMED_TIME = re.compile(
     r"|\b(?:on|at|an|am|zu|zum|bis|vor|nach|before|after|until|for|für|fuer|über|ueber)\s+(?:the\s+)?(?:silvester|"
     r"neujahr|weihnachten|heiligabend|ostern|pfingsten|christmas|xmas|new\s+year'?s?|easter|thanksgiving|halloween)\b",
     re.IGNORECASE)
-# ... and once the reminder HAS a time: any number left in its title might be a time the parser did not take ("at 9 or 10",
-# "30 minutes before the meeting at 3", "at 8 am Montag") - German articles are no numbers ("an eine Sache")
+# ... and once the reminder HAS a time, a number left in its title might be a time the parser did not take ("at 9 or 10",
+# "30 minutes before the meeting at 3", "at 9 to 10"). Until review round 4 EVERY digit counted, and 32 of 33 clear
+# developer reminders became notes ("review PR 123", "deploy v2", "3 PRs" - R4-B2). Now a number counts only where a time
+# would stand (R4-B2):
+#
+# * right next to a part the parser took as a time or a day - nothing, a comma or one link word in between ("at 9 to 10",
+#   "tomorrow 10 call the bank", "at 9, 10 at the latest");
+# * after a word that introduces a time ("or 10", "and at 5", "bis 11", "after 3", "by 5", "um 9");
+# * with a time unit or a clock word ("30 minutes", "21h", "3 o'clock", "8 Uhr", "5pm"), written h:mm ("10:30"), or as
+#   half/quarter/halb/viertel;
+# * at the very end of a title whose reminder has a day but no time of day ("tomorrow call the dentist 10").
+#
+# A number that is part of a token ("v2", "Q4", "#42", "5k", "PR-123", "1Password", "2026-118") or that names a thing
+# ("PR 123", "3 PRs", "Team 2", "Python 3.12", "Raum 2.04") is title. German articles are no numbers ("an eine Sache").
 _ARTICLES = ("ein", "eine", "einer", "einem", "einen", "eines")
-_RESIDUE_TIMED = re.compile(
-    r"\d|(?<![\w-])(?:" + "|".join(sorted({w for w in list(_NUM_WORDS) + list(_RELATIVE_WORDS) + list(_MIN_WORDS)
-                                           if w not in _ARTICLES and w not in ("a", "an")}, key=len, reverse=True))
-    + r")(?![\w-])|\b(?:half|quarter|halb|halbe|halben|viertel|hours?|minutes?|mins?|stunden?|minuten?|seconds?|sekunden?)\b",
+_WORDNUM = r"(?:" + "|".join(sorted({w for w in list(_NUM_WORDS) + list(_RELATIVE_WORDS) + list(_MIN_WORDS)
+                                     if w not in _ARTICLES and w not in ("a", "an")}, key=len, reverse=True)) + r")"
+# a number standing on its own: not glued to a letter, "#", "-", "/" or another number ("v2", "#42", "PR-123", "5k")
+_LONE_NUM = (r"(?<![\w#/\-.,:])(?:\d{1,4}(?:[.:]\d{2})?|" + _WORDNUM + r")(?![\w#/\-]|[.,:]\d)")
+_LINK = r"(?:to|bis|or|oder|and|und|till|until|-|–|about|around|ca\.?|etwa|gegen)"
+_NEXT_TO_TIME = re.compile(
+    _MARK + r"\s*[,;]?\s*(?:" + _LINK + r"\s+)?" + _LONE_NUM
+    + r"|" + _LONE_NUM + r"\s*[,;]?\s*(?:" + _LINK + r"\s+)?" + _MARK, re.IGNORECASE)
+_CUE = (r"(?:at|um|by|or|oder|and|und|bis|before|after|vor|nach|until|till|than|from|ab|between|zwischen|around|gegen|"
+        r"ca\.?|about|etwa|since|seit)")
+_TIME_NUMBER = re.compile(
+    r"\b" + _CUE + r"\s+" + _LONE_NUM
+    + r"|(?<![\w#/\-.,:])(?:\d+(?:[.,]\d+)?|" + _WORDNUM + r")\s*(?:hours?|minutes?|mins?|min|stunden?|minuten?|"
+    r"seconds?|secs?|sekunden?|std|hrs?|h|uhr|am|pm|a\.m\.|p\.m\.|o['’]?clock)(?![\w])"
+    r"|(?<![\w.])(?:\d{1,2}|" + _WORDNUM + r")\s*:\s*\d{2}(?!\d)"
+    r"|\b(?:half|quarter|halb|halbe|halben|viertel|dreiviertel)\b",
     re.IGNORECASE)
+_TRAILING_NUM = re.compile(r"(?<![\w#/\-.,:])(?:[01]?\d|2[0-4])(?:[.:]\d{2})?\s*[.!?]*$|(?<![\w-])(?:"
+                           + _NUMWORD_TIME + r")\s*[.!?]*$", re.IGNORECASE)
+
+
+def _number_is_a_time(leftover: str, title: str, *, day_without_time: bool) -> bool:
+    """True when a number in a timed reminder may be a time the parser did not take (R4-B2, rules above)."""
+    if _NEXT_TO_TIME.search(leftover) or _TIME_NUMBER.search(title):
+        return True
+    return day_without_time and bool(_TRAILING_NUM.search(title))
+
+
+# A misspelt day word is not a title (R4-B1): "Remind me tomorow at 11" was stored TODAY at 11:00 titled "Tomorow ...",
+# "on Wendesday at 9" on the next day at 9 - 129 of 129 one-letter typos of six day words were saved at another time. A
+# word of the title one edit (a letter missing, extra, wrong or two swapped) away from a day word - two edits for the
+# long ones - keeps the sentence as a note. Real words that close are measured (``/usr/share/dict/american-english`` +
+# ``ngerman``: every dictionary word within that distance of a day word) and kept as title ("Leute", "Morgan", "sorgen",
+# "Montage", "sundae" ...) after an article ("an die Leute", "order a sundae") - and only there: without one, first, last,
+# after a day preposition ("on", "am", "next" ...) or right next to a part the parser took, it may be the day mistyped
+# ("Erinnere mich morgan um 11", "an die Bank leute"; "call Morgan" is kept as a note too). A short
+# weekday name ("Wed", "Thu") is too short to tell a typo from a word and is not checked; common chat spellings ("tmrw",
+# "tonite") are.
+_DAY_WORDS = ("tomorrow", "today", "tonight", "heute", "morgen", "übermorgen", "uebermorgen", "montag", "dienstag",
+              "mittwoch", "donnerstag", "freitag", "samstag", "sonnabend", "sonntag", "monday", "tuesday", "wednesday",
+              "thursday", "friday", "saturday", "sunday")
+_DAY_SLANG = frozenset({"tmrw", "tmrow", "tmr", "tmw", "tomoz", "2moro", "2morow", "2morrow", "2mrw", "tonite", "2nite",
+                        "2day", "tdy", "morgn", "mrgn", "hte"})
+# dictionary words within the distance of a day word that are no typo of it (measured, see above); plural and adverb
+# forms of the days ("Mondays", "freitags") are no titles either and stay out of this list
+_NEAR_DAY_REAL = frozenset({
+    "beute", "borgen", "deute", "haute", "hefte", "hegte", "heule", "heulte", "heure", "hexte", "häute", "leute",
+    "margen", "meute", "mondtag", "montage", "morden", "morgan", "sorgen", "sundae", "sundas", "sundry", "toady",
+    "toddy", "tokay", "dienste", "diensts", "dienstbar", "diensten", "dienstes", "dienstweg", "überwogen", "überworfen",
+    "überzogen"})
+_TITLE_WORD = re.compile(r"[0-9A-Za-zÄÖÜäöüß]+")
+
+
+def _edits(a: str, b: str, cap: int) -> int:
+    """Optimal string alignment distance (insert, delete, replace, swap two neighbours), at most ``cap``."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev2, prev = None, list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[len(b)]
+
+
+_ARTICLE_END = re.compile(r"\b(?:the|a|an|my|your|our|der|die|das|den|dem|des|ein|eine|einen|einem|einer|mein|meine|"
+                          r"meinen|meinem|unsere|unseren|dein|deine)$", re.IGNORECASE)
+_DAY_PREP_END = re.compile(r"\b(?:on|next|this|coming|by|until|till|am|bis|nächsten|naechsten|nächster|naechster|"
+                           r"nächste|naechste|kommenden|diesen)$", re.IGNORECASE)
+
+
+_DAY_BAGS = [(day, Counter(day)) for day in _DAY_WORDS if len(day) >= 5]
+
+
+def _near_day_word(low: str) -> bool:
+    bag = None
+    for day, day_bag in _DAY_BAGS:
+        cap = 2 if len(day) >= 8 and abs(len(low) - len(day)) <= 1 else 1
+        if abs(len(low) - len(day)) > cap:
+            continue
+        bag = bag or Counter(low)
+        # letters one word has and the other has not: every edit changes at most one on each side (a cheap lower bound)
+        if max(sum((bag - day_bag).values()), sum((day_bag - bag).values())) > cap:
+            continue
+        if _edits(low, day, cap) <= cap:
+            return True
+    return False
+
+
+def _looks_like_a_day_word(leftover: str) -> bool:
+    """True when a word left over looks like a misspelt day word (R4-B1, see above). ``leftover`` still carries the
+    ``_MARK`` of every part the parser took."""
+    for m in _TITLE_WORD.finditer(leftover):
+        low = m.group(0).lower()
+        if low in _DAY_SLANG:
+            return True
+        if len(low) < 4 or low in _WEEKDAYS or low in ("today", "tomorrow", "tonight", "heute", "morgen") \
+                or not _near_day_word(low):
+            continue
+        if low not in _NEAR_DAY_REAL:
+            return True
+        before, after = leftover[:m.start()].rstrip(" "), leftover[m.end():].strip(" .,;:!?")
+        if _ARTICLE_END.search(before):
+            continue                              # "an die Leute", "order a sundae": a thing, no day
+        if not before or not after or before.endswith(_MARK) or after.startswith(_MARK) or _DAY_PREP_END.search(before):
+            return True                           # a real word where a day stands: "Erinnere mich morgan um 11"
+    return False
 
 
 def _subject(rest: str) -> str:
-    s = " ".join(rest.split()).strip(" ,.;:!?")
+    s = " ".join(rest.replace(_MARK, " ").split()).strip(" ,.;:!?")
     s = re.sub(r"^(?:bitte|please)\s+", "", s, flags=re.IGNORECASE)
     for pat in (r"^(?:,\s*)?(?:dass|daran,?\s+dass|daran)\s+(?:ich\s+)?(.+)$",
                 r"^an\s+(?:den|die|das|dem|meinen|meine|mein|meinem)\s+(.+)$",
                 r"^an\s+(.+)$",
+                r"^(?:ans|ins)\s+(.+)$",
                 r"^(?:zu|zum|zur)\s+(.+)$",
                 r"^(?:to|about|that\s+i|that)\s+(.+)$"):
         m = re.match(pat, s, re.IGNORECASE)
@@ -555,6 +699,26 @@ def _subject(rest: str) -> str:
     if not s:
         raise InputError("What should I remind you about? For example: Remind me tomorrow at nine about the dentist.")
     return clean_title(s[:1].upper() + s[1:])
+
+
+# A holiday is a date, with or without a preposition (R4-B1: "Remind me Christmas Eve to call grandma" was stored as a
+# reminder without a time): at the start, before a part of the day ("Christmas morning") or one that IS a day
+# ("Heiligabend", "Silvester", "New Year's Eve") - a title that only mentions one keeps it ("buy Christmas presents").
+_HOLIDAY = (r"(?:silvester|neujahr|weihnachten|heiligabend|ostern|pfingsten|christmas|xmas|new\s+year['’]?s?|easter|"
+            r"thanksgiving|halloween|nikolaus|valentine['’]?s?(?:\s+day)?)")
+_HOLIDAY_AS_DAY = re.compile(
+    r"^\s*(?:the\s+|on\s+|am\s+|an\s+)?" + _HOLIDAY + r"\b"
+    r"|\b" + _HOLIDAY + r"\s+(?:eve|day|morning|evening|night|abend|morgen|nacht|tag|früh)\b"
+    r"|\b(?:heiligabend|silvester|neujahr|christmas\s+eve|new\s+year['’]?s?\s+(?:eve|day))\b", re.IGNORECASE)
+
+# 7-11 o'clock without am/pm or a part of the day is the next 7-11 o'clock - the morning when the evening is still ahead
+# the same day. When the title names an evening thing ("Abendessen", "Elternabend", "dinner", "Kino") that reading is a
+# guess (R4-B3: "um halb 8 an das Abendessen" was stored for 07:30) - not guessed; the same for 1-6 o'clock, read as the
+# afternoon, next to a morning thing ("um 6 ans Frühstück").
+_EVENING_THING = re.compile(r"abend|\b(?:dinner|supper|kino|cinema|movies?|theat(?:er|re)|konzert|concert|evening|nights?|"
+                            r"cocktails?|drinks)\b|(?<![\w-])party\b|nacht", re.IGNORECASE)
+_MORNING_THING = re.compile(r"frühstück|fruehstueck|\b(?:breakfast|brunch|morning|aufstehen|wecker|wake\s+up)\b"
+                            r"|\bmorgen[a-zäöüß]+", re.IGNORECASE)
 
 
 def _wall_clock(day, h: int, mi: int, tz) -> datetime:
@@ -569,8 +733,10 @@ def _wall_clock(day, h: int, mi: int, tz) -> datetime:
 
 def _reminder(rest: str, now: datetime) -> Tuple[Parsed, bool]:
     """``(reminder, has_time)``; raises :class:`_NotSure` for a time it cannot place for certain."""
-    if _names_a_date(rest) or _NAMED_TIME.search(rest):
+    rest = rest.replace(_MARK, " ")
+    if _names_a_date(rest) or _NAMED_TIME.search(rest) or _HOLIDAY_AS_DAY.search(rest):
         raise _NotSure()                          # "on the 15th", "am 24.12.", "Dec 24", "an Silvester": no dates
+    rest = re.sub(r"(?<!\S)@\s*(?=\d)", "at ", rest)   # "@ 9", "@9" is "at 9" (R4-B1: it was a reminder without a time)
     today = now.date()
     tonight = bool(_TONIGHT.search(rest))
     this_part = bool(_THIS_PART.search(rest))
@@ -584,10 +750,12 @@ def _reminder(rest: str, now: datetime) -> Tuple[Parsed, bool]:
             raise _NotSure()                      # "tomorrow Friday": two days
         day = wd_day
     rest, part = _part_of_day(rest)
+    leftover = rest
     title = _subject(rest)
-    if _RESIDUE.search(title):
+    if _RESIDUE.search(title) or _looks_like_a_day_word(leftover):
         raise _NotSure()
-    if (rel is not None or h is not None or day is not None or part is not None) and _RESIDUE_TIMED.search(title):
+    if (rel is not None or h is not None or day is not None or part is not None) and _number_is_a_time(
+            leftover, title, day_without_time=(h is None and rel is None)):
         raise _NotSure()
     if rel is not None:
         if h is not None or day is not None or part is not None:
@@ -617,6 +785,10 @@ def _reminder(rest: str, now: datetime) -> Tuple[Parsed, bool]:
                 raise _NotSure()                  # "tomorrow afternoon at 9", "um 21 Uhr morgens", "morning at 9pm"
             if part == "night" and h < 6 and day is not None:
                 raise _NotSure()                  # "morgen Nacht um 2", "Friday night at 1": which night's early hours?
+        elif part is None and not ampm and (
+                (7 <= h <= 11 and _EVENING_THING.search(title))
+                or ((1 <= h <= 6 or (special == "derived" and h == 0)) and _MORNING_THING.search(title))):
+            raise _NotSure()                      # "um halb 8 an das Abendessen", "um 6 ans Frühstück" (R4-B3)
         elif part is None and not ampm and (1 <= h <= 6 or (special == "derived" and h == 0)):
             # "um halb drei", "um 4", "um halb eins": in everyday speech the afternoon; nobody sets a reminder for 04:00 by
             # saying "um vier" - an explicit "am"/"morgens" keeps it early

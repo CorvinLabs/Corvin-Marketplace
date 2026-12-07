@@ -218,7 +218,7 @@
 2026-12-07T10:00	Remind me at 12:00am to lock up	reminder|Lock up|2026-12-08T00:00+01:00	own
 2026-12-07T10:00	Erinnere mich um 24 Uhr an die Tür	error	own
 2026-12-07T10:00	Erinnere mich um 0:00 an die Tür	reminder|Tür|2026-12-08T00:00+01:00	own
-2026-12-07T10:00	Remind me tomorrow at 9 to buy 2 apples	note	own
+2026-12-07T10:00	Remind me tomorrow at 9 to buy 2 apples	reminder|Buy 2 apples|2026-12-08T09:00+01:00	own
 2026-12-07T10:00	Remind me to look at 2 options	reminder|Look at 2 options|-	own
 2026-12-07T10:00	Erinnere mich morgen an eine wichtige Sache	reminder|Eine wichtige Sache|2026-12-08T09:00+01:00	own
 2026-12-07T10:00	Erinnere mich morgen an die Zwei-Faktor-Anmeldung	reminder|Zwei-Faktor-Anmeldung|2026-12-08T09:00+01:00	own

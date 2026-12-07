@@ -963,3 +963,145 @@ def test_video_errors_say_whose_fault_without_reading_the_sentence(tmp_path, mon
     assert exc.value.kind == "unreachable"
     with pytest.raises(ValueError):
         video.VideoSourceError("x", kind="other")
+
+
+# ── parser: review round 4 (R4-B1 typos, R4-B2 numbers in the title, R4-B3 evening) ───────────────────────────────────
+
+def _table_r4_rows():
+    rows = []
+    for line in (HERE / "parser_table_r4.tsv").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            now, text, expected, source = line.split("\t")
+            rows.append(pytest.param(now, text, expected, source, id=f"{source}:{now[5:16]}:{text[:60]}"))
+    return rows
+
+
+_TABLE_R4 = _table_r4_rows()
+
+
+def _got(now: str, text: str) -> str:
+    try:
+        r = parse_command(text, datetime.fromisoformat(now).replace(tzinfo=BERLIN))
+    except InputError:
+        return "error"
+    e = r.entries[0]
+    if not r.understood:
+        assert e.kind == "note" and e.title == text and e.due is None
+        return "note"
+    return f"{e.kind}|{e.title}|{e.due.isoformat(timespec='minutes') if e.due else '-'}"
+
+
+@pytest.mark.parametrize("now,text,expected,source", _TABLE_R4)
+def test_parser_round4_table(now, text, expected, source):
+    assert _got(now, text) == expected
+
+
+def test_round4_developer_reminders_with_numbers_are_reminders():
+    """R4-B2: 32 of 33 developer reminders with a number in the title became notes ("review PR 123", "deploy v2"). The
+    table holds 55 such sentences; the parser 1.2.2 kept 54 of them as notes. Now at most these five - a number that may
+    be a time stays a note (named in the README)."""
+    dev = [p.values for p in _TABLE_R4 if p.values[3] == "r4-dev"]
+    assert len(dev) >= 40
+    notes = sorted(text for now, text, expected, _ in dev if expected == "note")
+    assert notes == sorted([
+        "Remind me at 9 to upgrade to Python 3.12",                 # "3.12" could be 03:12 / 15:12
+        "Remind me at 9 to upgrade the k8s cluster to 1.29",
+        "Erinnere mich um 14 Uhr an das Meeting in Raum 2.04",
+        "Remind me at 1pm to review 2 RFCs and 1 design doc",      # "and 1": a second time?
+        "Remind me at 3pm to give 5 minutes of feedback",          # a duration: "5 minutes before"?
+    ])
+
+
+def test_round4_a_second_number_where_a_time_stands_is_never_dropped():
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
+    for text in ("Remind me tomorrow at 9 to 10 to call", "Remind me at 9 to call Bob or 10", "Remind me at 3 to call Bob at 4",
+                 "Remind me tomorrow 10 to call the bank", "Remind me tomorrow call the dentist 10",
+                 "Remind me at 9, 10 at the latest, to call", "Erinnere mich morgen um 9 bis 10 an den Bericht",
+                 "Remind me at 9 tomorrow to call Bob 10:30", "Remind me in 2h30 to check the build",
+                 "Remind me in 30m to check the build", "Remind me on Friday to call the dentist at ten-ish",
+                 "Remind me at 5 to 6 to stretch"):
+        assert not parse_command(text, now).understood, text
+    # "ten to nine" is still 08:50 - only a span ("9 to 10") or an hour that follows ("5 to 6") is not guessed
+    assert parse_command("Remind me tomorrow at ten to nine to leave", now).entries[0].due.isoformat()[:16] \
+        == "2026-12-08T08:50"
+    assert parse_command("Remind me tomorrow at 20 to 9 to leave", now).entries[0].due.isoformat()[:16] \
+        == "2026-12-08T08:40"
+
+
+def _one_edit(word):
+    out = set()
+    for i in range(len(word)):
+        out.add(word[:i] + word[i + 1:])
+        out.add(word[:i] + word[i] + word[i:])
+        if i < len(word) - 1:
+            out.add(word[:i] + word[i + 1] + word[i] + word[i + 2:])
+        for c in "abcdefghijklmnopqrstuvwxyzäöü":
+            out.add(word[:i] + (c.upper() if word[i].isupper() else c) + word[i + 1:])
+    out.discard(word)
+    return sorted(x for x in out if len(x) >= 3)
+
+
+@pytest.mark.parametrize("shape,word", [
+    ("Remind me {} at 11 to call the bank", "tomorrow"), ("Erinnere mich {} um 11 an die Bank", "morgen"),
+    ("Remind me on {} at 11 to call the bank", "Wednesday"), ("Erinnere mich am {} um 11 an die Bank", "Mittwoch"),
+    ("Remind me {} at 11 to call the bank", "Friday"), ("Erinnere mich {} um 11 an die Bank", "übermorgen"),
+    ("Remind me at 11 to call the bank {}", "tomorrow"), ("Erinnere mich um 11 an die Bank {}", "heute"),
+])
+def test_round4_a_misspelt_day_word_is_never_a_reminder_on_another_day(shape, word):
+    """R4-B1: "Remind me tomorow at 11" was stored TODAY at 11:00 - all 129 one-letter typos of the review probe were.
+    Every one-edit variant (missing, doubled, swapped, replaced letter) of the day word: a note, or the meant time."""
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
+    meant = parse_command(shape.format(word), now)
+    days = {"tomorrow", "today", "morgen", "heute", "übermorgen", "monday", "tuesday", "wednesday", "thursday", "friday",
+            "saturday", "sunday", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"}
+    wrong = []
+    for typo in _one_edit(word):
+        if typo.lower() in days:
+            continue
+        r = parse_command(shape.format(typo), now)
+        if r.understood and not (meant.understood and r.entries[0].due == meant.entries[0].due):
+            wrong.append((typo, r.entries[0].due))
+    assert wrong == []
+
+
+def test_round4_real_words_close_to_a_day_word_are_measured_and_placed():
+    """Every word the typo check lets through is within its distance of a day word (the list is measured, not padded),
+    and a real word is a title only after an article - where a day stands it may be the day mistyped."""
+    from daily_start_core import parse as P
+    assert all(P._near_day_word(w) for w in P._NEAR_DAY_REAL)
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
+    assert parse_command("Erinnere mich um 9 an die Leute", now).entries[0].title == "Leute"
+    assert parse_command("Remind me at 5pm to order a sundae", now).understood
+    for text in ("Erinnere mich morgan um 11 an die Bank", "Erinnere mich um 11 an die Bank leute",
+                 "Remind me at 3pm to call Morgan", "Remind me tmrw at 9 to call", "Remind me tonite at 9 to call",
+                 "Remind me Christmas Eve to call grandma", "Erinnere mich Heiligabend um 18 Uhr an die Bescherung"):
+        assert not parse_command(text, now).understood, text
+    assert parse_command("Remind me @ 9 to call", now).entries[0].due.isoformat()[:16] == "2026-12-08T09:00"
+    assert parse_command("Remind me to buy Christmas presents", now).understood
+
+
+@pytest.mark.skipif(not Path("/usr/share/dict/american-english").exists() or not Path("/usr/share/dict/ngerman").exists(),
+                    reason="the measurement needs the system word lists")
+def test_round4_the_real_word_list_covers_both_dictionaries():
+    """The measurement behind ``_NEAR_DAY_REAL``: every dictionary word the typo check would take for a day word is
+    either listed as a real word or a form of a day itself (plural, adverb: "Mondays", "freitags")."""
+    from daily_start_core import parse as P
+    words = set()
+    for f in ("/usr/share/dict/american-english", "/usr/share/dict/ngerman"):
+        words |= {w.strip().lower() for w in open(f, encoding="utf-8", errors="ignore") if "'" not in w}
+    hits = {w for w in words if len(w) >= 4 and w not in P._WEEKDAYS and w not in P._DAY_WORDS and P._near_day_word(w)}
+    day_forms = {w for w in hits if any(w.startswith(d) for d in P._DAY_WORDS)}
+    # "Sontag" is in the dictionary as a name, and it is the most common way to mistype "Sonntag": a day, on purpose
+    assert hits - day_forms - P._NEAR_DAY_REAL == {"sontag"}
+
+
+def test_round4_seven_to_eleven_next_to_an_evening_thing_is_not_guessed():
+    """R4-B3: "um halb 8 an das Abendessen" was stored for 07:30, "um 8 an den Elternabend" for 08:00."""
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BERLIN)
+    for text in ("erinnere mich um halb 8 an das Abendessen", "Erinnere mich um 8 an den Elternabend",
+                 "Remind me at 7 to cook dinner", "Erinnere mich morgen um 8 ans Kino", "Erinnere mich um 6 ans Frühstück"):
+        assert not parse_command(text, now).understood, text
+    assert _got("2026-12-07T10:00", "Erinnere mich um 8 Uhr abends an den Elternabend") \
+        == "reminder|Elternabend|2026-12-07T20:00+01:00"
+    assert _got("2026-12-07T10:00", "Remind me at 8 to have breakfast") == "reminder|Have breakfast|2026-12-08T08:00+01:00"
+    assert _got("2026-12-07T10:00", "Erinnere mich um 9 an den Zahnarzt") == "reminder|Zahnarzt|2026-12-08T09:00+01:00"

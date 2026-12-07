@@ -1,5 +1,25 @@
 # Daily Start - Release Notes
 
+## 1.2.3 - review round 4: numbers in the title stay title, a misspelt day is never another day
+
+Works with the console host of round 3; the round-4 host audits a zone fix once when two panels load at once.
+
+- **Numbers in the title** (R4-B2): `review PR 123`, `Ticket 4711`, `deploy v2`, `fix issue #42`, `3 PRs`, `the Q4
+  review`, `tomorrow at 9 to buy 2 apples` are reminders again - 1.2.2 kept 54 of 55 such developer reminders as notes,
+  1.2.3 keeps 5 (dotted numbers like `Python 3.12`, `and 1 ...`, `5 minutes of ...`). A number counts as a possible time
+  only where a time would stand (next to the time, after `or`/`and`/`at`/`bis`/..., with a unit, `h:mm`).
+  `tests/parser_table_r4.tsv` (130 rows) holds 55 developer reminders with their targets.
+- **Misspelt day words** (R4-B1): `tomorow`, `morgn`, `Wendesday`, `tommorow`, `tmrw` ... keep the sentence as a note -
+  1.2.2 stored "Remind me tomorow at 11" today at 11:00. All 27 822 one-edit variants of 22 day words in 12 shapes: none
+  understood (1.2.2: 24 196 at another time). Real words close to a day word are titles after an article (`an die Leute`).
+- **No reminder without its time**: `in 30min`, `in 2h`, `@ 9`, `at 9 o'clock` are understood; `in 30m`, `in 2h30`,
+  `at ten-ish` and `Christmas Eve` without a preposition are notes (they were reminders without a time).
+- **`at 9 to 10` is a span**, not 09:51; `at ten to nine` is still 08:50.
+- **Evening** (R4-B3): `um halb 8 an das Abendessen`, `um 8 an den Elternabend`, `at 7 to cook dinner` are notes (were
+  07:30 / 08:00 / 07:00); `um 6 ans Frühstück` too (was 18:00). `um 19:30`, `um 8 abends` are understood as before.
+- 262-row table of round 3 unchanged except one row that fixed the old behaviour (`tomorrow at 9 to buy 2 apples` is a
+  reminder now).
+
 ## 1.2.2 - review round 3: a parser that would rather not understand than be wrong, examples in your zone, video in step
 
 Needs the CorvinOS console host of the same review round (`routes/daily_start_api.py`: `POST /sync {"tz"}` fixes

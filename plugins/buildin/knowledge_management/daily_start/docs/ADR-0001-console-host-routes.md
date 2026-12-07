@@ -44,6 +44,11 @@ audit_events: [daily_start.store_migrated, daily_start.entry_created, daily_star
 > the host's own; and the welcome-video route decides 422/502 from `VideoSourceError.kind`, not from the error's text
 > (a plugin without `kind`: only its exact refusal sentences are 422).
 
+> **Note 2026-12-07 - review round 4 (1.2.3):** the decisions stand; the host contract is unchanged. The host now checks
+> "is anything floating?" and calls `pin_floating(tz)` while holding the store's `mirror_lock` (the order every sync
+> takes: mirror, then store), so two panel loads at once audit one `daily_start.entry_changed to: zone_fixed`. The
+> parser changes of 1.2.3 stay inside the plugin.
+
 ## Context
 
 A marketplace plugin can declare a sidebar panel (`console_panel` in `plugin.yaml`), but it cannot ship a React page or

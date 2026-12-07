@@ -20,7 +20,7 @@ from corvin_plugins.protocol import HealthStatus, PluginContext
 class DailyStartPlugin:
     plugin_id = "daily_start"
     plugin_type = "web_surface"
-    version = "1.2.2"
+    version = "1.2.3"
     display_name = "Daily Start"
 
     def __init__(self) -> None:
