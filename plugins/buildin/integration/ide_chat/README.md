@@ -25,6 +25,10 @@ CorvinOS; the plugins relay, render and record.
 | Setup card: Claude Code installed and signed in, voice ready | yes | yes |
 | One click: make the open folder a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
 | New project from a template, opened afterwards | yes | project is created; open it with File > Open |
+| Tasks, Knowledge (search, graph, reader with `paths:` into the code) and Projects tabs (ADR-0006) | yes | read views yes (not yet run in a JetBrains IDE); follows the first project, not the chat's |
+| Ids in answers (`ADR-0042`, `T-0007`) open the reader | yes | yes (same webview) |
+| Full-screen chat, "Open file" of a knowledge entry, choose the folder of a new project | yes | not yet (the host does not offer it; the buttons are hidden) |
+| The chat follows the newest message; a button back down when scrolled up | yes | yes (same webview) |
 
 Tool calls run with the permissions the console chat has (`spec.web_chat.permission_mode`); the IDE
 shows each call and its diff but does not add a second approval step — see `docs/ADR-0001`.

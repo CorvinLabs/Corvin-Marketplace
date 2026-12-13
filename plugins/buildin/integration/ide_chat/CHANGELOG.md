@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+- **Tasks, knowledge and projects next to the chat.** A tab row under the header switches between *Chat*, *Tasks*, *Knowledge* and *Projects*;
+  the chat keeps running meanwhile and a dot on its tab marks a new answer.
+- **Tasks**: the project's board as initiative, epic and task with counts, progress, a text and a status filter. A task opens in the reader;
+  the chat symbol puts it into the input ("work on it").
+- **Knowledge**: search by id or title, type filters, and a graph (the whole base up to 250 entries, otherwise the neighbourhood of the selected one;
+  drag to pan, wheel to zoom). The reader shows an ADR, concept, plan or task with its status, its links in and out, and its `paths:` - each path
+  opens in the editor. *Open file* opens the entry's own Markdown file; *Ask in chat* hands it to the chat.
+- **Ids in answers are links.** `ADR-0042`, `T-0007`, `E-012`, `CONCEPT-0003` and friends open the reader.
+- **Projects**: every project of the console with *Tasks*, *Knowledge*, *Use in this chat* and *Open folder*, and **New project from a template**
+  at any time, in a folder you choose.
+- **Full screen.** The maximize symbol moves the chat into an editor tab, closes the side bars and maximizes it; pressed again, it goes back.
+  Also `CorvinOS: Toggle full-screen chat`, `Show the project's tasks`, `Show the knowledge base`, `Show the projects`, `New project from a template`.
+- **The chat always shows the newest message.** It used to stop following after a long answer or diff; now it stays at the end unless you scroll
+  up on purpose, and a button brings you back down.
+
 ## 0.2.0
 
 - **Changes as diffs, with a jump into your code.** What the assistant edits shows in the chat as a diff with the file, `+`/`-` counts and the real line

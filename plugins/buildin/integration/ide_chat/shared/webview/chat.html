@@ -8,15 +8,22 @@
 <style nonce="{{NONCE}}">{{THEME_CSS}}
 {{CHAT_CSS}}</style>
 </head>
-<body>
+<body data-view="chat">
 <header>
   <select id="chats" aria-label="Chat"></select>
   <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
   <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
   <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
   <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
+  <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<nav id="tabs" role="tablist" aria-label="Views">
+  <button type="button" role="tab" data-view="chat" aria-selected="true" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
+  <button type="button" role="tab" data-view="tasks" aria-selected="false" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
+  <button type="button" role="tab" data-view="kb" aria-selected="false" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
+  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
+</nav>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
     <span class="set-label">Chat opens in</span>
@@ -83,6 +90,65 @@
 </section>
 <section id="activity" aria-live="polite" hidden></section>
 <main id="log" aria-live="polite"></main>
+<button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
+<section id="view-tasks" class="wb-view" role="tabpanel" hidden>
+  <div class="wb-bar">
+    <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
+  </div>
+  <div class="wb-bar">
+    <input id="tasks-filter" type="search" placeholder="Filter tasks" aria-label="Filter tasks">
+    <span class="seg" id="tasks-status" role="group" aria-label="Status">
+      <button type="button" data-st="" class="on">All</button>
+      <button type="button" data-st="open">Open</button>
+      <button type="button" data-st="in_progress">Doing</button>
+      <button type="button" data-st="blocked">Blocked</button>
+      <button type="button" data-st="done">Done</button>
+    </span>
+  </div>
+  <div id="tasks-summary" class="wb-summary"></div>
+  <div id="tasks-list" class="wb-list"></div>
+</section>
+<section id="view-kb" class="wb-view" role="tabpanel" hidden>
+  <div class="wb-bar">
+    <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
+  </div>
+  <div class="wb-bar">
+    <input id="kb-search" type="search" placeholder="Search id or title, e.g. ADR-0004 or cache" aria-label="Search the knowledge base">
+  </div>
+  <div id="kb-types" class="wb-chips" role="group" aria-label="Types"></div>
+  <div id="kb-graph-wrap"><canvas id="kb-graph" aria-label="Knowledge graph"></canvas><div id="kb-graph-note" class="muted"></div></div>
+  <div id="kb-list" class="wb-list"></div>
+</section>
+<section id="view-projects" class="wb-view" role="tabpanel" hidden>
+  <div class="wb-bar">
+    <button id="proj-new" type="button" class="primary">New project from a template</button>
+    <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
+  </div>
+  <form id="proj-form" hidden>
+    <label class="wz-row">Name <input id="proj-name" type="text" maxlength="120" required placeholder="My project"></label>
+    <label class="wz-row">Template <select id="proj-template"></select></label>
+    <p id="proj-desc" class="muted"></p>
+    <div class="wz-row">Folder <span id="proj-where" class="muted">CorvinOS chooses (its projects folder)</span> <button id="proj-pick" type="button" hidden>Choose...</button></div>
+    <label class="wz-row"><input id="proj-write" type="checkbox" checked> Let Corvin edit files in this project</label>
+    <div class="setup-row"><button id="proj-create" type="submit" class="primary">Create and open</button><button id="proj-cancel" type="button">Cancel</button></div>
+    <div id="proj-log" aria-live="polite"></div>
+  </form>
+  <div id="proj-list" class="wb-list"></div>
+</section>
+<section id="reader" class="wb-view" role="dialog" aria-label="Reader" hidden>
+  <div class="wb-bar">
+    <button id="reader-back" type="button" class="icon" title="Back" aria-label="Back"><span data-icon="back"></span></button>
+    <span id="reader-id" class="rd-id"></span>
+    <span class="set-actions">
+      <button id="reader-graph" type="button" class="icon" title="Show in the graph" aria-label="Show in the graph"><span data-icon="graph"></span></button>
+      <button id="reader-file" type="button" class="icon" title="Open the Markdown file in the editor" aria-label="Open the file"><span data-icon="file-code"></span></button>
+      <button id="reader-ask" type="button" class="icon" title="Ask about this in the chat" aria-label="Ask in the chat"><span data-icon="chat"></span></button>
+    </span>
+  </div>
+  <div id="reader-body"></div>
+</section>
 <div id="attach-bar" hidden></div>
 <div class="ctx">
   <button id="ctx-toggle" type="button" class="icon sm on" aria-pressed="true" title="Editor context is sent with every message: the active file and your selection. Click to switch it off." aria-label="Editor context"><span data-icon="file-code"></span></button>
@@ -103,5 +169,6 @@
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>
 <script nonce="{{NONCE}}">{{RICH_JS}}</script>
 <script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
+<script nonce="{{NONCE}}">{{WORKBENCH_JS}}</script>
 </body>
 </html>

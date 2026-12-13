@@ -68,7 +68,8 @@
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
     state, log, input, chatSel, post,
-    scrollDown: () => scrollDown(),
+    scrollDown: (force) => scrollDown(force),
+    renderMarkdown: (node, text) => renderMarkdownInto(node, text),
     updateControls: () => updateControls(),
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
@@ -118,6 +119,17 @@
     diff: '<path d="M8.5 4.5v8M4.5 8.5h8"/><path d="M12 17.5h7.5"/>',
     goto: '<path d="M5 12h12M12 6.5l5.5 5.5-5.5 5.5"/>',
     "layout-tab": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
+    maximize: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+    minimize: '<path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5"/>',
+    chat: '<path d="M5 5.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/>',
+    tasks: '<path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><path d="M4 6.5l1.3 1.3L7.5 5.3M4 12l1.3 1.3L7.5 10.8"/><circle cx="5.5" cy="17.5" r="1.3"/>',
+    graph: '<circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="17.5" r="2.2"/><path d="M8 8l2.9 7.6M16.4 7.6l-3.3 8M8.2 6.8l7.6-.6"/>',
+    book: '<path d="M5 4.5h9.5a2 2 0 0 1 2 2V19.5H7a2 2 0 0 1-2-2z"/><path d="M5 17.5a2 2 0 0 1 2-2h9.5M19 7v12.5"/>',
+    refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5l4 4"/>',
+    "arrow-down": '<path d="M12 5v14M5.5 12.5L12 19l6.5-6.5"/>',
+    back: '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>',
+    projects: '<rect x="4" y="4.5" width="7" height="7" rx="1.5"/><rect x="13" y="4.5" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
   };
   function icon(name) {
     return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
@@ -142,10 +154,39 @@
   new MutationObserver(applyColorScheme).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
 
   // ---- rendering ---------------------------------------------------------
-  function scrollDown() {
-    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
-    if (nearBottom) log.scrollTop = log.scrollHeight;
+  // The chat follows the newest message. Whether the person is "at the end" is decided from their own scrolling, BEFORE new content
+  // lands: measuring after a large block (an answer, a diff, a history) was appended read as "scrolled up" and stopped following.
+  // Scrolled up on purpose, the view stays put and a button offers the way back down.
+  let stick = true;
+  const toBottom = $("to-bottom");
+  const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  function placeToBottom() {
+    if (!toBottom) return;
+    toBottom.hidden = stick || log.offsetParent === null;
+    if (!toBottom.hidden) {
+      const r = log.getBoundingClientRect();
+      toBottom.style.top = `${Math.max(r.top + 8, r.bottom - 44)}px`;
+    }
   }
+  function pin() {
+    log.scrollTop = log.scrollHeight;
+  }
+  function scrollDown(force) {
+    if (force === true) stick = true;
+    if (stick) pin();
+    placeToBottom();
+  }
+  log.addEventListener("scroll", () => {
+    if (log.offsetParent === null) return;          // a hidden view reports 0/0/0, which is not the person's choice
+    stick = atEnd();
+    placeToBottom();
+  }, { passive: true });
+  // Content that grows on its own (a picture that loads, a card that unfolds, a re-rendered answer) keeps the end in view too.
+  new MutationObserver(() => { if (stick) requestAnimationFrame(pin); placeToBottom(); })
+    .observe(log, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "class", "hidden"] });
+  log.addEventListener("load", () => { if (stick) pin(); }, true);
+  window.addEventListener("resize", () => { if (stick) pin(); placeToBottom(); });
+  if (toBottom) toBottom.addEventListener("click", () => scrollDown(true));
 
   function line(cls, text) {
     const d = document.createElement("div");
@@ -417,6 +458,37 @@
     if (t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
     return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);          // snake_case, qualified, call, camelCase or PascalCase
   }
+  // Knowledge ids (ADR-0042, T-0007, E-012, CONCEPT-0003, ...) open the entity in the Knowledge reader (workbench.js).
+  const KB_ID_RE = /(?<![\w-])((?:ADR|CONCEPT|IDEA|PLAN|REVIEW|NOTE)-\d{3,5}|[TE]-\d{3,5}|I-\d{2,3})(?![\w-])/g;
+  function linkifyIds(root) {
+    if (!window.CorvinWorkbench) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      const text = n.nodeValue;
+      KB_ID_RE.lastIndex = 0;
+      let last = 0, m, frag = null;
+      while ((m = KB_ID_RE.exec(text)) !== null) {
+        frag = frag || document.createDocumentFragment();
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "kb-ref";
+        b.dataset.kbid = m[1];
+        b.textContent = m[1];
+        b.title = `Open ${m[1]} in the knowledge reader`;
+        frag.appendChild(b);
+        last = m.index + m[0].length;
+      }
+      if (frag) {
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        n.replaceWith(frag);
+      }
+    }
+  }
   function linkifyRefs(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions, code.md-code") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
@@ -440,6 +512,7 @@
         n.replaceWith(frag);
       }
     }
+    linkifyIds(root);
     for (const c of root.querySelectorAll("code.md-code")) {
       if (c.closest("a, button")) continue;
       const t = c.textContent.trim();
@@ -634,7 +707,7 @@
         state.current = null;
       }
     }
-    log.scrollTop = log.scrollHeight;
+    scrollDown(true);
   }
 
   // ---- controls ----------------------------------------------------------
@@ -710,6 +783,7 @@
       const withFiles = hasAtt && !plain.startsWith("/");
       const attachments = withFiles ? rich().take() : [];
       if (hasAtt && !withFiles) line("muted", "Attachments go with your next plain message, not with a command.");
+      stick = true;                                        // what the person just sent is always shown, with the answer below it
       const shown = bubble("user", plain || "(attachments)");
       if (attachments.length) shown.node.append(rich().chipsFor(attachments));
       post({ type: "send", text: plain, includeContext: ctxToggle.checked, attachments });
@@ -881,6 +955,11 @@
     if (ref && ref.dataset.path) {
       e.preventDefault();
       post({ type: "openAt", path: ref.dataset.path, line: Number(ref.dataset.line) || 1 });
+      return;
+    }
+    const kb = t && t.closest && t.closest(".kb-ref");
+    if (kb && kb.dataset.kbid && window.CorvinWorkbench) {
+      window.CorvinWorkbench.openId(kb.dataset.kbid);
       return;
     }
     const sym = t && t.closest && t.closest(".sym-ref");

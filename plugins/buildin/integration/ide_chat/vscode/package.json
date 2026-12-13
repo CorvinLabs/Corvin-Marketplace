@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: Chat with Voice Summary",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, all slash commands, your editor context, and one-click setup of Corvin projects with knowledge base and tasks.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -157,6 +157,31 @@
       {
         "command": "corvinos.attachActiveFile",
         "title": "Attach the active file to the chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.toggleFullscreen",
+        "title": "Toggle full-screen chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.showTasks",
+        "title": "Show the project's tasks",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.showKnowledge",
+        "title": "Show the knowledge base (ADRs and graph)",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.showProjects",
+        "title": "Show the projects",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.newProject",
+        "title": "New project from a template",
         "category": "CorvinOS"
       }
     ],

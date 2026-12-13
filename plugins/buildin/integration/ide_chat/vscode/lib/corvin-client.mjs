@@ -76,11 +76,16 @@ const API_ALLOW = [
   ["POST", new RegExp(`^/v1/console/projects/${PID}/repair$`)],
   ["PUT", new RegExp(`^/v1/console/projects/${PID}/features$`)],
   ["PUT", new RegExp(`^/v1/console/projects/${PID}/settings$`)],
+  // the workbench views (plugin ADR-0006): one project's board, knowledge graph and one entity, read-only
+  ["GET", new RegExp(`^/v1/console/task-tracking/items\\?scope=project:${PID}$`)],
+  ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/graph\\?project=${PID}$`)],
+  ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=${PID}$`)],
 ];
 
 /**
  * The only console calls the chat view may make through the host: reading templates, projects and
- * readiness, and setting up a project. No deletes, no commits of the person's own files, no chats.
+ * readiness, setting up a project, and reading one project's tasks and knowledge base. No deletes, no
+ * commits of the person's own files, no chats, no writes to tasks or knowledge.
  */
 export function isAllowedApi(method, path) {
   if (typeof method !== "string" || typeof path !== "string") return false;

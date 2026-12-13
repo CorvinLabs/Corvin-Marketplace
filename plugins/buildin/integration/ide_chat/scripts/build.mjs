@@ -16,6 +16,7 @@ const parts = {
   SLASH_JS: read("shared/webview/slash.js"),
   RICH_JS: read("shared/webview/rich.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
+  WORKBENCH_JS: read("shared/webview/workbench.js"),
 };
 for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);

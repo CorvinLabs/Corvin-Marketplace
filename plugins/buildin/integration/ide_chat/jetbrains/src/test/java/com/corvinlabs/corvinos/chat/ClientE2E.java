@@ -381,6 +381,10 @@ public final class ClientE2E {
         check(!CorvinClient.isAllowedApi("POST", "/v1/console/projects/my-proj/repository/save"), "api refuses committing the person's files");
         check(!CorvinClient.isAllowedApi("GET", "/v1/console/chat/sessions"), "api refuses chats");
         check(!CorvinClient.isAllowedApi("PUT", "/v1/console/projects/../x/features"), "api refuses path tricks");
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=project:my-proj"), "api allows reading one project's tasks");
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/doc/01AAAAAAAAAAAAAAAAAAAAAAA1?project=my-proj"), "api allows reading one knowledge entry");
+        check(!CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=personal"), "api refuses the personal scope");
+        check(!CorvinClient.isAllowedApi("POST", "/v1/console/task-tracking/items/t1/kb-transition"), "api refuses moving a task");
         ClaudeCheck.Status cs = ClaudeCheck.status(null);
         System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
 

@@ -21,6 +21,9 @@
 | `POST …/{sid}/attachments` (multipart, repeated field `files`, at most 10 files and 50 MB per file per request) | Upload into the chat's working folder; answers `attachments:[{name,size,mime,path}]` with `path` like `attachments/x.csv`; a duplicate name becomes `x_1.csv`. The console needs a `Content-Length` (no chunked body) |
 | `GET …/{sid}/workdir/<path>` | A file of the chat's working folder (an upload, a generated image) |
 | `GET …/{sid}/tasks?view=summary&limit=N`, `DELETE …/{sid}/tasks/{taskId}` | Background and queued tasks of a chat; cancel one |
+| `GET /v1/console/task-tracking/items?scope=project:<id>` | Workbench *Tasks*: one project's board (initiatives, epics, tasks, `rollup`, `external_ref` `kb:<uid>[@<id>]`); read-only |
+| `GET /v1/console/plugins/corvin-knowledge/graph?project=<id>` | Workbench *Knowledge*: `entities[{id,label,type,title,status,file}]`, `relations[{from_id,to_id,relation}]`, `repo_path` |
+| `GET /v1/console/plugins/corvin-knowledge/doc/<uid>?project=<id>` | The reader: `entity`, `frontmatter` (`paths:`), `markdown`, `outgoing[]`, `incoming[]` |
 
 Every mutating call carries `x-csrf-token`. The Java client forces HTTP/1.1: the JDK's default h2c
 upgrade makes the console answer 400 to a POST with a body.
@@ -125,3 +128,19 @@ string literals and parsed once in the page). Both hosts validate every field.
   the file at the line instead. `gotoSymbol` opens the IDE's symbol search prefilled with the name.
 - Host → view: `context {file?, selectionLines, line}`: `line` is the caret line (1-based); `file` is left out when no file is active.
   `readiness.workspace.canConvert` is true when the folder is local, the project status is known, the folder is not a project yet and its `docs/` is not occupied.
+
+## Workbench (plugin ADR-0006)
+
+| Direction | Message | Meaning |
+|---|---|---|
+| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder}}` | What this host can do; the view hides the rest (JetBrains sends none yet) |
+| view -> host | `{type:"wbContext"}` | Asks for the project context |
+| host -> view | `{type:"wbContext", attached:{id,title}\|null, folder:{id}\|null, sep}` | The chat's project, the open folder's project, the path separator |
+| view -> host | `{type:"api", id:"w<n>", method, path, body?}` | The same allowlisted relay as the setup card; the three GET routes above are added, each with a validated project id |
+| view -> host | `{type:"fullscreen"}` | Toggle: editor tab + side bars closed + group maximized, and back |
+| host -> view | `{type:"fullscreen", on}` | The state, to every view |
+| view -> host | `{type:"openKbFile", project, uid}` | Open an entity's Markdown file; the host finds it via the graph under `repo_path`/`<type dir>`/`file` and opens it only inside that knowledge base and the registered project folder |
+| view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt` |
+| view -> host | `{type:"pickParentFolder"}` / host -> view `{type:"pickedParentFolder", path}` | The parent folder of a new project; the view sends `location = <parent><sep><slug>` to `projects/plan` |
+| view -> host | `{type:"attachProjectId", pid}` | Use a listed project in this chat (the host checks it is registered) |
+| host -> view | `{type:"showView", view:"tasks"\|"kb"\|"projects"\|"newProject"}` | From the commands `CorvinOS: Show the project's tasks` etc. |

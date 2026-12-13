@@ -168,7 +168,13 @@ class ChatController {
     });
     surface.onDidDispose(() => {
       this.surfaces.delete(surface);
-      if (surface === this.panel) this.panel = null;
+      if (surface === this.panel) {
+        this.panel = null;
+        if (this._full) {
+          this._full = false;
+          for (const s of this.surfaces) s.webview.postMessage({ type: "fullscreen", on: false });
+        }
+      }
       if (surface !== this.view) return;
       this.view = null;
       this.dropConnection();
@@ -428,8 +434,34 @@ class ChatController {
     const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
     switch (m.type) {
       case "ready":
+        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true } });
+        this.post({ type: "fullscreen", on: !!this._full });
         await this.init();
         break;
+      case "wbContext":
+        await this.postWorkbenchContext();
+        break;
+      case "fullscreen":
+        await this.toggleFullscreen();
+        break;
+      case "openKbFile":
+        await this.openKbFile(str(m.project, 28), str(m.uid, 64));
+        break;
+      case "pickParentFolder": {
+        const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+          openLabel: "Create the project in this folder", defaultUri: vscode.Uri.file(path.join(os.homedir(), "projects")) });
+        if (picked && picked[0] && picked[0].scheme === "file") this.post({ type: "pickedParentFolder", path: picked[0].fsPath });
+        break;
+      }
+      case "attachProjectId": {
+        const pid = str(m.pid, 28);
+        if (!/^[a-z0-9][a-z0-9-]{0,27}$/.test(pid) || !this.client) return;
+        const list = await this.client.listProjects().catch(() => []);
+        if (!list.some((p) => p.id === pid)) return;
+        await this.chooseProject(pid);
+        await this.postWorkbenchContext();
+        break;
+      }
       case "send": {
         const text = str(m.text, 100_000);
         const { withContext, withAttachments, isAttachmentPath, safeMime } = await loadClient();
@@ -893,6 +925,81 @@ class ChatController {
     }
     this.post({ type: "settings", location: cfg().get("chat.location") || "left", canPlace: true, project,
       folderIsProject: !!this.project, hasFolder: !!this.workspaceFolder() });
+  }
+
+  /** What the workbench views need: the project of this chat, the project of the open folder, the path separator. */
+  async postWorkbenchContext() {
+    let attached = null;
+    if (this.client && this.sid) {
+      try {
+        const a = await this.client.chatAttachment(this.sid);
+        if (a && a.project_id) attached = { id: a.project_id, title: a.title || a.project_id };
+      } catch { /* shown as none */ }
+    }
+    this.post({ type: "wbContext", attached, folder: this.project ? { id: this.project.id } : null, sep: path.sep });
+  }
+
+  /**
+   * Full screen: the chat moves into an editor tab, the side bars close and the editor group is maximized. Pressed again, the group
+   * is restored and a chat that came from a side bar goes back there (which shows that side bar again).
+   */
+  async toggleFullscreen() {
+    const run = async (id) => { try { await vscode.commands.executeCommand(id); } catch { /* not in this VS Code version */ } };
+    if (!this._full) {
+      const v = this.view;
+      this._fullFrom = v && v === this.panel ? "editor" : v && v.viewType === "corvinos.chatRight" ? "right" : "left";
+      this._fullOwnsTab = !this.panel;              // a chat tab the person had open before stays open afterwards
+      this.openInEditor();
+      this.panel?.reveal(this.panel.viewColumn, false);
+      await run("workbench.action.closeSidebar");
+      await run("workbench.action.closeAuxiliaryBar");
+      await run("workbench.action.toggleMaximizeEditorGroup");
+      this._full = true;
+    } else {
+      this._full = false;
+      await run("workbench.action.toggleMaximizeEditorGroup");
+      if (this._fullFrom && this._fullFrom !== "editor") {
+        const from = this._fullFrom;
+        if (this._fullOwnsTab && this.panel) this.panel.dispose();
+        await this.showChat(from);
+      }
+    }
+    for (const s of this.surfaces) s.webview.postMessage({ type: "fullscreen", on: this._full });
+  }
+
+  /**
+   * Opens a knowledge entity's own Markdown file. The folder is the console's knowledge base of that project (its `repo_path`), the
+   * entity's file name comes from the graph; the result must lie inside that knowledge base AND inside the registered project folder.
+   */
+  async openKbFile(pid, uid) {
+    if (!this.client || !/^[a-z0-9][a-z0-9-]{0,27}$/.test(pid) || !/^[0-9A-Z]{26}$/.test(uid)) return;
+    try {
+      const projects = await this.client.listProjects();
+      const proj = projects.find((p) => p.id === pid);
+      if (!proj || typeof proj.path !== "string") throw new Error("the project is not registered");
+      const g = await this.client._request("GET", `/v1/console/plugins/corvin-knowledge/graph?project=${pid}`);
+      const ent = (g && Array.isArray(g.entities) ? g.entities : []).find((e) => e && e.id === uid);
+      if (!ent || typeof ent.file !== "string" || !/^[\w.-]{1,200}\.md$/.test(ent.file)) throw new Error("the entry has no file");
+      const repo = typeof g.repo_path === "string" ? g.repo_path : "";
+      if (!path.isAbsolute(repo)) throw new Error("the knowledge base has no folder");
+      const dirs = { decision: ["decisions"], concept: ["concepts"], idea: ["ideas"], plan: ["implementation-plans", "implementation"],
+        review: ["adversarial-reviews", "reviews"], note: ["notes"], initiative: ["kb/initiatives"], epic: ["kb/epics"], task: ["kb/tasks"] }[ent.type] || [];
+      const root = this.realpath(repo);
+      const home = this.realpath(proj.path);
+      const inside = (base, p) => { const r = path.relative(base, p); return !!r && !r.startsWith("..") && !path.isAbsolute(r); };
+      for (const d of dirs) {
+        const cand = path.join(repo, ...d.split("/"), ent.file);
+        if (!fs.existsSync(cand)) continue;
+        const real = this.realpath(cand);
+        if (!inside(root, real) || !(inside(home, real) || real === home)) continue;
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(real));
+        await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
+        return;
+      }
+      throw new Error(`${ent.file} was not found in the knowledge base`);
+    } catch (e) {
+      this.post({ type: "info", message: `The file could not be opened: ${e.message}` });
+    }
   }
 
   /** The person's own choice of project for a chat is kept per chat; the folder's project is attached only where they chose nothing. */
@@ -1383,6 +1490,13 @@ function activate(context) {
       else if (await ctl.whenReady()) await ctl.startRecording();
     }),
     vscode.commands.registerCommand("corvinos.reconnect", () => ctl.init()),
+    vscode.commands.registerCommand("corvinos.toggleFullscreen", () => ctl.toggleFullscreen()),
+    ...[["corvinos.showTasks", "tasks"], ["corvinos.showKnowledge", "kb"], ["corvinos.showProjects", "projects"], ["corvinos.newProject", "newProject"]]
+      .map(([id, v]) => vscode.commands.registerCommand(id, async () => {
+        if (!ctl.view) await ctl.showChat();
+        else if (ctl.view.show) ctl.view.show(true); else ctl.view.reveal?.();
+        setTimeout(() => ctl.post({ type: "showView", view: v }), ctl.view ? 0 : 600);
+      })),
     vscode.commands.registerCommand("corvinos.setupProject", async () => {
       await ctl.reveal();
       if (await ctl.whenReady()) ctl.post({ type: "wizard" });

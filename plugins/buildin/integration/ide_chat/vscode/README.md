@@ -12,6 +12,12 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   and rules for the assistant. The chat view sets up the folder you have open: **Set up project** adds all of that without touching
   your files, and connects the chat so the assistant can read, and with your permission change, the code in this folder. New project
   from a template works the same way. Everything Corvin writes into the project is committed for you; your own edits are never.
+- **Steer the project without the console.** Tabs next to the chat show the project's **Tasks** (initiatives, epics, tasks with progress and
+  filters), its **Knowledge** (ADRs, concepts, plans: search, a graph, and a reader with each entry's links and the code paths it governs,
+  one click into the editor) and all **Projects** (switch, open, create one from a template in a folder you choose). Ids such as `ADR-0042`
+  or `T-0007` in answers open the reader.
+- **Full screen.** The maximize symbol gives the chat the whole window; press it again to go back.
+- **Always at the newest message.** The chat follows every answer to its end; scroll up to read and it stays put, with a button back down.
 - **Changes as diffs.** Every edit shows with line numbers; click a row to jump to the line, or the diff symbol for VS Code's side-by-side diff. `src/app.py:42` and code names in answers are links too.
 - **Attach files and folders.** Press *Files* or *Folder*, drop them on the chat, paste an image, or right-click in the Explorer and choose
   **Attach to Chat**. A folder is sent file by file (up to 200 files, 50 MB each; `.git`, `node_modules` and the like are skipped).
@@ -66,6 +72,7 @@ one fact, whether you are signed in.
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 
 Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the chat (left, right, editor tab or a menu), Attach to Chat, Attach the active file, Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
-project, Check setup, Reconnect, Install CorvinOS, Open the console in the browser.
+project, Check setup, Reconnect, Install CorvinOS, Open the console in the browser, Toggle full-screen chat, Show the project's tasks, Show the knowledge base, Show the projects,
+New project from a template.
 
 This is a preview release (0.x): the chat and the setup flow are complete, the polish is ongoing.

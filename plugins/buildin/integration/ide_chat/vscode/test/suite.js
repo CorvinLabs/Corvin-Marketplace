@@ -142,6 +142,64 @@ async function run() {
   assert.strictEqual(called, 0, "the folder's project is not attached over the person's choice");
   console.log("[e2e] settings: place, project choice (none) and the rule that a choice is never overridden work against the real console");
 
+  // ---- the workbench (plugin ADR-0006): commands, capabilities, project context, the read relay, full screen, a KB file ----
+  for (const c of ["corvinos.toggleFullscreen", "corvinos.showTasks", "corvinos.showKnowledge", "corvinos.showProjects", "corvinos.newProject"]) {
+    assert.ok(cmds.includes(c), `${c} is registered`);
+  }
+  assert.ok(posts.some((m) => m.type === "caps" && m.caps.fullscreen === true && m.caps.openKbFile === true && m.caps.pickFolder === true),
+    "the host told the view what it can do when the view loaded");
+  {
+    const from = posts.length;
+    await ctl.onMessage({ type: "wbContext" });
+    const wb = posts.slice(from).find((m) => m.type === "wbContext");
+    assert.ok(wb && wb.sep === path.sep && "attached" in wb && "folder" in wb, JSON.stringify(wb));
+  }
+  const relay = async (id, apiPath) => {
+    const from = posts.length;
+    await ctl.onMessage({ type: "api", id, method: "GET", path: apiPath });
+    return posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
+  };
+  const kbPid = projects.find((p) => p.id === "corvin") ? "corvin" : projects[0] && projects[0].id;
+  assert.ok(kbPid, "the console has a project to read");
+  const items = await relay("w-e2e-1", `/v1/console/task-tracking/items?scope=project:${kbPid}`);
+  assert.ok(items && items.ok && Array.isArray(items.data.items), JSON.stringify(items && items.error));
+  const graph = await relay("w-e2e-2", `/v1/console/plugins/corvin-knowledge/graph?project=${kbPid}`);
+  assert.ok(graph && graph.ok && Array.isArray(graph.data.entities), JSON.stringify(graph && graph.error));
+  assert.equal((await relay("w-e2e-3", "/v1/console/task-tracking/items?scope=personal")).ok, false, "the personal scope is refused by the host");
+  const ent = graph.data.entities.find((e) => e.type === "decision") || graph.data.entities[0];
+  if (ent) {
+    const docR = await relay("w-e2e-4", `/v1/console/plugins/corvin-knowledge/doc/${ent.id}?project=${kbPid}`);
+    assert.ok(docR.ok && docR.data.entity.id === ent.id, JSON.stringify(docR.error));
+    await ctl.onMessage({ type: "openKbFile", project: kbPid, uid: ent.id });
+    await waitFor(() => vscode.window.activeTextEditor && path.basename(vscode.window.activeTextEditor.document.uri.fsPath) === ent.file, 10000, "the entry's file in the editor");
+    console.log(`[e2e] workbench: ${items.data.items.length} items, ${graph.data.entities.length} entities in ${kbPid}; ${ent.label} opened from ${vscode.window.activeTextEditor.document.uri.fsPath}`);
+    const from = posts.length;
+    await ctl.onMessage({ type: "openKbFile", project: kbPid, uid: "01ZZZZZZZZZZZZZZZZZZZZZZZZ" });
+    assert.ok(posts.slice(from).some((m) => m.type === "info" && /could not be opened/.test(m.message)), "an unknown entry is said, nothing opens");
+  } else {
+    console.log(`[e2e] workbench: ${kbPid} has no knowledge entries; the KB file step was NOT run`);
+  }
+  {
+    // start from the left side bar with no chat tab open, as after a fresh start
+    if (ctl.panel) ctl.panel.dispose();
+    await vscode.commands.executeCommand("corvinos.chat.focus");
+    await waitFor(() => !ctl.panel && ctl.view && ctl.view.viewType === "corvinos.chat", 15000, "the chat in the left side bar");
+    console.log(`[e2e] before full screen: view=${ctl.view.viewType} conn=${ctl.connState}`);
+    if (ctl.connState !== "connected") await ctl.init();
+    await waitFor(() => ctl.connState === "connected", 30000, `the left chat connected (conn=${ctl.connState})`);
+    const leftView = ctl.view;
+    await ctl.onMessage({ type: "fullscreen" });
+    assert.ok(ctl.panel && ctl._full === true, "full screen opens the chat in an editor tab");
+    await waitFor(() => ctl.view === ctl.panel, 10000, "the editor tab to take the chat over");
+    await ctl.onMessage({ type: "fullscreen" });
+    assert.strictEqual(ctl._full, false);
+    await waitFor(() => !ctl.panel, 10000, "the editor tab to close again");
+    await waitFor(() => ctl.view && ctl.view.viewType === "corvinos.chat", 10000, "the chat back in the left side bar");
+    assert.strictEqual(ctl.view, leftView, "the same left view as before full screen");
+    await waitFor(() => ctl.connState === "connected", 30000, "the chat connected again after full screen");
+    console.log("[e2e] workbench: full screen on and off, the chat returned to the left side bar and reconnected");
+  }
+
   const doc = await vscode.workspace.openTextDocument({ language: "python", content: "def add(a, b):\n    return a + b\n" });
   const ed = await vscode.window.showTextDocument(doc);
   ed.selection = new vscode.Selection(0, 0, 1, 16);

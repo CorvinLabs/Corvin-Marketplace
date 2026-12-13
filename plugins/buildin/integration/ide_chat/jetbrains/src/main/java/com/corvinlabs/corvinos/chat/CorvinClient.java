@@ -234,7 +234,11 @@ public final class CorvinClient {
             new Object[]{"POST", Pattern.compile("^/v1/console/projects/adopt$")},
             new Object[]{"POST", Pattern.compile("^/v1/console/projects/" + PID + "/repair$")},
             new Object[]{"PUT", Pattern.compile("^/v1/console/projects/" + PID + "/features$")},
-            new Object[]{"PUT", Pattern.compile("^/v1/console/projects/" + PID + "/settings$")});
+            new Object[]{"PUT", Pattern.compile("^/v1/console/projects/" + PID + "/settings$")},
+            // the workbench views (plugin ADR-0006): one project's board, knowledge graph and one entity, read-only
+            new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/items\\?scope=project:" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/graph\\?project=" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=" + PID + "$")});
 
     /**
      * The only console calls the chat view may make through the host: reading templates, projects and

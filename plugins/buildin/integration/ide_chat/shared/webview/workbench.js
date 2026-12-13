@@ -1,0 +1,843 @@
+// The IDE workbench (plugin ADR-0006): Tasks, Knowledge and Projects next to the chat, and a reader for any knowledge entity.
+// Everything is READ through the host's `api` relay (an allowlist of GET routes, scoped to one project); every item leads into the
+// code through the host's own navigation (`openAt`, `openKbFile`). This file builds DOM with textContent only, never markup from data.
+(function () {
+  "use strict";
+
+  const ui = window.CorvinChatUi;
+  if (!ui) return;
+  const $ = (id) => document.getElementById(id);
+  const post = ui.post;
+  const PID_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
+  const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function btn(cls, text, title, fn) {
+    const b = el("button", cls, text);
+    b.type = "button";
+    if (title) b.title = title;
+    if (fn) b.addEventListener("click", (e) => { e.stopPropagation(); fn(e); });
+    return b;
+  }
+  function iconBtn(name, title, fn) {
+    const b = btn("icon sm", undefined, title, fn);
+    b.innerHTML = ui.icon(name);                  // static markup from chat.js's own table
+    b.setAttribute("aria-label", title);
+    return b;
+  }
+
+  // ---- host API relay (ids "w<n>"; onboard.js uses "a<n>") ----------------------------------------------------------------------
+  let seq = 0;
+  const pending = new Map();
+  function api(method, path, body) {
+    return new Promise((resolve, reject) => {
+      const id = `w${++seq}`;
+      pending.set(id, { resolve, reject });
+      post({ type: "api", id, method, path, body });
+      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
+    });
+  }
+  const errText = (e) => (e && (e.message || (e.detail && e.detail.message))) || String(e || "failed");
+
+  // ---- context: which project, what the host can do ---------------------------------------------------------------------------
+  const ctx = { attached: null, folder: null, caps: {}, projects: [], pid: null, chosen: false, sep: "/" };
+  function defaultPid() {
+    const known = new Set(ctx.projects.map((p) => p.id));
+    for (const c of [ctx.attached && ctx.attached.id, ctx.folder && ctx.folder.id]) if (c && known.has(c)) return c;
+    return ctx.projects.length ? (known.has("corvin") ? "corvin" : ctx.projects[0].id) : null;
+  }
+  function projectTitle(pid) {
+    const p = ctx.projects.find((x) => x.id === pid);
+    return p ? (p.title || p.id) : pid || "";
+  }
+  function fillProjectSelects() {
+    for (const sel of document.querySelectorAll(".wb-project")) {
+      sel.textContent = "";
+      for (const p of ctx.projects) {
+        const o = el("option", "", `${p.title || p.id}${ctx.attached && ctx.attached.id === p.id ? "  (this chat)" : ""}`);
+        o.value = p.id;
+        sel.appendChild(o);
+      }
+      sel.value = ctx.pid || "";
+      sel.disabled = !ctx.projects.length;
+    }
+  }
+  async function loadProjects() {
+    const d = await api("GET", "/v1/console/projects");
+    ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
+    if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
+    fillProjectSelects();
+  }
+  for (const sel of document.querySelectorAll(".wb-project")) {
+    sel.addEventListener("change", () => {
+      if (!PID_RE.test(sel.value)) return;
+      ctx.pid = sel.value;
+      ctx.chosen = true;
+      fillProjectSelects();
+      refresh(false);
+    });
+  }
+
+  // ---- views ------------------------------------------------------------------------------------------------------------------
+  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects") };
+  const reader = $("reader");
+  const tabs = [...document.querySelectorAll("#tabs [data-view]")];
+  const chatDot = document.querySelector('#tabs [data-view="chat"] .tab-dot');
+  let view = "chat";
+  let readerFrom = null;
+
+  function show(next) {
+    view = next;
+    document.body.dataset.view = next;
+    for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.view === next));
+    for (const [k, s] of Object.entries(sections)) s.hidden = k !== next;
+    reader.hidden = true;
+    if (next === "chat") {
+      if (chatDot) chatDot.hidden = true;
+      requestAnimationFrame(() => ui.scrollDown());
+      return;
+    }
+    refresh(false);
+  }
+  for (const t of tabs) t.addEventListener("click", () => show(t.dataset.view));
+
+  // A new answer while another view is shown: a dot on the Chat tab.
+  new MutationObserver((recs) => {
+    if (view === "chat" || !chatDot) return;
+    if (recs.some((r) => [...r.addedNodes].some((n) => n.classList && n.classList.contains("msg")))) chatDot.hidden = false;
+  }).observe(ui.log, { childList: true });
+
+  let loading = null;
+  async function refresh(force) {
+    if (view === "chat") return;
+    try {
+      if (force || !ctx.projects.length) await loadProjects();
+      if (view === "tasks") await loadTasks(force);
+      else if (view === "kb") await loadKb(force);
+      else if (view === "projects") renderProjects();
+    } catch (e) {
+      const box = view === "tasks" ? $("tasks-list") : view === "kb" ? $("kb-list") : $("proj-list");
+      box.textContent = "";
+      box.appendChild(el("div", "wb-err", `Could not read from the console: ${errText(e)}`));
+    }
+  }
+  for (const b of document.querySelectorAll(".wb-refresh")) b.addEventListener("click", () => refresh(true));
+
+  function askInChat(text) {
+    show("chat");
+    const input = ui.input;
+    input.value = text + (input.value ? `\n${input.value}` : "");
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  // ---- tasks ------------------------------------------------------------------------------------------------------------------
+  const STATUS = { open: "open", in_progress: "doing", blocked: "blocked", complete: "done", done: "done", cancelled: "cancelled", archived: "archived" };
+  const norm = (s) => (s === "complete" ? "done" : String(s || "open"));
+  const taskCache = new Map();
+  let taskFilter = "";
+  let taskStatus = "";
+
+  async function loadTasks(force) {
+    const pid = ctx.pid;
+    const list = $("tasks-list");
+    if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; $("tasks-summary").textContent = ""; return; }
+    if (force || !taskCache.has(pid)) {
+      list.textContent = "Reading the tasks...";
+      const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
+      taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+    }
+    if (pid === ctx.pid) renderTasks(taskCache.get(pid) || []);
+  }
+
+  function shortId(title) {
+    const m = /^((?:[A-Z]+-)?[A-Z]+-\d+|[TEI]-\d+)\s+·\s+(.*)$/.exec(String(title || ""));
+    return m ? { id: m[1], title: m[2] } : { id: "", title: String(title || "") };
+  }
+  function uidOf(item) {
+    const m = /^kb:([0-9A-Z]{26})(?:@|$)/.exec(String(item.external_ref || ""));
+    return m ? m[1] : null;
+  }
+
+  function renderTasks(items) {
+    const list = $("tasks-list");
+    const sum = $("tasks-summary");
+    list.textContent = "";
+    sum.textContent = "";
+    const tasks = items.filter((i) => i.kind === "task" || i.kind === "subtask");
+    const counts = { open: 0, in_progress: 0, blocked: 0, done: 0 };
+    for (const t of tasks) { const s = norm(t.status); if (s in counts) counts[s]++; }
+    const total = counts.open + counts.in_progress + counts.blocked + counts.done;
+    const live = counts.open + counts.in_progress + counts.blocked;
+    $("tab-tasks-count").textContent = live ? String(live) : "";
+    const pct = total ? Math.round((100 * counts.done) / total) : 0;
+    const bar = el("div", "wb-progress");
+    const fill = el("span");
+    fill.style.width = `${pct}%`;
+    bar.appendChild(fill);
+    sum.append(
+      el("span", "pill st-open", `${counts.open} open`), el("span", "pill st-in_progress", `${counts.in_progress} doing`),
+      el("span", "pill st-blocked", `${counts.blocked} blocked`), el("span", "pill st-done", `${counts.done} done`),
+      el("span", "muted", `${pct}% of ${total} in ${projectTitle(ctx.pid)}`), bar);
+    if (!items.length) { list.appendChild(el("div", "muted wb-empty", "This project has no tasks yet. Ask the chat to plan some, e.g. \"plan the next steps as tasks\".")); return; }
+
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const kids = new Map();
+    const roots = [];
+    for (const i of items) {
+      if (i.parent_id && byId.has(i.parent_id)) {
+        if (!kids.has(i.parent_id)) kids.set(i.parent_id, []);
+        kids.get(i.parent_id).push(i);
+      } else roots.push(i);
+    }
+    const q = taskFilter.toLowerCase();
+    const hit = (i) => (!q || String(i.title || "").toLowerCase().includes(q)) && (!taskStatus || norm(i.status) === taskStatus);
+    const memo = new Map();
+    const visible = (i) => {
+      if (memo.has(i.id)) return memo.get(i.id);
+      memo.set(i.id, false);
+      const v = hit(i) || (kids.get(i.id) || []).some(visible);
+      memo.set(i.id, v);
+      return v;
+    };
+    const order = (a, b) => (a.sort_key ?? 0) - (b.sort_key ?? 0) || String(a.title).localeCompare(String(b.title), undefined, { numeric: true });
+    const filtering = !!(q || taskStatus);
+    let shown = 0;
+    const row = (i, depth) => {
+      const { id, title } = shortId(i.title);
+      const r = el("div", `wb-row task k-${i.kind}`);
+      r.style.paddingLeft = `${6 + depth * 14}px`;
+      const s = norm(i.status);
+      r.append(el("span", `pill st-${s}`, STATUS[s] || s));
+      if (id) r.append(el("span", "wb-id", id));
+      r.append(el("span", "wb-title", title));
+      if (i.rollup && i.rollup.descendants) {
+        const p = el("span", "wb-mini", `${i.rollup.progress ?? 0}%`);
+        p.title = Object.entries(i.rollup.counts || {}).map(([k, v]) => `${v} ${STATUS[k] || k}`).join(", ");
+        r.append(p);
+      }
+      const acts = el("span", "wb-acts");
+      if (uidOf(i)) acts.append(iconBtn("book", "Read it", () => openDoc(uidOf(i), ctx.pid)));
+      acts.append(iconBtn("chat", "Work on it in the chat", () => askInChat(`${id ? id + " " : ""}"${title}": `)));
+      r.append(acts);
+      r.addEventListener("click", () => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)));
+      shown++;
+      return r;
+    };
+    const walk = (i, depth, parent) => {
+      if (!visible(i)) return;
+      const children = (kids.get(i.id) || []).slice().sort(order);
+      if (!children.length) { parent.appendChild(row(i, depth)); return; }
+      const d = el("details", "wb-group");
+      d.open = filtering || depth > 0 || items.length < 80 || norm(i.status) === "in_progress";
+      const s = el("summary");
+      s.appendChild(row(i, depth));
+      d.appendChild(s);
+      for (const c of children) walk(c, depth + 1, d);
+      parent.appendChild(d);
+    };
+    for (const r of roots.slice().sort(order)) walk(r, 0, list);
+    if (!shown) list.appendChild(el("div", "muted wb-empty", "No task matches the filter."));
+  }
+  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid)); });
+  for (const b of document.querySelectorAll("#tasks-status [data-st]")) {
+    b.addEventListener("click", () => {
+      taskStatus = b.dataset.st;
+      for (const x of document.querySelectorAll("#tasks-status [data-st]")) x.classList.toggle("on", x === b);
+      if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid));
+    });
+  }
+
+  // ---- knowledge: list, search, graph -----------------------------------------------------------------------------------------
+  const TYPE_COLORS = {
+    decision: "#4e8cff", concept: "#c678dd", idea: "#e5c07b", plan: "#e5a03b", review: "#d19a66", note: "#8f96a3",
+    initiative: "#e06c75", epic: "#2bb3a3", task: "#5fb865",
+  };
+  const TYPE_LABEL = { decision: "ADR", concept: "Concept", idea: "Idea", plan: "Plan", review: "Review", note: "Note", initiative: "Initiative", epic: "Epic", task: "Task" };
+  const graphCache = new Map();
+  const kbState = { types: new Set(["decision", "concept", "plan", "idea", "review", "note"]), q: "", selected: null };
+
+  async function graphOf(pid, force) {
+    if (force || !graphCache.has(pid)) {
+      const d = await api("GET", `/v1/console/plugins/corvin-knowledge/graph?project=${pid}`);
+      const ents = (Array.isArray(d && d.entities) ? d.entities : []).filter((e) => e && typeof e.id === "string");
+      const byId = new Map(ents.map((e) => [e.id, e]));
+      const rels = (Array.isArray(d && d.relations) ? d.relations : []).filter((r) => r && byId.has(r.from_id) && byId.has(r.to_id));
+      const adj = new Map();
+      for (const r of rels) {
+        for (const [a, b] of [[r.from_id, r.to_id], [r.to_id, r.from_id]]) {
+          if (!adj.has(a)) adj.set(a, new Set());
+          adj.get(a).add(b);
+        }
+      }
+      graphCache.set(pid, { ents, byId, rels, adj, state: d && d.graph_state, error: d && d.graph_error, repo: d && d.repo_path });
+    }
+    return graphCache.get(pid);
+  }
+
+  async function loadKb(force) {
+    const pid = ctx.pid;
+    const list = $("kb-list");
+    if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; return; }
+    if (force || !graphCache.has(pid)) list.textContent = "Reading the knowledge base...";
+    const g = await graphOf(pid, force);
+    if (pid !== ctx.pid) return;
+    renderKb(g);
+  }
+
+  function labelNum(e) { const m = /(\d+)$/.exec(e.label || ""); return m ? +m[1] : 0; }
+
+  function renderKb(g) {
+    // type chips with counts
+    const chips = $("kb-types");
+    chips.textContent = "";
+    const counts = {};
+    for (const e of g.ents) counts[e.type] = (counts[e.type] || 0) + 1;
+    for (const t of Object.keys(TYPE_LABEL).filter((t) => counts[t])) {
+      const c = btn(`chip${kbState.types.has(t) ? " on" : ""}`, `${TYPE_LABEL[t]} ${counts[t]}`, `Show or hide ${TYPE_LABEL[t]} entries`, () => {
+        if (kbState.types.has(t)) kbState.types.delete(t); else kbState.types.add(t);
+        renderKb(g);
+      });
+      const dot = el("span", "chip-dot");
+      dot.style.background = TYPE_COLORS[t] || "#888";
+      c.prepend(dot);
+      chips.appendChild(c);
+    }
+    const list = $("kb-list");
+    list.textContent = "";
+    if (g.state === "error") list.appendChild(el("div", "wb-err", `The knowledge graph could not be built: ${g.error || "unknown error"}`));
+    const q = kbState.q.toLowerCase();
+    const pool = g.ents.filter((e) => kbState.types.has(e.type));
+    let res = pool.filter((e) => !q || String(e.label || "").toLowerCase().includes(q) || String(e.title || "").toLowerCase().includes(q));
+    res.sort((a, b) => {
+      const ea = String(a.label).toLowerCase() === q, eb = String(b.label).toLowerCase() === q;
+      if (ea !== eb) return ea ? -1 : 1;
+      return labelNum(b) - labelNum(a) || String(a.label).localeCompare(String(b.label));
+    });
+    if (!g.ents.length) list.appendChild(el("div", "muted wb-empty", "The knowledge base is empty. Ask the chat to record a decision, e.g. \"write an ADR for ...\"."));
+    else if (!res.length) list.appendChild(el("div", "muted wb-empty", "Nothing matches."));
+    const MAX = 200;
+    for (const e of res.slice(0, MAX)) {
+      const r = el("div", `wb-row${kbState.selected === e.id ? " sel" : ""}`);
+      const dot = el("span", "chip-dot");
+      dot.style.background = TYPE_COLORS[e.type] || "#888";
+      r.append(dot, el("span", "wb-id", e.label || ""), el("span", "wb-title", e.title || ""));
+      if (e.status) r.append(el("span", `pill st-${e.status}`, e.status));
+      r.addEventListener("click", () => { kbState.selected = e.id; drawGraph(); openDoc(e.id, ctx.pid); });
+      list.appendChild(r);
+    }
+    if (res.length > MAX) list.appendChild(el("div", "muted wb-empty", `${res.length - MAX} more: narrow the search.`));
+    kbState.lastResults = res;
+    drawGraph();
+  }
+  $("kb-search").addEventListener("input", (e) => {
+    kbState.q = e.target.value.trim();
+    const g = graphCache.get(ctx.pid);
+    if (g) renderKb(g);
+  });
+
+  // A small force layout on a canvas: the whole (filtered) graph up to 250 nodes, otherwise the two-hop neighbourhood of the
+  // selected entity, or the links among the top search results. Click a node to read it; drag to pan; wheel to zoom.
+  const canvas = $("kb-graph");
+  const gview = { nodes: [], edges: [], scale: 1, ox: 0, oy: 0, hover: null };
+  const NODE_CAP = 250;
+
+  function pickSubgraph(g) {
+    const pool = g.ents.filter((e) => kbState.types.has(e.type) || e.id === kbState.selected);
+    let ids;
+    let note = "";
+    if (pool.length <= NODE_CAP && !kbState.q) {
+      ids = new Set(pool.map((e) => e.id));
+    } else if (kbState.selected && g.byId.has(kbState.selected)) {
+      ids = new Set([kbState.selected]);
+      let frontier = [kbState.selected];
+      for (let hop = 0; hop < 2 && ids.size < 150; hop++) {
+        const next = [];
+        for (const id of frontier) for (const n of g.adj.get(id) || []) {
+          if (ids.size >= 150) break;
+          if (!ids.has(n)) { ids.add(n); next.push(n); }
+        }
+        frontier = next;
+      }
+      note = `Neighbourhood of ${g.byId.get(kbState.selected).label} (two steps).`;
+    } else {
+      ids = new Set((kbState.lastResults || []).slice(0, 80).map((e) => e.id));
+      note = pool.length > NODE_CAP ? `${pool.length} entries: showing the top ${ids.size} matches. Select one to see its neighbourhood.` : "";
+    }
+    const nodes = [...ids].map((id) => g.byId.get(id)).filter(Boolean);
+    const edges = g.rels.filter((r) => ids.has(r.from_id) && ids.has(r.to_id));
+    return { nodes, edges, note };
+  }
+
+  function layout(nodes, edges, w, h) {
+    const n = nodes.length;
+    const pos = new Map();
+    // deterministic start on a spiral, so a refresh does not reshuffle the picture
+    nodes.forEach((e, i) => {
+      const a = i * 2.399963, r = 12 * Math.sqrt(i + 1);
+      pos.set(e.id, { x: w / 2 + r * Math.cos(a), y: h / 2 + r * Math.sin(a), dx: 0, dy: 0 });
+    });
+    if (n < 2) return pos;
+    const k = Math.sqrt((w * h) / n) * 0.75;
+    const list = [...pos.values()];
+    const iters = n > 150 ? 120 : 220;
+    let t = Math.min(w, h) / 8;
+    for (let it = 0; it < iters; it++) {
+      for (const p of list) { p.dx = 0; p.dy = 0; }
+      for (let i = 0; i < n; i++) {
+        const a = list[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = list[j];
+          let dx = a.x - b.x, dy = a.y - b.y;
+          let d2 = dx * dx + dy * dy;
+          if (d2 < 0.01) { dx = 0.1 * (i - j); dy = 0.1; d2 = 0.02; }
+          const f = (k * k) / d2;
+          a.dx += dx * f; a.dy += dy * f; b.dx -= dx * f; b.dy -= dy * f;
+        }
+      }
+      for (const r of edges) {
+        const a = pos.get(r.from_id), b = pos.get(r.to_id);
+        const dx = a.x - b.x, dy = a.y - b.y;
+        const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
+        const f = d / k;
+        a.dx -= dx * f; a.dy -= dy * f; b.dx += dx * f; b.dy += dy * f;
+      }
+      for (const p of list) {
+        // a weak pull to the centre keeps unconnected nodes on screen
+        p.dx += (w / 2 - p.x) * 0.02 * k / 10; p.dy += (h / 2 - p.y) * 0.02 * k / 10;
+        const d = Math.sqrt(p.dx * p.dx + p.dy * p.dy) || 1;
+        p.x += (p.dx / d) * Math.min(d, t);
+        p.y += (p.dy / d) * Math.min(d, t);
+      }
+      t *= 0.97;
+    }
+    return pos;
+  }
+
+  function cssVar(name, fallback) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  function drawGraph() {
+    const g = graphCache.get(ctx.pid);
+    const wrap = $("kb-graph-wrap");
+    if (!g || !g.ents.length) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const { nodes, edges, note } = pickSubgraph(g);
+    $("kb-graph-note").textContent = note;
+    const w = Math.max(200, wrap.clientWidth || 300);
+    const h = Math.max(180, canvas.clientHeight || 240);
+    const key = `${ctx.pid}|${nodes.map((x) => x.id).join(",")}`;
+    if (gview.key !== key) {
+      const pos = layout(nodes, edges, w, h);
+      gview.nodes = nodes.map((e) => ({ e, ...pos.get(e.id) }));
+      gview.edges = edges;
+      gview.key = key;
+      fit(w, h);
+    }
+    paint();
+  }
+
+  function fit(w, h) {
+    if (!gview.nodes.length) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of gview.nodes) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
+    const pad = 24;
+    gview.scale = Math.min(2, (w - 2 * pad) / Math.max(1, maxX - minX), (h - 2 * pad) / Math.max(1, maxY - minY));
+    gview.ox = pad - minX * gview.scale + ((w - 2 * pad) - (maxX - minX) * gview.scale) / 2;
+    gview.oy = pad - minY * gview.scale + ((h - 2 * pad) - (maxY - minY) * gview.scale) / 2;
+  }
+
+  function paint() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const c = canvas.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const fg = cssVar("--vscode-foreground", "#ccc");
+    const muted = cssVar("--vscode-descriptionForeground", "#888");
+    const byId = new Map(gview.nodes.map((p) => [p.e.id, p]));
+    const S = (p) => [p.x * gview.scale + gview.ox, p.y * gview.scale + gview.oy];
+    const sel = kbState.selected;
+    const near = sel ? new Set([sel, ...((graphCache.get(ctx.pid) || {}).adj?.get(sel) || [])]) : null;
+    c.lineWidth = 1;
+    for (const r of gview.edges) {
+      const a = byId.get(r.from_id), b = byId.get(r.to_id);
+      if (!a || !b) continue;
+      const [x1, y1] = S(a), [x2, y2] = S(b);
+      const lit = sel && (r.from_id === sel || r.to_id === sel);
+      c.strokeStyle = muted;
+      c.globalAlpha = lit ? 0.9 : near ? 0.12 : 0.35;
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    }
+    c.globalAlpha = 1;
+    const showLabels = gview.nodes.length <= 60 || gview.scale > 1.2;
+    c.font = `10px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`;
+    for (const p of gview.nodes) {
+      const [x, y] = S(p);
+      const isSel = p.e.id === sel, isHover = gview.hover === p;
+      c.globalAlpha = near && !near.has(p.e.id) ? 0.3 : 1;
+      c.fillStyle = TYPE_COLORS[p.e.type] || muted;
+      c.beginPath(); c.arc(x, y, isSel ? 7 : isHover ? 6 : 4.5, 0, Math.PI * 2); c.fill();
+      if (isSel) { c.strokeStyle = fg; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
+      if (showLabels || isSel || isHover || (near && near.has(p.e.id))) {
+        c.fillStyle = isSel || isHover ? fg : muted;
+        c.fillText(isHover ? `${p.e.label} ${String(p.e.title || "").slice(0, 60)}` : p.e.label || "", x + 8, y + 3);
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  function nodeAt(ev) {
+    const r = canvas.getBoundingClientRect();
+    const x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let best = null, bd = 100;
+    for (const p of gview.nodes) {
+      const dx = p.x * gview.scale + gview.ox - x, dy = p.y * gview.scale + gview.oy - y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  let drag = null;
+  canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, ox: gview.ox, oy: gview.oy, moved: false }; });
+  window.addEventListener("mouseup", (ev) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (d.moved) return;
+    const p = nodeAt(ev);
+    if (p) { kbState.selected = p.e.id; drawGraph(); openDoc(p.e.id, ctx.pid); }
+  });
+  canvas.addEventListener("mousemove", (ev) => {
+    if (drag) {
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      gview.ox = drag.ox + dx; gview.oy = drag.oy + dy;
+      paint();
+      return;
+    }
+    const p = nodeAt(ev);
+    if (p !== gview.hover) { gview.hover = p; canvas.style.cursor = p ? "pointer" : "grab"; paint(); }
+  });
+  canvas.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const f = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
+    gview.ox = x - (x - gview.ox) * f; gview.oy = y - (y - gview.oy) * f; gview.scale *= f;
+    paint();
+  }, { passive: false });
+  new ResizeObserver(() => { if (view === "kb" && graphCache.has(ctx.pid)) { gview.key = null; drawGraph(); } }).observe($("kb-graph-wrap"));
+
+  // ---- reader -----------------------------------------------------------------------------------------------------------------
+  let readerDoc = null;
+  function openReaderShell() {
+    if (reader.hidden) readerFrom = view === "chat" ? "chat" : view;
+    for (const s of Object.values(sections)) s.hidden = true;
+    reader.hidden = false;
+    document.body.dataset.view = "reader";
+    reader.scrollTop = 0;
+  }
+  function closeReader() {
+    reader.hidden = true;
+    readerDoc = null;
+    show(readerFrom || "kb");
+  }
+  $("reader-back").addEventListener("click", closeReader);
+
+  async function openDoc(key, pid) {
+    if (!KEY_RE.test(String(key)) || !PID_RE.test(String(pid))) return;
+    openReaderShell();
+    const body = $("reader-body");
+    body.textContent = "Reading...";
+    $("reader-id").textContent = "";
+    try {
+      const d = await api("GET", `/v1/console/plugins/corvin-knowledge/doc/${encodeURIComponent(key)}?project=${pid}`);
+      readerDoc = { ...d, pid };
+      renderDoc(d, pid);
+    } catch (e) {
+      body.textContent = "";
+      body.appendChild(el("div", "wb-err", `This entry could not be read: ${errText(e)}`));
+    }
+  }
+
+  function openPlain(item) {
+    openReaderShell();
+    readerDoc = null;
+    const { id, title } = shortId(item.title);
+    $("reader-id").textContent = id || "Task";
+    const body = $("reader-body");
+    body.textContent = "";
+    body.append(el("h2", "rd-title", title), el("span", `pill st-${norm(item.status)}`, STATUS[norm(item.status)] || item.status));
+    const md = el("div", "md");
+    ui.renderMarkdown(md, String(item.description || "No description."));
+    body.appendChild(md);
+    $("reader-file").hidden = true;
+    $("reader-graph").hidden = true;
+  }
+
+  function listOfPaths(fm) {
+    const raw = fm && (fm.paths || fm.path);
+    const arr = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
+    return arr.filter((p) => typeof p === "string" && p && p.length < 400 && !p.includes("\0")).slice(0, 60);
+  }
+
+  function renderDoc(d, pid) {
+    const ent = d.entity || {};
+    const fm = d.frontmatter && typeof d.frontmatter === "object" ? d.frontmatter : {};
+    $("reader-id").textContent = `${ent.label || ""} · ${TYPE_LABEL[ent.type] || ent.type || ""}`;
+    $("reader-file").hidden = !ctx.caps.openKbFile;
+    $("reader-graph").hidden = false;
+    const body = $("reader-body");
+    body.textContent = "";
+    body.appendChild(el("h2", "rd-title", ent.title || fm.title || ent.label || ""));
+    const meta = el("div", "rd-meta");
+    if (ent.status || fm.status) meta.appendChild(el("span", `pill st-${ent.status || fm.status}`, ent.status || fm.status));
+    if (ent.realization) meta.appendChild(el("span", "pill", `built: ${ent.realization}`));
+    if (fm.created || fm.date) meta.appendChild(el("span", "muted", String(fm.created || fm.date).slice(0, 10)));
+    meta.appendChild(el("span", "muted", projectTitle(pid)));
+    body.appendChild(meta);
+
+    const paths = listOfPaths(fm);
+    if (paths.length) {
+      const box = el("div", "rd-box");
+      box.appendChild(el("div", "rd-h", "In the code"));
+      for (const p of paths) {
+        const b = btn("file-ref", p, `Open ${p} in the editor`, () => post({ type: "openAt", path: p.replace(/\/$/, ""), line: 1, kbProject: pid }));
+        box.appendChild(b);
+      }
+      body.appendChild(box);
+    }
+    const rels = (title, arr) => {
+      if (!Array.isArray(arr) || !arr.length) return;
+      const box = el("div", "rd-box");
+      box.appendChild(el("div", "rd-h", title));
+      for (const r of arr.slice(0, 80)) {
+        if (!r || typeof r.id !== "string") continue;
+        const b = btn("rd-rel", undefined, r.title || r.label, () => openDoc(r.id, pid));
+        const dot = el("span", "chip-dot");
+        dot.style.background = TYPE_COLORS[r.type] || "#888";
+        b.append(dot, el("span", "rd-rel-kind", String(r.relation || "").replace(/_/g, " ")), el("span", "wb-id", r.label || ""), el("span", "wb-title", r.title || ""));
+        box.appendChild(b);
+      }
+      body.appendChild(box);
+    };
+    const md = el("div", "md rd-md");
+    ui.renderMarkdown(md, String(d.markdown || ""));
+    body.appendChild(md);
+    rels("Links to", d.outgoing);
+    rels("Linked from", d.incoming);
+  }
+
+  $("reader-ask").addEventListener("click", () => {
+    const ent = readerDoc && readerDoc.entity;
+    const label = ent ? ent.label : $("reader-id").textContent.split(" · ")[0];
+    askInChat(`${label}${ent && ent.title ? ` ("${ent.title}")` : ""}: `);
+  });
+  $("reader-file").addEventListener("click", () => {
+    const ent = readerDoc && readerDoc.entity;
+    if (ent && ent.id) post({ type: "openKbFile", project: readerDoc.pid, uid: ent.id });
+  });
+  $("reader-graph").addEventListener("click", () => {
+    const ent = readerDoc && readerDoc.entity;
+    if (!ent) return;
+    ctx.pid = readerDoc.pid;
+    kbState.selected = ent.id;
+    if (!kbState.types.has(ent.type)) kbState.types.add(ent.type);
+    fillProjectSelects();
+    show("kb");
+  });
+  // links inside the reader behave like links in the chat
+  $("reader-body").addEventListener("click", (e) => {
+    const t = e.target.closest ? e.target : e.target.parentElement;
+    if (!t || !t.closest) return;
+    const ref = t.closest(".file-ref[data-path]");
+    if (ref) { e.preventDefault(); post({ type: "openAt", path: ref.dataset.path, line: Number(ref.dataset.line) || 1 }); return; }
+    const sym = t.closest(".sym-ref");
+    if (sym && sym.dataset.symbol) { post({ type: "gotoSymbol", name: sym.dataset.symbol }); return; }
+    const kb = t.closest(".kb-ref");
+    if (kb && kb.dataset.kbid) { openId(kb.dataset.kbid); return; }
+    const a = t.closest("a.md-link");
+    if (a) { e.preventDefault(); post({ type: "openLink", url: a.dataset.url }); }
+  });
+
+  /** Opens an id such as ADR-0042 or T-0007: the current project's knowledge base first, then the built-in Corvin one. */
+  async function openId(label) {
+    try {
+      if (!ctx.projects.length) await loadProjects();
+      const order = [ctx.pid, "corvin"].filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      for (const pid of order) {
+        const g = await graphOf(pid, false);
+        const hits = g.ents.filter((e) => e.label === label);
+        if (hits.length) {
+          // two files with one number (a superseded sibling): the live one first
+          hits.sort((a, b) => (a.status === "superseded") - (b.status === "superseded"));
+          await openDoc(hits[0].id, pid);
+          return;
+        }
+      }
+      ui.line("muted", `${label} was not found in the knowledge base of ${order.map(projectTitle).join(" or ") || "any project"}.`);
+    } catch (e) {
+      ui.line("muted", `${label} could not be opened: ${errText(e)}`);
+    }
+  }
+
+  // ---- projects ---------------------------------------------------------------------------------------------------------------
+  function renderProjects() {
+    const list = $("proj-list");
+    list.textContent = "";
+    if (!ctx.projects.length) { list.appendChild(el("div", "muted wb-empty", "No projects yet. Create the first one above.")); return; }
+    const sorted = ctx.projects.slice().sort((a, b) => {
+      const rank = (p) => (ctx.attached && ctx.attached.id === p.id ? 0 : ctx.folder && ctx.folder.id === p.id ? 1 : 2);
+      return rank(a) - rank(b) || String(a.title || a.id).localeCompare(String(b.title || b.id));
+    });
+    for (const p of sorted) {
+      const card = el("div", "wb-card");
+      const head = el("div", "wb-card-head");
+      head.append(el("strong", "", p.title || p.id), el("span", "wb-id", p.id));
+      if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));
+      if (ctx.folder && ctx.folder.id === p.id) head.append(el("span", "pill", "this folder"));
+      if (p.state && p.state !== "ok" && p.state !== "active") head.append(el("span", "pill st-blocked", p.state));
+      card.appendChild(head);
+      card.appendChild(el("div", "muted wb-card-path", `${p.template || ""}${p.template ? " · " : ""}${p.display_path || p.path || ""}`));
+      const acts = el("div", "wb-card-acts");
+      acts.append(
+        btn("", "Tasks", "Show this project's tasks", () => { ctx.pid = p.id; ctx.chosen = true; fillProjectSelects(); show("tasks"); }),
+        btn("", "Knowledge", "Show this project's knowledge base", () => { ctx.pid = p.id; ctx.chosen = true; kbState.selected = null; fillProjectSelects(); show("kb"); }),
+      );
+      if (!(ctx.attached && ctx.attached.id === p.id)) acts.append(btn("", "Use in this chat", "The chat works in this project from now on", () => post({ type: "attachProjectId", pid: p.id })));
+      if (typeof p.path === "string" && p.path && !(ctx.folder && ctx.folder.id === p.id)) acts.append(btn("", "Open folder", "Open the project's folder in this IDE", () => post({ type: "openFolder", path: p.path })));
+      card.appendChild(acts);
+      list.appendChild(card);
+    }
+  }
+
+  // new project from a template
+  const form = $("proj-form");
+  let templates = [];
+  let parent = null;
+  function slug(s) {
+    return String(s).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28) || "project";
+  }
+  function plogLine(text, cls) { const d = el("div", `line ${cls || ""}`, text); $("proj-log").appendChild(d); }
+  $("proj-new").addEventListener("click", async () => {
+    form.hidden = !form.hidden;
+    if (form.hidden) return;
+    $("proj-log").textContent = "";
+    $("proj-name").focus();
+    if (templates.length) return;
+    try {
+      const d = await api("GET", "/v1/console/projects/templates");
+      templates = (d.templates || []).filter((t) => t && t.available !== false);
+      const sel = $("proj-template");
+      sel.textContent = "";
+      for (const t of templates) { const o = el("option", "", t.title || t.id); o.value = t.id; sel.appendChild(o); }
+      sel.value = (templates.find((t) => t.id === "software-development") || templates[0] || {}).id || "";
+      sel.dispatchEvent(new Event("change"));
+      if (!templates.length) plogLine("The console offers no project templates. Enable the Project Templates plugin in CorvinOS.", "err");
+    } catch (e) { plogLine(errText(e), "err"); }
+  });
+  $("proj-template").addEventListener("change", () => {
+    const t = templates.find((x) => x.id === $("proj-template").value);
+    $("proj-desc").textContent = t ? `${t.description || ""}${Array.isArray(t.features) ? `  Includes: ${t.features.filter((f) => f !== "core").join(", ")}.` : ""}` : "";
+  });
+  const where = () => {
+    const n = $("proj-name").value.trim();
+    $("proj-where").textContent = parent ? `${parent}${ctx.sep}${slug(n || "project")}` : "CorvinOS chooses (its projects folder)";
+  };
+  $("proj-name").addEventListener("input", where);
+  $("proj-pick").addEventListener("click", () => post({ type: "pickParentFolder" }));
+  $("proj-cancel").addEventListener("click", () => { form.hidden = true; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = $("proj-name").value.trim();
+    const t = $("proj-template").value;
+    if (!title || !t) { plogLine("Give the project a name and choose a template.", "err"); return; }
+    const run = $("proj-create");
+    run.disabled = true;
+    $("proj-log").textContent = "";
+    try {
+      plogLine("Planning the project...");
+      const body = { template: t, title, assistant_access: $("proj-write").checked ? "write" : "read" };
+      if (parent) body.location = `${parent}${ctx.sep}${slug(title)}`;
+      const plan = await api("POST", "/v1/console/projects/plan", body);
+      if (plan.conflicts && plan.conflicts.length) throw new Error("The plan has conflicts: " + JSON.stringify(plan.conflicts).slice(0, 300));
+      plogLine(`Creating ${plan.project_id} at ${plan.location || "the projects folder"}...`);
+      const made = await api("POST", "/v1/console/projects", { plan_id: plan.plan_id });
+      plogLine("Done. Opening the new project in the IDE.", "ok");
+      await loadProjects().catch(() => {});
+      renderProjects();
+      post({ type: "openFolder", path: made.path || plan.location });
+    } catch (err) {
+      plogLine(errText(err), "err");
+    } finally {
+      run.disabled = false;
+    }
+  });
+
+  // ---- full screen ------------------------------------------------------------------------------------------------------------
+  const fsBtn = $("fullscreen");
+  if (fsBtn) fsBtn.addEventListener("click", () => post({ type: "fullscreen" }));
+
+  // ---- messages from the host -------------------------------------------------------------------------------------------------
+  let lastSid = null;
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || typeof m !== "object") return;
+    if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
+    } else if (m.type === "wbContext") {
+      ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
+      ctx.folder = m.folder && PID_RE.test(String(m.folder.id)) ? { id: m.folder.id } : null;
+      if (typeof m.sep === "string" && (m.sep === "/" || m.sep === "\\")) ctx.sep = m.sep;
+      if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
+      fillProjectSelects();
+      if (view === "projects") renderProjects();
+    } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
+      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true };
+      if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
+      $("proj-pick").hidden = !ctx.caps.pickFolder;
+    } else if (m.type === "fullscreen") {
+      if (fsBtn) {
+        fsBtn.setAttribute("aria-pressed", String(!!m.on));
+        fsBtn.innerHTML = ui.icon(m.on ? "minimize" : "maximize");
+        fsBtn.title = m.on ? "Leave full screen" : "Full screen: the chat fills the window (press again to restore)";
+      }
+      document.body.classList.toggle("fullscreen", !!m.on);
+    } else if (m.type === "pickedParentFolder" && typeof m.path === "string" && m.path) {
+      parent = m.path.replace(/[\\/]+$/, "");
+      where();
+    } else if (m.type === "state" && m.sid && m.sid !== lastSid) {
+      lastSid = m.sid;
+      post({ type: "wbContext" });
+    } else if (m.type === "showView" && typeof m.view === "string") {
+      if (m.view === "newProject") { show("projects"); if (form.hidden) $("proj-new").click(); }
+      else if (m.view in sections) show(m.view);
+    } else if (m.type === "settings") {
+      const pid = m.project && PID_RE.test(String(m.project.id)) ? m.project.id : null;
+      if ((ctx.attached && ctx.attached.id) !== pid) {
+        ctx.attached = pid ? { id: pid, title: String(m.project.title || pid) } : null;
+        if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
+        fillProjectSelects();
+        if (view === "projects") renderProjects();
+      }
+    }
+  });
+  post({ type: "wbContext" });
+
+  window.CorvinWorkbench = { openId, openDoc, show };
+})();
