@@ -14,6 +14,10 @@
 - **A look closer to the console chat, in your IDE's colours.** Rows with an avatar, a role line and the time, rounded message cards, cards for tool
   calls, three dots and a cursor while an answer is written, a rounded composer. Every colour comes from the IDE's theme (light, dark or high
   contrast); the accent is the IDE's own action colour.
+- **Settings in one place, symbols instead of words.** The sliders symbol opens where the chat opens, which Corvin project it works in (any project
+  of the console, or none; your choice is kept for that chat), set up the open folder, delete the chat and open the console. The Move button is gone.
+  Buttons are symbols with a tooltip.
+- **The voice summary's audio player follows the IDE's theme** (it was white on a dark IDE).
 - **A steadier install.** Clear messages for a missing or unusable git (including the macOS Xcode prompt) and for GitHub that cannot be reached;
   an interrupted download is completed instead of refused; a failed installer is reported at once (the card no longer waits for the terminal to
   be closed); a failed Claude Code download is no longer reported as a success; Git for Windows and WinGet places are found when the IDE's PATH is short.

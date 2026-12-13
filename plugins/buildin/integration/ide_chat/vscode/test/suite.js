@@ -115,6 +115,33 @@ async function run() {
   fs.rmSync(tmpd, { recursive: true, force: true });
   console.log("[e2e] attachments, the outgoing message and the media fetch work against the real console");
 
+  // ---- Settings: the place, the project of this chat, and the person's choice never overridden ----
+  const fromSet = posts.length;
+  await ctl.onMessage({ type: "settingsOpen" });
+  const sett = await waitFor(() => posts.slice(fromSet).find((m) => m.type === "settings"), 15000, "the settings answer");
+  assert.strictEqual(sett.canPlace, true);
+  assert.ok(["left", "right", "editor"].includes(sett.location), JSON.stringify(sett));
+  assert.ok(!("canMove" in (posts.filter((m) => m.type === "state").at(-1) || {})), "the Move button's flag is gone");
+  await ctl.onMessage({ type: "setLocation", where: "editor" });
+  assert.strictEqual(vscode.workspace.getConfiguration("corvinos").get("chat.location"), "editor");
+  await vscode.workspace.getConfiguration("corvinos").update("chat.location", "left", vscode.ConfigurationTarget.Global);
+  const projects = await ctl.client.listProjects();
+  assert.ok(Array.isArray(projects));
+  await ctl.chooseProject(null);                                   // the person chose "no project" for this chat
+  assert.strictEqual(ctl.projectChoice(sid), "none");
+  const att = await ctl.client.chatAttachment(sid);
+  assert.strictEqual(att.project_id, null);
+  let called = 0;
+  const realAttach = ctl.client.attachProject.bind(ctl.client);
+  ctl.client.attachProject = (...a) => { called += 1; return realAttach(...a); };
+  ctl.project = { id: "some-folder-project" };
+  ctl._attachedKey = null;
+  await ctl.ensureAttached();
+  ctl.client.attachProject = realAttach;
+  ctl.project = null;
+  assert.strictEqual(called, 0, "the folder's project is not attached over the person's choice");
+  console.log("[e2e] settings: place, project choice (none) and the rule that a choice is never overridden work against the real console");
+
   const doc = await vscode.workspace.openTextDocument({ language: "python", content: "def add(a, b):\n    return a + b\n" });
   const ed = await vscode.window.showTextDocument(doc);
   ed.selection = new vscode.Selection(0, 0, 1, 16);

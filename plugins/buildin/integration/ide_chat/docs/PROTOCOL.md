@@ -72,7 +72,6 @@ Attachments, media and tasks (the view in `shared/webview` sends and expects the
 - View → host: `attachPick {kind: "files"|"folder"}` (the host opens its own file chooser), `attachData {files:[{name, mime, b64}]}` (a drop or
   a paste the page read itself, at most 10 files; an empty file is reported alone as `{name, error: "is empty"}` and the others are still uploaded), `media {id, path}` (a file of the chat's working folder, path like `outputs/chart.png`
   or `attachments/x.csv`), `saveMedia {path, name}` (save a copy; the host opens its save dialog), `cancelTask {sid, taskId}`,
-  `moveChat` (VS Code only: JetBrains ignores it and never sends `canMove: true` in `state`, so the button stays hidden).
   `send {text, includeContext, attachments:[{name, size, mime, path}]}`: `text` may be empty when there are attachments; the host drops
   every attachment whose `path` is not `attachments/<name>` with a name of 1 to 255 characters in any language and without `/`, `\`, control characters or U+2028/2029 (`isAttachmentPath`). A `mime` outside `^[\w.+-]{1,60}/[\w.+-]{1,60}$` becomes `application/octet-stream` (`safeMime`). When attachments were dropped, the host answers `info {message: "N attachment(s) were not sent: the name was not one the console stores."}`.
 - Host → view: `attaching` (an upload the view did not start itself, for example the Project view / Explorer menu or a command: the page then counts "Uploading..." until the `attached` reply), `attached {files:[{name,size,mime,path}], failed:[{name,error}], sid}` (`sid` = the chat the files were uploaded into): **exactly one** per `attachPick`, per `attachData` and per `attaching`,
@@ -98,3 +97,16 @@ includeContext, setup}`, `history {turns}`, `event {event}`, `transcript {text, 
 VS Code delivers these with `postMessage`; JetBrains injects `window.corvinHostPost(json)`
 (JBCefJSQuery) and dispatches `MessageEvent`s into the page (a message over 512 KB, for example a picture, is handed over in pieces as JSON
 string literals and parsed once in the page). Both hosts validate every field.
+
+## Settings area and the chat's project
+
+- View → host: `settingsOpen` (the page opened its Settings area), `setLocation {where: "left"|"right"|"editor"}` (VS Code moves the chat
+  between its side bars and an editor tab; JetBrains ignores it, the IDE moves tool windows itself), `attachProjectPick` (the person wants to
+  choose the chat's project: the host lists the console's projects in its own picker, first entry "No project"), `detachProject` (the chat runs
+  without a project).
+- Host → view: `settings {location, canPlace, project: {id, title} | null, folderIsProject, hasFolder}`: sent on `settingsOpen` and after every
+  change. `canPlace` is true in VS Code and false in JetBrains (the page then hides "Chat opens in"). There is no `canMove` and no `moveChat` any more.
+- Console calls: `GET /v1/console/projects/chat-attachment?session_id=` (which project a chat works in), `GET /v1/console/projects`,
+  `POST /v1/console/projects/{id}/attach {session_id}`, `POST /v1/console/projects/detach {session_id}`.
+- A project the person chose for a chat is remembered per chat (`corvinos.project.<sid>` = project id, or `none`). It REPLACES the automatic
+  connection of the open folder's project: the host connects the folder's project only to a chat with no remembered choice and never overrides one.

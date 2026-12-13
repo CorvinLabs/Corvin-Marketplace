@@ -125,7 +125,6 @@ class ChatController {
       transcribing: this.transcribing,
       voiceOut: this.voiceOut,
       voiceIn: this.voiceIn,
-      canMove: true,
       includeContext: this.includeContext,
       setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy } : null,
       ...extra,
@@ -553,8 +552,22 @@ class ChatController {
         await vscode.env.openExternal(vscode.Uri.parse(url, true));
         break;
       }
-      case "moveChat":
-        await vscode.commands.executeCommand("corvinos.openChatMenu");
+      case "settingsOpen":
+        await this.postSettings();
+        break;
+      case "setLocation": {
+        const where = ["left", "right", "editor"].includes(m.where) ? m.where : null;
+        if (!where) return;
+        await cfg().update("chat.location", where, vscode.ConfigurationTarget.Global);
+        await this.showChat(where);
+        await this.postSettings();
+        break;
+      }
+      case "attachProjectPick":
+        await this.pickProject();
+        break;
+      case "detachProject":
+        await this.chooseProject(null);
         break;
       case "attachPick":
         await this.attachPick(m.kind === "folder" ? "folder" : "files");
@@ -709,8 +722,51 @@ class ChatController {
   }
 
   /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
+  /** What the Settings area shows: where the chat opens and which project this chat works in. */
+  async postSettings() {
+    let project = null;
+    if (this.client && this.sid) {
+      try {
+        const a = await this.client.chatAttachment(this.sid);
+        if (a && a.project_id) project = { id: a.project_id, title: a.title || a.project_id };
+      } catch { /* shown as "none" */ }
+    }
+    this.post({ type: "settings", location: cfg().get("chat.location") || "left", canPlace: true, project,
+      folderIsProject: !!this.project, hasFolder: !!this.workspaceFolder() });
+  }
+
+  /** The person's own choice of project for a chat is kept per chat; the folder's project is attached only where they chose nothing. */
+  projectChoice(sid) { return this.context.globalState.get(`corvinos.project.${sid}`); }
+
+  /** Lets the person pick any project of the console (or none) for the open chat. */
+  async pickProject() {
+    if (!this.client || !this.sid) return;
+    let list;
+    try { list = await this.client.listProjects(); } catch (e) { this.post({ type: "error", message: `The projects could not be listed: ${e.message}` }); return; }
+    const items = [{ label: "$(circle-slash) No project", description: "the chat runs without one", pid: null },
+      ...list.map((p) => ({ label: p.title || p.id, description: p.id, detail: p.display_path || p.path || "", pid: p.id }))];
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: "Which Corvin project should this chat work in?", matchOnDescription: true, matchOnDetail: true });
+    if (pick) await this.chooseProject(pick.pid);
+  }
+
+  async chooseProject(pid) {
+    if (!this.client || !this.sid) return;
+    const sid = this.sid;
+    try {
+      if (pid) await this.client.attachProject(pid, sid);
+      else await this.client.detachProject(sid);
+      await this.context.globalState.update(`corvinos.project.${sid}`, pid || "none");
+      this._attachedKey = pid ? `${sid}:${pid}` : null;
+      this.post({ type: "info", message: pid ? `This chat now works in the project "${pid}".` : "This chat now runs without a project." });
+    } catch (e) {
+      this.post({ type: "error", message: `The project could not be changed: ${e.message}` });
+    }
+    await this.postSettings();
+  }
+
   async ensureAttached() {
     if (!this.project || !this.sid || !this.client) return;
+    if (this.projectChoice(this.sid)) return;             // the person chose for this chat (a project or none): never override it
     // Read once, before the await: the person may switch chats while the call is running.
     const sid = this.sid;
     const pid = this.project.id;

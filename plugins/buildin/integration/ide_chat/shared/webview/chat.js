@@ -37,7 +37,8 @@
   const ctxToggle = $("ctx-toggle");
   const ctxLabel = $("ctx-label");
   const consoleBtn = $("open-console");
-  const moveBtn = $("move-chat");
+  const settingsBtn = $("open-settings");
+  const settingsBox = $("settings");
   const setupBox = $("setup");
   const setupText = $("setup-text");
   const setupInstall = $("setup-install");
@@ -62,8 +63,54 @@
     updateControls: () => updateControls(),
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
+    icon: (name) => icon(name),
   };
   const rich = () => window.CorvinRich || null;
+
+  // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
+  const ICONS = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
+    "speaker-off": '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    dots: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
+    paperclip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+    "folder-plus": '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12h9.4l.8-12M10 11v5M14 11v5"/>',
+    external: '<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    download: '<path d="M12 4.5v10M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
+    play: '<path d="M8 5.5v13l10-6.5z"/>',
+    "layout-left": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
+    "layout-right": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 5v14"/>',
+    "layout-tab": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
+  };
+  function icon(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+  }
+  function setIcon(btn, name, label) {
+    btn.innerHTML = icon(name);                     // static markup from the table above, never text from a message
+    if (label) btn.setAttribute("aria-label", label);
+  }
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
+
+  // Native controls (the audio player of a voice summary, scroll bars, form fields) follow `color-scheme`, not our colours: left alone
+  // they are drawn light on a dark IDE. The scheme is taken from the brightness of the background the host's theme gives the page, and
+  // re-read when the host changes theme (VS Code changes the classes of <body>; JetBrains reloads the page).
+  function applyColorScheme() {
+    const m = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
+    if (!m) return;
+    const lum = (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
+    document.documentElement.style.colorScheme = lum < 0.5 ? "dark" : "light";
+  }
+  applyColorScheme();
+  new MutationObserver(applyColorScheme).observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+  new MutationObserver(applyColorScheme).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
 
   // ---- rendering ---------------------------------------------------------
   function scrollDown() {
@@ -435,7 +482,8 @@
   // ---- controls ----------------------------------------------------------
   function setBusy(b) {
     state.busy = b;
-    sendBtn.textContent = b ? "Stop" : "Send";
+    sendBtn.dataset.state = b ? "stop" : "send";
+    setIcon(sendBtn, b ? "stop" : "send", b ? "Stop the answer" : "Send");
     sendBtn.title = b ? "Stop the answer" : "Send (Enter)";
     input.placeholder = b ? "Add a note to the answer..." : "Ask CorvinOS...";
     input.title = b ? "Sent as a /btw note to the running answer. Esc stops the answer." : "Enter sends, Shift+Enter adds a new line.";
@@ -455,9 +503,10 @@
     sendBtn.disabled = !live && !state.busy;
     micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
     micBtn.classList.toggle("recording", state.recording);
-    micBtn.textContent = state.recording ? "Stop" : state.transcribing ? "..." : "Mic";
+    setIcon(micBtn, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop and send the recording" : state.transcribing ? "Transcribing" : "Voice input");
     micBtn.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop and send the recording" : "Speak to CorvinOS";
     speakBtn.classList.toggle("on", state.voiceOut);
+    setIcon(speakBtn, state.voiceOut ? "speaker" : "speaker-off", "Voice summary");
     speakBtn.setAttribute("aria-pressed", String(state.voiceOut));
     delBtn.disabled = !state.sid;
   }
@@ -620,7 +669,27 @@
   chatSel.addEventListener("focus", () => post({ type: "refreshChats" }));
   ctxToggle.addEventListener("change", () => post({ type: "setContext", on: ctxToggle.checked }));
   consoleBtn.addEventListener("click", () => post({ type: "openConsole" }));
-  moveBtn.addEventListener("click", () => post({ type: "moveChat" }));
+  // Settings: every management action lives here instead of being a button of its own in the main area.
+  function showSettings(open) {
+    settingsBox.hidden = !open;
+    settingsBtn.setAttribute("aria-expanded", String(open));
+    settingsBtn.classList.toggle("on", open);
+    if (open) post({ type: "settingsOpen" });
+  }
+  settingsBtn.addEventListener("click", () => showSettings(settingsBox.hidden));
+  for (const b of settingsBox.querySelectorAll("[data-place]")) b.addEventListener("click", () => post({ type: "setLocation", where: b.dataset.place }));
+  $("set-attach").addEventListener("click", () => post({ type: "attachProjectPick" }));
+  $("set-detach").addEventListener("click", () => post({ type: "detachProject" }));
+  $("set-setup").addEventListener("click", () => { showSettings(false); if (window.CorvinOnboard) window.CorvinOnboard.openWizard(); else post({ type: "wizard" }); });
+  function renderSettings(m) {
+    $("set-place-row").hidden = !m.canPlace;
+    for (const b of settingsBox.querySelectorAll("[data-place]")) b.classList.toggle("on", b.dataset.place === m.location);
+    const p = m.project && typeof m.project === "object" ? m.project : null;
+    $("set-project").textContent = p ? String(p.title || p.id) : "none";
+    $("set-project").classList.toggle("muted", !p);
+    $("set-detach").hidden = !p;
+    $("set-setup").hidden = m.folderIsProject === true || m.hasFolder === false;
+  }
   $("moved-here").addEventListener("click", () => post({ type: "useHere" }));
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
@@ -695,12 +764,13 @@
     switch (m.type) {
       case "state": {
         if (typeof m.conn === "string") state.conn = m.conn;
+        const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
+        if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") state.recording = m.recording;
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
-        if (typeof m.canMove === "boolean") moveBtn.hidden = !m.canMove;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
         if (Array.isArray(m.sessions)) {
           chatSel.textContent = "";
@@ -747,6 +817,9 @@
         break;
       case "speakDone":
         setSpeaking(false);
+        break;
+      case "settings":
+        renderSettings(m);
         break;
       case "moved":
         document.body.classList.add("moved");

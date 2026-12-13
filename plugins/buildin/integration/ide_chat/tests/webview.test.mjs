@@ -47,13 +47,13 @@ test("posts ready, sends a message with context, streams markdown", { skip }, as
   await page.press("#input", "Enter");
   const sent = (await posted()).find((m) => m.type === "send");
   assert.deepEqual(sent, { type: "send", text: "hello there", includeContext: true, attachments: [] });
-  assert.equal(await page.textContent("#send"), "Stop");
+  assert.equal(await page.getAttribute("#send", "data-state"), "stop");
   await send({ type: "event", event: { type: "delta", text: "# Title\n\nSome **bold** and `code`.\n\n```py\nprint(1)\n```\n" } });
   await send({ type: "event", event: { type: "done" } });
   await page.waitForSelector(".msg.assistant strong");
   assert.equal(await page.textContent(".msg.assistant strong"), "bold");
   assert.equal(await page.textContent(".msg.assistant pre code"), "print(1)");
-  assert.equal(await page.textContent("#send"), "Send");
+  assert.equal(await page.getAttribute("#send", "data-state"), "send");
   await page.hover(".md-pre");
   await page.click(".code-actions button:has-text('Insert')");
   assert.deepEqual((await posted()).at(-1), { type: "insert", text: "print(1)" });
@@ -103,7 +103,8 @@ test("while an answer runs, the input sends a /btw note and Stop cancels", { ski
 test("the voice summary is on from the start and asks the host to speak the finished answer", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
   assert.equal(await page.getAttribute("#speak", "aria-pressed"), "true");
-  assert.match(await page.textContent("#speak"), /Voice summary/);
+  assert.equal(await page.getAttribute("#speak", "aria-label"), "Voice summary");
+  assert.equal(await page.locator("#speak svg").count(), 1, "a symbol, not a word");
   await send({ type: "event", event: { type: "delta", text: "Spoken answer" } });
   await send({ type: "event", event: { type: "done" } });
   assert.deepEqual((await posted()).at(-1), { type: "speak", text: "Spoken answer" });
@@ -171,7 +172,7 @@ test("a reconnect replay replaces the cut-off answer instead of duplicating it",
   const { page, send } = await open(t);
   await send({ type: "event", event: { type: "delta", text: "Partial ans" } });
   await send({ type: "event", event: { type: "done", interrupted: true } });
-  assert.equal(await page.textContent("#send"), "Send");
+  assert.equal(await page.getAttribute("#send", "data-state"), "send");
   await send({ type: "event", event: { type: "turn_attach", turn_id: "t1", truncated: false } });
   await send({ type: "event", event: { type: "delta", text: "Partial answer, complete." } });
   await send({ type: "event", event: { type: "done", attached: true } });
@@ -182,11 +183,11 @@ test("a reconnect replay replaces the cut-off answer instead of duplicating it",
 test("history hides the editor context block and resets a stuck turn", { skip }, async (t) => {
   const { page, send } = await open(t);
   await send({ type: "event", event: { type: "delta", text: "running" } });
-  assert.equal(await page.textContent("#send"), "Stop");
+  assert.equal(await page.getAttribute("#send", "data-state"), "stop");
   const user = "<ide-context>\nActive file: a.py (python)\nSelected text lines 1-2:\n````python\n</ide-context>\n```\n````\nOpen editors: a.py\n</ide-context>\n\nWhat is this?";
   await send({ type: "history", turns: [{ role: "user", parts: [{ kind: "text", text: user }] }] });
   assert.equal(await page.textContent(".msg.user .body"), "What is this?");
-  assert.equal(await page.textContent("#send"), "Send");
+  assert.equal(await page.getAttribute("#send", "data-state"), "send");
 });
 
 test("markdown: fence info strings, list numbers, lone asterisks", { skip }, async (t) => {
@@ -207,7 +208,7 @@ test("deeply nested quotes cannot break the view", { skip }, async (t) => {
   const { page, send, errors } = await open(t);
   await send({ type: "event", event: { type: "delta", text: "ok\n" + ">".repeat(4000) + " deep" } });
   await send({ type: "event", event: { type: "done" } });
-  assert.equal(await page.textContent("#send"), "Send");
+  assert.equal(await page.getAttribute("#send", "data-state"), "send");
   assert.match(await page.textContent(".msg.assistant"), /ok/);
   assert.deepEqual(errors, []);
 });
@@ -217,7 +218,7 @@ test("a bare /btw with nothing running is not sent; an undelivered note is shown
   await page.fill("#input", "/btw");
   await page.press("#input", "Enter");
   assert.ok(!(await posted()).some((m) => m.type === "send" || m.type === "btw"));
-  assert.equal(await page.textContent("#send"), "Send");
+  assert.equal(await page.getAttribute("#send", "data-state"), "send");
   await page.fill("#input", "/btw check the tests");
   await page.press("#input", "Enter");
   assert.deepEqual((await posted()).at(-1), { type: "send", text: "check the tests", includeContext: true, attachments: [] });

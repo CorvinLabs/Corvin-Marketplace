@@ -392,6 +392,22 @@ export class CorvinClient {
     return (Array.isArray(d?.projects) ? d.projects : []).find((p) => typeof p?.path === "string" && realpath(p.path) === want) ?? null;
   }
 
+  /** The project a chat is attached to now: {project_id, title, ...}; project_id is null when none. */
+  chatAttachment(sid) {
+    return this._request("GET", `/v1/console/projects/chat-attachment?session_id=${assertSid(sid)}`);
+  }
+
+  /** The projects this tenant has (the person may attach any of them to a chat). */
+  async listProjects() {
+    const d = await this._request("GET", "/v1/console/projects");
+    return (Array.isArray(d?.projects) ? d.projects : []).filter((p) => p && typeof p.id === "string");
+  }
+
+  /** Takes the project off a chat; the chat then runs without one. */
+  detachProject(sid) {
+    return this._request("POST", "/v1/console/projects/detach", { session_id: assertSid(sid) });
+  }
+
   /** Connects a chat to a project (the assistant then sees the project's rules and, with write access, its files). */
   attachProject(projectId, sid) {
     if (!new RegExp(`^${PID}$`).test(projectId)) throw new CorvinError("Invalid project id", { code: "bad_project" });

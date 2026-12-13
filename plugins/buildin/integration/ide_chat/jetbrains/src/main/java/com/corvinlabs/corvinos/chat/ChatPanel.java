@@ -31,7 +31,9 @@ import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.ui.Messages;
@@ -816,6 +818,12 @@ public final class ChatPanel implements Disposable {
                     postState();
                 }
             }
+            case "settingsOpen" -> AppExecutorUtil.getAppExecutorService().execute(this::postSettings);
+            case "setLocation" -> {
+                // the IDE moves its tool windows itself (canPlace is false): nothing to do
+            }
+            case "attachProjectPick" -> AppExecutorUtil.getAppExecutorService().execute(this::pickProject);
+            case "detachProject" -> AppExecutorUtil.getAppExecutorService().execute(() -> chooseProject(null));
             case "attachPick" -> attachPick("folder".equals(str(m, "kind", 10)));
             case "attachData" -> attachData(m.get("files"));
             case "media" -> fetchMedia(str(m, "id", 20), str(m, "path", 512));
@@ -1459,12 +1467,110 @@ public final class ChatPanel implements Disposable {
     }
 
     /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
+    private static String projectChoice(String forSid) {
+        return forSid == null ? null : PropertiesComponent.getInstance().getValue("corvinos.project." + forSid);
+    }
+
+    /** What the Settings area shows: which project this chat works in (the location is the IDE's business here). */
+    private void postSettings() {
+        CorvinClient cl = client;
+        String s = sid;
+        JsonObject project = null;
+        if (cl != null && s != null) {
+            try {
+                JsonObject a = cl.chatAttachment(s);
+                if (a.has("project_id") && a.get("project_id").isJsonPrimitive() && a.get("project_id").getAsJsonPrimitive().isString()) {
+                    String id = a.get("project_id").getAsString();
+                    project = new JsonObject();
+                    project.addProperty("id", id);
+                    project.addProperty("title", a.has("title") && a.get("title").isJsonPrimitive() && !a.get("title").getAsString().isEmpty()
+                            ? a.get("title").getAsString() : id);
+                }
+            } catch (CorvinClient.CorvinException ignored) {
+                // shown as "none"
+            }
+        }
+        JsonObject o = msg("settings");
+        o.addProperty("location", "left");
+        o.addProperty("canPlace", false);
+        if (project != null) {
+            o.add("project", project);
+        } else {
+            o.add("project", JsonNull.INSTANCE);
+        }
+        o.addProperty("folderIsProject", projectInfo != null);
+        o.addProperty("hasFolder", workspacePath() != null);
+        post(o);
+    }
+
+    private record Choice(String pid, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Lets the person pick any project of the console (or none) for the open chat. */
+    private void pickProject() {
+        CorvinClient cl = client;
+        if (cl == null || sid == null) {
+            return;
+        }
+        List<JsonObject> list;
+        try {
+            list = cl.listProjects();
+        } catch (CorvinClient.CorvinException e) {
+            info("error", "The projects could not be listed: " + e.getMessage());
+            return;
+        }
+        List<Choice> items = new ArrayList<>();
+        items.add(new Choice(null, "No project"));
+        for (JsonObject p : list) {
+            String id = p.get("id").getAsString();
+            String title = p.has("title") && p.get("title").isJsonPrimitive() && !p.get("title").getAsString().isEmpty() ? p.get("title").getAsString() : id;
+            items.add(new Choice(id, title.equals(id) ? id : title + "  (" + id + ")"));
+        }
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            JBPopupFactory.getInstance().createPopupChooserBuilder(items)
+                    .setTitle("Which Corvin project should this chat work in?")
+                    .setItemChosenCallback(c -> AppExecutorUtil.getAppExecutorService().execute(() -> chooseProject(c.pid())))
+                    .createPopup().showCenteredInCurrentWindow(project);
+        }, ModalityState.any());
+    }
+
+    private void chooseProject(String pid) {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null) {
+            return;
+        }
+        try {
+            if (pid != null) {
+                cl.attachProject(pid, s);
+            } else {
+                cl.detachProject(s);
+            }
+            PropertiesComponent.getInstance().setValue("corvinos.project." + s, pid == null ? "none" : pid);
+            attachedKey = pid == null ? null : s + ":" + pid;
+            info("info", pid != null ? "This chat now works in the project \"" + pid + "\"." : "This chat now runs without a project.");
+        } catch (CorvinClient.CorvinException e) {
+            info("error", "The project could not be changed: " + e.getMessage());
+        }
+        postSettings();
+    }
+
     private void ensureAttached() {
         JsonObject p = projectInfo;
         String s = sid;
         CorvinClient cl = client;
         if (p == null || s == null || cl == null) {
             return;
+        }
+        if (projectChoice(s) != null) {
+            return;             // the person chose for this chat (a project or none): never override it
         }
         String key = s + ":" + p.get("id").getAsString();
         if (key.equals(attachedKey)) {

@@ -240,13 +240,55 @@ test("when the chat moves to another place this view says so, and is usable agai
   assert.equal(await page.evaluate(() => document.body.classList.contains("moved")), false);
 });
 
-test("the Move button appears only when the host can move the chat", { skip }, async (t) => {
-  const a = await open(t);
-  assert.equal(await a.page.isHidden("#move-chat"), true);
-  const b = await open(t, { canMove: true });
-  assert.equal(await b.page.isVisible("#move-chat"), true);
-  await b.page.click("#move-chat");
-  assert.deepEqual((await b.posted()).at(-1), { type: "moveChat" });
+test("the main area has no management buttons of its own: they live behind Settings", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  for (const id of ["move-chat", "delete-chat", "open-console"]) {
+    assert.equal(await page.locator(`header #${id}`).count(), 0, `${id} is not in the header`);
+  }
+  assert.equal(await page.locator("#move-chat").count(), 0, "the Move button is gone");
+  assert.equal(await page.isHidden("#settings"), true);
+  assert.equal(await page.isVisible("#delete-chat"), false, "Delete lives inside the closed panel");
+  await page.click("#open-settings");
+  assert.deepEqual((await posted()).at(-1), { type: "settingsOpen" });
+  assert.equal(await page.isVisible("#delete-chat"), true);
+  await send({ type: "settings", location: "right", canPlace: true, project: { id: "calc", title: "Calc" }, folderIsProject: false, hasFolder: true });
+  assert.equal(await page.isVisible("#set-place-row"), true);
+  assert.equal(await page.locator('[data-place="right"].on').count(), 1);
+  assert.match(await page.textContent("#set-project"), /Calc/);
+  assert.equal(await page.isVisible("#set-detach"), true);
+  assert.equal(await page.isVisible("#set-setup"), true);
+  await page.click('[data-place="editor"]');
+  assert.deepEqual((await posted()).at(-1), { type: "setLocation", where: "editor" });
+  await page.click("#set-attach");
+  assert.deepEqual((await posted()).at(-1), { type: "attachProjectPick" });
+  await page.click("#set-detach");
+  assert.deepEqual((await posted()).at(-1), { type: "detachProject" });
+  await page.click("#delete-chat");
+  assert.deepEqual((await posted()).at(-1), { type: "deleteChat", sid: "s1" });
+  await page.click("#open-console");
+  assert.deepEqual((await posted()).at(-1), { type: "openConsole" });
+});
+
+test("settings: no project shows none; a folder that already is a project offers no set-up; the place row is for hosts that can place the chat", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await page.click("#open-settings");
+  await send({ type: "settings", location: "left", canPlace: false, project: null, folderIsProject: true, hasFolder: true });
+  assert.equal(await page.isHidden("#set-place-row"), true);
+  assert.equal((await page.textContent("#set-project")).trim(), "none");
+  assert.equal(await page.isHidden("#set-detach"), true);
+  assert.equal(await page.isHidden("#set-setup"), true);
+  await send({ type: "settings", location: "left", canPlace: false, project: null, folderIsProject: false, hasFolder: false });
+  assert.equal(await page.isHidden("#set-setup"), true, "no folder open: nothing to set up");
+  await page.click("#open-settings");
+  assert.equal(await page.isHidden("#settings"), true, "the gear toggles");
+});
+
+test("switching chats while Settings is open asks for that chat's project again", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await page.click("#open-settings");
+  const before = (await posted()).filter((m) => m.type === "settingsOpen").length;
+  await send({ type: "state", sid: "s2", sessions: [{ sid: "s1", title: "IDE chat" }, { sid: "s2", title: "Other" }] });
+  assert.equal((await posted()).filter((m) => m.type === "settingsOpen").length, before + 1);
 });
 
 // ---- findings of the independent review (2026-12-13), each pinned ------------------------------------------------------------------
@@ -374,4 +416,33 @@ test("a scaffold refusal that still comes back is put in plain words", { skip },
   await answer("/features", { ok: false, error: { message: "knowledge base scaffold failed: the directory exists and was not created by the Knowledge Graph plugin" } });
   await page.waitForFunction(() => /already has its own docs\/ folder/.test(document.getElementById("wizard-log").textContent));
   assert.doesNotMatch(await page.textContent("#wizard-log"), /scaffold failed/);
+});
+
+// ---- native controls (the voice summary's audio player) follow the IDE's brightness -------------------------------------------------------
+
+async function openThemed(t, vars) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() => { window.acquireVsCodeApi = () => ({ postMessage() {} }); });
+  const themed = html.split("testnonce123").join("testnonce123");   // the template is already filled except the theme
+  const css = ":root{" + Object.entries(vars).map(([k, v]) => `--vscode-${k}:${v};`).join("") + "}";
+  const page_html = readFileSync(join(root, "vscode/media/chat.html"), "utf8").split("{{NONCE}}").join("testnonce123").split("{{THEME_CSS}}").join(css);
+  await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: page_html }));
+  await page.goto("http://corvin.test/");
+  return page;
+}
+
+test("the page tells the browser whether the IDE is dark or light, so the audio player is drawn to match", { skip }, async (t) => {
+  const dark = await openThemed(t, { "sideBar-background": "#252526", foreground: "#cccccc" });
+  assert.equal(await dark.evaluate(() => document.documentElement.style.colorScheme), "dark");
+  const light = await openThemed(t, { "sideBar-background": "#f3f3f3", foreground: "#616161" });
+  assert.equal(await light.evaluate(() => document.documentElement.style.colorScheme), "light");
+  // a theme change while the page is open (VS Code changes the body's classes and variables): re-read
+  await light.evaluate(() => { document.documentElement.style.setProperty("--vscode-sideBar-background", "#1f1f1f"); document.body.className = "vscode-dark"; });
+  await light.waitForFunction(() => document.documentElement.style.colorScheme === "dark");
+  // a voice summary's player really is built, and carries the scheme
+  await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "x" }] } })));
+  await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "event", event: { type: "voice", name: "v.mp3", path: "voice/v.mp3", mime: "audio/mpeg", size: 100 } } })));
+  assert.equal(await dark.locator(".artifact.voice button").count(), 1);
 });

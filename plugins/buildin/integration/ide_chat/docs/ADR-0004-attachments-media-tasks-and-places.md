@@ -38,7 +38,12 @@ The console already offers everything needed (`POST /chat/sessions/{sid}/attachm
    (`bg_status`) is rendered from the WebSocket as the console does.
 5. **One chat is live in one place.** The left view, the right (secondary) view and an editor tab are separate webviews. Exactly one holds the
    connection; the one the person opens, or comes back to, takes it over (a reconnect of the same chat) and the others say where it went. The
-   place a command opens is the setting `corvinos.chat.location`. JetBrains keeps its tool window (the IDE moves tool windows natively).
+   place a command opens is the setting `corvinos.chat.location`, chosen in the view's Settings area (there is no Move button). JetBrains keeps
+   its tool window (the IDE moves tool windows natively).
+6. **Management actions live in one Settings area, buttons are symbols.** One sliders button opens the area: where the chat opens, the project
+   the chat works in, set up the open folder, delete the chat, open the console. The project is chosen per chat from every project of the
+   console (or none); that choice is kept per chat and the automatic connection to the open folder's project never overrides it. The main area
+   keeps symbols (each with a tooltip and an aria-label) for what is done all the time: new chat, voice summary, files, folder, microphone, send.
 
 ## Consequences
 

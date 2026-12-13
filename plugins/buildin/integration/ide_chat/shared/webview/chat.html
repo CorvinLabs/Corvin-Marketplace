@@ -11,13 +11,37 @@
 <body>
 <header>
   <select id="chats" aria-label="Chat"></select>
-  <button id="new-chat" type="button" title="New chat">New</button>
-  <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
-  <button id="speak" type="button" title="Voice summary: every answer is read to you as a short spoken summary" aria-pressed="false">Voice summary</button>
-  <button id="move-chat" type="button" title="Choose where the chat opens: left, right or an editor tab" hidden>Move</button>
-  <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
+  <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
+  <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
+  <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<section id="settings" hidden>
+  <div class="set-row" id="set-place-row" hidden>
+    <span class="set-label">Chat opens in</span>
+    <span class="seg" role="group" aria-label="Where the chat opens">
+      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
+      <button type="button" class="icon" data-place="right" title="Right side bar" aria-label="Right side bar"><span data-icon="layout-right"></span></button>
+      <button type="button" class="icon" data-place="editor" title="Editor tab" aria-label="Editor tab"><span data-icon="layout-tab"></span></button>
+    </span>
+  </div>
+  <div class="set-row">
+    <span class="set-label">Project</span>
+    <span id="set-project" class="set-value">none</span>
+    <span class="set-actions">
+      <button id="set-attach" type="button" class="icon" title="Attach a project: choose which Corvin project this chat works in" aria-label="Attach a project"><span data-icon="link"></span></button>
+      <button id="set-detach" type="button" class="icon" title="Detach the project from this chat" aria-label="Detach the project" hidden><span data-icon="x"></span></button>
+      <button id="set-setup" type="button" class="icon" title="Set up this folder as a Corvin project: a knowledge base, tasks and rules" aria-label="Set up this folder as a project"><span data-icon="folder-plus"></span></button>
+    </span>
+  </div>
+  <div class="set-row">
+    <span class="set-label">Chat</span>
+    <span class="set-actions">
+      <button id="delete-chat" type="button" class="icon" title="Delete this chat (it is deleted in the console too)" aria-label="Delete this chat"><span data-icon="trash"></span></button>
+      <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
+    </span>
+  </div>
+</section>
 <section id="moved" hidden>
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
@@ -52,15 +76,15 @@
   <label><input id="ctx-toggle" type="checkbox" checked> Send editor context</label>
   <span id="ctx-label">no active file</span>
   <span class="ctx-actions">
-    <button id="attach-files" type="button" title="Attach files (or drop them here, or paste an image)">Files</button>
-    <button id="attach-folder" type="button" title="Attach a whole folder">Folder</button>
+    <button id="attach-files" type="button" class="icon sm" title="Attach files (or drop them here, or paste an image)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+    <button id="attach-folder" type="button" class="icon sm" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
   </span>
 </div>
 <footer>
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
-  <button id="mic" type="button">Mic</button>
-  <button id="send" type="button" class="primary">Send</button>
+  <button id="mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button id="send" type="button" class="primary icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </footer>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
 <script nonce="{{NONCE}}">{{SLASH_JS}}</script>

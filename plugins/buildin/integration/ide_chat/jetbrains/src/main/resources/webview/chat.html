@@ -66,6 +66,22 @@ header button:hover:not(:disabled) { background: var(--surface-2); color: var(--
 #status[data-conn="connected"]::before { background: var(--add); }
 #status[data-conn="offline"]::before, #status[data-conn="gone"]::before { background: var(--error); }
 
+/* ---- settings: every management action lives here, not as a button of its own in the main area ---- */
+header button.on { background: var(--accent-soft); color: var(--fg); }
+#settings { margin: 8px 12px; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+#settings[hidden] { display: none; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 0; }
+.set-row[hidden] { display: none; }
+.set-row + .set-row { border-top: 1px solid var(--border); }
+.set-label { width: 88px; flex: none; color: var(--muted); font-size: 12px; }
+.set-value { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.set-actions button, .seg button { border-color: var(--border); background: transparent; padding: 2px 10px; }
+.set-actions button[hidden] { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button.on { background: var(--accent); color: var(--accent-fg); }
+
 /* ---- the conversation ---- */
 #log { flex: 1; overflow-y: auto; padding: 14px 12px 6px; }
 .msg { display: flex; gap: 10px; margin: 0 0 16px; }
@@ -188,7 +204,7 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 .badge { background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 0 7px; font-size: 10px; }
 .artifact-body { margin-top: 6px; }
 .artifact-img, .artifact-video { max-width: 100%; max-height: 360px; border-radius: 8px; display: block; }
-.artifact audio { width: 100%; }
+.artifact audio { width: 100%; border-radius: 999px; }
 .artifact-text { max-height: 240px; overflow: auto; margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
 .artifact.voice { border-style: dashed; }
 #activity { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 11px; max-height: 150px; overflow-y: auto; background: var(--surface); }
@@ -211,18 +227,60 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, body.moved #activity { opacity: .35; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- icon buttons: a symbol, a tooltip and an aria-label instead of a word ---- */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+button.icon.sm { width: 24px; height: 24px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.xs { width: 18px; height: 18px; }
+button.icon.xs .svg { width: 11px; height: 11px; }
+button.icon.round { width: 38px; height: 38px; padding: 0; }
+button.icon.round .svg { width: 18px; height: 18px; }
+footer button.icon.round { padding: 0; }
+.ctx-actions button.icon { border: 1px solid var(--border); background: transparent; padding: 0; }
+.chip-x.icon { width: 16px; height: 16px; background: transparent; }
+.seg button.icon { width: 32px; height: 26px; border-radius: 0; }
+.set-actions button.icon { border: 1px solid var(--border); background: transparent; }
+.set-actions button.icon[hidden] { display: none; }
+header button.icon { width: 30px; height: 30px; }
+#speak.icon:not(.on) { opacity: .7; }
 </style>
 </head>
 <body>
 <header>
   <select id="chats" aria-label="Chat"></select>
-  <button id="new-chat" type="button" title="New chat">New</button>
-  <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
-  <button id="speak" type="button" title="Voice summary: every answer is read to you as a short spoken summary" aria-pressed="false">Voice summary</button>
-  <button id="move-chat" type="button" title="Choose where the chat opens: left, right or an editor tab" hidden>Move</button>
-  <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
+  <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
+  <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
+  <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<section id="settings" hidden>
+  <div class="set-row" id="set-place-row" hidden>
+    <span class="set-label">Chat opens in</span>
+    <span class="seg" role="group" aria-label="Where the chat opens">
+      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
+      <button type="button" class="icon" data-place="right" title="Right side bar" aria-label="Right side bar"><span data-icon="layout-right"></span></button>
+      <button type="button" class="icon" data-place="editor" title="Editor tab" aria-label="Editor tab"><span data-icon="layout-tab"></span></button>
+    </span>
+  </div>
+  <div class="set-row">
+    <span class="set-label">Project</span>
+    <span id="set-project" class="set-value">none</span>
+    <span class="set-actions">
+      <button id="set-attach" type="button" class="icon" title="Attach a project: choose which Corvin project this chat works in" aria-label="Attach a project"><span data-icon="link"></span></button>
+      <button id="set-detach" type="button" class="icon" title="Detach the project from this chat" aria-label="Detach the project" hidden><span data-icon="x"></span></button>
+      <button id="set-setup" type="button" class="icon" title="Set up this folder as a Corvin project: a knowledge base, tasks and rules" aria-label="Set up this folder as a project"><span data-icon="folder-plus"></span></button>
+    </span>
+  </div>
+  <div class="set-row">
+    <span class="set-label">Chat</span>
+    <span class="set-actions">
+      <button id="delete-chat" type="button" class="icon" title="Delete this chat (it is deleted in the console too)" aria-label="Delete this chat"><span data-icon="trash"></span></button>
+      <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
+    </span>
+  </div>
+</section>
 <section id="moved" hidden>
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
@@ -257,15 +315,15 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
   <label><input id="ctx-toggle" type="checkbox" checked> Send editor context</label>
   <span id="ctx-label">no active file</span>
   <span class="ctx-actions">
-    <button id="attach-files" type="button" title="Attach files (or drop them here, or paste an image)">Files</button>
-    <button id="attach-folder" type="button" title="Attach a whole folder">Folder</button>
+    <button id="attach-files" type="button" class="icon sm" title="Attach files (or drop them here, or paste an image)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+    <button id="attach-folder" type="button" class="icon sm" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
   </span>
 </div>
 <footer>
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
-  <button id="mic" type="button">Mic</button>
-  <button id="send" type="button" class="primary">Send</button>
+  <button id="mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button id="send" type="button" class="primary icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </footer>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
@@ -530,7 +588,8 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
   const ctxToggle = $("ctx-toggle");
   const ctxLabel = $("ctx-label");
   const consoleBtn = $("open-console");
-  const moveBtn = $("move-chat");
+  const settingsBtn = $("open-settings");
+  const settingsBox = $("settings");
   const setupBox = $("setup");
   const setupText = $("setup-text");
   const setupInstall = $("setup-install");
@@ -555,8 +614,54 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
     updateControls: () => updateControls(),
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
+    icon: (name) => icon(name),
   };
   const rich = () => window.CorvinRich || null;
+
+  // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
+  const ICONS = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
+    "speaker-off": '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    dots: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
+    paperclip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+    "folder-plus": '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12h9.4l.8-12M10 11v5M14 11v5"/>',
+    external: '<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    download: '<path d="M12 4.5v10M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
+    play: '<path d="M8 5.5v13l10-6.5z"/>',
+    "layout-left": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
+    "layout-right": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 5v14"/>',
+    "layout-tab": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
+  };
+  function icon(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+  }
+  function setIcon(btn, name, label) {
+    btn.innerHTML = icon(name);                     // static markup from the table above, never text from a message
+    if (label) btn.setAttribute("aria-label", label);
+  }
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
+
+  // Native controls (the audio player of a voice summary, scroll bars, form fields) follow `color-scheme`, not our colours: left alone
+  // they are drawn light on a dark IDE. The scheme is taken from the brightness of the background the host's theme gives the page, and
+  // re-read when the host changes theme (VS Code changes the classes of <body>; JetBrains reloads the page).
+  function applyColorScheme() {
+    const m = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
+    if (!m) return;
+    const lum = (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
+    document.documentElement.style.colorScheme = lum < 0.5 ? "dark" : "light";
+  }
+  applyColorScheme();
+  new MutationObserver(applyColorScheme).observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+  new MutationObserver(applyColorScheme).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
 
   // ---- rendering ---------------------------------------------------------
   function scrollDown() {
@@ -928,7 +1033,8 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
   // ---- controls ----------------------------------------------------------
   function setBusy(b) {
     state.busy = b;
-    sendBtn.textContent = b ? "Stop" : "Send";
+    sendBtn.dataset.state = b ? "stop" : "send";
+    setIcon(sendBtn, b ? "stop" : "send", b ? "Stop the answer" : "Send");
     sendBtn.title = b ? "Stop the answer" : "Send (Enter)";
     input.placeholder = b ? "Add a note to the answer..." : "Ask CorvinOS...";
     input.title = b ? "Sent as a /btw note to the running answer. Esc stops the answer." : "Enter sends, Shift+Enter adds a new line.";
@@ -948,9 +1054,10 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
     sendBtn.disabled = !live && !state.busy;
     micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
     micBtn.classList.toggle("recording", state.recording);
-    micBtn.textContent = state.recording ? "Stop" : state.transcribing ? "..." : "Mic";
+    setIcon(micBtn, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop and send the recording" : state.transcribing ? "Transcribing" : "Voice input");
     micBtn.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop and send the recording" : "Speak to CorvinOS";
     speakBtn.classList.toggle("on", state.voiceOut);
+    setIcon(speakBtn, state.voiceOut ? "speaker" : "speaker-off", "Voice summary");
     speakBtn.setAttribute("aria-pressed", String(state.voiceOut));
     delBtn.disabled = !state.sid;
   }
@@ -1113,7 +1220,27 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
   chatSel.addEventListener("focus", () => post({ type: "refreshChats" }));
   ctxToggle.addEventListener("change", () => post({ type: "setContext", on: ctxToggle.checked }));
   consoleBtn.addEventListener("click", () => post({ type: "openConsole" }));
-  moveBtn.addEventListener("click", () => post({ type: "moveChat" }));
+  // Settings: every management action lives here instead of being a button of its own in the main area.
+  function showSettings(open) {
+    settingsBox.hidden = !open;
+    settingsBtn.setAttribute("aria-expanded", String(open));
+    settingsBtn.classList.toggle("on", open);
+    if (open) post({ type: "settingsOpen" });
+  }
+  settingsBtn.addEventListener("click", () => showSettings(settingsBox.hidden));
+  for (const b of settingsBox.querySelectorAll("[data-place]")) b.addEventListener("click", () => post({ type: "setLocation", where: b.dataset.place }));
+  $("set-attach").addEventListener("click", () => post({ type: "attachProjectPick" }));
+  $("set-detach").addEventListener("click", () => post({ type: "detachProject" }));
+  $("set-setup").addEventListener("click", () => { showSettings(false); if (window.CorvinOnboard) window.CorvinOnboard.openWizard(); else post({ type: "wizard" }); });
+  function renderSettings(m) {
+    $("set-place-row").hidden = !m.canPlace;
+    for (const b of settingsBox.querySelectorAll("[data-place]")) b.classList.toggle("on", b.dataset.place === m.location);
+    const p = m.project && typeof m.project === "object" ? m.project : null;
+    $("set-project").textContent = p ? String(p.title || p.id) : "none";
+    $("set-project").classList.toggle("muted", !p);
+    $("set-detach").hidden = !p;
+    $("set-setup").hidden = m.folderIsProject === true || m.hasFolder === false;
+  }
   $("moved-here").addEventListener("click", () => post({ type: "useHere" }));
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
@@ -1188,12 +1315,13 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
     switch (m.type) {
       case "state": {
         if (typeof m.conn === "string") state.conn = m.conn;
+        const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
+        if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") state.recording = m.recording;
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
-        if (typeof m.canMove === "boolean") moveBtn.hidden = !m.canMove;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
         if (Array.isArray(m.sessions)) {
           chatSel.textContent = "";
@@ -1240,6 +1368,9 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
         break;
       case "speakDone":
         setSpeaking(false);
+        break;
+      case "settings":
+        renderSettings(m);
         break;
       case "moved":
         document.body.classList.add("moved");
@@ -1375,9 +1506,11 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
     head.append(el("span", "artifact-name", name));
     if (a.label) head.append(el("span", "badge", String(a.label)));
     if (size) head.append(el("span", "artifact-size", sizeLabel(size)));
-    const save = el("button", "artifact-save", "Save...");
+    const save = el("button", "artifact-save icon sm");
+    save.innerHTML = ui.icon("download");
     save.type = "button";
     save.title = "Save a copy to your computer";
+    save.setAttribute("aria-label", "Save a copy");
     save.addEventListener("click", () => post({ type: "saveMedia", path, name }));
     head.append(save);
     card.append(head);
@@ -1444,7 +1577,10 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
     const path = String(ev.path || "");
     if (!path) return;
     const row = el("div", "artifact voice");
-    const b = el("button", "", "Play the voice summary");
+    const b = el("button", "icon sm");
+    b.innerHTML = ui.icon("play");
+    b.title = "Play the voice summary";
+    b.setAttribute("aria-label", "Play the voice summary");
     b.type = "button";
     b.addEventListener("click", async () => {
       b.disabled = true;
@@ -1457,7 +1593,7 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
         au.play().catch(() => {});
       } catch (e) {
         b.disabled = false;
-        b.textContent = "Play the voice summary (try again)";
+        b.title = "Play the voice summary (it could not be loaded; try again)";
       }
     });
     row.append(b);
@@ -1482,7 +1618,8 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
       const chip = el("span", "chip");
       chip.title = `${a.path} - removing it only drops it from this message; the file stays in the chat's folder`;
       chip.append(el("span", "chip-name", a.name), el("span", "chip-size", sizeLabel(a.size)));
-      const x = el("button", "chip-x", "x");
+      const x = el("button", "chip-x icon xs");
+      x.innerHTML = ui.icon("x");
       x.type = "button";
       x.setAttribute("aria-label", `Do not send ${a.name}`);
       x.addEventListener("click", () => { pending = pending.filter((p) => p !== a); renderPending(); ui.updateControls(); });
@@ -1651,7 +1788,10 @@ body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, bod
         const r = el("div", `act-row ${live ? "running" : t.status === "failed" ? "failed" : "done"}`);
         r.append(el("span", "act-dot"), el("span", "act-kind", String(t.status)), el("span", "act-label", String(t.instruction_preview || t.task_id)));
         if (live) {
-          const x = el("button", "act-cancel", "Cancel");
+          const x = el("button", "act-cancel icon xs");
+          x.innerHTML = ui.icon("x");
+          x.title = "Cancel this task";
+          x.setAttribute("aria-label", "Cancel this task");
           x.type = "button";
           x.addEventListener("click", () => { x.disabled = true; post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
           r.append(x);

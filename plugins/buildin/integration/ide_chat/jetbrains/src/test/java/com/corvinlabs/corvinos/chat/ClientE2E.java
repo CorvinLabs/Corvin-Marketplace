@@ -233,6 +233,7 @@ public final class ClientE2E {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
             }
         }
+        projectAttachment(c, sid);
         // tasks and cancelTask
         JsonObject t = c.tasks(sid, 20);
         check(t.has("now") && t.getAsJsonArray("tasks").size() == 0, "tasks of a new chat: none");
@@ -273,6 +274,45 @@ public final class ClientE2E {
         check(posted.size() == 1, "poke reads again and still posts nothing when nothing changed");
         w.stop();
         ses.shutdownNow();
+    }
+
+    /** A project of the sandbox, attached to and detached from a chat, then removed again. */
+    private static void projectAttachment(CorvinClient c, String sid) throws Exception {
+        check(c.chatAttachment(sid).get("project_id") == null || c.chatAttachment(sid).get("project_id").isJsonNull(), "a new chat has no project");
+        Path dir = Files.createTempDirectory(Path.of(System.getProperty("user.home")), "corvin-e2e-proj-");   // the console refuses system folders such as /tmp
+        String pid = null;
+        try {
+            Files.writeString(dir.resolve("main.py"), "print(1)\n");
+            JsonObject body = new JsonObject();
+            body.addProperty("location", dir.toString());
+            body.addProperty("title", "IDE jetbrains probe");
+            pid = c.api("POST", "/v1/console/projects/adopt", body).getAsJsonObject().get("id").getAsString();
+            final String id = pid;
+            check(c.listProjects().stream().anyMatch(p -> p.get("id").getAsString().equals(id)), "listProjects contains the adopted project " + pid);
+            c.attachProject(pid, sid);
+            JsonObject a = c.chatAttachment(sid);
+            check(a.has("project_id") && pid.equals(a.get("project_id").getAsString()), "chatAttachment names the attached project: " + a);
+            c.detachProject(sid);
+            JsonObject b = c.chatAttachment(sid);
+            check(!b.has("project_id") || b.get("project_id").isJsonNull(), "detachProject takes the project off the chat: " + b);
+            try {
+                c.chatAttachment("bad sid!");
+                check(false, "chatAttachment refuses a bad sid");
+            } catch (CorvinClient.CorvinException e) {
+                check("bad_sid".equals(e.code), "chatAttachment refuses a bad sid before any request");
+            }
+        } finally {
+            if (pid != null) {
+                java.lang.reflect.Method send = CorvinClient.class.getDeclaredMethod("send", String.class, String.class, Object.class, boolean.class);
+                send.setAccessible(true);
+                send.invoke(c, "DELETE", "/v1/console/projects/" + pid, null, true);
+                String gone = pid;
+                check(c.listProjects().stream().noneMatch(p -> p.get("id").getAsString().equals(gone)), "the probe project is removed again");
+            }
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {

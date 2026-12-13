@@ -18,11 +18,14 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   file has **Save...**. Recorded voice summaries get a play button.
 - **Background work and tasks, for every chat.** What runs in the background of the current answer and the tasks of the open chat are
   shown (with Cancel); the chat list shows each chat's own running, queued and failed tasks.
-- **The chat opens where you want it:** the left side bar, the right side bar or an editor tab. Use the **Move** button, the status bar
-  item, or the setting `corvinos.chat.location`. The right side bar view needs a recent VS Code (tested with 1.150); an older one keeps
+- **The chat opens where you want it:** the left side bar, the right side bar or an editor tab. Choose it under **Settings** (the sliders
+  symbol in the chat), with the status bar item, or with the setting `corvinos.chat.location`. The right side bar view needs a recent VS Code (tested with 1.150); an older one keeps
   the left view and the editor tab, and "right" then opens the left view.
 - **Looks like the console chat, in your colours.** Rows with an avatar and a role line, rounded cards, tool-call cards, a typing indicator; all colours
   follow your VS Code theme.
+- **Settings in one place.** The sliders symbol opens everything that manages the chat: where it opens, which Corvin project it works in (any
+  project of the console, or none), set up the open folder as a project, delete the chat, open the console. The main area keeps only symbols for
+  what you do all the time (new chat, voice summary, files, folder, microphone, send).
 - **Works right after the install.** The view checks Claude Code, signs you in, checks voice, and offers to install CorvinOS itself
   when it is missing.
 

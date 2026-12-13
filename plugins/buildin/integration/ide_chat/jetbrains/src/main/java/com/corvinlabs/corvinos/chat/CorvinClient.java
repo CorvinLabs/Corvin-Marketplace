@@ -293,6 +293,34 @@ public final class CorvinClient {
         send("POST", "/v1/console/projects/" + projectId + "/attach", body, true);
     }
 
+    /** Which project a chat works in: {project_id, title, ...}; project_id is absent or null when it has none. */
+    public JsonObject chatAttachment(String sid) throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/projects/chat-attachment?session_id=" + assertSid(sid), null, true);
+        return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
+    }
+
+    /** The projects this tenant has (the person may attach any of them to a chat). */
+    public List<JsonObject> listProjects() throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/projects", null, true);
+        List<JsonObject> out = new ArrayList<>();
+        if (d.isJsonObject() && d.getAsJsonObject().has("projects") && d.getAsJsonObject().get("projects").isJsonArray()) {
+            for (JsonElement e : d.getAsJsonObject().getAsJsonArray("projects")) {
+                if (e.isJsonObject() && e.getAsJsonObject().has("id") && e.getAsJsonObject().get("id").isJsonPrimitive()
+                        && e.getAsJsonObject().get("id").getAsJsonPrimitive().isString()) {
+                    out.add(e.getAsJsonObject());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Takes the project off a chat; the chat then runs without one. */
+    public void detachProject(String sid) throws CorvinException {
+        JsonObject body = new JsonObject();
+        body.addProperty("session_id", assertSid(sid));
+        send("POST", "/v1/console/projects/detach", body, true);
+    }
+
     /** Localhost auto-login: cookie from the 302, CSRF token from whoami. */
     public synchronized JsonObject login() throws CorvinException {
         HttpResponse<String> r;

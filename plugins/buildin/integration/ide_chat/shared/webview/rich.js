@@ -100,9 +100,11 @@
     head.append(el("span", "artifact-name", name));
     if (a.label) head.append(el("span", "badge", String(a.label)));
     if (size) head.append(el("span", "artifact-size", sizeLabel(size)));
-    const save = el("button", "artifact-save", "Save...");
+    const save = el("button", "artifact-save icon sm");
+    save.innerHTML = ui.icon("download");
     save.type = "button";
     save.title = "Save a copy to your computer";
+    save.setAttribute("aria-label", "Save a copy");
     save.addEventListener("click", () => post({ type: "saveMedia", path, name }));
     head.append(save);
     card.append(head);
@@ -169,7 +171,10 @@
     const path = String(ev.path || "");
     if (!path) return;
     const row = el("div", "artifact voice");
-    const b = el("button", "", "Play the voice summary");
+    const b = el("button", "icon sm");
+    b.innerHTML = ui.icon("play");
+    b.title = "Play the voice summary";
+    b.setAttribute("aria-label", "Play the voice summary");
     b.type = "button";
     b.addEventListener("click", async () => {
       b.disabled = true;
@@ -182,7 +187,7 @@
         au.play().catch(() => {});
       } catch (e) {
         b.disabled = false;
-        b.textContent = "Play the voice summary (try again)";
+        b.title = "Play the voice summary (it could not be loaded; try again)";
       }
     });
     row.append(b);
@@ -207,7 +212,8 @@
       const chip = el("span", "chip");
       chip.title = `${a.path} - removing it only drops it from this message; the file stays in the chat's folder`;
       chip.append(el("span", "chip-name", a.name), el("span", "chip-size", sizeLabel(a.size)));
-      const x = el("button", "chip-x", "x");
+      const x = el("button", "chip-x icon xs");
+      x.innerHTML = ui.icon("x");
       x.type = "button";
       x.setAttribute("aria-label", `Do not send ${a.name}`);
       x.addEventListener("click", () => { pending = pending.filter((p) => p !== a); renderPending(); ui.updateControls(); });
@@ -376,7 +382,10 @@
         const r = el("div", `act-row ${live ? "running" : t.status === "failed" ? "failed" : "done"}`);
         r.append(el("span", "act-dot"), el("span", "act-kind", String(t.status)), el("span", "act-label", String(t.instruction_preview || t.task_id)));
         if (live) {
-          const x = el("button", "act-cancel", "Cancel");
+          const x = el("button", "act-cancel icon xs");
+          x.innerHTML = ui.icon("x");
+          x.title = "Cancel this task";
+          x.setAttribute("aria-label", "Cancel this task");
           x.type = "button";
           x.addEventListener("click", () => { x.disabled = true; post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
           r.append(x);
