@@ -248,3 +248,35 @@ test("docsState: free, the scaffold's own, or the person's own files (the projec
     }
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+// ---- spoken summaries: one at a time, the newest request is kept instead of dropped ------------------------------------------------
+test("a summary asked for while another is prepared is run next, not dropped; older waiting ones are replaced", async () => {
+  const Module = require("node:module");
+  const realLoad = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "vscode") return { workspace: { getConfiguration: () => ({ get: () => "" }) }, env: { language: "en" }, window: {}, commands: {}, extensions: {} };
+    return realLoad.call(this, request, ...rest);
+  };
+  let ext;
+  try { ext = require(join(root, "vscode/src/extension.js")); } finally { Module._load = realLoad; }
+  const posts = [];
+  const release = [];
+  const ctl = Object.create(ext.ChatController.prototype);
+  Object.assign(ctl, {
+    context: { globalState: { get: (_k, dflt) => dflt } }, sid: "s1", speaking: false, post: (m) => posts.push(m),
+    client: { tts: (text) => new Promise((resolve) => release.push(() => resolve({ mime: "audio/mpeg", data: Buffer.from(text) }))) },
+  });
+
+  const first = ctl.speak("one", 1);
+  await new Promise((r) => setImmediate(r));
+  await ctl.speak("two", 2);                       // arrives while "one" is being prepared
+  await ctl.speak("three", 3);                     // replaces "two"
+  assert.equal(release.length, 1, "only one request to the speech engine at a time");
+  release.shift()();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(release.length, 1, "the newest waiting request runs next");
+  release.shift()();
+  await first;
+  const audio = posts.filter((m) => m.type === "audio");
+  assert.deepEqual(audio.map((m) => [m.id, Buffer.from(m.base64, "base64").toString()]), [[1, "one"], [3, "three"]]);
+});

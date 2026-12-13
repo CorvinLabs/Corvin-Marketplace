@@ -142,6 +142,9 @@ public final class ChatPanel implements Disposable {
     private volatile String connState = "connecting";
     private volatile boolean transcribing;
     private volatile boolean speaking;
+    private final Object speakLock = new Object();
+    private String pendingSpeakText;      // the newest request that arrived while one was being prepared (older ones are replaced)
+    private Long pendingSpeakId;
     private volatile boolean voiceIn = true;
     private volatile JsonObject setup;
     private volatile String setupBusy;
@@ -873,29 +876,7 @@ public final class ChatPanel implements Disposable {
                 postState();
             }
             case "setContext" -> d.includeContext = bool(m, "on");
-            case "speak" -> {
-                String text = str(m, "text", 50_000);
-                if (!d.voiceOut || text.isBlank() || speaking || client == null) {
-                    post(msg("speakDone"));          // the view marked the summary as pending: release it
-                    return;
-                }
-                speaking = true;
-                CorvinClient cl = client;
-                String lang = CorvinSettings.get().voiceLanguage();
-                AppExecutorUtil.getAppExecutorService().execute(() -> {
-                    try {
-                        CorvinClient.Audio a = cl.tts(text, lang, sid);
-                        JsonObject o = msg("audio");
-                        o.addProperty("mime", a.mime);
-                        o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
-                        post(o);
-                    } catch (CorvinClient.CorvinException e) {
-                        info("info", "Speech output failed: " + e.getMessage());
-                    } finally {
-                        speaking = false;
-                    }
-                });
-            }
+            case "speak" -> speak(str(m, "text", 50_000), m.has("id") && m.get("id").isJsonPrimitive() && m.get("id").getAsJsonPrimitive().isNumber() ? m.get("id").getAsLong() : null);
             case "copy" -> {
                 String text = str(m, "text", 1_000_000);
                 ApplicationManager.getApplication().invokeLater(() -> CopyPasteManager.getInstance().setContents(new StringSelection(text)));
@@ -921,6 +902,59 @@ public final class ChatPanel implements Disposable {
             default -> {
             }
         }
+    }
+
+    /**
+     * One summary is prepared at a time. A request that arrives meanwhile is not dropped (the old guard lost the newer summary): the
+     * newest waits and runs next. The id goes back with the audio so the view can drop audio that was outdated when it arrived.
+     */
+    private void speak(String text, Long id) {
+        if (!CorvinSettings.get().data().voiceOut || text.isBlank() || client == null) {
+            post(msg("speakDone"));          // the view marked the summary as pending: release it
+            return;
+        }
+        synchronized (speakLock) {
+            if (speaking) {
+                pendingSpeakText = text;
+                pendingSpeakId = id;
+                return;
+            }
+            speaking = true;
+        }
+        CorvinClient cl = client;
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            String curText = text;
+            Long curId = id;
+            while (curText != null) {
+                try {
+                    CorvinClient.Audio a = cl.tts(curText, CorvinSettings.get().voiceLanguage(), sid);
+                    JsonObject o = msg("audio");
+                    o.addProperty("mime", a.mime);
+                    o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                    if (curId != null) {
+                        o.addProperty("id", curId);
+                    }
+                    post(o);
+                } catch (CorvinClient.CorvinException e) {
+                    info("info", "Speech output failed: " + e.getMessage());
+                } catch (RuntimeException e) {
+                    info("info", "Speech output failed: " + e.getMessage());
+                }
+                synchronized (speakLock) {
+                    if (pendingSpeakText != null && CorvinSettings.get().data().voiceOut) {
+                        curText = pendingSpeakText;
+                        curId = pendingSpeakId;
+                        pendingSpeakText = null;
+                        pendingSpeakId = null;
+                    } else {
+                        curText = null;
+                        pendingSpeakText = null;
+                        pendingSpeakId = null;
+                        speaking = false;
+                    }
+                }
+            }
+        });
     }
 
     // ---- attachments, media -------------------------------------------------

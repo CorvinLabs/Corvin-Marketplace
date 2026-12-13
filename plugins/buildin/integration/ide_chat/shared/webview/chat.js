@@ -60,6 +60,10 @@
     voiceIn: true,
     current: null,
     tools: new Map(),
+    // Spoken summaries: only for an answer THIS view asked for (the console fans every running turn out to all views of the chat,
+    // so a second IDE sees the same events), and only the newest request is ever played.
+    asked: false,
+    speakSeq: 0,
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -458,10 +462,11 @@
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
       cur.outer.classList.remove("streaming");
-      if (state.voiceOut && cur.all.trim()) {
+      if (state.asked && state.voiceOut && cur.all.trim()) {
         setSpeaking(true);
-        post({ type: "speak", text: cur.all });
+        post({ type: "speak", text: cur.all, id: ++state.speakSeq });
       }
+      state.asked = false;                           // one question, one summary: a replay of this turn is silent
     }
     state.current = null;
     setBusy(false);
@@ -708,6 +713,7 @@
       const shown = bubble("user", plain || "(attachments)");
       if (attachments.length) shown.node.append(rich().chipsFor(attachments));
       post({ type: "send", text: plain, includeContext: ctxToggle.checked, attachments });
+      state.asked = true;
       setBusy(true);
       currentAssistant();                                  // the answer's row with its dots, as in the console
     }
@@ -904,8 +910,9 @@
     }
     setSpeaking(false);
   }
-  function playAudio(mime, b64) {
+  function playAudio(mime, b64, id) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
+    if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
     if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
     try {
       const bin = atob(b64);
@@ -932,6 +939,7 @@
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
+        if (state.sid !== prevSid) state.asked = false;           // another chat: a question asked in the old one is not answered here
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") state.recording = m.recording;
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
@@ -976,7 +984,7 @@
         break;
       }
       case "audio":
-        playAudio(String(m.mime ?? ""), m.base64);
+        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN);
         break;
       case "context":
         // Only a real file shows as a chip (its name; a click opens it); with no active file there is nothing to say.

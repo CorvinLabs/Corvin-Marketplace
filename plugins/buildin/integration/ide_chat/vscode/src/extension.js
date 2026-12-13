@@ -522,23 +522,9 @@ class ChatController {
       case "setContext":
         await this.context.globalState.update(KEY_CONTEXT, m.on === true);
         break;
-      case "speak": {
-        const text = str(m.text, 50_000);
-        if (!this.voiceOut || !text.trim() || this.speaking || !this.client) {
-          this.post({ type: "speakDone" });          // the view marked the summary as pending: release it
-          return;
-        }
-        this.speaking = true;
-        try {
-          const { mime, data } = await this.client.tts(text, voiceLang(), this.sid);
-          this.post({ type: "audio", mime, base64: Buffer.from(data).toString("base64") });
-        } catch (e) {
-          this.post({ type: "info", message: `Speech output failed: ${e.message}` });
-        } finally {
-          this.speaking = false;
-        }
+      case "speak":
+        await this.speak(str(m.text, 50_000), Number.isFinite(Number(m.id)) ? Number(m.id) : undefined);
         break;
-      }
       case "copy":
         await vscode.env.clipboard.writeText(str(m.text, 1_000_000));
         break;
@@ -651,6 +637,40 @@ class ChatController {
     }
   }
 
+
+  /**
+   * One summary is prepared at a time. A request that arrives meanwhile is NOT dropped (the old guard lost the newer summary): the
+   * newest one waits and runs next, older waiting ones are replaced. The id goes back with the audio, so the view can drop audio
+   * that was outdated by the time it arrived.
+   */
+  async speak(text, id) {
+    if (!this.voiceOut || !text.trim() || !this.client) {
+      this.post({ type: "speakDone" });          // the view marked the summary as pending: release it
+      return;
+    }
+    if (this.speaking) {
+      this._pendingSpeak = { text, id };
+      return;
+    }
+    this.speaking = true;
+    try {
+      let job = { text, id };
+      while (job) {
+        this._pendingSpeak = null;
+        try {
+          const { mime, data } = await this.client.tts(job.text, voiceLang(), this.sid);
+          this.post({ type: "audio", mime, base64: Buffer.from(data).toString("base64"), id: job.id });
+        } catch (e) {
+          this.post({ type: "info", message: `Speech output failed: ${e.message}` });
+        }
+        job = this._pendingSpeak && this.voiceOut ? this._pendingSpeak : null;
+      }
+      if (this._pendingSpeak) this.post({ type: "speakDone" });
+    } finally {
+      this._pendingSpeak = null;
+      this.speaking = false;
+    }
+  }
 
   // ---- navigation: the IDE's own editor, diff view and symbol search ------------------------------------------------
 
@@ -1399,4 +1419,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, ChatController };

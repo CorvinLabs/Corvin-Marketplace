@@ -100,14 +100,59 @@ test("while an answer runs, the input sends a /btw note and Stop cancels", { ski
   assert.deepEqual((await posted()).at(-1), { type: "cancel" });
 });
 
+// A view speaks only an answer it asked for (a second IDE on the same chat is fanned the same events and must stay silent).
+async function ask(page, text = "go") {
+  await page.fill("#input", text);
+  await page.press("#input", "Enter");
+}
+const speaks = async (posted) => (await posted()).filter((m) => m.type === "speak");
+
 test("the voice summary is on from the start and asks the host to speak the finished answer", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
   assert.equal(await page.getAttribute("#speak", "aria-pressed"), "true");
   assert.equal(await page.getAttribute("#speak", "aria-label"), "Voice summary");
   assert.equal(await page.locator("#speak svg").count(), 1, "a symbol, not a word");
+  await ask(page);
   await send({ type: "event", event: { type: "delta", text: "Spoken answer" } });
   await send({ type: "event", event: { type: "done" } });
-  assert.deepEqual((await posted()).at(-1), { type: "speak", text: "Spoken answer" });
+  assert.deepEqual((await posted()).at(-1), { type: "speak", text: "Spoken answer", id: 1 });
+});
+
+test("an answer another view asked for is shown but never spoken here (two IDEs on one chat speak once, in the one that asked)", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "event", event: { type: "turn_attach" } });          // the console fans a turn started elsewhere out to this view
+  await send({ type: "event", event: { type: "delta", text: "Someone else's answer" } });
+  await send({ type: "event", event: { type: "done", attached: true } });
+  assert.equal((await speaks(posted)).length, 0);
+  assert.match(await page.textContent(".msg.assistant"), /Someone else's answer/);
+  assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"), "the button does not show a summary that is not coming");
+});
+
+test("one question gives one summary, even when the answer is replayed after a reconnect", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await ask(page);
+  await send({ type: "event", event: { type: "delta", text: "Mine" } });
+  await send({ type: "event", event: { type: "done" } });
+  await send({ type: "event", event: { type: "turn_attach" } });          // a reconnect replays the same turn
+  await send({ type: "event", event: { type: "delta", text: "Mine" } });
+  await send({ type: "event", event: { type: "done", attached: true } });
+  assert.equal((await speaks(posted)).length, 1);
+});
+
+test("a newer summary replaces an older one: audio of an outdated request is dropped, the newest is played", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await page.evaluate(() => { window.__played = []; window.Audio = class { constructor(u) { this.src = u; window.__played.push(u); } pause() {} play() { return Promise.resolve(); } addEventListener() {} }; });
+  await ask(page, "one");
+  await send({ type: "event", event: { type: "delta", text: "First" } });
+  await send({ type: "event", event: { type: "done" } });
+  await ask(page, "two");
+  await send({ type: "event", event: { type: "delta", text: "Second" } });
+  await send({ type: "event", event: { type: "done" } });
+  assert.deepEqual((await speaks(posted)).map((m) => [m.text, m.id]), [["First", 1], ["Second", 2]]);
+  await send({ type: "audio", mime: "audio/mpeg", base64: "AAAA", id: 1 });      // the first one finishes after the second was asked for
+  assert.equal(await page.evaluate(() => window.__played.length), 0, "outdated audio never plays");
+  await send({ type: "audio", mime: "audio/mpeg", base64: "AAAA", id: 2 });
+  assert.equal(await page.evaluate(() => window.__played.length), 1);
 });
 
 test("a transcript is sent at once when auto-send is on", { skip }, async (t) => {
@@ -324,12 +369,14 @@ test("the assistant completes a folder that is already a project instead of fail
 
 test("the voice summary button shows while the summary is prepared and read, and a click stops it", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
+  await ask(page);
   await send({ type: "event", event: { type: "delta", text: "An answer." } });
   await send({ type: "event", event: { type: "done" } });
-  assert.deepEqual((await posted()).at(-1), { type: "speak", text: "An answer." });
+  assert.deepEqual((await posted()).at(-1), { type: "speak", text: "An answer.", id: 1 });
   assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
   await send({ type: "info", message: "Speech output failed: no engine" });
   assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"));
+  await ask(page, "again");
   await send({ type: "event", event: { type: "delta", text: "Again." } });
   await send({ type: "event", event: { type: "done" } });
   assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
@@ -386,6 +433,7 @@ test("a template with only the core feature skips the features call", { skip }, 
 
 test("a summary that arrives after voice was switched off is not played; a host that cannot speak releases the button", { skip }, async (t) => {
   const { page, send } = await open(t);
+  await ask(page);
   await send({ type: "event", event: { type: "delta", text: "Answer." } });
   await send({ type: "event", event: { type: "done" } });
   assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
