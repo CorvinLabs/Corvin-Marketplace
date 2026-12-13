@@ -37,6 +37,7 @@
   const ctxToggle = $("ctx-toggle");
   const ctxLabel = $("ctx-label");
   const consoleBtn = $("open-console");
+  const moveBtn = $("move-chat");
   const setupBox = $("setup");
   const setupText = $("setup-text");
   const setupInstall = $("setup-install");
@@ -54,6 +55,15 @@
     current: null,
     tools: new Map(),
   };
+  // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
+  window.CorvinChatUi = {
+    state, log, input, chatSel, post,
+    scrollDown: () => scrollDown(),
+    updateControls: () => updateControls(),
+    bubble: (role, text) => bubble(role, text),
+    line: (cls, text) => line(cls, text),
+  };
+  const rich = () => window.CorvinRich || null;
 
   // ---- rendering ---------------------------------------------------------
   function scrollDown() {
@@ -300,7 +310,14 @@
         line("muted", `Note: ${String(ev.status ?? "")}`);
         break;
       case "artifact":
-        line("muted", `File: ${String(ev.name ?? ev.path ?? "artifact")}`);
+        if (rich()) rich().artifact(ev);
+        else line("muted", `File: ${String(ev.name ?? ev.path ?? "artifact")}`);
+        break;
+      case "voice":
+        if (rich()) rich().voice(ev);
+        break;
+      case "bg_status":
+        if (rich()) rich().bgStatus(ev);
         break;
       case "done":
         if (ev.interrupted) {
@@ -338,6 +355,7 @@
 
   function renderHistory(turns) {
     if (state.current) clearTimeout(state.current.timer);
+    if (rich()) rich().reset();
     log.textContent = "";
     state.current = null;
     state.tools.clear();
@@ -349,8 +367,12 @@
     for (const t of turns) {
       const parts = Array.isArray(t.parts) ? t.parts : [];
       if (t.role === "user") {
-        const shown = stripContext(parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n"));
-        const b = bubble("user", shown.text);
+        const joined = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
+        // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
+        const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
+        const shown = stripContext(att.text);
+        const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""));
+        if (att.files.length) b.node.append(rich().chipsFor(att.files));
         if (shown.ctx) b.node.title = "Sent with editor context";
       } else if (t.role === "assistant") {
         // Parts in their recorded order: text, tool call, text after the call, ...
@@ -364,9 +386,14 @@
           } else if (p.kind === "text" && typeof p.text === "string") {
             segmentFor(cur);
             cur.text += (cur.text ? "\n\n" : "") + p.text;
+          } else if (p.kind === "artifact" && rich()) {
+            cur.pendingArtifacts = cur.pendingArtifacts || [];
+            cur.pendingArtifacts.push(p);
           }
         }
         renderMarkdownInto(cur.body, cur.text);
+        // generated files belong to the answer that made them: shown below its text
+        for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
         state.current = null;
       }
     }
@@ -405,7 +432,12 @@
 
   function submit() {
     const text = input.value.trim();
-    if (!text) return;
+    const hasAtt = !!(rich() && rich().hasPending());
+    if (!text && !hasAtt) return;
+    if (rich() && rich().isUploading() && !state.busy) {
+      line("muted", "Files are still being uploaded. Send again in a moment, so they go with this message.");
+      return;
+    }
     hideSlash();
     // /new and /stop (and the aliases) are performed by the view itself, like the console's composer.
     const local = window.CorvinSlash.localAction(text);
@@ -416,6 +448,10 @@
       return;
     }
     if (state.busy) {
+      if (!text) {
+        line("muted", "The attachments go with your next message, once this answer is done.");
+        return;
+      }
       if (text.startsWith("/") && !/^\/btw(\s|$)/i.test(text)) {
         line("muted", "An answer is running. Wait for it to finish, or use /stop.");
         return;
@@ -427,12 +463,17 @@
     } else {
       // A /btw note needs a running answer; with none, the rest is an ordinary message.
       const plain = /^\/btw(\s|$)/i.test(text) ? text.replace(/^\/btw\s*/i, "") : text;
-      if (!plain) {
+      if (!plain && !hasAtt) {
         input.value = "";
         return;
       }
-      bubble("user", plain);
-      post({ type: "send", text: plain, includeContext: ctxToggle.checked });
+      // A slash command is dispatched by the console only as the whole message, so attachments wait for the next plain one.
+      const withFiles = hasAtt && !plain.startsWith("/");
+      const attachments = withFiles ? rich().take() : [];
+      if (hasAtt && !withFiles) line("muted", "Attachments go with your next plain message, not with a command.");
+      const shown = bubble("user", plain || "(attachments)");
+      if (attachments.length) shown.node.append(rich().chipsFor(attachments));
+      post({ type: "send", text: plain, includeContext: ctxToggle.checked, attachments });
       setBusy(true);
     }
     input.value = "";
@@ -546,6 +587,8 @@
   chatSel.addEventListener("focus", () => post({ type: "refreshChats" }));
   ctxToggle.addEventListener("change", () => post({ type: "setContext", on: ctxToggle.checked }));
   consoleBtn.addEventListener("click", () => post({ type: "openConsole" }));
+  moveBtn.addEventListener("click", () => post({ type: "moveChat" }));
+  $("moved-here").addEventListener("click", () => post({ type: "useHere" }));
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
   setupRetry.addEventListener("click", () => post({ type: "retry" }));
@@ -624,6 +667,7 @@
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
+        if (typeof m.canMove === "boolean") moveBtn.hidden = !m.canMove;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
         if (Array.isArray(m.sessions)) {
           chatSel.textContent = "";
@@ -639,6 +683,7 @@
         renderSetup(m.setup);
         if (state.conn !== "connected" && state.conn !== "connecting" && state.busy) setBusy(false);
         updateControls();
+        if (rich()) rich().onState();
         break;
       }
       case "history":
@@ -670,6 +715,14 @@
       case "speakDone":
         setSpeaking(false);
         break;
+      case "moved":
+        document.body.classList.add("moved");
+        $("moved").hidden = false;
+        break;
+      case "active":
+        document.body.classList.remove("moved");
+        $("moved").hidden = true;
+        break;
       case "prefill":
         hideSlash();
         input.value = String(m.text ?? "");
@@ -684,6 +737,7 @@
         line("muted", String(m.message ?? ""));
         break;
       default:
+        if (rich()) rich().handle(m);
         break;
     }
   });

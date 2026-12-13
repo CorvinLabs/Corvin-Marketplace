@@ -14,6 +14,7 @@ const parts = {
   MARKDOWN_JS: read("shared/webview/markdown.js"),
   CHAT_JS: read("shared/webview/chat.js"),
   SLASH_JS: read("shared/webview/slash.js"),
+  RICH_JS: read("shared/webview/rich.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
 };
 for (const [k, v] of Object.entries(parts)) {

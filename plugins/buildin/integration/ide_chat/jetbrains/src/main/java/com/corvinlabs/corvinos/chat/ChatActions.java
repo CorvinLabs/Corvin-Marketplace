@@ -5,12 +5,16 @@ import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.vfs.VfsUtilCore;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /** Editor and Tools menu actions. */
@@ -74,6 +78,43 @@ public final class ChatActions {
         public void actionPerformed(@NotNull AnActionEvent e) {
             if (e.getProject() != null) {
                 withPanel(e.getProject(), ChatPanel::toggleRecording);
+            }
+        }
+    }
+
+    /** Project view and editor tab menus: puts the selected files and folders into the open chat as attachments. */
+    public static final class AttachToChat extends Base {
+        private static List<VirtualFile> selected(AnActionEvent e) {
+            List<VirtualFile> out = new ArrayList<>();
+            VirtualFile[] many = e.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY);
+            if (many != null) {
+                for (VirtualFile f : many) {
+                    if (f != null && f.isInLocalFileSystem()) {
+                        out.add(f);
+                    }
+                }
+            }
+            VirtualFile one = e.getData(CommonDataKeys.VIRTUAL_FILE);
+            if (out.isEmpty() && one != null && one.isInLocalFileSystem()) {
+                out.add(one);
+            }
+            return out;
+        }
+
+        @Override
+        public void update(@NotNull AnActionEvent e) {
+            e.getPresentation().setEnabledAndVisible(e.getProject() != null && !selected(e).isEmpty());
+        }
+
+        @Override
+        public void actionPerformed(@NotNull AnActionEvent e) {
+            Project project = e.getProject();
+            List<java.nio.file.Path> paths = new ArrayList<>();
+            for (VirtualFile f : selected(e)) {
+                paths.add(VfsUtilCore.virtualToIoFile(f).toPath());
+            }
+            if (project != null && !paths.isEmpty()) {
+                withPanel(project, p -> p.attachFiles(paths));
             }
         }
     }

@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.1.0";
+    public static final String CLIENT_VERSION = "0.2.0";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -351,12 +351,18 @@ public final class CorvinClient {
 
     private HttpResponse<byte[]> raw(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean retry)
             throws CorvinException {
+        return raw(method, path, body, contentType, retry, 120);
+    }
+
+    private HttpResponse<byte[]> raw(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean retry,
+                                     int timeoutSeconds) throws CorvinException {
         Session sess = session;
         if (sess == null) {
             login();
             sess = session;
         }
-        HttpRequest.Builder b = request(path, sess.cookie()).method(method, body == null ? HttpRequest.BodyPublishers.noBody() : body);
+        HttpRequest.Builder b = request(path, sess.cookie()).timeout(Duration.ofSeconds(timeoutSeconds))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : body);
         if (!method.equals("GET")) {
             b.header("x-csrf-token", sess.csrf());
         }
@@ -371,38 +377,42 @@ public final class CorvinClient {
                     login();
                 }
             }
-            return raw(method, path, body, contentType, false);
+            return raw(method, path, body, contentType, false, timeoutSeconds);
         }
         if (r.statusCode() < 200 || r.statusCode() >= 300) {
-            String detail = "";
-            JsonObject structured = null;
-            try {
-                JsonElement e = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
-                if (e.isJsonObject() && e.getAsJsonObject().has("detail")) {
-                    JsonElement d = e.getAsJsonObject().get("detail");
-                    if (d.isJsonObject()) {
-                        JsonObject o = d.getAsJsonObject();
-                        structured = new JsonObject();
-                        String msg = o.has("message") && o.get("message").isJsonPrimitive() ? o.get("message").getAsString() : "";
-                        String rc = o.has("reason_class") && o.get("reason_class").isJsonPrimitive() ? o.get("reason_class").getAsString() : "";
-                        structured.addProperty("message", msg.length() > 400 ? msg.substring(0, 400) : msg);
-                        structured.addProperty("reason_class", rc.length() > 60 ? rc.substring(0, 60) : rc);
-                        detail = msg;
-                    } else {
-                        detail = d.isJsonPrimitive() ? d.getAsString() : d.toString();
-                    }
-                }
-            } catch (RuntimeException ignored) {
-                // not JSON
-            }
-            if (detail.length() > 300) {
-                detail = detail.substring(0, 300);
-            }
-            throw new CorvinException(structured != null && !detail.isEmpty() ? detail
-                    : method + " " + path + " failed: HTTP " + r.statusCode() + (detail.isEmpty() ? "" : " (" + detail + ")"),
-                    r.statusCode(), "", structured);
+            throw httpError(method, path, r.statusCode(), r.body());
         }
         return r;
+    }
+
+    private static CorvinException httpError(String method, String path, int status, byte[] body) {
+        String detail = "";
+        JsonObject structured = null;
+        try {
+            JsonElement e = JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
+            if (e.isJsonObject() && e.getAsJsonObject().has("detail")) {
+                JsonElement d = e.getAsJsonObject().get("detail");
+                if (d.isJsonObject()) {
+                    JsonObject o = d.getAsJsonObject();
+                    structured = new JsonObject();
+                    String msg = o.has("message") && o.get("message").isJsonPrimitive() ? o.get("message").getAsString() : "";
+                    String rc = o.has("reason_class") && o.get("reason_class").isJsonPrimitive() ? o.get("reason_class").getAsString() : "";
+                    structured.addProperty("message", msg.length() > 400 ? msg.substring(0, 400) : msg);
+                    structured.addProperty("reason_class", rc.length() > 60 ? rc.substring(0, 60) : rc);
+                    detail = msg;
+                } else {
+                    detail = d.isJsonPrimitive() ? d.getAsString() : d.toString();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // not JSON
+        }
+        if (detail.length() > 300) {
+            detail = detail.substring(0, 300);
+        }
+        return new CorvinException(structured != null && !detail.isEmpty() ? detail
+                : method + " " + path + " failed: HTTP " + status + (detail.isEmpty() ? "" : " (" + detail + ")"),
+                status, "", structured);
     }
 
     private JsonElement send(String method, String path, Object body, boolean retry) throws CorvinException {
@@ -571,6 +581,241 @@ public final class CorvinClient {
             b.header("Cookie", COOKIE + "=" + sess.cookie());
         }
         return b.buildAsync(URI.create(ws), listener);
+    }
+
+    // ---- attachments, media, tasks ------------------------------------------
+
+    /** The console's own caps (attachments_common.py): 50 MB a file, 10 files a request. */
+    public static final int ATTACH_BYTES = 50 * 1024 * 1024;
+    public static final int ATTACH_FILES = 10;
+    /** How much of a generated file the chat shows inline (it travels through the host as base64). */
+    public static final int MEDIA_BYTES = 25 * 1024 * 1024;
+    public static final String ATTACH_HEADER = "[Files in the session workdir — read them with the Read or Bash tool]";
+    private static final Pattern WORKDIR_PATH = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._/-]{0,511}$");
+    private static final Pattern TASK_ID = Pattern.compile("^[A-Za-z0-9_.:-]{1,128}$");
+    private static final Pattern SAFE_MIME = Pattern.compile("^[\\w.+-]{1,60}/[\\w.+-]{1,60}$");
+    private static final Pattern BAD_NAME_CHARS = Pattern.compile("[/\\\\\\x00-\\x1f\\u2028\\u2029]");
+
+    /** A mime type that can stand in the attachment block: anything else (a newline, a space) would let a stored value write into the prompt. */
+    public static String safeMime(String m) {
+        return m != null && SAFE_MIME.matcher(m).matches() ? m : "application/octet-stream";
+    }
+
+    /** The path the console answers for a stored attachment: one name below attachments/, any language, no separators or control characters. */
+    public static boolean isAttachmentPath(String p) {
+        if (p == null || !p.startsWith("attachments/")) {
+            return false;
+        }
+        String name = p.substring("attachments/".length());
+        return name.length() >= 1 && name.length() <= 255 && !BAD_NAME_CHARS.matcher(name).find() && !name.equals(".") && !name.equals("..");
+    }
+
+    /** One file to upload. */
+    public record Upload(String name, byte[] data, String mime) {
+    }
+
+    /** What the console stored for one upload. */
+    public record Stored(String name, long size, String mime, String path) {
+        public JsonObject toJson() {
+            JsonObject o = new JsonObject();
+            o.addProperty("name", name);
+            o.addProperty("size", size);
+            o.addProperty("mime", mime);
+            o.addProperty("path", path);
+            return o;
+        }
+    }
+
+    /** A file of the chat's working folder. */
+    public record Media(String mime, byte[] data) {
+    }
+
+    /** The block the console's chat page puts in front of a message with attachments; the server recognises exactly this shape. */
+    public static String withAttachments(String text, List<Stored> attachments) {
+        List<String> lines = new ArrayList<>();
+        for (Stored a : attachments == null ? List.<Stored>of() : attachments) {
+            if (a != null && isAttachmentPath(a.path())) {
+                lines.add("- " + a.path() + " (" + String.format(Locale.ROOT, "%.1f", a.size() / 1024.0) + " KB, " + safeMime(a.mime()) + ")");
+            }
+        }
+        String t = text == null ? "" : text;
+        if (lines.isEmpty()) {
+            return t;
+        }
+        String header = ATTACH_HEADER + "\n" + String.join("\n", lines);
+        return t.isBlank() ? header : header + "\n\n" + t;
+    }
+
+    /** A folder's files as flat attachment names (``src/app.ts`` becomes ``src__app.ts``). */
+    public static String flattenAttachmentName(String relativePath) {
+        List<String> parts = new ArrayList<>();
+        for (String p : (relativePath == null ? "" : relativePath).split("[\\\\/]+")) {
+            if (!p.isEmpty()) {
+                parts.add(p);
+            }
+        }
+        return String.join("__", parts);
+    }
+
+    private static byte[] ascii(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Uploads files into the chat's working folder (POST /chat/sessions/{sid}/attachments, multipart, ten files a request).
+     * The body has a known length (the console requires Content-Length, chunked encoding is refused). Returns what the console stored.
+     */
+    public List<Stored> uploadAttachments(String sid, List<Upload> files) throws CorvinException {
+        assertSid(sid);
+        if (files == null || files.isEmpty()) {
+            throw new CorvinException("There is nothing to attach");
+        }
+        for (Upload f : files) {
+            if (f.data() == null || f.data().length == 0) {
+                throw new CorvinException((f.name() == null || f.name().isEmpty() ? "A file" : f.name()) + " is empty", 0, "empty");
+            }
+            if (f.data().length > ATTACH_BYTES) {
+                throw new CorvinException(f.name() + " is larger than " + ATTACH_BYTES / 1024 / 1024 + " MB", 0, "too_large");
+            }
+        }
+        List<Stored> stored = new ArrayList<>();
+        for (int i = 0; i < files.size(); i += ATTACH_FILES) {
+            List<Upload> batch = files.subList(i, Math.min(files.size(), i + ATTACH_FILES));
+            String boundary = "----corvin" + UUID.randomUUID().toString().replace("-", "");
+            List<byte[]> parts = new ArrayList<>();
+            long length = 0;
+            for (Upload f : batch) {
+                String name = f.name().replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A");
+                String mime = f.mime() == null || f.mime().isBlank() ? "application/octet-stream" : f.mime().replaceAll("[\\r\\n]", "");
+                byte[] head = ascii("--" + boundary + "\r\nContent-Disposition: form-data; name=\"files\"; filename=\"" + name
+                        + "\"\r\nContent-Type: " + mime + "\r\n\r\n");
+                byte[] tail = ascii("\r\n");
+                parts.add(head);
+                parts.add(f.data());
+                parts.add(tail);
+                length += head.length + f.data().length + tail.length;
+            }
+            byte[] end = ascii("--" + boundary + "--\r\n");
+            parts.add(end);
+            length += end.length;
+            HttpRequest.BodyPublisher pub = HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofByteArrays(parts), length);
+            HttpResponse<byte[]> r = raw("POST", "/v1/console/chat/sessions/" + sid + "/attachments", pub,
+                    "multipart/form-data; boundary=" + boundary, true, 180);
+            try {
+                JsonObject o = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+                if (o.has("attachments") && o.get("attachments").isJsonArray()) {
+                    for (JsonElement e : o.getAsJsonArray("attachments")) {
+                        JsonObject a = e.getAsJsonObject();
+                        if (a.has("path") && a.get("path").isJsonPrimitive()) {
+                            stored.add(new Stored(a.has("name") ? a.get("name").getAsString() : "",
+                                    a.has("size") ? a.get("size").getAsLong() : 0,
+                                    a.has("mime") ? a.get("mime").getAsString() : "", a.get("path").getAsString()));
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                throw new CorvinException("The console returned an unreadable answer");
+            }
+        }
+        return stored;
+    }
+
+    /** A file the chat's working folder holds (a generated image, a recorded voice summary, an upload). */
+    public Media workdirFile(String sid, String relPath, int maxBytes) throws CorvinException {
+        assertSid(sid);
+        String rel = (relPath == null ? "" : relPath).replaceFirst("^/+", "");
+        if (!WORKDIR_PATH.matcher(rel).matches() || List.of(rel.split("/", -1)).contains("..")) {
+            throw new CorvinException("This file cannot be shown here", 0, "bad_path");
+        }
+        StringBuilder url = new StringBuilder("/v1/console/chat/sessions/" + sid + "/workdir");
+        for (String seg : rel.split("/", -1)) {
+            url.append('/').append(java.net.URLEncoder.encode(seg, StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return workdirFile(url.toString(), maxBytes, true);
+    }
+
+    private Media workdirFile(String path, int maxBytes, boolean retry) throws CorvinException {
+        Session sess = session;
+        if (sess == null) {
+            login();
+            sess = session;
+        }
+        HttpResponse<java.io.InputStream> r;
+        try {
+            r = http.send(request(path, sess.cookie()).timeout(Duration.ofSeconds(120)).GET().build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException e) {
+            throw new CorvinException("CorvinOS console not reachable (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CorvinException("Interrupted", 0, "interrupted");
+        }
+        try (java.io.InputStream in = r.body()) {
+            int status = r.statusCode();
+            if ((status == 401 || status == 403) && retry) {
+                synchronized (this) {
+                    if (session == sess) {
+                        login();
+                    }
+                }
+                return workdirFile(path, maxBytes, false);
+            }
+            if (status < 200 || status >= 300) {
+                throw httpError("GET", path, status, in.readNBytes(8192));
+            }
+            long declared = r.headers().firstValueAsLong("content-length").orElse(-1);
+            if (declared > maxBytes) {
+                throw new CorvinException("This file is too large to show here", 0, "too_large");
+            }
+            byte[] data = in.readNBytes(maxBytes + 1);      // never reads more than the limit plus one byte
+            if (data.length > maxBytes) {
+                throw new CorvinException("This file is too large to show here", 0, "too_large");
+            }
+            String mime = r.headers().firstValue("content-type").orElse("application/octet-stream").split(";")[0].trim();
+            return new Media(mime, data);
+        } catch (IOException e) {
+            throw new CorvinException("The file could not be read (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /** Background and queued tasks of one chat (view=summary): {now, tasks:[{task_id, status, ...}]}. */
+    public JsonObject tasks(String sid, int limit) throws CorvinException {
+        assertSid(sid);
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + sid + "/tasks?view=summary&limit="
+                + Math.max(1, Math.min(limit <= 0 ? 20 : limit, 100)), null, true);
+        JsonObject out = new JsonObject();
+        JsonArray list = new JsonArray();
+        long now = 0;
+        if (d.isJsonObject()) {
+            JsonObject o = d.getAsJsonObject();
+            if (o.has("now") && o.get("now").isJsonPrimitive()) {
+                try {
+                    now = (long) o.get("now").getAsDouble();
+                } catch (RuntimeException ignored) {
+                    // not a number
+                }
+            }
+            if (o.has("tasks") && o.get("tasks").isJsonArray()) {
+                for (JsonElement e : o.getAsJsonArray("tasks")) {
+                    if (e.isJsonObject() && e.getAsJsonObject().has("task_id") && e.getAsJsonObject().get("task_id").isJsonPrimitive()
+                            && e.getAsJsonObject().get("task_id").getAsJsonPrimitive().isString()) {
+                        list.add(e);
+                    }
+                }
+            }
+        }
+        out.addProperty("now", now);
+        out.add("tasks", list);
+        return out;
+    }
+
+    /** Cancels one task of a chat. */
+    public void cancelTask(String sid, String taskId) throws CorvinException {
+        assertSid(sid);
+        if (taskId == null || !TASK_ID.matcher(taskId).matches()) {
+            throw new CorvinException("Invalid task id", 0, "bad_task");
+        }
+        send("DELETE", "/v1/console/chat/sessions/" + sid + "/tasks/" + java.net.URLEncoder.encode(taskId, StandardCharsets.UTF_8), null, true);
     }
 
     public static String json(JsonObject o) {

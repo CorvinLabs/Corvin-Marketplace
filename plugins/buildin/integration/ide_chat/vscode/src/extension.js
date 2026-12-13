@@ -5,8 +5,11 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const os = require("os");
 const { Recorder, detect } = require("./recorder");
 const { claudeStatus, installCommand: claudeInstallCommand } = require("./claude");
+const { uploadPaths, mimeFor, flatten, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
+const { TaskWatcher } = require("./tasks");
 
 let clientModule;
 let setupModule;
@@ -18,6 +21,8 @@ const KEY_SID = "corvinos.sid";
 const KEY_VOICE_OUT = "corvinos.voiceOut";
 const KEY_CONTEXT = "corvinos.includeContext";
 const DEFAULT_TITLE = "IDE chat";
+// Said before anything is registered: the knowledge base needs docs/ for itself (the scaffold never mixes with a person's own files).
+const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
 // The console keeps at most this many chats per tenant and deletes the oldest one, for good, when a
 // new one is created at the limit (chat_runtime._MAX_SESSIONS_PER_TENANT). The plugin never lets
 // that happen silently.
@@ -89,6 +94,16 @@ class ChatController {
     this.setup = null;
     this.setupBusy = null;
     this._poll = null;
+    this.panel = null;              // the editor-tab surface, when open
+    this.surfaces = new Set();      // every webview that exists: the left view, the right view, the editor tab
+    // Task state of every chat (the open chat fast, the others slowly), read while a surface is visible.
+    this.tasks = new TaskWatcher({
+      getClient: () => this.client,
+      getSid: () => this.sid,
+      getSids: () => this.sessions.map((x) => x.sid),
+      post: (m) => this.post(m),
+      isActive: () => !!this.view && this.view.visible !== false,
+    });
   }
 
   // The voice summary is the product's signature: on from the first start, switchable by the person.
@@ -110,6 +125,7 @@ class ChatController {
       transcribing: this.transcribing,
       voiceOut: this.voiceOut,
       voiceIn: this.voiceIn,
+      canMove: true,
       includeContext: this.includeContext,
       setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy } : null,
       ...extra,
@@ -117,17 +133,92 @@ class ChatController {
   }
 
   resolveWebviewView(view) {
-    this.view = view;
-    view.webview.options = { enableScripts: true, localResourceRoots: [] };
+    this.adopt(view);
+  }
+
+  /**
+   * One webview of the chat: the left view, the right view or an editor tab. Only one is live at a time. The one the person opens
+   * (its `ready`) or comes back to takes over; the others show where the chat went, so there is never a second, silent connection.
+   */
+  adopt(surface) {
+    this.surfaces.add(surface);
+    surface.webview.options = { enableScripts: true, localResourceRoots: [] };
     const nonce = crypto.randomBytes(18).toString("base64").replace(/[^A-Za-z0-9]/g, "");
     const tpl = fs.readFileSync(path.join(this.context.extensionPath, "media", "chat.html"), "utf8");
-    view.webview.html = tpl.split("{{NONCE}}").join(nonce).split("{{THEME_CSS}}").join("");
-    view.webview.onDidReceiveMessage((m) => this.onMessage(m).catch((e) => this.post({ type: "error", message: e.message })));
-    view.onDidDispose(() => {
+    surface.webview.html = tpl.split("{{NONCE}}").join(nonce).split("{{THEME_CSS}}").join("");
+    surface.webview.onDidReceiveMessage((m) => {
+      if (surface !== this.view) {
+        if (m?.type !== "ready" && m?.type !== "useHere") return;   // a surface that is not live only counts when it (re)loads or is asked for
+        this.takeOver(surface);
+        if (m.type === "useHere") { this.init().catch((e) => this.post({ type: "error", message: e.message })); return; }
+      }
+      this.onMessage(m).catch((e) => this.post({ type: "error", message: e.message }));
+    });
+    const onVisible = surface.onDidChangeVisibility ?? surface.onDidChangeViewState;
+    onVisible.call(surface, () => {
+      if (surface.visible && surface !== this.view) {
+        this.takeOver(surface);
+        this.init().catch((e) => this.post({ type: "error", message: e.message }));
+      }
+    });
+    surface.onDidDispose(() => {
+      this.surfaces.delete(surface);
+      if (surface === this.panel) this.panel = null;
+      if (surface !== this.view) return;
       this.view = null;
       this.dropConnection();
       this.recorder.dispose();
+      this.tasks.stop();
+      // the chat moves to another surface the person can see
+      const next = [...this.surfaces].find((x) => x.visible);
+      if (next) {
+        this.takeOver(next);
+        this.init().catch(() => {});
+      }
     });
+    if (!this.view) {
+      this.view = surface;
+      this.tasks.start();           // the first surface is live without a takeover; its chat's tasks are read from the start
+    }
+  }
+
+  takeOver(surface) {
+    const prev = this.view;
+    this.view = surface;
+    if (prev && prev !== surface && this.surfaces.has(prev)) prev.webview.postMessage({ type: "moved" });
+    surface.webview.postMessage({ type: "active" });
+    this.tasks.start();
+  }
+
+  /** The chat as an editor tab beside the current one (it can be dragged anywhere, also to the right). */
+  openInEditor() {
+    if (this.panel) {
+      this.panel.reveal(this.panel.viewColumn, false);
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      "corvinos.chatEditor", "CorvinOS Chat",
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: true });
+    panel.iconPath = vscode.Uri.file(path.join(this.context.extensionPath, "media", "icon.png"));
+    this.panel = panel;
+    this.adopt(panel);
+  }
+
+  /** Shows the chat where the person wants it: the left side bar, the right side bar or an editor tab. */
+  async showChat(where) {
+    const place = where || cfg().get("chat.location") || "left";
+    if (place === "editor") {
+      this.openInEditor();
+      return;
+    }
+    const id = place === "right" ? "corvinos.chatRight.focus" : "corvinos.chat.focus";
+    try {
+      await vscode.commands.executeCommand(id);
+    } catch {
+      // the right side bar needs a newer VS Code: fall back to the left view, which every version has
+      await vscode.commands.executeCommand("corvinos.chat.focus");
+    }
   }
 
   /** Closes the live connection on purpose; a newer init/openChat makes older ones stop. */
@@ -148,7 +239,13 @@ class ChatController {
     });
   }
 
-  async init() {
+  /** One init at a time: a second call while one runs (a surface's `ready` and its visibility event) shares it. */
+  init() {
+    if (!this._initP) this._initP = this._init().finally(() => { this._initP = null; });
+    return this._initP;
+  }
+
+  async _init() {
     const gen = this.dropConnection();
     this.connState = "connecting";
     this.postState();
@@ -162,6 +259,7 @@ class ChatController {
       this.project = null;              // a new console knows nothing of the old one's project or attachments
       this._attachedKey = null;
       this.sessions = sessions;
+      this.tasks.reset();
     } catch (e) {
       if (gen !== this._gen) return;
       await this.goOffline(e);
@@ -256,6 +354,7 @@ class ChatController {
         }
         if (ev.type === "turn_attach") clearTimeout(reloadTimer);
         this.post({ type: "event", event: ev });
+        if (ev.type === "done" || ev.type === "result") this.tasks.poke();
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
         if (ev.type === "done" && ev.attached) this.reloadHistory(sid);
       },
@@ -328,14 +427,24 @@ class ChatController {
         break;
       case "send": {
         const text = str(m.text, 100_000);
-        if (!text.trim()) return;
+        const { withContext, withAttachments, isAttachmentPath, safeMime } = await loadClient();
+        const given = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, MAX_FILES);
+        const attachments = given.filter((a) => a && isAttachmentPath(a.path)).map((a) => ({
+          name: str(a.name, 255), size: Number(a.size) || 0, mime: safeMime(a.mime), path: a.path }));
+        // an attachment the host cannot vouch for is said, never dropped in silence
+        if (attachments.length < given.length) {
+          this.post({ type: "info", message: `${given.length - attachments.length} attachment(s) were not sent: the name was not one the console stores.` });
+        }
+        if (!text.trim() && !attachments.length) return;
         if (!this.conn?.connected) {
           this.post({ type: "event", event: { type: "error", message: "Not connected to CorvinOS. The message was not sent." } });
           this.post({ type: "event", event: { type: "done" } });
+          if (attachments.length) this.post({ type: "restoreAttachments", attachments, sid: this.sid });   // they are uploaded: keep them for the retry
           return;
         }
-        const { withContext } = await loadClient();
-        const prompt = m.includeContext === true ? withContext(text, editorContext()) : text;
+        // The console's attachment block comes first (the server looks for it at the start of the message), then the editor context.
+        const base = m.includeContext === true && text.trim() ? withContext(text, editorContext()) : text;
+        const prompt = withAttachments(base, attachments);
         this.conn.send(prompt, { voiceOn: this.voiceOut });
         this.cancelReload?.();
         break;
@@ -444,6 +553,32 @@ class ChatController {
         await vscode.env.openExternal(vscode.Uri.parse(url, true));
         break;
       }
+      case "moveChat":
+        await vscode.commands.executeCommand("corvinos.openChatMenu");
+        break;
+      case "attachPick":
+        await this.attachPick(m.kind === "folder" ? "folder" : "files");
+        break;
+      case "attachData":
+        await this.attachData(m.files);
+        break;
+      case "media":
+        await this.fetchMedia(str(m.id, 20), str(m.path, 512));
+        break;
+      case "saveMedia":
+        await this.saveMedia(str(m.path, 512), str(m.name, 200));
+        break;
+      case "cancelTask": {
+        const sid = str(m.sid, 128);
+        if (!this.client || !this.sessions.some((x) => x.sid === sid)) return;
+        try {
+          await this.client.cancelTask(sid, str(m.taskId, 128));
+        } catch (e) {
+          this.post({ type: "info", message: `The task could not be cancelled: ${e.message}` });
+        }
+        this.tasks.poke();
+        break;
+      }
       case "retry":
         await this.init();
         break;
@@ -526,6 +661,7 @@ class ChatController {
     const remote = vscode.workspace.workspaceFolders?.[0] && vscode.workspace.workspaceFolders[0].uri.scheme !== "file";
     let known = true;
     let proj = null;
+    let docsOccupied = false;
     if (remote) {
       known = false;
       items.push({ id: "project", label: "Project", state: "warn", detail: "This folder is on a remote machine. Corvin projects live on this computer, so setup is offered for local folders only." });
@@ -539,7 +675,11 @@ class ChatController {
         known = false;
         items.push({ id: "project", label: "Project", state: "warn", detail: `The project status could not be read: ${e.message}` });
       }
-      if (known && !proj) {
+      const { docsState } = await loadSetup();
+      docsOccupied = known && docsState(folder.path) === "occupied" && !(proj && proj.kb);
+      if (known && docsOccupied) {
+        items.push({ id: "project", label: "Project", state: "warn", detail: DOCS_OCCUPIED, action: { id: "recheck", label: "Check again" } });
+      } else if (known && !proj) {
         items.push({ id: "project", label: "Project", state: "warn", detail: `"${folder.name}" is not a Corvin project yet: no knowledge base, tasks or rules.`, action: { id: "project", label: "Set up project" } });
       } else if (known) {
         const missingKb = !proj.kb;
@@ -550,7 +690,7 @@ class ChatController {
       }
     }
     // Not assigned here: only the newest run (refreshReadiness, after its generation checks) may set this.project.
-    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null } };
+    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied } };
   }
 
   async refreshReadiness() {
@@ -608,15 +748,30 @@ class ChatController {
 
   async fix(id) {
     if (id === "claude_install") {
+      if (this._claudeInstalling) return;               // one installer at a time: a second click while the question or the install is open
+      this._claudeInstalling = true;
       const c = claudeInstallCommand();
       const ok = await vscode.window.showWarningMessage(
         "Install Claude Code?",
         { modal: true, detail: `The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in a terminal:\n\n${c.display}` },
         "Install");
-      if (ok !== "Install") { this.refreshReadiness(); return; }
+      if (ok !== "Install") { this._claudeInstalling = false; this.refreshReadiness(); return; }
       const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args });
       term.show();
       this.watchClaude();
+      // its terminal stays open on a failure: say so instead of polling for a Claude Code that will not appear
+      const failWatch = setInterval(() => {
+        const st = term.exitStatus;
+        if (!st) return;
+        clearInterval(failWatch);
+        this._claudeInstalling = false;
+        if (st.code) this.post({ type: "error", message: `Claude Code could not be installed (exit code ${st.code}). The terminal says why (network, proxy); fix that, then press Install again.` });
+        this.refreshReadiness();
+      }, 1500);
+      setTimeout(() => { clearInterval(failWatch); this._claudeInstalling = false; }, 30 * 60_000);
+      this.context.subscriptions.push({ dispose: () => clearInterval(failWatch) });
+    } else if (id === "recheck") {
+      await this.refreshReadiness();
     } else if (id === "claude_login") {
       // In the person's own shell: it finds `claude` exactly as they do (nvm, npm shims, PATH), on every platform.
       const term = vscode.window.createTerminal({ name: "Claude sign-in" });
@@ -667,6 +822,16 @@ class ChatController {
 
   async installCorvin() {
     if (this.setupBusy) return;
+    this.setupBusy = "confirming";                        // taken before the first await: a second click or command is ignored
+    this.postState();
+    try {
+      await this.installCorvinConfirmed();
+    } finally {
+      if (this.setupBusy === "confirming") { this.setupBusy = null; this.postState(); }
+    }
+  }
+
+  async installCorvinConfirmed() {
     const { installPlan, setupState, defaultInstallDir } = await loadSetup();
     const found = setupState();
     if (!found.git) {
@@ -676,17 +841,7 @@ class ChatController {
     }
     const dir = String(cfg().get("install.directory") || "").trim() || defaultInstallDir();
     const withClaude = !found.claude;
-    const pick = await vscode.window.showWarningMessage(
-      "Install CorvinOS on this computer?",
-      {
-        modal: true,
-        detail: `This clones the public CorvinOS repository to ${dir} and runs its installer in a terminal. `
-          + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765 "
-          + "(also at login on Linux and macOS)."
-          + (withClaude ? "\n\nThe chat runs on the Claude Code CLI, which was not found, so it is installed too (Anthropic's installer from claude.ai). You sign in to Claude afterwards." : ""),
-      },
-      "Install");
-    if (!pick) return;
+    // The plan first: a folder that does not fit is reported before anything is asked, and the question shows what really runs.
     let plan;
     try {
       plan = installPlan({ dir, withClaudeCode: withClaude });
@@ -695,24 +850,51 @@ class ChatController {
       this.postState();
       return;
     }
+    const what = plan.hasCheckout
+      ? `CorvinOS is already in ${dir}; its installer runs again (this also updates what it set up).`
+      : plan.resumes
+        ? `An unfinished download of CorvinOS was found in ${dir}; it is completed, then the installer runs.`
+        : `This clones the public CorvinOS repository to ${dir} and runs its installer.`;
+    const pick = await vscode.window.showWarningMessage(
+      "Install CorvinOS on this computer?",
+      {
+        modal: true,
+        detail: `${what} The terminal shows every step:\n\n${plan.display}\n\n`
+          + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765 "
+          + "(also at login on Linux and macOS). It stops with a plain message if git is missing, GitHub cannot be reached or a step fails."
+          + (withClaude ? "\n\nThe chat runs on the Claude Code CLI, which was not found, so it is installed too (Anthropic's installer from claude.ai). You sign in to Claude afterwards." : ""),
+      },
+      "Install");
+    if (!pick) return;
     const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args });
     term.show();
     this.setupBusy = "installing";
     this.postState();
-    // When the installer's terminal goes away without a console coming up, unlock the card.
-    const sub = vscode.window.onDidCloseTerminal((t) => {
-      if (t !== term) return;
+    // A failed installer leaves its terminal OPEN (onDidCloseTerminal only fires when the person closes it) and a successful one often
+    // closes it at once, so the process's own exit status is watched: a failure unlocks the card with what happened, a success keeps
+    // waiting - a little - for the console to answer.
+    let handled = false;
+    const ended = (code) => {
+      if (handled) return;
+      handled = true;
+      clearInterval(exitWatch);
       sub.dispose();
-      if (this.setupBusy === "installing" && this.connState !== "connected") {
-        clearInterval(this._poll);
-        this._poll = null;
-        this.setupBusy = null;
-        const code = t.exitStatus?.code;
-        this.setup = { ...this.setup, hint: code ? `The installer ended with exit code ${code}. See its output, then retry.` : "The installer ended. Retry when the console runs." };
-        this.postState();
+      if (this.setupBusy !== "installing" || this.connState === "connected") return;
+      if (code === 0) {
+        this.waitForConsole(5).catch(() => {});             // installed: the console needs a moment (a first uv sync, the web build)
+        return;
       }
-    });
-    this.context.subscriptions.push(sub);
+      clearInterval(this._poll);
+      this._poll = null;
+      this.setupBusy = null;
+      this.setup = { ...this.setup, hint: code
+        ? `The installer stopped with exit code ${code}. The terminal says why (git, network, proxy, disk); fix that, then press Install again.`
+        : "The installer was closed before it finished. Press Install to continue where it stopped." };
+      this.postState();
+    };
+    const exitWatch = setInterval(() => { if (term.exitStatus) ended(term.exitStatus.code); }, 1500);
+    const sub = vscode.window.onDidCloseTerminal((t) => { if (t === term) ended(t.exitStatus?.code); });
+    this.context.subscriptions.push(sub, { dispose: () => clearInterval(exitWatch) });
     await this.waitForConsole(45);
   }
 
@@ -789,9 +971,140 @@ class ChatController {
     }
   }
 
+  // ---- attachments, media -------------------------------------------------
+
+  attachedReply(files, failed, sid = this.sid) {
+    this.post({ type: "attached", files, failed, sid });
+  }
+
+  /** Uploads picked or dropped paths into the open chat and tells the view what the console stored. */
+  async attachPaths(uris, { announce = false } = {}) {
+    if (!this.client || !this.sid) return this.attachedReply([], [{ name: "files", error: "CorvinOS is not connected" }]);
+    const sid = this.sid;
+    if (announce) this.post({ type: "attaching" });        // an upload the view did not start itself (Explorer menu, command): it counts it
+    const local = uris.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+    const other = uris.filter((u) => u.scheme !== "file");
+    const stored = [];
+    const failed = [];
+    try {
+      if (local.length) {
+        const r = await uploadPaths(this.client, sid, local);
+        stored.push(...r.files);
+        failed.push(...r.failed);
+      }
+      if (other.length) {
+        const r = await this.uploadUris(sid, other);
+        stored.push(...r.files);
+        failed.push(...r.failed);
+      }
+    } catch (e) {
+      failed.push({ name: "files", error: e.message });
+    }
+    this.attachedReply(stored, failed, sid);
+  }
+
+  /** Files of a remote window (SSH, WSL, containers): read through VS Code's own file system, never through a local path. */
+  async uploadUris(sid, uris) {
+    const items = [];
+    const failed = [];
+    let truncated = false;
+    const fsApi = vscode.workspace.fs;
+    const walk = async (uri, rel) => {
+      if (items.length >= MAX_FILES) { truncated = true; return; }
+      const base = path.posix.basename(uri.path);
+      let st;
+      try { st = await fsApi.stat(uri); } catch { failed.push({ name: base, error: "cannot be read" }); return; }
+      if (st.type & vscode.FileType.SymbolicLink) return;
+      if (st.type & vscode.FileType.Directory) {
+        if (rel.length && SKIP_DIRS.has(base)) return;
+        let entries = [];
+        try { entries = await fsApi.readDirectory(uri); } catch { failed.push({ name: base, error: "cannot be read" }); return; }
+        entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+        for (const [name] of entries) await walk(vscode.Uri.joinPath(uri, name), [...rel, base]);
+      } else if (st.type & vscode.FileType.File) {
+        const name = flatten([...rel, base]);
+        if (!st.size) failed.push({ name, error: "is empty" });
+        else if (st.size > MAX_BYTES) failed.push({ name, error: `is larger than ${MAX_BYTES / 1024 / 1024} MB` });
+        else items.push({ uri, name });
+      }
+    };
+    for (const u of uris) await walk(u, []);
+    const stored = [];
+    for (let i = 0; i < items.length; i += 10) {
+      const read = [];
+      for (const it of items.slice(i, i + 10)) {
+        try { read.push({ name: it.name, data: new Uint8Array(await fsApi.readFile(it.uri)), mime: mimeFor(it.name) }); } catch (e) { failed.push({ name: it.name, error: "cannot be read" }); }
+      }
+      if (!read.length) continue;
+      try { stored.push(...(await this.client.uploadAttachments(sid, read))); } catch (e) { for (const r of read) failed.push({ name: r.name, error: e.message }); }
+    }
+    if (truncated) failed.push({ name: "folder", error: `only the first ${MAX_FILES} files were attached` });
+    return { files: stored, failed };
+  }
+
+  async attachPick(kind) {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uris = await vscode.window.showOpenDialog({
+      canSelectFiles: kind === "files", canSelectFolders: kind === "folder", canSelectMany: true,
+      openLabel: kind === "folder" ? "Attach folder" : "Attach", title: kind === "folder" ? "Attach a folder to the CorvinOS chat" : "Attach files to the CorvinOS chat",
+      ...(folder ? { defaultUri: folder } : {}),
+    });
+    if (!uris?.length) return this.attachedReply([], []);      // cancelled: the view stops showing "Uploading..."
+    await this.attachPaths(uris);
+  }
+
+  /** Files the view read itself (a drop, a pasted image): [{name, mime, b64}]. */
+  async attachData(files) {
+    if (!this.client || !this.sid) return this.attachedReply([], [{ name: "files", error: "CorvinOS is not connected" }]);
+    const sid = this.sid;
+    const list = (Array.isArray(files) ? files : []).slice(0, 10).filter((f) => f && typeof f.b64 === "string" && typeof f.name === "string" && f.b64.length <= 30_000_000);
+    if (!list.length) return this.attachedReply([], [{ name: "files", error: "nothing to attach" }]);
+    const failed = [];
+    const items = [];
+    for (const f of list) {
+      const data = new Uint8Array(Buffer.from(f.b64, "base64"));
+      // one empty file must not fail the whole group (the console refuses an empty upload for all of them)
+      if (!data.length) failed.push({ name: f.name.slice(0, 200), error: "is empty" });
+      else items.push({ name: f.name.slice(0, 200), mime: typeof f.mime === "string" ? f.mime.slice(0, 100) : "", data });
+    }
+    if (!items.length) return this.attachedReply([], failed, sid);
+    try {
+      this.attachedReply(await this.client.uploadAttachments(sid, items), failed, sid);
+    } catch (e) {
+      this.attachedReply([], [...failed, ...items.map((i) => ({ name: i.name, error: e.message }))], sid);
+    }
+  }
+
+  async fetchMedia(id, p) {
+    const sid = this.sid;
+    if (!id || !this.client || !sid) return this.post({ type: "mediaResult", id, ok: false, error: "CorvinOS is not connected" });
+    try {
+      const { mime, data } = await this.client.workdirFile(sid, p);
+      this.post({ type: "mediaResult", id, ok: true, mime, b64: Buffer.from(data).toString("base64") });
+    } catch (e) {
+      this.post({ type: "mediaResult", id, ok: false, error: e.message });
+    }
+  }
+
+  async saveMedia(p, name) {
+    const sid = this.sid;
+    if (!this.client || !sid || !p) return;
+    let safe = (name || p.split("/").pop() || "file").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, "_").trim().slice(0, 120);
+    if (!safe || /^\.+$/.test(safe)) safe = "file";
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(os.homedir(), safe)), title: "Save a copy of this file" });
+    if (!target) return;
+    try {
+      const { data } = await this.client.workdirFile(sid, p, { maxBytes: 500 * 1024 * 1024 });
+      await vscode.workspace.fs.writeFile(target, data);
+      this.post({ type: "info", message: `Saved ${path.basename(target.fsPath || target.path)}.` });
+    } catch (e) {
+      this.post({ type: "error", message: `The file could not be saved: ${e.message}` });
+    }
+  }
+
   async reveal(prefill) {
     if (prefill) this.pendingPrefill = prefill;
-    await vscode.commands.executeCommand("corvinos.chat.focus");
+    await this.showChat();
     if (prefill && this.conn) {
       this.post({ type: "prefill", text: prefill });
       this.pendingPrefill = null;
@@ -799,6 +1112,7 @@ class ChatController {
   }
 
   dispose() {
+    this.tasks.stop();
     clearInterval(this._poll);
     clearInterval(this._claudeWatch);
     this.conn?.close();
@@ -811,6 +1125,34 @@ function activate(context) {
   const ctl = new ChatController(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
+    // The same chat in the secondary (right) side bar; a VS Code without that container simply never creates the view.
+    vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
+    vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),
+    vscode.commands.registerCommand("corvinos.openChatRight", () => ctl.showChat("right")),
+    vscode.commands.registerCommand("corvinos.openChatInEditor", () => ctl.showChat("editor")),
+    vscode.commands.registerCommand("corvinos.openChatMenu", async () => {
+      const pick = await vscode.window.showQuickPick([
+        { label: "$(layout-sidebar-left) Left side bar", where: "left" },
+        { label: "$(layout-sidebar-right) Right side bar", where: "right" },
+        { label: "$(split-horizontal) Editor tab beside", where: "editor" },
+      ], { placeHolder: "Where should the CorvinOS chat open?" });
+      if (!pick) return;
+      await cfg().update("chat.location", pick.where, vscode.ConfigurationTarget.Global);   // the next open uses it
+      await ctl.showChat(pick.where);
+    }),
+    vscode.commands.registerCommand("corvinos.attachResources", async (uri, uris) => {
+      const list = (Array.isArray(uris) && uris.length ? uris : uri ? [uri] : []).filter((u) => u && typeof u.scheme === "string");
+      if (!list.length) return;
+      await ctl.showChat();
+      if (await ctl.whenReady()) await ctl.attachPaths(list, { announce: true });
+    }),
+    vscode.commands.registerCommand("corvinos.attachActiveFile", async () => {
+      const u = vscode.window.activeTextEditor?.document.uri;
+      if (!u || u.scheme === "untitled") return vscode.window.showInformationMessage("Open a saved file to attach it.");
+      await ctl.showChat();
+      if (await ctl.whenReady()) await ctl.attachPaths([u], { announce: true });
+    }),
     vscode.commands.registerCommand("corvinos.askSelection", () => ctl.reveal("Explain the selected code.")),
     vscode.commands.registerCommand("corvinos.newChat", async () => {
       await ctl.reveal();
@@ -843,6 +1185,15 @@ function activate(context) {
     }),
     { dispose: () => ctl.dispose() },
   );
+  // A status bar item that opens the chat where the person chose; the view's own Move button offers the other places.
+  const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
+  bar.name = "CorvinOS chat";
+  bar.text = "$(comment-discussion) CorvinOS";
+  bar.tooltip = "Open the CorvinOS chat (Ctrl+Alt+K). Run \"CorvinOS: Choose where the chat opens\" to switch between the left bar, the right bar and an editor tab.";
+  bar.command = "corvinos.openChat";
+  const syncBar = () => (cfg().get("statusBar") === false ? bar.hide() : bar.show());
+  syncBar();
+  context.subscriptions.push(bar, vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.statusBar")) syncBar(); }));
   // Exposed for the extension's own integration tests.
   return { controller: ctl };
 }

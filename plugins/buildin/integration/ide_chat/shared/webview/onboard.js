@@ -28,17 +28,23 @@
   }
 
   function explain(err) {
-    if (!err) return "Something went wrong.";
-    if (typeof err === "string") return err;
-    const d = err.detail ?? err;
-    if (typeof d === "string") return d;
-    if (d && typeof d.message === "string") return d.message;
-    return err.message || "Something went wrong.";
+    const raw = (() => {
+      if (!err) return "Something went wrong.";
+      if (typeof err === "string") return err;
+      const d = err.detail ?? err;
+      if (typeof d === "string") return d;
+      if (d && typeof d.message === "string") return d.message;
+      return err.message || "Something went wrong.";
+    })();
+    // The knowledge-base scaffold refuses a docs/ it did not create; say what that means and what to do.
+    if (/was not created by the Knowledge Graph plugin/i.test(raw)) return DOCS_OCCUPIED;
+    return raw;
   }
 
   // ---- setup card --------------------------------------------------------
   let items = [];
-  let workspace = { name: "", path: null, projectId: null };
+  let workspace = { name: "", path: null, projectId: null, docsOccupied: false };
+  const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
   let busyFix = null;
 
   function renderCard() {
@@ -124,6 +130,16 @@
       : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
     wName.hidden = hasFolder;
     wName.value = "";
+    if (hasFolder && workspace.docsOccupied) {
+      logLine(DOCS_OCCUPIED, "err");
+      const again = document.createElement("button");
+      again.type = "button";
+      again.textContent = "Check again";
+      again.addEventListener("click", () => post({ type: "fix", id: "recheck" }));
+      wLog.appendChild(again);
+      wRun.disabled = true;
+      return;
+    }
     try {
       const data = await api("GET", "/v1/console/projects/templates");
       templates = (data.templates || []).filter((t) => t.available !== false);
@@ -226,6 +242,7 @@
           name: String(m.workspace.name || ""),
           path: typeof m.workspace.path === "string" ? m.workspace.path : null,
           projectId: typeof m.workspace.projectId === "string" ? m.workspace.projectId : null,
+          docsOccupied: m.workspace.docsOccupied === true,
         };
       }
       busyFix = null;

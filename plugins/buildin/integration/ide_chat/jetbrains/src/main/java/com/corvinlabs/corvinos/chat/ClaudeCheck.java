@@ -104,15 +104,39 @@ public final class ClaudeCheck {
         return new Status(true, in, false, false);
     }
 
-    /** The vendor's own installer, as documented by Anthropic; shown to the person before it runs. */
-    public static List<String> installCommand() {
-        if (CorvinSetup.windows()) {
-            return List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex");
+    /** What to run (the shell, then its arguments) and what to show the person first. */
+    public record Install(String shell, List<String> args, String display) {
+        public List<String> command() {
+            List<String> c = new java.util.ArrayList<>();
+            c.add(shell);
+            c.addAll(args);
+            return c;
         }
-        return List.of("/bin/sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash");
     }
 
-    public static String installDisplay() {
-        return CorvinSetup.windows() ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash";
+    /**
+     * The vendor's own installer, as documented by Anthropic; shown to the person before it runs. Mirrors installCommand in
+     * vscode/src/claude.js. It is wrapped so a failure is visible: a download that fails ends with a sentence and a non-zero exit
+     * (a piped {@code curl | bash} would hand an empty script to bash and exit 0).
+     */
+    public static Install installCommand(boolean win) {
+        if (win) {
+            String script = "$ErrorActionPreference='Stop'; "
+                    + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; "
+                    + "try { irm -TimeoutSec 60 https://claude.ai/install.ps1 | iex } "
+                    + "catch { Write-Host ('Claude Code could not be installed: ' + $_.Exception.Message); Write-Host 'Check your network or proxy (HTTPS_PROXY), then try again.'; exit 1 }";
+            return new Install("powershell.exe", List.of("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script),
+                    "irm https://claude.ai/install.ps1 | iex");
+        }
+        String script = "set -e; export PATH=\"${PATH:+$PATH:}$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin\"; "
+                + "command -v curl >/dev/null 2>&1 || { echo 'curl was not found. Install curl, then try again.'; exit 1; }; "
+                + "t=$(mktemp \"${TMPDIR:-/tmp}/claude-install.XXXXXX\"); trap 'rm -f \"$t\"' EXIT; "
+                + "curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 https://claude.ai/install.sh -o \"$t\" || { echo 'Claude Code could not be downloaded: check your network or proxy (HTTPS_PROXY), then try again.'; exit 1; }; "
+                + "bash \"$t\"";
+        return new Install("/bin/sh", List.of("-c", script), "curl -fsSL https://claude.ai/install.sh | bash");
+    }
+
+    public static Install installCommand() {
+        return installCommand(CorvinSetup.windows());
     }
 }

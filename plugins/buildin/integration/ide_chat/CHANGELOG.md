@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0
+
+- **Attach files and folders.** *Files* and *Folder* in the chat (or drop them, paste an image, or use **Attach to Chat** in the Explorer menu).
+  A folder is flattened like in the console (`src/app.ts` becomes `src__app.ts`); `.git`, `node_modules` and the like are skipped. Up to 200 files,
+  50 MB each. The assistant sees them exactly as in the console chat.
+- **Media in the chat.** Images, audio, video and text files the assistant creates are shown under its answer, with **Save...** for every file.
+  Recorded voice summaries get a play button.
+- **Background work and tasks of every chat.** What runs in the background of the current answer, and the tasks of the open chat (with Cancel),
+  are shown; every chat in the list shows its own running, queued and failed tasks.
+- **The chat opens where you want it.** Left side bar, right side bar or an editor tab (the **Move** button, the status bar item,
+  `CorvinOS: Choose where the chat opens`, or the setting `corvinos.chat.location`). Only one place is live at a time.
+- **A steadier install.** Clear messages for a missing or unusable git (including the macOS Xcode prompt) and for GitHub that cannot be reached;
+  an interrupted download is completed instead of refused; a failed installer is reported at once (the card no longer waits for the terminal to
+  be closed); a failed Claude Code download is no longer reported as a success; Git for Windows and WinGet places are found when the IDE's PATH is short.
+
 ## 0.1.1 (JetBrains plugin only)
 
 - The plugin is listed as "CorvinOS" instead of "CorvinOS Chat". The VS Code extension stays at 0.1.0.

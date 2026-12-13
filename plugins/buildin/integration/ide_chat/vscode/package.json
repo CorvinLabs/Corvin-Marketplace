@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: Chat with Voice Summary",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, all slash commands, your editor context, and one-click setup of Corvin projects with knowledge base and tasks.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -56,6 +56,13 @@
           "title": "CorvinOS",
           "icon": "media/activity.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "corvinosRight",
+          "title": "CorvinOS",
+          "icon": "media/activity.svg"
+        }
       ]
     },
     "views": {
@@ -63,6 +70,14 @@
         {
           "type": "webview",
           "id": "corvinos.chat",
+          "name": "Chat",
+          "icon": "media/activity.svg"
+        }
+      ],
+      "corvinosRight": [
+        {
+          "type": "webview",
+          "id": "corvinos.chatRight",
           "name": "Chat",
           "icon": "media/activity.svg"
         }
@@ -108,6 +123,41 @@
         "command": "corvinos.checkSetup",
         "title": "Check setup (Claude Code, voice, project)",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChat",
+        "title": "Open the chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChatLeft",
+        "title": "Open the chat in the left side bar",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChatRight",
+        "title": "Open the chat in the right side bar",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChatInEditor",
+        "title": "Open the chat in an editor tab",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChatMenu",
+        "title": "Choose where the chat opens",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.attachResources",
+        "title": "Attach to the chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.attachActiveFile",
+        "title": "Attach the active file to the chat",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -115,6 +165,20 @@
         {
           "command": "corvinos.askSelection",
           "when": "editorHasSelection",
+          "group": "corvinos@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "corvinos.attachResources",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
+          "group": "corvinos@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "corvinos.attachResources",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
         }
       ]
@@ -130,6 +194,11 @@
         "key": "ctrl+alt+c",
         "mac": "cmd+alt+c",
         "when": "editorHasSelection"
+      },
+      {
+        "command": "corvinos.openChat",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k"
       }
     ],
     "configuration": {
@@ -179,6 +248,28 @@
           "default": true,
           "scope": "machine",
           "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
+        },
+        "corvinos.chat.location": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "editor"
+          ],
+          "default": "left",
+          "scope": "machine",
+          "enumDescriptions": [
+            "The CorvinOS view in the left side bar",
+            "The CorvinOS view in the right (secondary) side bar",
+            "An editor tab beside the current one"
+          ],
+          "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
+        },
+        "corvinos.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Show a CorvinOS item in the status bar that opens the chat."
         }
       }
     }

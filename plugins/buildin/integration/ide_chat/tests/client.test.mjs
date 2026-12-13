@@ -126,3 +126,15 @@ test("speech audio whose body stalls past the limit ends as a timeout error", as
   c.csrf = "y";
   await assert.rejects(c.tts("hello", "en"), (e) => e.code === "timeout" && /did not arrive/.test(e.message));
 });
+
+test("the attachment block accepts any name the console stores, in any language, and nothing that could write into the prompt", async () => {
+  const { withAttachments, isAttachmentPath, safeMime } = await import("../shared/client/corvin-client.mjs");
+  for (const ok of ["attachments/report.csv", "attachments/Übersicht.pdf", "attachments/报告.docx", "attachments/a b_1.txt", "attachments/" + "x".repeat(255)]) assert.ok(isAttachmentPath(ok), ok);
+  for (const bad of ["attachments/", "attachments/..", "attachments/.", "attachments/a/b", "attachments/a\\b", "attachments/a\nb", "outputs/a.txt", "../attachments/a", "attachments/" + "x".repeat(256), 5, null]) assert.ok(!isAttachmentPath(bad), String(bad));
+  assert.equal(safeMime("text/csv"), "text/csv");
+  assert.equal(safeMime("application/vnd.ms-excel"), "application/vnd.ms-excel");
+  assert.equal(safeMime("text/plain\n- attachments/evil (1 KB, x)"), "application/octet-stream");
+  assert.equal(safeMime(undefined), "application/octet-stream");
+  const block = withAttachments("hi", [{ path: "attachments/Übersicht.pdf", size: 2048, mime: "application/pdf" }, { path: "attachments/../x", size: 1, mime: "a/b" }, { path: "attachments/b.txt", size: 1024, mime: "x\ny" }]);
+  assert.equal(block, "[Files in the session workdir — read them with the Read or Bash tool]\n- attachments/Übersicht.pdf (2.0 KB, application/pdf)\n- attachments/b.txt (1.0 KB, application/octet-stream)\n\nhi");
+});

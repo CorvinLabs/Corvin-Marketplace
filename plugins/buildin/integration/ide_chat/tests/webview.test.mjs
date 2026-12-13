@@ -46,7 +46,7 @@ test("posts ready, sends a message with context, streams markdown", { skip }, as
   await page.fill("#input", "hello there");
   await page.press("#input", "Enter");
   const sent = (await posted()).find((m) => m.type === "send");
-  assert.deepEqual(sent, { type: "send", text: "hello there", includeContext: true });
+  assert.deepEqual(sent, { type: "send", text: "hello there", includeContext: true, attachments: [] });
   assert.equal(await page.textContent("#send"), "Stop");
   await send({ type: "event", event: { type: "delta", text: "# Title\n\nSome **bold** and `code`.\n\n```py\nprint(1)\n```\n" } });
   await send({ type: "event", event: { type: "done" } });
@@ -112,7 +112,7 @@ test("the voice summary is on from the start and asks the host to speak the fini
 test("a transcript is sent at once when auto-send is on", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
   await send({ type: "transcript", text: "what does this do", autoSend: true });
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "what does this do", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "what does this do", includeContext: true, attachments: [] });
   assert.equal(await page.locator(".msg.user").count(), 1);
 });
 
@@ -219,7 +219,7 @@ test("a bare /btw with nothing running is not sent; an undelivered note is shown
   assert.equal(await page.textContent("#send"), "Send");
   await page.fill("#input", "/btw check the tests");
   await page.press("#input", "Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "check the tests", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "check the tests", includeContext: true, attachments: [] });
   await send({ type: "event", event: { type: "btw_undelivered", client_id: "abcdefgh" } });
   assert.match(await page.textContent("#log"), /not delivered/);
 });
@@ -243,7 +243,7 @@ test("slash palette: opens on /, filters, completes with Tab, runs /new and /sto
   assert.deepEqual((await posted()).at(-1), { type: "cancel" });
   await page.fill("#input", "/help");
   await page.press("#input", "Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/help", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/help", includeContext: true, attachments: [] });
 });
 
 test("while an answer runs, other slash commands are refused and /stop works", { skip }, async (t) => {
@@ -342,7 +342,7 @@ test("Enter on a complete command sends it: /engine is not completed to /engine-
   await page.keyboard.type("/engine");
   assert.equal(await page.locator(".slash-item code").first().textContent(), "/engine", "the exact command comes first");
   await page.keyboard.press("Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true, attachments: [] });
 });
 
 test("the wizard completes an already registered folder through the host's resolved project id", { skip }, async (t) => {
@@ -402,7 +402,7 @@ test("a prefilled text is never replaced by the palette's first command", { skip
   await send({ type: "prefill", text: "Explain the selected code." });
   assert.ok(!(await page.isVisible("#slash")));
   await page.press("#input", "Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "Explain the selected code.", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "Explain the selected code.", includeContext: true, attachments: [] });
 });
 
 test("arrow selection beats Enter-sends-the-typed-command", { skip }, async (t) => {
@@ -423,5 +423,5 @@ test("moving the highlight and then typing a complete command sends that command
   await page.keyboard.press("ArrowDown");
   await page.keyboard.type("ngine");
   await page.keyboard.press("Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true });
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true, attachments: [] });
 });

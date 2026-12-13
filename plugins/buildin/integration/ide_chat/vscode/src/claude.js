@@ -35,11 +35,24 @@ async function claudeStatus(find) {
   return { installed: true, loggedIn };
 }
 
-/** The vendor's own installer, as documented by Anthropic; shown to the person before it runs. */
+/**
+ * The vendor's own installer, as documented by Anthropic; shown to the person before it runs. It is wrapped so a failure is visible:
+ * a download that fails ends with a sentence and a non-zero exit (a piped `curl | bash` would hand an empty script to bash and exit 0).
+ */
 function installCommand(platform = process.platform) {
-  return platform === "win32"
-    ? { shell: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], display: "irm https://claude.ai/install.ps1 | iex" }
-    : { shell: "/bin/sh", args: ["-c", "curl -fsSL https://claude.ai/install.sh | bash"], display: "curl -fsSL https://claude.ai/install.sh | bash" };
+  if (platform === "win32") {
+    const script = "$ErrorActionPreference='Stop'; "
+      + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; "
+      + "try { irm -TimeoutSec 60 https://claude.ai/install.ps1 | iex } "
+      + "catch { Write-Host ('Claude Code could not be installed: ' + $_.Exception.Message); Write-Host 'Check your network or proxy (HTTPS_PROXY), then try again.'; exit 1 }";
+    return { shell: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], display: "irm https://claude.ai/install.ps1 | iex" };
+  }
+  const script = 'set -e; export PATH="${PATH:+$PATH:}$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; '
+    + "command -v curl >/dev/null 2>&1 || { echo 'curl was not found. Install curl, then try again.'; exit 1; }; "
+    + 't=$(mktemp "${TMPDIR:-/tmp}/claude-install.XXXXXX"); trap \'rm -f "$t"\' EXIT; '
+    + "curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 https://claude.ai/install.sh -o \"$t\" || { echo 'Claude Code could not be downloaded: check your network or proxy (HTTPS_PROXY), then try again.'; exit 1; }; "
+    + 'bash "$t"';
+  return { shell: "/bin/sh", args: ["-c", script], display: "curl -fsSL https://claude.ai/install.sh | bash" };
 }
 
 module.exports = { claudeStatus, installCommand };

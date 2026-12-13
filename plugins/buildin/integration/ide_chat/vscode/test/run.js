@@ -14,13 +14,34 @@ if (process.env.CORVIN_URL) {
   fs.mkdirSync(path.join(tmp, "user", "User"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": process.env.CORVIN_URL }));
 }
+// VSIX=<path to the packaged .vsix>: install THAT package into the throw-away extensions folder and test it, instead of the source
+// folder. What a person gets from the store is the package, so a file missing from it (a view that never resolves) shows only here.
+const vsix = process.env.VSIX ? path.resolve(process.env.VSIX) : null;
+// Installing needs the command-line wrapper (VSCODE_CLI, default `code`); the Electron binary itself would start the whole window instead.
+const cli = process.env.VSCODE_CLI || "code";
+const headless = !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux" ? ["--ozone-platform=headless"] : [];
+if (vsix) {
+  const inst = spawnSync(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--install-extension", vsix, "--force"],
+    { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+  if (inst.status !== 0) { console.error("[run] the .vsix could not be installed"); process.exit(inst.status ?? 1); }
+  const listed = spawnSync(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--list-extensions", "--show-versions"], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+  console.log(`[run] installed from the package: ${(listed.stdout || "").split("\n").filter((l) => /corvin/i.test(l)).join(", ") || "NOTHING"}`);
+}
+const standIn = path.join(tmp, "stand-in");
+if (vsix) {
+  fs.mkdirSync(standIn, { recursive: true });
+  fs.writeFileSync(path.join(standIn, "package.json"), JSON.stringify({ name: "harness", publisher: "corvinos-test", version: "0.0.0", engines: { vscode: "*" } }));
+}
 const args = [
   ...(process.env.CORVIN_E2E_FOLDER ? [process.env.CORVIN_E2E_FOLDER] : []),
-  "--extensionDevelopmentPath", path.join(__dirname, ".."),
+  // VS Code runs a test suite only together with a development path. In package mode that path is an empty stand-in extension; the
+  // extension under test is the INSTALLED package from the extensions folder.
+  "--extensionDevelopmentPath", vsix ? standIn : path.join(__dirname, ".."),
   "--extensionTestsPath", path.join(__dirname, "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
-  "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
+  ...(vsix ? [] : ["--disable-extensions"]),
+  "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
   "--disable-gpu", "--new-window",
 ];
 if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux") args.push("--ozone-platform=headless");

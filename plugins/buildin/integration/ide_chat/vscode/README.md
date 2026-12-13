@@ -12,6 +12,15 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   and rules for the assistant. The chat view sets up the folder you have open: **Set up project** adds all of that without touching
   your files, and connects the chat so the assistant can read, and with your permission change, the code in this folder. New project
   from a template works the same way. Everything Corvin writes into the project is committed for you; your own edits are never.
+- **Attach files and folders.** Press *Files* or *Folder*, drop them on the chat, paste an image, or right-click in the Explorer and choose
+  **Attach to Chat**. A folder is sent file by file (up to 200 files, 50 MB each; `.git`, `node_modules` and the like are skipped).
+- **Media in the chat, like in the console.** Images, audio, video and text files the assistant creates are shown under its answer; every
+  file has **Save...**. Recorded voice summaries get a play button.
+- **Background work and tasks, for every chat.** What runs in the background of the current answer and the tasks of the open chat are
+  shown (with Cancel); the chat list shows each chat's own running, queued and failed tasks.
+- **The chat opens where you want it:** the left side bar, the right side bar or an editor tab. Use the **Move** button, the status bar
+  item, or the setting `corvinos.chat.location`. The right side bar view needs a recent VS Code (tested with 1.150); an older one keeps
+  the left view and the editor tab, and "right" then opens the left view.
 - **Works right after the install.** The view checks Claude Code, signs you in, checks voice, and offers to install CorvinOS itself
   when it is missing.
 
@@ -45,10 +54,12 @@ one fact, whether you are signed in.
 | `corvinos.voice.autoSend` | `true` | Send a recording right after it ends |
 | `corvinos.voice.maxSeconds` | `120` | Longest recording |
 | `corvinos.voice.inputDevice` | default | Microphone to record from |
+| `corvinos.chat.location` | `left` | Where commands and the status bar item open the chat: `left`, `right` or `editor` |
+| `corvinos.statusBar` | `true` | Show the CorvinOS item in the status bar |
 | `corvinos.consoleUrl` | `http://127.0.0.1:8765` | Local console address (this machine only) |
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 
-Commands (`Ctrl+Shift+P`, "CorvinOS"): Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
+Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the chat (left, right, editor tab or a menu), Attach to Chat, Attach the active file, Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
 project, Check setup, Reconnect, Install CorvinOS, Open the console in the browser.
 
 This is a preview release (0.x): the chat and the setup flow are complete, the polish is ongoing.

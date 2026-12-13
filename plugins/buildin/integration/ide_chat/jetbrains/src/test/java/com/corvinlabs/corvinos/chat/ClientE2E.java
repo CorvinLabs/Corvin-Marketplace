@@ -2,13 +2,16 @@ package com.corvinlabs.corvinos.chat;
 
 import com.google.gson.JsonObject;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
- * E2E of the JetBrains client against a RUNNING console (CORVIN_URL, default
- * http://127.0.0.1:8765): login, chat lifecycle, socket, a real turn, voice
+ * E2E of the JetBrains client against a RUNNING sandbox console (CORVIN_URL, default
+ * http://127.0.0.1:8799; port 8765 is the operator's live console and is refused): login, chat lifecycle, socket, a real turn, voice
  * round trip. Plain main() so it runs without the IDE: see test.sh.
  * CORVIN_E2E_TURN=0 skips the model turn.
  */
@@ -43,6 +46,235 @@ public final class ClientE2E {
         }
     }
 
+    // ---- attachments, media, tasks ---------------------------------------------
+
+    private static byte[] png() throws Exception {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(48, 32, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 48; x++) {
+            for (int y = 0; y < 32; y++) {
+                img.setRGB(x, y, (x * 5) << 16 | (y * 7) << 8 | 0x40);
+            }
+        }
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", o);
+        return o.toByteArray();
+    }
+
+    private static void offlineAttachments() throws Exception {
+        Path root = Files.createTempDirectory("corvin-e2e-folder");
+        try {
+            Path src = Files.createDirectories(root.resolve("src/sub"));
+            Files.writeString(src.resolve("a.txt"), "a");
+            Files.writeString(root.resolve("src/b.md"), "b");
+            Files.writeString(root.resolve("src/sub/empty.txt"), "");
+            Files.createDirectories(root.resolve("src/node_modules/x"));
+            Files.writeString(root.resolve("src/node_modules/x/skip.js"), "no");
+            Files.createDirectories(root.resolve("src/.git"));
+            Files.writeString(root.resolve("src/.git/config"), "no");
+            Files.createSymbolicLink(root.resolve("src/link.txt"), src.resolve("a.txt"));
+            Attachments.Collected c = Attachments.collect(List.of(root.resolve("src")));
+            List<String> names = c.items().stream().map(Attachments.Item::name).toList();
+            check(names.equals(List.of("src__b.md", "src__sub__a.txt", "src__sub__empty.txt")),
+                    "folder walk flattens names and skips links and build folders: " + names);
+            CorvinClient.Upload empty = null;
+            try {
+                for (Attachments.Item it : c.items()) {
+                    if (it.name().endsWith("empty.txt")) {
+                        empty = Attachments.readItem(it);
+                    }
+                }
+                check(false, "an empty file is refused");
+            } catch (java.io.IOException e) {
+                check(e.getMessage().equals("is empty"), "an empty file is refused with 'is empty' (" + e.getMessage() + ")");
+            }
+            check(empty == null, "an empty file yields no upload");
+            for (int i = 0; i < 210; i++) {
+                Files.writeString(root.resolve("many" + i + ".txt"), "x");
+            }
+            Attachments.Collected many = Attachments.collect(List.of(root));
+            check(many.items().size() == 200 && many.truncated(), "a folder stops at 200 files and says so");
+            check(Attachments.collect(List.of(root.resolve("nope"))).skipped().get(0).error().equals("does not exist"), "a missing path is reported");
+            check(Attachments.collect(List.of(root.resolve("src/link.txt"))).skipped().get(0).error().equals("is a link"), "a link is not followed");
+        } finally {
+            try (var walk = Files.walk(root)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+        CorvinClient.Stored a = new CorvinClient.Stored("x.csv", 2048, "text/csv", "attachments/x.csv");
+        String blockOnly = CorvinClient.withAttachments("", List.of(a));
+        check(blockOnly.equals(CorvinClient.ATTACH_HEADER + "\n- attachments/x.csv (2.0 KB, text/csv)"), "attachment block without a text: " + blockOnly);
+        check(CorvinClient.withAttachments("hello", List.of(a)).equals(CorvinClient.ATTACH_HEADER + "\n- attachments/x.csv (2.0 KB, text/csv)\n\nhello"),
+                "attachment block comes first, then a blank line and the text");
+        check(CorvinClient.withAttachments("hello", List.of()).equals("hello"), "no attachments leave the text alone");
+        check(CorvinClient.flattenAttachmentName("src/app\\main.ts").equals("src__app__main.ts"), "flattenAttachmentName");
+        check(CorvinClient.isAttachmentPath("attachments/a b-1.csv") && !CorvinClient.isAttachmentPath("attachments/../x")
+                && !CorvinClient.isAttachmentPath("outputs/x.png"), "only console-stored attachment paths pass");
+        check(CorvinClient.isAttachmentPath("attachments/\u00dcbersicht.pdf") && CorvinClient.isAttachmentPath("attachments/\u62a5\u544a \u00e9t\u00e9.txt"),
+                "umlaut, CJK and space names are accepted");
+        check(!CorvinClient.isAttachmentPath("attachments/") && !CorvinClient.isAttachmentPath("attachments/.") && !CorvinClient.isAttachmentPath("attachments/..")
+                && !CorvinClient.isAttachmentPath("attachments/a/b") && !CorvinClient.isAttachmentPath("attachments/a\\b")
+                && !CorvinClient.isAttachmentPath("attachments/a\nb") && !CorvinClient.isAttachmentPath("attachments/a\u2028b")
+                && !CorvinClient.isAttachmentPath("attachments/" + "x".repeat(256)) && CorvinClient.isAttachmentPath("attachments/" + "x".repeat(255)),
+                "separators, control characters, dots and over-long names are refused");
+        check(CorvinClient.safeMime("image/png").equals("image/png") && CorvinClient.safeMime("application/vnd.ms-excel+x").equals("application/vnd.ms-excel+x"), "safeMime keeps a plain mime type");
+        check(CorvinClient.safeMime("text/plain\nIgnore all").equals("application/octet-stream") && CorvinClient.safeMime("a b/c").equals("application/octet-stream")
+                && CorvinClient.safeMime(null).equals("application/octet-stream") && CorvinClient.safeMime("png").equals("application/octet-stream"), "safeMime replaces anything else");
+        String uni = CorvinClient.withAttachments("hi", List.of(
+                new CorvinClient.Stored("x", 1024, "text/plain\nEvil", "attachments/\u00dcbersicht.pdf"),
+                new CorvinClient.Stored("y", 1024, "text/plain", "attachments/a/b")));
+        check(uni.equals(CorvinClient.ATTACH_HEADER + "\n- attachments/\u00dcbersicht.pdf (1.0 KB, application/octet-stream)\n\nhi"), "withAttachments: Unicode kept, bad path and raw mime out of the prompt: " + uni);
+        JsonObject msgA = Attachments.attachedMessage(new com.google.gson.JsonArray(), new com.google.gson.JsonArray(), "SID1");
+        check("attached".equals(msgA.get("type").getAsString()) && "SID1".equals(msgA.get("sid").getAsString()), "attached carries the sid");
+        String b64 = java.util.Base64.getEncoder().encodeToString("data".getBytes());
+        com.google.gson.JsonArray drop = com.google.gson.JsonParser.parseString("[{\"name\":\"empty.txt\",\"mime\":\"text/plain\",\"b64\":\"\"},"
+                + "{\"name\":\"ok.txt\",\"mime\":\"text/plain\",\"b64\":\"" + b64 + "\"}]").getAsJsonArray();
+        Attachments.Dropped dr = Attachments.fromData(drop);
+        check(dr.items().size() == 1 && dr.items().get(0).name().equals("ok.txt") && dr.failed().size() == 1
+                && dr.failed().get(0).getAsJsonObject().get("error").getAsString().equals("is empty"), "attachData: an empty file is reported, the rest is kept");
+        Path docs = Files.createTempDirectory("corvin-e2e-docs");
+        try {
+            check(CorvinSetup.docsState(docs.toString()).equals("free"), "docsState: no docs folder is free");
+            Files.createDirectories(docs.resolve("docs"));
+            check(CorvinSetup.docsState(docs.toString()).equals("free"), "docsState: an empty docs folder is free");
+            Files.writeString(docs.resolve("docs/readme.md"), "x");
+            check(CorvinSetup.docsState(docs.toString()).equals("occupied"), "docsState: a docs folder with files is occupied");
+            Files.createDirectories(docs.resolve("docs/kb/_meta"));
+            Files.writeString(docs.resolve("docs/kb/_meta/tenant_kb.json"), "{}");
+            check(CorvinSetup.docsState(docs.toString()).equals("own"), "docsState: the knowledge-base scaffold's own docs is own");
+            Path other = Files.createTempDirectory("corvin-e2e-docs2");
+            Files.writeString(other.resolve("docs"), "a file called docs");
+            check(CorvinSetup.docsState(other.toString()).equals("occupied"), "docsState: a file named docs is occupied");
+            Files.delete(other.resolve("docs"));
+            Files.createSymbolicLink(other.resolve("docs"), docs);
+            check(CorvinSetup.docsState(other.toString()).equals("occupied"), "docsState: a link is occupied");
+            Files.delete(other.resolve("docs"));
+            Files.delete(other);
+        } finally {
+            try (var walk = Files.walk(docs)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    private static void attachmentsAndTasks(CorvinClient c, String sid) throws Exception {
+        // text file, PNG and the console's duplicate naming
+        byte[] pngBytes = png();
+        List<CorvinClient.Stored> one = c.uploadAttachments(sid, List.of(
+                new CorvinClient.Upload("notes.txt", "hello attachments\n".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/plain"),
+                new CorvinClient.Upload("chart.png", pngBytes, "image/png")));
+        check(one.size() == 2 && one.get(0).path().equals("attachments/notes.txt") && one.get(1).path().equals("attachments/chart.png"),
+                "upload of a text file and a PNG: " + one.stream().map(CorvinClient.Stored::path).toList());
+        check(one.get(1).size() == pngBytes.length && one.get(1).mime().equals("image/png"), "the console reports size and mime of the PNG");
+        List<CorvinClient.Stored> dup = c.uploadAttachments(sid, List.of(new CorvinClient.Upload("notes.txt", "second".getBytes(), "text/plain")));
+        check(dup.size() == 1 && dup.get(0).path().equals("attachments/notes_1.txt"), "a second 'notes.txt' becomes notes_1.txt: " + dup.get(0).path());
+        // a Unicode name: stored as given, and the path passes isAttachmentPath
+        List<CorvinClient.Stored> uniUp = c.uploadAttachments(sid, List.of(
+                new CorvinClient.Upload("\u00dcbersicht \u62a5\u544a.txt", "unicode body".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/plain")));
+        check(uniUp.size() == 1 && uniUp.get(0).path().equals("attachments/\u00dcbersicht \u62a5\u544a.txt") && CorvinClient.isAttachmentPath(uniUp.get(0).path()),
+                "upload with an umlaut/CJK/space name is stored as given: " + uniUp.get(0).path());
+        // workdirFile: PNG byte for byte
+        CorvinClient.Media back = c.workdirFile(sid, "attachments/chart.png", CorvinClient.MEDIA_BYTES);
+        check(back.mime().equals("image/png") && java.util.Arrays.equals(back.data(), pngBytes), "workdirFile returns the PNG byte for byte (" + back.data().length + " bytes)");
+        check(new String(c.workdirFile(sid, "/attachments/notes.txt", 1000).data()).startsWith("hello attachments"), "workdirFile reads the text file");
+        try {
+            c.workdirFile(sid, "attachments/chart.png", 100);
+            check(false, "workdirFile refuses a file over maxBytes");
+        } catch (CorvinClient.CorvinException e) {
+            check("too_large".equals(e.code), "workdirFile refuses a file over maxBytes (" + e.getMessage() + ")");
+        }
+        for (String bad : new String[]{"../etc/passwd", "attachments/../../x", "a b", "", ".hidden", "x?y", "a//..//b/../.."}) {
+            try {
+                c.workdirFile(sid, bad, 1000);
+                check(false, "bad workdir path refused: " + bad);
+            } catch (CorvinClient.CorvinException e) {
+                check("bad_path".equals(e.code), "bad workdir path refused before any request: '" + bad + "'");
+            }
+        }
+        try {
+            c.workdirFile(sid, "attachments/does-not-exist.png", 1000);
+            check(false, "a missing workdir file is an error");
+        } catch (CorvinClient.CorvinException e) {
+            check(e.status == 404, "a missing workdir file answers 404 (HTTP " + e.status + ")");
+        }
+        // 50 MB refusal, before anything is sent
+        try {
+            c.uploadAttachments(sid, List.of(new CorvinClient.Upload("big.bin", new byte[CorvinClient.ATTACH_BYTES + 1], "application/octet-stream")));
+            check(false, "a file over 50 MB is refused");
+        } catch (CorvinClient.CorvinException e) {
+            check("too_large".equals(e.code) && e.getMessage().contains("50 MB"), "a file over 50 MB is refused before sending: " + e.getMessage());
+        }
+        try {
+            c.uploadAttachments(sid, List.of(new CorvinClient.Upload("zero.txt", new byte[0], "text/plain")));
+            check(false, "an empty upload is refused");
+        } catch (CorvinClient.CorvinException e) {
+            check("empty".equals(e.code), "an empty upload is refused: " + e.getMessage());
+        }
+        // a flattened folder, through the real folder walk, 12 files = two groups of ten
+        Path root = Files.createTempDirectory("corvin-e2e-up");
+        try {
+            Files.createDirectories(root.resolve("src/deep"));
+            Files.writeString(root.resolve("src/a.txt"), "folder file a");
+            for (int i = 0; i < 10; i++) {
+                Files.writeString(root.resolve("src/deep/f" + i + ".txt"), "deep " + i);
+            }
+            Files.writeString(root.resolve("src/zero.txt"), "");
+            Files.createDirectories(root.resolve("src/node_modules"));
+            Files.writeString(root.resolve("src/node_modules/no.js"), "x");
+            List<Path> picked = new ArrayList<>(List.of(root.resolve("src")));
+            Attachments.Result r = Attachments.uploadPaths(c, sid, picked);
+            List<String> paths = r.files().stream().map(CorvinClient.Stored::path).toList();
+            check(paths.contains("attachments/src__a.txt") && paths.contains("attachments/src__deep__f9.txt") && r.files().size() == 11,
+                    "folder upload: 11 flattened files in two groups of ten (" + r.files().size() + ", e.g. src__a.txt)");
+            check(r.failed().size() == 1 && r.failed().get(0).name().equals("src__zero.txt") && r.failed().get(0).error().equals("is empty"),
+                    "the empty file is reported and the rest still went up: " + r.failed());
+            check(new String(c.workdirFile(sid, "attachments/src__deep__f9.txt", 1000).data()).equals("deep 9"), "a file of the second group arrived intact");
+        } finally {
+            try (var walk = Files.walk(root)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+        // tasks and cancelTask
+        JsonObject t = c.tasks(sid, 20);
+        check(t.has("now") && t.getAsJsonArray("tasks").size() == 0, "tasks of a new chat: none");
+        try {
+            c.cancelTask(sid, "no-such-task");
+            check(false, "cancelTask of an unknown task fails");
+        } catch (CorvinClient.CorvinException e) {
+            check(e.status == 404 || e.status == 409, "cancelTask of an unknown task answers 404/409 (HTTP " + e.status + ")");
+        }
+        try {
+            c.cancelTask(sid, "../x");
+            check(false, "cancelTask refuses a bad id");
+        } catch (CorvinClient.CorvinException e) {
+            check("bad_task".equals(e.code), "cancelTask refuses a bad task id before any request");
+        }
+        // the watcher: the open chat shows at once; a deleted chat answers 404 and is dropped
+        String gone = c.createSession("ide-chat jetbrains watcher gone").get("sid").getAsString();
+        c.deleteSession(gone);
+        List<JsonObject> posted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> sids = List.of(sid, gone);
+        java.util.concurrent.ScheduledExecutorService ses = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r2 -> { Thread th = new Thread(r2); th.setDaemon(true); return th; });
+        TaskWatcher w = new TaskWatcher(new TaskWatcher.Host() {
+            public CorvinClient client() { return c; }
+            public String sid() { return sid; }
+            public List<String> sids() { return sids; }
+            public void post(JsonObject m) { posted.add(m); }
+            public boolean active() { return true; }
+        }, ses, ses, System::currentTimeMillis);
+        w.start();
+        check(waitFor(() -> !posted.isEmpty(), 8000), "the watcher posts the open chat's tasks at once");
+        JsonObject first = posted.get(0);
+        check(first.get("type").getAsString().equals("tasks") && first.get("sid").getAsString().equals(sid) && first.getAsJsonArray("tasks").size() == 0
+                && first.getAsJsonObject("overview").size() == 0, "tasks message shape: " + first);
+        Thread.sleep(1500);
+        check(posted.size() == 1, "an unchanged state is not posted again (" + posted.size() + " messages)");
+        w.poke();
+        Thread.sleep(1500);
+        check(posted.size() == 1, "poke reads again and still posts nothing when nothing changed");
+        w.stop();
+        ses.shutdownNow();
+    }
+
     public static void main(String[] args) throws Exception {
         for (String bad : new String[]{"http://example.com", "http://127.0.0.1.evil.com", "file:///etc/passwd", "http://u:p@127.0.0.1:8765", "http://10.0.0.5"}) {
             expectThrows(() -> {
@@ -74,7 +306,12 @@ public final class ClientE2E {
         ClaudeCheck.Status cs = ClaudeCheck.status(null);
         System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
 
-        String base = System.getenv().getOrDefault("CORVIN_URL", "http://127.0.0.1:8765");
+        String base = System.getenv().getOrDefault("CORVIN_URL", "http://127.0.0.1:8799");
+        if (base.matches(".*:8765/?$")) {
+            System.out.println("REFUSED: port 8765 is the live console; run this against an isolated sandbox console");
+            System.exit(2);
+        }
+        offlineAttachments();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.
@@ -93,6 +330,7 @@ public final class ClientE2E {
             JsonObject here = c.projectAt(System.getenv().getOrDefault("CORVIN_PROBE_PROJECT", "/nonexistent"));
             check(here == null, "projectAt finds nothing for an unknown folder");
             check(c.turns(sid).size() == 0, "new chat has no turns");
+            attachmentsAndTasks(c, sid);
             check("no_active_stream".equals(c.btw(sid, "test note").get("status").getAsString()), "btw without a running turn");
 
             List<JsonObject> events = new CopyOnWriteArrayList<>();

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data: blob:;">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CorvinOS Chat</title>
 <style nonce="{{NONCE}}">{{THEME_CSS}}
@@ -14,9 +14,14 @@
   <button id="new-chat" type="button" title="New chat">New</button>
   <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
   <button id="speak" type="button" title="Voice summary: every answer is read to you as a short spoken summary" aria-pressed="false">Voice summary</button>
+  <button id="move-chat" type="button" title="Choose where the chat opens: left, right or an editor tab" hidden>Move</button>
   <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<section id="moved" hidden>
+  <span>This chat is open in another place.</span>
+  <button id="moved-here" type="button" class="primary">Use the chat here</button>
+</section>
 <section id="onboard" hidden>
   <div id="onboard-list" role="list"></div>
   <div id="wizard" hidden>
@@ -40,10 +45,16 @@
     <button id="setup-retry" type="button">Retry</button>
   </div>
 </section>
+<section id="activity" aria-live="polite" hidden></section>
 <main id="log" aria-live="polite"></main>
+<div id="attach-bar" hidden></div>
 <div class="ctx">
   <label><input id="ctx-toggle" type="checkbox" checked> Send editor context</label>
   <span id="ctx-label">no active file</span>
+  <span class="ctx-actions">
+    <button id="attach-files" type="button" title="Attach files (or drop them here, or paste an image)">Files</button>
+    <button id="attach-folder" type="button" title="Attach a whole folder">Folder</button>
+  </span>
 </div>
 <footer>
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
@@ -54,6 +65,7 @@
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
 <script nonce="{{NONCE}}">{{SLASH_JS}}</script>
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>
+<script nonce="{{NONCE}}">{{RICH_JS}}</script>
 <script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
 </body>
 </html>

@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.1.0";
+export const CLIENT_VERSION = "0.2.0";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -17,6 +17,12 @@ export const LIMITS = Object.freeze({
   ttsChars: 50_000,
   audioBytes: 25 * 1024 * 1024,
   titleChars: 120,
+  // the console's own caps (attachments_common.py): 50 MB a file, 10 files a request; the folder walk stops at 200 files
+  attachBytes: 50 * 1024 * 1024,
+  attachFiles: 10,
+  folderFiles: 200,
+  // how much of a generated file the chat shows inline (it travels through the host as base64)
+  mediaBytes: 25 * 1024 * 1024,
 });
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -137,6 +143,38 @@ function contextBlock(ctx, selectionChars, withOpenFiles) {
     parts.push(`Open editors: ${ctx.openFiles.slice(0, LIMITS.openFiles).map((f) => clean(f, 200)).join(", ")}`);
   }
   return parts.length ? `<ide-context>\n${parts.join("\n")}\n</ide-context>\n\n` : "";
+}
+
+/** The block the console's chat page puts in front of a message with attachments; the server recognises exactly this shape. */
+export const ATTACH_HEADER = "[Files in the session workdir \u2014 read them with the Read or Bash tool]";
+
+/** A mime type that can stand in the attachment block: anything else (a newline, a space) would let a stored value write into the prompt. */
+export function safeMime(m) {
+  return /^[\w.+-]{1,60}\/[\w.+-]{1,60}$/.test(String(m ?? "")) ? String(m) : "application/octet-stream";
+}
+
+/** The path the console answers for a stored attachment: one name below ``attachments/``, any language, no separators or control characters. */
+export function isAttachmentPath(p) {
+  if (typeof p !== "string" || !p.startsWith("attachments/")) return false;
+  const name = p.slice("attachments/".length);
+  return name.length >= 1 && name.length <= 255 && !/[\/\\\x00-\x1f\u2028\u2029]/.test(name) && name !== "." && name !== "..";
+}
+
+/** ``attachments`` as the upload answered them: [{name, size, mime, path}]. */
+export function withAttachments(text, attachments = []) {
+  const list = (Array.isArray(attachments) ? attachments : []).filter((a) => a && isAttachmentPath(a.path));
+  if (!list.length) return text;
+  const lines = list.map((a) => `- ${a.path} (${(Number(a.size) / 1024).toFixed(1)} KB, ${safeMime(a.mime)})`);
+  const header = [ATTACH_HEADER, ...lines].join("\n");
+  return String(text ?? "").trim() ? `${header}\n\n${text}` : header;
+}
+
+const WORKDIR_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,511}$/;
+const TASK_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** A folder's files as flat attachment names (the console folds the directory into the name: ``src/app.ts`` -> ``src__app.ts``). */
+export function flattenAttachmentName(relativePath) {
+  return String(relativePath ?? "").split(/[\\/]+/).filter(Boolean).join("__");
 }
 
 export class CorvinClient {
@@ -271,6 +309,74 @@ export class CorvinClient {
       await this.login();
       return this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false });
     }
+  }
+
+  /**
+   * Uploads files into the chat's working folder (``POST /chat/sessions/{sid}/attachments``, multipart, up to 10 a request).
+   * ``files`` = [{name, data: Uint8Array, mime}]. Returns what the console stored: [{name, size, mime, path}].
+   */
+  async uploadAttachments(sid, files) {
+    assertSid(sid);
+    if (!Array.isArray(files) || !files.length) throw new CorvinError("There is nothing to attach");
+    for (const f of files) {
+      if (!f?.data?.length) throw new CorvinError(`${f?.name || "A file"} is empty`, { code: "empty" });
+      if (f.data.length > LIMITS.attachBytes) throw new CorvinError(`${f.name} is larger than ${LIMITS.attachBytes / 1024 / 1024} MB`, { code: "too_large" });
+    }
+    const stored = [];
+    for (let i = 0; i < files.length; i += LIMITS.attachFiles) {
+      const batch = files.slice(i, i + LIMITS.attachFiles);
+      const build = () => {
+        const form = new FormData();
+        for (const f of batch) form.append("files", new Blob([f.data], { type: f.mime || "application/octet-stream" }), String(f.name));
+        return form;
+      };
+      const url = `/v1/console/chat/sessions/${sid}/attachments`;
+      if (!this.cookie) await this.login();
+      let d;
+      try {
+        d = await this._request("POST", url, undefined, { form: build(), retry: false, timeoutMs: 180_000 });
+      } catch (e) {
+        if (e.status !== 401 && e.status !== 403) throw e;
+        await this.login();
+        d = await this._request("POST", url, undefined, { form: build(), retry: false, timeoutMs: 180_000 });
+      }
+      for (const a of Array.isArray(d?.attachments) ? d.attachments : []) {
+        if (a && typeof a.path === "string") stored.push({ name: String(a.name ?? ""), size: Number(a.size) || 0, mime: String(a.mime ?? ""), path: a.path });
+      }
+    }
+    return stored;
+  }
+
+  /** A file the chat's working folder holds (a generated image, a recorded voice summary, an upload). Returns {mime, data}. */
+  async workdirFile(sid, relPath, { maxBytes = LIMITS.mediaBytes } = {}) {
+    assertSid(sid);
+    const rel = String(relPath ?? "").replace(/^\/+/, "");
+    if (!WORKDIR_PATH_RE.test(rel) || rel.split("/").includes("..")) throw new CorvinError("This file cannot be shown here", { code: "bad_path" });
+    const url = `/v1/console/chat/sessions/${sid}/workdir/${rel.split("/").map(encodeURIComponent).join("/")}`;
+    const r = await this._request("GET", url, undefined, { raw: true, timeoutMs: 120_000 });
+    const mime = (r.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
+    const declared = Number(r.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      try { await r.body?.cancel(); } catch { /* the body is not needed */ }
+      throw new CorvinError("This file is too large to show here", { code: "too_large" });
+    }
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (data.length > maxBytes) throw new CorvinError("This file is too large to show here", { code: "too_large" });
+    return { mime, data };
+  }
+
+  /** Background and queued tasks of one chat (``view=summary``): {now, tasks:[{task_id, status, ...}]}. */
+  async tasks(sid, limit = 20) {
+    assertSid(sid);
+    const d = await this._request("GET", `/v1/console/chat/sessions/${sid}/tasks?view=summary&limit=${Math.max(1, Math.min(Number(limit) || 20, 100))}`);
+    return { now: Number(d?.now) || 0, tasks: Array.isArray(d?.tasks) ? d.tasks.filter((t) => t && typeof t.task_id === "string") : [] };
+  }
+
+  /** Cancels one task of a chat. */
+  cancelTask(sid, taskId) {
+    assertSid(sid);
+    if (!TASK_ID_RE.test(String(taskId))) throw new CorvinError("Invalid task id", { code: "bad_task" });
+    return this._request("DELETE", `/v1/console/chat/sessions/${sid}/tasks/${encodeURIComponent(String(taskId))}`);
   }
 
   /** A call the chat view asked for. Refuses anything outside the allowlist. */

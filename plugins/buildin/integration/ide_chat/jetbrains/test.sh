@@ -1,5 +1,6 @@
 #!/bin/sh
-# Compiles the plugin sources plus ClientE2E and runs it against the live console.
+# Compiles the plugin sources plus ClientE2E and runs it against an isolated SANDBOX console
+# (CORVIN_URL, default http://127.0.0.1:8799). Port 8765 is the operator's live console and is refused.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 IDE_HOME=${IDE_HOME:-/snap/pycharm-professional/current}
@@ -10,8 +11,28 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
 "$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -cp "$gson" -d "$tmp" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatConnection.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/Attachments.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/TaskWatcher.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/VoiceRecorder.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
-  "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java"
-"$JAVA_HOME/bin/java" -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java"
+export LC_ALL=C.UTF-8
+JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
+
+# Parity: the install scripts of both IDEs must be byte-identical (tests/print-plans.mjs creates the folders and prints the plans).
+if command -v node >/dev/null 2>&1; then
+  plans="$(mktemp -d)"
+  node "$here/../tests/print-plans.mjs" "$plans/root" > "$plans/node.txt"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintPlans "$plans/root" > "$plans/java.txt"
+  if diff "$plans/node.txt" "$plans/java.txt" > "$plans/diff.txt"; then
+    echo "PASS install plans: $(wc -l < "$plans/node.txt") cases are byte-identical in Node and Java"
+  else
+    echo "FAIL install plans differ between Node and Java:"; head -c 3000 "$plans/diff.txt"; rm -rf "$plans"; exit 1
+  fi
+  rm -rf "$plans"
+else
+  echo "SKIP install plan parity: node was not found"
+fi
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

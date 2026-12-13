@@ -18,6 +18,9 @@
 | `POST /projects/plan`, `POST /projects`, `POST /projects/adopt`, `POST /{id}/repair`, `PUT /{id}/features`, `PUT /{id}/settings` | Set a project up (`settings` with `assistant_access: write` needs `confirm: true`) |
 | `POST /projects/{id}/attach {session_id}` | Connect a chat to the project: the assistant then sees its rules and, with write access, its files |
 | `POST /v1/console/voice/tts {text, lang, sid}` | The voice summary; `sid` makes the console keep the audio with the chat |
+| `POST …/{sid}/attachments` (multipart, repeated field `files`, at most 10 files and 50 MB per file per request) | Upload into the chat's working folder; answers `attachments:[{name,size,mime,path}]` with `path` like `attachments/x.csv`; a duplicate name becomes `x_1.csv`. The console needs a `Content-Length` (no chunked body) |
+| `GET …/{sid}/workdir/<path>` | A file of the chat's working folder (an upload, a generated image) |
+| `GET …/{sid}/tasks?view=summary&limit=N`, `DELETE …/{sid}/tasks/{taskId}` | Background and queued tasks of a chat; cancel one |
 
 Every mutating call carries `x-csrf-token`. The Java client forces HTTP/1.1: the JDK's default h2c
 upgrade makes the console answer 400 to a POST with a body.
@@ -52,17 +55,40 @@ their line breaks removed; the selection is capped at 20 000 characters and the 
 
 ## Host ↔ view messages
 
-View → host (setup and projects): `checkSetup`, `fix {id}` (`claude_install`, `claude_login`, `allow_write`), `api {id, method, path,
+View → host (setup and projects): `checkSetup`, `fix {id}` (`claude_install`, `claude_login`, `allow_write`, `recheck`), `api {id, method, path,
 body}` (a relay for the console's project and status routes; the host refuses everything outside a fixed allowlist, see
 `isAllowedApi`), `projectDone`, `openFolder {path}`.
 
 Host → view (setup and projects): `readiness {items:[{id, label, state ok|warn|todo, detail, action:{id,label}}], workspace:{name,
-path}}`, `apiResult {id, ok, data | error:{message, detail:{message, reason_class}}}`, `wizard` (open the project assistant).
+path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its own docs/ with files and is not yet a project with a knowledge base: the project item then explains it and offers `action {id: "recheck", label: "Check again"}`; `fix {id: "recheck"}` recomputes the readiness), `apiResult {id, ok, data | error:{message, detail:{message, reason_class}}}`, `wizard` (open the project assistant).
 
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
 `openLink {url}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
+
+Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
+
+- View → host: `attachPick {kind: "files"|"folder"}` (the host opens its own file chooser), `attachData {files:[{name, mime, b64}]}` (a drop or
+  a paste the page read itself, at most 10 files; an empty file is reported alone as `{name, error: "is empty"}` and the others are still uploaded), `media {id, path}` (a file of the chat's working folder, path like `outputs/chart.png`
+  or `attachments/x.csv`), `saveMedia {path, name}` (save a copy; the host opens its save dialog), `cancelTask {sid, taskId}`,
+  `moveChat` (VS Code only: JetBrains ignores it and never sends `canMove: true` in `state`, so the button stays hidden).
+  `send {text, includeContext, attachments:[{name, size, mime, path}]}`: `text` may be empty when there are attachments; the host drops
+  every attachment whose `path` is not `attachments/<name>` with a name of 1 to 255 characters in any language and without `/`, `\`, control characters or U+2028/2029 (`isAttachmentPath`). A `mime` outside `^[\w.+-]{1,60}/[\w.+-]{1,60}$` becomes `application/octet-stream` (`safeMime`). When attachments were dropped, the host answers `info {message: "N attachment(s) were not sent: the name was not one the console stores."}`.
+- Host → view: `attaching` (an upload the view did not start itself, for example the Project view / Explorer menu or a command: the page then counts "Uploading..." until the `attached` reply), `attached {files:[{name,size,mime,path}], failed:[{name,error}], sid}` (`sid` = the chat the files were uploaded into): **exactly one** per `attachPick`, per `attachData` and per `attaching`,
+  also when the person cancels the chooser (`files: [], failed: []`), because the page counts "Uploading..." by these replies;
+  `restoreAttachments {attachments:[{name,size,mime,path}], sid}` (a `send` that could not go out because the host is not connected: the already uploaded files stay for the retry),
+  `useHere` (view → host, VS Code only: the chat was moved to another surface and this one asks to take over; JetBrains has one chat view and ignores it),
+  `mediaResult {id, ok: true, mime, b64}` or `{id, ok: false, error}`; `tasks {sid, now?, tasks?, overview:{<sid>:{running,pending,failed}}}`.
+- Prompt on send: `withAttachments(withContext(text, editorContext), attachments)`: the console's block first
+  (`[Files in the session workdir — read them with the Read or Bash tool]`, then `- <path> (<KB with one decimal> KB, <mime>)` per file,
+  a blank line, the text; only the header when the text is empty). A text that starts with `/` is never wrapped in editor context.
+- A folder is flattened into files (`src/app/main.ts` picked as `src` becomes `src__app__main.ts`); links are not followed; `.git`,
+  `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `.gradle` are skipped; at most 200 files, 50 MB per file, an empty
+  file is reported as failed ("is empty"); uploads go in groups of ten and one bad file never stops the rest.
+- Tasks: the open chat is read every 3 s while it has running or pending tasks, otherwise every 20 s; every other chat every 20 s, one
+  request at a time with a short gap; a chat answering 404 is dropped; the open chat's result is posted at once, then the overview; a
+  message is posted only when the state changed; nothing is read while the chat is not visible.
 
 Host → view: `state {conn, sid, sessions, recording, transcribing, voiceOut, voiceIn,
 includeContext, setup}`, `history {turns}`, `event {event}`, `transcript {text, autoSend}`,
@@ -70,4 +96,5 @@ includeContext, setup}`, `history {turns}`, `event {event}`, `transcript {text, 
 `info {message}`.
 
 VS Code delivers these with `postMessage`; JetBrains injects `window.corvinHostPost(json)`
-(JBCefJSQuery) and dispatches `MessageEvent`s into the page. Both hosts validate every field.
+(JBCefJSQuery) and dispatches `MessageEvent`s into the page (a message over 512 KB, for example a picture, is handed over in pieces as JSON
+string literals and parsed once in the page). Both hosts validate every field.

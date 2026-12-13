@@ -24,6 +24,9 @@ import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.SelectionModel;
 import com.intellij.openapi.editor.event.SelectionEvent;
 import com.intellij.openapi.editor.event.SelectionListener;
+import com.intellij.openapi.fileChooser.FileChooserDescriptor;
+import com.intellij.openapi.fileChooser.FileChooserFactory;
+import com.intellij.openapi.fileChooser.FileSaverDescriptor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
@@ -32,6 +35,8 @@ import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.wm.ToolWindow;
+import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -146,6 +151,39 @@ public final class ChatPanel implements Disposable {
     /** URL of our own page once it has loaded; the bridge exists only on that page. */
     private volatile String pageUrl;
     private int initToken;
+    private final TaskWatcher tasks = new TaskWatcher(new TaskWatcher.Host() {
+        @Override
+        public CorvinClient client() {
+            return client;
+        }
+
+        @Override
+        public String sid() {
+            return sid;
+        }
+
+        @Override
+        public List<String> sids() {
+            List<String> out = new ArrayList<>();
+            for (JsonElement e : sessions) {
+                if (e.isJsonObject() && e.getAsJsonObject().has("sid")) {
+                    out.add(e.getAsJsonObject().get("sid").getAsString());
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public void post(JsonObject msg) {
+            ChatPanel.this.post(msg);
+        }
+
+        @Override
+        public boolean active() {
+            ToolWindow tw = project.isDisposed() ? null : ToolWindowManager.getInstance(project).getToolWindow(ChatActions.TOOL_WINDOW_ID);
+            return !disposed && tw != null && tw.isVisible();
+        }
+    }, AppExecutorUtil.getAppScheduledExecutorService(), AppExecutorUtil.getAppExecutorService(), System::currentTimeMillis);
 
     public ChatPanel(@NotNull Project project) {
         this.project = project;
@@ -283,9 +321,32 @@ public final class ChatPanel implements Disposable {
         if (disposed || !onOwnPage()) {
             return;
         }
-        String js = "window.dispatchEvent(new MessageEvent('message', { data: " + msg + " }));";
-        browser.getCefBrowser().executeJavaScript(js, pageUrl, 0);
+        String json = msg.toString();
+        if (json.length() <= POST_CHUNK) {
+            browser.getCefBrowser().executeJavaScript("window.dispatchEvent(new MessageEvent('message', { data: " + json + " }));", pageUrl, 0);
+            return;
+        }
+        // A big message (a picture, a recorded summary) is handed over in pieces, each as a JSON string literal, so no quote or
+        // line break in it can end the script, then parsed once in the page. The piece never ends inside a surrogate pair.
+        String key = "k" + Long.toString(chunkSeq.incrementAndGet(), 36);
+        String jsKey = "window.__corvinChunks";
+        browser.getCefBrowser().executeJavaScript(jsKey + " = " + jsKey + " || {}; " + jsKey + "['" + key + "'] = [];", pageUrl, 0);
+        for (int i = 0; i < json.length(); ) {
+            int end = Math.min(json.length(), i + POST_CHUNK);
+            if (end < json.length() && Character.isHighSurrogate(json.charAt(end - 1))) {
+                end--;
+            }
+            browser.getCefBrowser().executeJavaScript(jsKey + "['" + key + "'].push(" + GSON.toJson(json.substring(i, end)) + ");", pageUrl, 0);
+            i = end;
+        }
+        browser.getCefBrowser().executeJavaScript("(function(){ var p = " + jsKey + "['" + key + "']; delete " + jsKey + "['" + key + "'];"
+                + " window.dispatchEvent(new MessageEvent('message', { data: JSON.parse(p.join('')) })); })();", pageUrl, 0);
     }
+
+    private static final String DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
+    private static final int POST_CHUNK = 512 * 1024;
+    private static final com.google.gson.Gson GSON = new com.google.gson.Gson();
+    private static final java.util.concurrent.atomic.AtomicLong chunkSeq = new java.util.concurrent.atomic.AtomicLong();
 
     private static JsonObject msg(String type) {
         JsonObject o = new JsonObject();
@@ -353,6 +414,8 @@ public final class ChatPanel implements Disposable {
             return;
         }
         client = c;
+        tasks.reset();
+        tasks.start();
         projectInfo = null;
         attachedKey = null;
         sessions = list;
@@ -496,6 +559,9 @@ public final class ChatPanel implements Disposable {
                     JsonObject m = msg("event");
                     m.add("event", ev);
                     post(m);
+                    if (evType.equals("done") || evType.equals("result")) {
+                        tasks.poke();
+                    }
                     // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
                     if (ev.has("attached") && "done".equals(ev.get("type").getAsString())) {
                         AppExecutorUtil.getAppExecutorService().execute(() -> reloadHistory(newSid));
@@ -610,7 +676,13 @@ public final class ChatPanel implements Disposable {
             case "ready", "retry" -> init();
             case "send" -> {
                 String text = str(m, "text", CorvinClient.PROMPT_CHARS);
-                if (text.isBlank()) {
+                int[] given = {0};
+                List<CorvinClient.Stored> attachments = parseAttachments(m, given);
+                // an attachment the host cannot vouch for is said, never dropped in silence
+                if (attachments.size() < given[0]) {
+                    info("info", (given[0] - attachments.size()) + " attachment(s) were not sent: the name was not one the console stores.");
+                }
+                if (text.isBlank() && attachments.isEmpty()) {
                     return;
                 }
                 ChatConnection c = conn;
@@ -623,10 +695,20 @@ public final class ChatPanel implements Disposable {
                     JsonObject done = msg("event");
                     done.add("event", msg("done"));
                     post(done);
+                    if (!attachments.isEmpty()) {
+                        // they are uploaded: keep them for the retry
+                        JsonObject keep = msg("restoreAttachments");
+                        JsonArray list = new JsonArray();
+                        attachments.forEach(a -> list.add(a.toJson()));
+                        keep.add("attachments", list);
+                        keep.addProperty("sid", sid);
+                        post(keep);
+                    }
                     return;
                 }
-                String prompt = bool(m, "includeContext") ? withEditorContext(text) : text;
-                c.send(prompt, d.voiceOut);
+                // The console's attachment block comes first (the server looks for it at the start of the message), then the editor context.
+                String base = bool(m, "includeContext") && !text.isBlank() ? withEditorContext(text) : text;
+                c.send(CorvinClient.withAttachments(base, attachments), d.voiceOut);
             }
             case "cancel" -> {
                 ChatConnection c = conn;
@@ -716,6 +798,26 @@ public final class ChatPanel implements Disposable {
                     postState();
                 }
             }
+            case "attachPick" -> attachPick("folder".equals(str(m, "kind", 10)));
+            case "attachData" -> attachData(m.get("files"));
+            case "media" -> fetchMedia(str(m, "id", 20), str(m, "path", 512));
+            case "saveMedia" -> saveMedia(str(m, "path", 512), str(m, "name", 200));
+            case "cancelTask" -> {
+                String s = str(m, "sid", 128);
+                String taskId = str(m, "taskId", 128);
+                CorvinClient cl = client;
+                if (cl == null || !knownSid(s)) {
+                    return;
+                }
+                AppExecutorUtil.getAppExecutorService().execute(() -> {
+                    try {
+                        cl.cancelTask(s, taskId);
+                    } catch (CorvinClient.CorvinException e) {
+                        info("info", "The task could not be cancelled: " + e.getMessage());
+                    }
+                    tasks.poke();
+                });
+            }
             case "recordStart" -> startRecording();
             case "recordStop" -> AppExecutorUtil.getAppExecutorService().execute(this::stopRecording);
             case "setVoiceOut" -> {
@@ -771,6 +873,212 @@ public final class ChatPanel implements Disposable {
             default -> {
             }
         }
+    }
+
+    // ---- attachments, media -------------------------------------------------
+
+    private static List<CorvinClient.Stored> parseAttachments(JsonObject m, int[] given) {
+        List<CorvinClient.Stored> out = new ArrayList<>();
+        JsonElement arr = m.get("attachments");
+        if (arr == null || !arr.isJsonArray()) {
+            return out;
+        }
+        int seen = 0;
+        for (JsonElement e : arr.getAsJsonArray()) {
+            if (seen >= Attachments.MAX_FILES) {
+                break;
+            }
+            seen++;
+            if (!e.isJsonObject()) {
+                continue;
+            }
+            JsonObject a = e.getAsJsonObject();
+            String path = str(a, "path", 400);
+            if (!CorvinClient.isAttachmentPath(path)) {
+                continue;               // only a file the console's own upload stored
+            }
+            long size = 0;
+            try {
+                size = a.has("size") && a.get("size").isJsonPrimitive() ? (long) a.get("size").getAsDouble() : 0;
+            } catch (RuntimeException ignored) {
+                // not a number
+            }
+            out.add(new CorvinClient.Stored(str(a, "name", 255), size, CorvinClient.safeMime(str(a, "mime", 100)), path));
+        }
+        given[0] = seen;
+        return out;
+    }
+
+    /** Exactly one reply per pick or drop: the page counts "Uploading..." by these. */
+    private void attachedReply(JsonArray files, JsonArray failed, String forSid) {
+        post(Attachments.attachedMessage(files, failed, forSid));          // sid: the chat the files were uploaded into
+    }
+
+    private void attachedFailure(String name, String error) {
+        JsonArray f = new JsonArray();
+        JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.addProperty("error", error);
+        f.add(o);
+        attachedReply(new JsonArray(), f, sid);
+    }
+
+    /** Uploads picked paths into the open chat on a pooled thread and tells the view what the console stored. */
+    public void attachPaths(List<java.nio.file.Path> paths, boolean announce) {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null) {
+            attachedFailure("files", "CorvinOS is not connected");
+            return;
+        }
+        if (announce) {
+            post(msg("attaching"));         // an upload the view did not start itself (project view menu): it counts it
+        }
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            try {
+                Attachments.Result r = Attachments.uploadPaths(cl, s, paths);
+                attachedReply(r.filesJson(), r.failedJson(), s);
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS attach failed", e);
+                attachedFailure("files", "The files could not be attached");
+            }
+        });
+    }
+
+    /** Public entry for the project view action: shows the answer in the open chat. */
+    public void attachFiles(List<java.nio.file.Path> paths) {
+        whenReady(() -> attachPaths(paths, true));
+    }
+
+    private void attachPick(boolean folder) {
+        VirtualFile start = ProjectUtil.guessProjectDir(project);
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                attachedReply(new JsonArray(), new JsonArray(), sid);
+                return;
+            }
+            List<java.nio.file.Path> paths = new ArrayList<>();
+            try {
+                FileChooserDescriptor d = new FileChooserDescriptor(!folder, folder, false, false, false, true)
+                        .withTitle(folder ? "Attach a Folder to the CorvinOS Chat" : "Attach Files to the CorvinOS Chat");
+                VirtualFile[] picked = FileChooserFactory.getInstance().createFileChooser(d, project, null).choose(project, start);
+                for (VirtualFile f : picked) {
+                    java.io.File io = f.isInLocalFileSystem() ? VfsUtilCore.virtualToIoFile(f) : null;
+                    if (io != null) {
+                        paths.add(io.toPath());
+                    }
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS file chooser failed", e);
+            }
+            if (paths.isEmpty()) {
+                attachedReply(new JsonArray(), new JsonArray(), sid);      // cancelled: the view stops showing "Uploading..."
+            } else {
+                attachPaths(paths, false);
+            }
+        }, ModalityState.any());
+    }
+
+    /** Files the view read itself (a drop, a pasted image): [{name, mime, b64}]. */
+    private void attachData(JsonElement files) {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null) {
+            attachedFailure("files", "CorvinOS is not connected");
+            return;
+        }
+        Attachments.Dropped dropped = Attachments.fromData(files);
+        List<CorvinClient.Upload> items = dropped.items();
+        JsonArray failed = dropped.failed();
+        if (items.isEmpty()) {
+            if (failed.size() == 0) {
+                attachedFailure("files", "nothing to attach");
+            } else {
+                attachedReply(new JsonArray(), failed, s);
+            }
+            return;
+        }
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            try {
+                JsonArray stored = new JsonArray();
+                cl.uploadAttachments(s, items).forEach(a -> stored.add(a.toJson()));
+                attachedReply(stored, failed, s);
+            } catch (CorvinClient.CorvinException e) {
+                JsonArray all = failed.deepCopy();
+                for (CorvinClient.Upload u : items) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("name", u.name());
+                    o.addProperty("error", e.getMessage());
+                    all.add(o);
+                }
+                attachedReply(new JsonArray(), all, s);
+            }
+        });
+    }
+
+    private void fetchMedia(String id, String path) {
+        CorvinClient cl = client;
+        String s = sid;
+        if (id.isEmpty()) {
+            return;
+        }
+        if (cl == null || s == null) {
+            mediaFailure(id, "CorvinOS is not connected");
+            return;
+        }
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            try {
+                CorvinClient.Media media = cl.workdirFile(s, path, CorvinClient.MEDIA_BYTES);
+                JsonObject o = msg("mediaResult");
+                o.addProperty("id", id);
+                o.addProperty("ok", true);
+                o.addProperty("mime", media.mime());
+                o.addProperty("b64", Base64.getEncoder().encodeToString(media.data()));
+                post(o);
+            } catch (CorvinClient.CorvinException e) {
+                mediaFailure(id, e.getMessage());
+            }
+        });
+    }
+
+    private void mediaFailure(String id, String error) {
+        JsonObject o = msg("mediaResult");
+        o.addProperty("id", id);
+        o.addProperty("ok", false);
+        o.addProperty("error", error);
+        post(o);
+    }
+
+    private void saveMedia(String path, String name) {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null || path.isEmpty()) {
+            return;
+        }
+        String last = path.substring(path.lastIndexOf('/') + 1);
+        String safe = (name.isEmpty() ? (last.isEmpty() ? "file" : last) : name).replaceAll("[\\\\/:*?\"<>|]", "_");
+        String fileName = safe.length() > 120 ? safe.substring(0, 120) : safe;
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            com.intellij.openapi.vfs.VirtualFileWrapper target = FileChooserFactory.getInstance()
+                    .createSaveFileDialog(new FileSaverDescriptor("Save a Copy", "Save a copy of this file"), project)
+                    .save(java.nio.file.Path.of(System.getProperty("user.home")), fileName);
+            if (target == null) {
+                return;
+            }
+            java.io.File out = target.getFile();
+            AppExecutorUtil.getAppExecutorService().execute(() -> {
+                try {
+                    CorvinClient.Media media = cl.workdirFile(s, path, 500 * 1024 * 1024);
+                    java.nio.file.Files.write(out.toPath(), media.data());
+                    info("info", "Saved " + out.getName() + ".");
+                } catch (CorvinClient.CorvinException | IOException e) {
+                    info("error", "The file could not be saved: " + e.getMessage());
+                }
+            });
+        }, ModalityState.any());
     }
 
     // ---- editor -------------------------------------------------------------
@@ -1061,6 +1369,7 @@ public final class ChatPanel implements Disposable {
         }
         JsonObject proj = null;
         boolean projectKnown = true;
+        boolean docsOccupied = false;
         if (folder == null) {
             items.add(item("project", "Project", "warn", "No folder is open.", "project", "New project..."));
         } else {
@@ -1071,7 +1380,11 @@ public final class ChatPanel implements Disposable {
                 projectKnown = false;
                 items.add(item("project", "Project", "warn", "The project status could not be read: " + e.getMessage(), null, null));
             }
-            if (projectKnown) {
+            docsOccupied = projectKnown && "occupied".equals(CorvinSetup.docsState(folder))
+                    && !(proj != null && proj.has("kb") && proj.get("kb").isJsonPrimitive() && proj.get("kb").getAsBoolean());
+            if (projectKnown && docsOccupied) {
+                items.add(item("project", "Project", "warn", DOCS_OCCUPIED, "recheck", "Check again"));
+            } else if (projectKnown) {
                 if (proj == null) {
                     items.add(item("project", "Project", "warn", "\"" + folderName + "\" is not a Corvin project yet: no knowledge base, tasks or rules.",
                             "project", "Set up project"));
@@ -1104,6 +1417,8 @@ public final class ChatPanel implements Disposable {
         } else {
             ws.add("path", JsonNull.INSTANCE);
         }
+        ws.addProperty("projectId", proj != null && proj.has("id") && proj.get("id").isJsonPrimitive() ? proj.get("id").getAsString() : null);
+        ws.addProperty("docsOccupied", docsOccupied);
         m.add("workspace", ws);
         post(m);
         ensureAttached();
@@ -1218,19 +1533,28 @@ public final class ChatPanel implements Disposable {
         });
     }
 
+    private volatile boolean claudeInstalling;
+
     private void fix(String id) {
         switch (id) {
             case "claude_install" -> {
+                if (claudeInstalling) {
+                    return;             // one installer at a time
+                }
+                claudeInstalling = true;
+                ClaudeCheck.Install ci = ClaudeCheck.installCommand();
                 boolean[] ok = {false};
                 ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
                         "The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in the Run window:\n\n"
-                                + ClaudeCheck.installDisplay(), "Install Claude Code", "Install", "Cancel", Messages.getQuestionIcon()) == Messages.YES,
+                                + ci.display(), "Install Claude Code", "Install", "Cancel", Messages.getQuestionIcon()) == Messages.YES,
                         ModalityState.any());
                 if (!ok[0]) {
+                    claudeInstalling = false;
                     refreshReadiness();
                     return;
                 }
-                runVisible("Claude Code install", ClaudeCheck.installCommand());
+                runVisible("Claude Code install", ci.command());
+                AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> claudeInstalling = false, 30, TimeUnit.MINUTES);
                 watchClaude();
             }
             case "claude_login" -> {
@@ -1266,6 +1590,7 @@ public final class ChatPanel implements Disposable {
                 attachedKey = null;
                 refreshReadiness();
             }
+            case "recheck" -> refreshReadiness();
             default -> {
             }
         }
@@ -1344,22 +1669,29 @@ public final class ChatPanel implements Disposable {
         boolean withClaude = findTool("claude") == null;
         String dir = CorvinSettings.get().data().installDirectory;
         String target = dir == null || dir.isBlank() ? CorvinSetup.defaultInstallDir() : dir.trim();
-        String[] options = new String[]{"Install", "Cancel"};
-        String text = "This clones the public CorvinOS repository to " + target + " and runs its installer. "
-                + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765"
-                + (CorvinSetup.windows() ? "." : " (also at login).")
-                + (withClaude ? "\n\nThe chat runs on the Claude Code CLI, which was not found, so it is installed too (Anthropic's installer from claude.ai). You sign in to Claude afterwards." : "");
-        int[] choice = {-1};
-        ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, text,
-                "Install CorvinOS", options, 0, Messages.getQuestionIcon()), ModalityState.any());
-        if (choice[0] < 0 || options[choice[0]].equals("Cancel")) {
-            return;
-        }
-        List<String> cmd;
+        // The plan first: a folder that does not fit is reported before anything is asked, and the question shows what really runs.
+        CorvinSetup.Plan plan;
         try {
-            cmd = CorvinSetup.installCommand(target, withClaude);
+            plan = CorvinSetup.installPlan(target, withClaude);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage());
+            return;
+        }
+        String what = plan.hasCheckout()
+                ? "CorvinOS is already in " + target + "; its installer runs again (this also updates what it set up)."
+                : plan.resumes()
+                ? "An unfinished download of CorvinOS was found in " + target + "; it is completed, then the installer runs."
+                : "This clones the public CorvinOS repository to " + target + " and runs its installer.";
+        String text = what + " The Run window shows every step:\n\n" + plan.display() + "\n\n"
+                + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765"
+                + (CorvinSetup.windows() ? "" : " (also at login on Linux and macOS)")
+                + ". It stops with a plain message if git is missing, GitHub cannot be reached or a step fails."
+                + (withClaude ? "\n\nThe chat runs on the Claude Code CLI, which was not found, so it is installed too (Anthropic's installer from claude.ai). You sign in to Claude afterwards." : "");
+        String[] options = new String[]{"Install", "Cancel"};
+        int[] choice = {-1};
+        ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, text,
+                "Install CorvinOS on This Computer?", options, 0, Messages.getQuestionIcon()), ModalityState.any());
+        if (choice[0] < 0 || options[choice[0]].equals("Cancel")) {
             return;
         }
         setupBusy = "installing";
@@ -1367,7 +1699,7 @@ public final class ChatPanel implements Disposable {
         OSProcessHandler handler;
         try {
             // The process is created here, on a pooled thread; only showing it runs on the EDT.
-            handler = new OSProcessHandler(new GeneralCommandLine(cmd)
+            handler = new OSProcessHandler(new GeneralCommandLine(plan.command())
                     .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE));
         } catch (ExecutionException e) {
             setupBusy = null;
@@ -1440,6 +1772,7 @@ public final class ChatPanel implements Disposable {
             disposed = true;
         }
         PANELS.remove(this);
+        tasks.stop();
         cancelPoll();
         closeConn();
         recorder.dispose();
