@@ -5,19 +5,28 @@
   <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
-    <p>The CorvinOS chat inside your IDE, connected to the CorvinOS console running on your computer.</p>
+    <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS
+    console running on your computer.</p>
     <ul>
-      <li>Streaming answers with Markdown and code blocks you can copy or insert at the cursor</li>
-      <li>Chat history: open, switch, start and delete the same chats as in the console</li>
-      <li>Editor context: the active file, your selection and open editors are sent along (switchable)</li>
-      <li>Tool calls of the agent with their file diffs</li>
-      <li>Voice: speak to CorvinOS with the microphone, and hear the answers</li>
-      <li>Add a note to a running answer, or stop it</li>
+      <li><b>Voice summary, on from the first start:</b> every answer is read to you as a short summary; switch it off with the
+      Voice summary button. Speak to the chat with the microphone button.</li>
+      <li><b>All slash commands:</b> type <code>/</code> for the list (<code>/help</code>, <code>/btw</code>, <code>/new</code>,
+      <code>/stop</code> and the rest of the console's commands).</li>
+      <li><b>A full chat:</b> streaming answers with Markdown and code blocks you can copy or insert at the cursor, tool calls with
+      their file diffs, notes to a running answer, and stop.</li>
+      <li><b>The same chats as in the console:</b> open, switch, start and delete them.</li>
+      <li><b>Editor context:</b> the active file, your selection and open editors are sent along (switchable).</li>
+      <li><b>Your project, set up in one click:</b> Set up project gives the open folder a knowledge base, tasks and rules for the
+      assistant without touching your files, and connects the chat to it. Everything Corvin writes into the project is committed for
+      you; your own edits never are.</li>
+      <li><b>Works right after the install:</b> a setup card checks Claude Code (install, sign in), voice and the project, with one
+      button per open item.</li>
     </ul>
-    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository
-    (after you confirm) and connects as soon as the console runs.</p>
+    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm),
+    together with Claude Code if that is missing, and connects as soon as the console runs.</p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.1.0: first release.</p>]]></change-notes>
+  <change-notes><![CDATA[<p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
+  setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.modules.jcef</depends>
