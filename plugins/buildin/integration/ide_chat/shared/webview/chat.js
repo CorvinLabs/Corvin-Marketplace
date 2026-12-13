@@ -117,17 +117,44 @@
     }
   }
 
-  function bubble(role, text) {
-    const b = document.createElement("div");
-    b.className = `msg ${role}`;
+  // The time of a message: the recorded one when the console has it (seconds or milliseconds), otherwise now.
+  function clock(ts) {
+    const n = Number(ts);
+    const d = Number.isFinite(n) && n > 0 ? new Date(n > 1e12 ? n : n * 1000) : new Date();
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  // A message is a row: an avatar (answers only) and a column with the role line, then the text, tool calls and files of that message.
+  // `node` is the column, so everything the rest of the view appends to a message lands in the right place.
+  function bubble(role, text, ts) {
+    const outer = document.createElement("div");
+    outer.className = `msg ${role}`;
+    if (role === "assistant") {
+      const av = document.createElement("div");
+      av.className = "av";
+      av.setAttribute("aria-hidden", "true");
+      outer.appendChild(av);
+    }
+    const col = document.createElement("div");
+    col.className = "col";
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const who = document.createElement("span");
+    who.className = "role";
+    who.textContent = role === "user" ? "You" : "Corvin";
+    const when = document.createElement("span");
+    when.className = "time";
+    when.textContent = clock(ts);
+    meta.append(who, when);
     const body = document.createElement("div");
     body.className = "body";
     if (role === "assistant") renderMarkdownInto(body, text ?? "");
     else body.textContent = text ?? "";
-    b.appendChild(body);
-    log.appendChild(b);
+    col.append(meta, body);
+    outer.appendChild(col);
+    log.appendChild(outer);
     scrollDown();
-    return { node: b, body, text: text ?? "", all: text ?? "", timer: null, split: false };
+    return { node: col, outer, body, text: text ?? "", all: text ?? "", timer: null, split: false };
   }
 
   // Text that arrives after a tool call goes into a new segment below that call.
@@ -147,7 +174,10 @@
   }
 
   function currentAssistant() {
-    if (!state.current) state.current = bubble("assistant", "");
+    if (!state.current) {
+      state.current = bubble("assistant", "");
+      state.current.outer.classList.add("streaming");      // dots until the first words, then a cursor at the end of the text
+    }
     return state.current;
   }
 
@@ -228,6 +258,7 @@
       clearTimeout(cur.timer);
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
+      cur.outer.classList.remove("streaming");
       if (state.voiceOut && cur.all.trim()) {
         setSpeaking(true);
         post({ type: "speak", text: cur.all });
@@ -244,6 +275,7 @@
       clearTimeout(cur.timer);
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
+      cur.outer.classList.remove("streaming");
       if (note) cur.node.dataset.interrupted = "1";
     }
     state.current = null;
@@ -283,7 +315,7 @@
       case "turn_attach": {
         // The console replays a turn that is still running (after a reconnect, or one started
         // elsewhere): drop a partial answer cut off by the lost connection, then show the replay.
-        if (!state.current) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => n.remove());
+        if (!state.current) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => (n.closest(".msg") ?? n).remove());
         abandonTurn(false);
         setBusy(true);
         currentAssistant();
@@ -371,12 +403,12 @@
         // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
         const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
         const shown = stripContext(att.text);
-        const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""));
+        const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
         if (att.files.length) b.node.append(rich().chipsFor(att.files));
         if (shown.ctx) b.node.title = "Sent with editor context";
       } else if (t.role === "assistant") {
         // Parts in their recorded order: text, tool call, text after the call, ...
-        const cur = bubble("assistant", "");
+        const cur = bubble("assistant", "", t.ts);
         state.current = cur;
         for (const p of parts) {
           if (!p) continue;
@@ -475,6 +507,7 @@
       if (attachments.length) shown.node.append(rich().chipsFor(attachments));
       post({ type: "send", text: plain, includeContext: ctxToggle.checked, attachments });
       setBusy(true);
+      currentAssistant();                                  // the answer's row with its dots, as in the console
     }
     input.value = "";
     autoGrow();

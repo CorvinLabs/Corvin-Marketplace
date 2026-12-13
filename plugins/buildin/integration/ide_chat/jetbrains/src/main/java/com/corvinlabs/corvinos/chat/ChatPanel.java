@@ -40,6 +40,7 @@ import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.editor.colors.EditorColorsManager;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.jcef.JBCefBrowser;
 import com.intellij.ui.jcef.JBCefBrowserBase;
@@ -277,6 +278,13 @@ public final class ChatPanel implements Disposable {
         return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
     }
 
+    /** "#ffffff" or "#000000", whichever is easier to read on {@code bg} (relative luminance, WCAG weights). */
+    private static String readableOn(Color bg) {
+        double r = bg.getRed() / 255.0, g = bg.getGreen() / 255.0, b = bg.getBlue() / 255.0;
+        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return lum > 0.5 ? "#000000" : "#ffffff";
+    }
+
     private static String themeCss() {
         String font = UIUtil.getLabelFont().getFamily().replaceAll("[^A-Za-z0-9 _-]", "");
         int size = UIUtil.getLabelFont().getSize();
@@ -290,6 +298,16 @@ public final class ChatPanel implements Disposable {
         css.append("--vscode-textCodeBlock-background:").append(hex(UIUtil.getTextFieldBackground())).append(';');
         css.append("--vscode-textLink-foreground:").append(hex(JBUI.CurrentTheme.Link.Foreground.ENABLED)).append(';');
         css.append("--vscode-errorForeground:").append(hex(NamedColorUtil.getErrorForeground())).append(';');
+        // The IDE's own action colour (the default button) becomes the chat's accent; the text on it is whichever of white and black reads better.
+        Color action = JBUI.CurrentTheme.Button.defaultButtonColorStart();
+        css.append("--vscode-button-background:").append(hex(action)).append(';');
+        css.append("--vscode-button-foreground:").append(readableOn(action)).append(';');
+        css.append("--vscode-focusBorder:").append(hex(JBUI.CurrentTheme.Focus.focusColor())).append(';');
+        // Code is shown in the editor's font, not the UI font.
+        String mono = EditorColorsManager.getInstance().getGlobalScheme().getEditorFontName().replaceAll("[^A-Za-z0-9 _-]", "");
+        if (!mono.isBlank()) {
+            css.append("--vscode-editor-font-family:'").append(mono).append("', monospace;");
+        }
         css.append("--vscode-font-family:'").append(font).append("', system-ui, sans-serif;");
         css.append("--vscode-font-size:").append(size).append("px;");
         css.append('}');

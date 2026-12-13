@@ -11,6 +11,9 @@
   are shown; every chat in the list shows its own running, queued and failed tasks.
 - **The chat opens where you want it.** Left side bar, right side bar or an editor tab (the **Move** button, the status bar item,
   `CorvinOS: Choose where the chat opens`, or the setting `corvinos.chat.location`). Only one place is live at a time.
+- **A look closer to the console chat, in your IDE's colours.** Rows with an avatar, a role line and the time, rounded message cards, cards for tool
+  calls, three dots and a cursor while an answer is written, a rounded composer. Every colour comes from the IDE's theme (light, dark or high
+  contrast); the accent is the IDE's own action colour.
 - **A steadier install.** Clear messages for a missing or unusable git (including the macOS Xcode prompt) and for GitHub that cannot be reached;
   an interrupted download is completed instead of refused; a failed installer is reported at once (the card no longer waits for the terminal to
   be closed); a failed Claude Code download is no longer reported as a success; Git for Windows and WinGet places are found when the IDE's PATH is short.

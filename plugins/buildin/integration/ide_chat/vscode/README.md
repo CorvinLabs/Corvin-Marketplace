@@ -21,6 +21,8 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
 - **The chat opens where you want it:** the left side bar, the right side bar or an editor tab. Use the **Move** button, the status bar
   item, or the setting `corvinos.chat.location`. The right side bar view needs a recent VS Code (tested with 1.150); an older one keeps
   the left view and the editor tab, and "right" then opens the left view.
+- **Looks like the console chat, in your colours.** Rows with an avatar and a role line, rounded cards, tool-call cards, a typing indicator; all colours
+  follow your VS Code theme.
 - **Works right after the install.** The view checks Claude Code, signs you in, checks voice, and offers to install CorvinOS itself
   when it is missing.
 

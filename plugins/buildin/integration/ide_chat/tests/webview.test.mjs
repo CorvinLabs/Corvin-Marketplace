@@ -160,10 +160,11 @@ test("text after a tool call is shown below it, in order", { skip }, async (t) =
   await send({ type: "event", event: { type: "tool_use", id: "x", name: "Read", input: { file_path: "a.py" } } });
   await send({ type: "event", event: { type: "delta", text: "After." } });
   await send({ type: "event", event: { type: "done" } });
-  const order = await page.locator(".msg.assistant > *").evaluateAll((els) => els.map((e) => e.className + ":" + e.textContent.slice(0, 12)));
-  assert.deepEqual(order.map((o) => o.split(":")[0]), ["body", "tool", "body"]);
-  assert.match(order[0], /Before/);
-  assert.match(order[2], /After/);
+  // a message is a row (avatar + column); the column holds the role line, then the text, the tool call and the text after it, in order
+  const order = await page.locator(".msg.assistant .col > *").evaluateAll((els) => els.map((e) => e.className + ":" + e.textContent.slice(0, 12)));
+  assert.deepEqual(order.map((o) => o.split(":")[0]), ["meta", "body", "tool", "body"]);
+  assert.match(order[1], /Before/);
+  assert.match(order[3], /After/);
 });
 
 test("a reconnect replay replaces the cut-off answer instead of duplicating it", { skip }, async (t) => {
