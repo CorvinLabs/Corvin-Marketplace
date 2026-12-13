@@ -359,8 +359,16 @@
     const v = Math.max(0, Number(s) || 0);
     return v < 90 ? `${Math.round(v)} s` : v < 5400 ? `${Math.round(v / 60)} min` : `${(v / 3600).toFixed(1)} h`;
   }
+  // The strip folds into one line; the person's choice is remembered.
+  const actBar = el("button", "fold");
+  actBar.type = "button";
+  actBar.title = "Fold or unfold the background activity";
+  const actSum = el("span", "fold-text", "Background activity");
+  actBar.append(actSum, el("span", "fold-chev"));
+  actBar.lastChild.innerHTML = ui.icon("chevron");
+  ui.fold(activity, "activity", actBar);
   function renderActivity() {
-    activity.textContent = "";
+    activity.replaceChildren(actBar);
     const rows = [];
     if (bg.children.length) {
       const head = el("div", "act-head", bg.open ? `Background: ${bg.open} running in this answer` : "Background work finished");
@@ -396,6 +404,8 @@
       }
     }
     activity.hidden = !rows.length;
+    const running = bg.open + shown.filter((t) => t.status === "pending" || t.status === "running").length;
+    actSum.textContent = running ? `Background activity - ${running} running` : "Background activity";
     for (const r of rows) activity.append(r);
   }
   function onBgStatus(ev) {

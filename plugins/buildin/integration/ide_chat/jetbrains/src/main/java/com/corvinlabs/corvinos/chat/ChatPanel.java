@@ -652,6 +652,14 @@ public final class ChatPanel implements Disposable {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
+    private static double number(JsonObject m, String key) {
+        JsonElement e = m.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return 1;
+        }
+        return e.getAsDouble();
+    }
+
     private static boolean bool(JsonObject m, String key) {
         JsonElement e = m.get(key);
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
@@ -818,6 +826,20 @@ public final class ChatPanel implements Disposable {
                     postState();
                 }
             }
+            case "openAt" -> {
+                String path = str(m, "path", 1000);
+                int line = ProjectPaths.position(number(m, "line"));
+                int col = ProjectPaths.position(number(m, "col"));
+                AppExecutorUtil.getAppExecutorService().execute(() -> openAt(path, line, col));
+            }
+            case "openDiff" -> {
+                String path = str(m, "path", 1000);
+                String diff = str(m, "diff", 200_000);
+                boolean truncated = bool(m, "truncated");
+                int line = ProjectPaths.position(number(m, "line"));
+                AppExecutorUtil.getAppExecutorService().execute(() -> openDiff(path, diff, truncated, line));
+            }
+            case "gotoSymbol" -> gotoSymbol(str(m, "name", 200));
             case "settingsOpen" -> AppExecutorUtil.getAppExecutorService().execute(this::postSettings);
             case "setLocation" -> {
                 // the IDE moves its tool windows itself (canPlace is false): nothing to do
@@ -1107,6 +1129,151 @@ public final class ChatPanel implements Disposable {
         }, ModalityState.any());
     }
 
+    // ---- open a file, a diff, a symbol --------------------------------------
+
+    /** The folders a path from the view may point into: the project folder and the content roots. */
+    private List<java.nio.file.Path> projectRoots() {
+        List<java.nio.file.Path> roots = new ArrayList<>();
+        VirtualFile base = ProjectUtil.guessProjectDir(project);
+        if (base != null && base.isInLocalFileSystem()) {
+            roots.add(VfsUtilCore.virtualToIoFile(base).toPath());
+        }
+        for (VirtualFile r : com.intellij.openapi.roots.ProjectRootManager.getInstance(project).getContentRoots()) {
+            if (r.isInLocalFileSystem() && r.isDirectory()) {
+                java.nio.file.Path p = VfsUtilCore.virtualToIoFile(r).toPath();
+                if (!roots.contains(p)) {
+                    roots.add(p);
+                }
+            }
+        }
+        return roots;
+    }
+
+    private VirtualFile resolveFile(String path) {
+        ProjectPaths.Resolved r = ProjectPaths.resolve(projectRoots(), path);
+        if (r.file() == null) {
+            info("info", r.info());
+            return null;
+        }
+        VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(r.file());
+        if (vf == null || vf.isDirectory()) {
+            info("info", path + " does not exist (any more) in the open folders.");
+            return null;
+        }
+        return vf;
+    }
+
+    /** Opens the file with the cursor on the line and the line in the middle of the editor; the breadcrumbs follow the caret. */
+    private void openAt(String path, int line, int col) {
+        VirtualFile vf = resolveFile(path);
+        if (vf != null) {
+            openEditorAt(vf, line, col);
+        }
+    }
+
+    private void openEditorAt(VirtualFile vf, int line, int col) {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            try {
+                new com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, Math.max(line - 1, 0), Math.max(col - 1, 0)).navigate(true);
+                Editor ed = FileEditorManager.getInstance(project).getSelectedTextEditor();
+                if (ed != null && !vf.equals(FileDocumentManager.getInstance().getFile(ed.getDocument()))) {
+                    ed = null;
+                }
+                if (ed == null) {
+                    // the selected tab may be a diff or another view of the file: take the file's own text editor
+                    for (com.intellij.openapi.fileEditor.FileEditor fe : FileEditorManager.getInstance(project).getAllEditors(vf)) {
+                        if (fe instanceof com.intellij.openapi.fileEditor.TextEditor te) {
+                            ed = te.getEditor();
+                            break;
+                        }
+                    }
+                }
+                if (ed == null) {
+                    return;             // not a text file: the descriptor above opened it in its own viewer
+                }
+                Document doc = ed.getDocument();
+                int l = Math.min(Math.max(line - 1, 0), Math.max(doc.getLineCount() - 1, 0));
+                int len = doc.getLineEndOffset(l) - doc.getLineStartOffset(l);
+                int c = Math.min(Math.max(col - 1, 0), len);
+                ed.getCaretModel().moveToLogicalPosition(new com.intellij.openapi.editor.LogicalPosition(l, c));
+                ed.getScrollingModel().scrollToCaret(com.intellij.openapi.editor.ScrollType.CENTER);
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS open file failed", e);
+                info("info", vf.getName() + " could not be opened.");
+            }
+        }, ModalityState.any());
+    }
+
+    /** The change as the IDE's side-by-side diff: before (rebuilt from the console's hunks) on the left, the file as it is now on the right. */
+    private void openDiff(String path, String diffText, boolean truncated, int line) {
+        VirtualFile vf = resolveFile(path);
+        if (vf == null) {
+            return;
+        }
+        List<DiffModel.Hunk> hunks = truncated ? List.of() : DiffModel.parseUnified(diffText);
+        long first = DiffModel.firstChangedLine(hunks);
+        DiffModel.Result rebuilt = new DiffModel.Result(false, null, truncated ? "the console shortened this change" : "no change to show");
+        if (!hunks.isEmpty()) {
+            try {
+                String now = new String(java.nio.file.Files.readAllBytes(VfsUtilCore.virtualToIoFile(vf).toPath()), StandardCharsets.UTF_8);
+                rebuilt = DiffModel.reverseApply(now, hunks);
+            } catch (IOException | RuntimeException e) {
+                rebuilt = new DiffModel.Result(false, null, "the file could not be read");
+            }
+        }
+        if (!rebuilt.ok()) {
+            info("info", "The side-by-side view is not available (" + rebuilt.reason() + "); the file is opened at the change.");
+            openEditorAt(vf, line > 1 ? line : (int) Math.min(first, Integer.MAX_VALUE), 1);
+            return;
+        }
+        String before = rebuilt.before();
+        int at = (int) Math.min(first, Integer.MAX_VALUE);
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            try {
+                com.intellij.diff.DiffContentFactory f = com.intellij.diff.DiffContentFactory.getInstance();
+                com.intellij.diff.requests.SimpleDiffRequest req = new com.intellij.diff.requests.SimpleDiffRequest(
+                        vf.getName() + " (before the change \u2194 now)",
+                        f.create(project, before, vf.getFileType()), f.create(project, vf), "Before the change", "Now");
+                req.putUserData(com.intellij.diff.util.DiffUserDataKeys.SCROLL_TO_LINE,
+                        com.intellij.openapi.util.Pair.create(com.intellij.diff.util.Side.RIGHT, Math.max(at - 1, 0)));
+                com.intellij.diff.DiffManager.getInstance().showDiff(project, req);
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS diff failed", e);
+                info("info", "The side-by-side view is not available (" + e.getClass().getSimpleName() + "); the file is opened at the change.");
+                openEditorAt(vf, at, 1);
+            }
+        }, ModalityState.any());
+    }
+
+    /** Go to a name from the answer with the IDE's own symbol search, prefilled. */
+    private void gotoSymbol(String name) {
+        String q = ProjectPaths.symbolQuery(name);
+        if (q == null) {
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            try {
+                com.intellij.openapi.actionSystem.AnActionEvent e = com.intellij.openapi.actionSystem.AnActionEvent.createEvent(
+                        com.intellij.openapi.actionSystem.impl.SimpleDataContext.getProjectContext(project), null, "CorvinOS",
+                        com.intellij.openapi.actionSystem.ActionUiKind.NONE, null);
+                com.intellij.ide.actions.searcheverywhere.SearchEverywhereManager.getInstance(project)
+                        .show("SymbolSearchEverywhereContributor", q, e);
+            } catch (RuntimeException | LinkageError e) {
+                LOG.warn("CorvinOS symbol search failed", e);
+                info("info", "The symbol search could not be opened. Search for " + q + " with Navigate | Symbol.");
+            }
+        }, ModalityState.any());
+    }
+
     // ---- editor -------------------------------------------------------------
 
     private String relative(VirtualFile f) {
@@ -1165,6 +1332,7 @@ public final class ChatPanel implements Disposable {
             Editor ed = FileEditorManager.getInstance(project).getSelectedTextEditor();
             JsonObject o = msg("context");
             if (ed != null) {
+                o.addProperty("line", ed.getCaretModel().getLogicalPosition().line + 1);
                 VirtualFile vf = FileDocumentManager.getInstance().getFile(ed.getDocument());
                 if (vf != null) {
                     o.addProperty("file", relative(vf));
@@ -1445,6 +1613,7 @@ public final class ChatPanel implements Disposable {
         }
         ws.addProperty("projectId", proj != null && proj.has("id") && proj.get("id").isJsonPrimitive() ? proj.get("id").getAsString() : null);
         ws.addProperty("docsOccupied", docsOccupied);
+        ws.addProperty("canConvert", folder != null && projectKnown && proj == null && !docsOccupied);
         m.add("workspace", ws);
         post(m);
         ensureAttached();

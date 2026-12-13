@@ -65,7 +65,7 @@ path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its o
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
-`openLink {url}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
+`openLink {url}`, `openAt {path, line, col}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
 
 Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
 
@@ -91,7 +91,7 @@ Attachments, media and tasks (the view in `shared/webview` sends and expects the
 
 Host → view: `state {conn, sid, sessions, recording, transcribing, voiceOut, voiceIn,
 includeContext, setup}`, `history {turns}`, `event {event}`, `transcript {text, autoSend}`,
-`audio {mime, base64}`, `context {file, selectionLines}`, `prefill {text}`, `error {message}`,
+`audio {mime, base64}`, `context {file?, selectionLines, line}`, `prefill {text}`, `error {message}`,
 `info {message}`.
 
 VS Code delivers these with `postMessage`; JetBrains injects `window.corvinHostPost(json)`
@@ -110,3 +110,18 @@ string literals and parsed once in the page). Both hosts validate every field.
   `POST /v1/console/projects/{id}/attach {session_id}`, `POST /v1/console/projects/detach {session_id}`.
 - A project the person chose for a chat is remembered per chat (`corvinos.project.<sid>` = project id, or `none`). It REPLACES the automatic
   connection of the open folder's project: the host connects the folder's project only to a chat with no remembered choice and never overrides one.
+
+## Opening files, diffs and symbols from the chat
+
+- View → host: `openAt {path, line, col}` (a file reference in an answer or the context label), `openDiff {path, diff, truncated, line}` (a tool's
+  change; `diff` is the console's unified diff, at most 200 000 characters), `gotoSymbol {name}` (a name in an answer; only `[\w$.()]`, the last
+  dotted part is searched).
+- The host opens only a regular file inside the project folders. A relative path or an absolute path inside a folder works; a `..` part, a path
+  outside the folders, a link that leads out, a folder or a missing file is refused with `info {message}` and nothing is opened.
+- `openAt` puts the cursor on `line`/`col` (1-based, clamped) and scrolls it to the middle. `openDiff` opens the IDE's own side-by-side diff: the
+  right side is the file as it is now, the left side ("before") is rebuilt by applying the hunks backwards to the current file
+  (`shared/client/diffmodel.mjs`; the JetBrains port `DiffModel.java` is compared with it byte for byte by `test.sh`). When the diff was truncated or a
+  line of the file no longer matches, the host sends `info "The side-by-side view is not available (<reason>); the file is opened at the change."` and opens
+  the file at the line instead. `gotoSymbol` opens the IDE's symbol search prefilled with the name.
+- Host → view: `context {file?, selectionLines, line}`: `line` is the caret line (1-based); `file` is left out when no file is active.
+  `readiness.workspace.canConvert` is true when the folder is local, the project status is known, the folder is not a project yet and its `docs/` is not occupied.

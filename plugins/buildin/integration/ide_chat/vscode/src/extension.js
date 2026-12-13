@@ -15,6 +15,12 @@ let clientModule;
 let setupModule;
 const loadClient = () => (clientModule ??= import("../lib/corvin-client.mjs"));
 const loadSetup = () => (setupModule ??= import("../lib/setup.mjs"));
+let diffModule;
+const loadDiff = () => (diffModule ??= import("../lib/diffmodel.mjs"));
+const BEFORE_SCHEME = "corvinos-before";
+// The "before" side of an opened diff: virtual, read-only documents the host fills (a few at a time; the oldest is dropped).
+const beforeDocs = new Map();
+let beforeSeq = 0;
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const KEY_SID = "corvinos.sid";
@@ -409,7 +415,7 @@ class ChatController {
     }
     const sel = ed.selection;
     const lines = sel && !sel.isEmpty ? lastLine(sel) - sel.start.line + 1 : 0;
-    this.post({ type: "context", file: vscode.workspace.asRelativePath(ed.document.uri), selectionLines: lines });
+    this.post({ type: "context", file: ed.document.isUntitled ? undefined : vscode.workspace.asRelativePath(ed.document.uri), selectionLines: lines, line: sel.active.line + 1 });
   }
 
   scheduleContext() {
@@ -546,6 +552,15 @@ class ChatController {
         await ed.edit((b) => b.replace(ed.selection, text));
         break;
       }
+      case "openAt":
+        await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col));
+        break;
+      case "openDiff":
+        await this.openDiff(str(m.path, 1000), str(m.diff, 200_000), m.truncated === true, Number(m.line));
+        break;
+      case "gotoSymbol":
+        await this.gotoSymbol(str(m.name, 200));
+        break;
       case "openLink": {
         const url = str(m.url, 4000);
         if (!/^(https?:|mailto:)/i.test(url)) return;
@@ -636,6 +651,131 @@ class ChatController {
     }
   }
 
+
+  // ---- navigation: the IDE's own editor, diff view and symbol search ------------------------------------------------
+
+  /** A path from the chat (relative to an open folder, or absolute) as a file inside an open folder; null (and a word to the person) otherwise. */
+  async resolveFile(p) {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    if (!p || p.includes("\0") || !folders.length) {
+      this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
+      return null;
+    }
+    const inside = (folder, abs) => {
+      if (folder.uri.scheme === "file") {
+        const rel = path.relative(this.realpath(folder.uri.fsPath), this.realpath(abs));
+        return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+      }
+      return abs.startsWith(folder.uri.path.replace(/\/$/, "") + "/");
+    };
+    const candidates = [];
+    const absolute = path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p);
+    for (const f of folders) {
+      if (absolute) {
+        const u = f.uri.scheme === "file" ? vscode.Uri.file(p) : f.uri.with({ path: p.replace(/\\/g, "/") });
+        if (inside(f, f.uri.scheme === "file" ? u.fsPath : u.path)) candidates.push(u);
+      } else {
+        const parts = p.replace(/\\/g, "/").split("/");
+        for (const rel of [parts, parts[0] === f.name ? parts.slice(1) : null]) {      // a multi-root relative path starts with the folder's name
+          if (!rel || rel.includes("..")) continue;
+          candidates.push(vscode.Uri.joinPath(f.uri, ...rel));
+        }
+      }
+    }
+    for (const u of candidates) {
+      try {
+        const st = await vscode.workspace.fs.stat(u);
+        if (st.type & vscode.FileType.File) return u;
+      } catch { /* try the next folder */ }
+    }
+    this.post({ type: "info", message: absolute && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
+    return null;
+  }
+
+  /** Column for a file: next to the chat when the chat is an editor tab, otherwise where the person is already editing. */
+  editorColumn() {
+    return vscode.window.visibleTextEditors[0]?.viewColumn ?? vscode.ViewColumn.Beside;
+  }
+
+  async openAt(p, line, col) {
+    const uri = await this.resolveFile(p);
+    if (!uri) return;
+    try {
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const ed = await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
+      const l = Math.min(Math.max((Number.isFinite(line) ? Math.trunc(line) : 1) - 1, 0), Math.max(doc.lineCount - 1, 0));
+      const c = Math.min(Math.max((Number.isFinite(col) ? Math.trunc(col) : 1) - 1, 0), doc.lineAt(l).text.length);
+      const pos = new vscode.Position(l, c);
+      // A real selection (not only a scroll): the IDE's breadcrumbs, outline and "go back" follow the cursor.
+      ed.selection = new vscode.Selection(pos, pos);
+      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } catch (e) {
+      this.post({ type: "info", message: `${p} could not be opened: ${e.message}` });
+    }
+  }
+
+  /** The change as the IDE's side-by-side diff: before (rebuilt from the console's hunks) on the left, the file as it is now on the right. */
+  async openDiff(p, diffText, truncated, line) {
+    const uri = await this.resolveFile(p);
+    if (!uri) return;
+    const { parseUnified, reverseApply, firstChangedLine } = await loadDiff();
+    const hunks = truncated ? [] : parseUnified(diffText);
+    const at = firstChangedLine(hunks) || line || 1;
+    let rebuilt = { ok: false, reason: truncated ? "the console shortened this change" : "no change to show" };
+    if (hunks.length) {
+      try {
+        const now = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+        rebuilt = reverseApply(now, hunks);
+      } catch (e) {
+        rebuilt = { ok: false, reason: e.message };
+      }
+    }
+    if (!rebuilt.ok) {
+      this.post({ type: "info", message: `The side-by-side view is not available (${rebuilt.reason}); the file is opened at the change.` });
+      await this.openAt(p, line || at, 1);
+      return;
+    }
+    const id = String(++beforeSeq);
+    beforeDocs.set(id, rebuilt.before);
+    while (beforeDocs.size > 20) beforeDocs.delete(beforeDocs.keys().next().value);
+    const name = path.basename(uri.path);
+    const left = vscode.Uri.from({ scheme: BEFORE_SCHEME, path: `/${name}`, query: id });
+    const pos = new vscode.Position(Math.max(at - 1, 0), 0);
+    await vscode.commands.executeCommand("vscode.diff", left, uri, `${name} (before the change) ↔ ${name}`, {
+      preview: true, viewColumn: this.editorColumn(), selection: new vscode.Range(pos, pos),
+    });
+  }
+
+  /** Go to a name from the answer with the IDE's own symbol search: one match opens it, several are offered, none opens Go to Symbol prefilled. */
+  async gotoSymbol(name) {
+    const full = name.replace(/\(\)$/, "");
+    const last = full.split(".").pop();
+    if (!last || !/^[\w$]+$/.test(last)) return;
+    let hits = [];
+    try {
+      hits = (await vscode.commands.executeCommand("vscode.executeWorkspaceSymbolProvider", last)) || [];
+    } catch { /* no language service answered: the search box below takes over */ }
+    const container = full.includes(".") ? full.split(".").slice(-2, -1)[0] : "";
+    let exact = hits.filter((h) => h.name === last || h.name.startsWith(`${last}(`));
+    if (container && exact.some((h) => (h.containerName || "").includes(container))) exact = exact.filter((h) => (h.containerName || "").includes(container));
+    if (!exact.length) {
+      await vscode.commands.executeCommand("workbench.action.quickOpen", `#${last}`);
+      return;
+    }
+    let pick = exact[0];
+    if (exact.length > 1) {
+      const chosen = await vscode.window.showQuickPick(exact.slice(0, 50).map((h) => ({
+        label: h.name, description: h.containerName || "", detail: `${vscode.workspace.asRelativePath(h.location.uri)}:${h.location.range.start.line + 1}`, h })),
+        { placeHolder: `${exact.length} matches for ${last}`, matchOnDetail: true });
+      if (!chosen) return;
+      pick = chosen.h;
+    }
+    const doc = await vscode.workspace.openTextDocument(pick.location.uri);
+    const ed = await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
+    ed.selection = new vscode.Selection(pick.location.range.start, pick.location.range.start);
+    ed.revealRange(pick.location.range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
   // ---- readiness and project --------------------------------------------
 
   workspaceFolder() {
@@ -703,7 +843,7 @@ class ChatController {
       }
     }
     // Not assigned here: only the newest run (refreshReadiness, after its generation checks) may set this.project.
-    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied } };
+    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied, canConvert: !!folder && known && !proj && !docsOccupied && !remote } };
   }
 
   async refreshReadiness() {
@@ -1178,6 +1318,9 @@ class ChatController {
 }
 
 function activate(context) {
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(BEFORE_SCHEME, {
+    provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
+  }));
   const ctl = new ChatController(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),

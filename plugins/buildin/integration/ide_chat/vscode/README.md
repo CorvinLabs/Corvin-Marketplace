@@ -12,6 +12,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   and rules for the assistant. The chat view sets up the folder you have open: **Set up project** adds all of that without touching
   your files, and connects the chat so the assistant can read, and with your permission change, the code in this folder. New project
   from a template works the same way. Everything Corvin writes into the project is committed for you; your own edits are never.
+- **Changes as diffs.** Every edit shows with line numbers; click a row to jump to the line, or the diff symbol for VS Code's side-by-side diff. `src/app.py:42` and code names in answers are links too.
 - **Attach files and folders.** Press *Files* or *Folder*, drop them on the chat, paste an image, or right-click in the Explorer and choose
   **Attach to Chat**. A folder is sent file by file (up to 200 files, 50 MB each; `.git`, `node_modules` and the like are skipped).
 - **Media in the chat, like in the console.** Images, audio, video and text files the assistant creates are shown under its answer; every

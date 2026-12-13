@@ -85,8 +85,8 @@ test("tool calls and diffs render inside the answer", { skip }, async (t) => {
   await send({ type: "event", event: { type: "result", text: "Changed." } });
   await send({ type: "event", event: { type: "done" } });
   assert.match(await page.textContent(".tool summary"), /^Edit · a\.py/);
-  assert.equal(await page.textContent(".diff .add"), "+x = 2\n");
-  assert.equal(await page.textContent(".diff .del"), "-x = 1\n");
+  assert.equal(await page.textContent(".diffv .dl.add .tx"), "x = 2");
+  assert.equal(await page.textContent(".diffv .dl.del .tx"), "x = 1");
   assert.match(await page.locator(".msg.assistant .body").last().textContent(), /Changed\./);
 });
 
@@ -148,8 +148,8 @@ test("a huge diff is capped and a huge answer still renders", { skip }, async (t
   const { page, send } = await open(t);
   await send({ type: "event", event: { type: "tool_use", id: "big", name: "Write", input: { file_path: "gen.txt" } } });
   await send({ type: "event", event: { type: "tool_diff", id: "big", diff: Array.from({ length: 9000 }, (_, i) => `+line ${i}`).join("\n") } });
-  assert.equal(await page.locator(".diff span").count(), 4001);
-  assert.match(await page.textContent(".diff"), /5000 more lines not shown/);
+  assert.equal(await page.locator(".diffv .dl").count(), 4001);
+  assert.match(await page.textContent(".diffv"), /5000 more lines not shown/);
   await send({ type: "event", event: { type: "delta", text: "**x** ".repeat(6000) } });
   await send({ type: "event", event: { type: "done" } });
   assert.equal(await page.locator(".msg.assistant strong").count(), 6000);

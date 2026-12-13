@@ -12,12 +12,15 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatConnection.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/Attachments.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/DiffModel.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/ProjectPaths.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/TaskWatcher.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/VoiceRecorder.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
-  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java"
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
 export LC_ALL=C.UTF-8
 JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
 
@@ -32,7 +35,15 @@ if command -v node >/dev/null 2>&1; then
     echo "FAIL install plans differ between Node and Java:"; head -c 3000 "$plans/diff.txt"; rm -rf "$plans"; exit 1
   fi
   rm -rf "$plans"
+  # The diff model (the "before" text of a side-by-side diff) must follow the shared Node rules byte for byte.
+  node "$here/../tests/print-diff.mjs" > "$tmp/diff-node.txt"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintDiff > "$tmp/diff-java.txt"
+  if diff "$tmp/diff-node.txt" "$tmp/diff-java.txt" > "$tmp/diff-diff.txt"; then
+    echo "PASS diff model: $(wc -l < "$tmp/diff-node.txt") cases are byte-identical in Node and Java"
+  else
+    echo "FAIL diff model differs between Node and Java:"; head -c 3000 "$tmp/diff-diff.txt"; exit 1
+  fi
 else
-  echo "SKIP install plan parity: node was not found"
+  echo "SKIP install plan and diff model parity: node was not found"
 fi
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

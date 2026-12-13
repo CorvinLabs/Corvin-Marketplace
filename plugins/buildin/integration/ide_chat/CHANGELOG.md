@@ -2,6 +2,15 @@
 
 ## 0.2.0
 
+- **Changes as diffs, with a jump into your code.** What the assistant edits shows in the chat as a diff with the file, `+`/`-` counts and the real line
+  numbers. Click a row to open the file at that line, the file name to open it, or the diff symbol to open the IDE's own side-by-side diff
+  (the "before" is rebuilt from the change and the file as it is now; if the file changed since, you are told and the file opens at the change).
+- **Paths and names are links.** `src/app.py:42` in an answer opens the file at line 42; a code name such as `parse_rows` opens the IDE's symbol
+  search. The file chip above the input opens the active file. Opening puts the cursor on the line, so breadcrumbs and outline follow.
+- **One click makes a folder a CorvinOS project.** A banner offers it when the open folder is not one yet (default template, the box *Let Corvin
+  edit files* visible, *Options* for the full assistant). A folder with its own `docs/` is explained instead.
+- **Foldable setup check and background strip**, remembered per view, so the chat can use the whole height.
+- **The console button is back in the header**; the editor-context switch is a symbol (the text *Send editor context* and *no active file* are gone).
 - **Attach files and folders.** *Files* and *Folder* in the chat (or drop them, paste an image, or use **Attach to Chat** in the Explorer menu).
   A folder is flattened like in the console (`src/app.ts` becomes `src__app.ts`); `.git`, `node_modules` and the like are skipped. Up to 200 files,
   50 MB each. The assistant sees them exactly as in the console chat.

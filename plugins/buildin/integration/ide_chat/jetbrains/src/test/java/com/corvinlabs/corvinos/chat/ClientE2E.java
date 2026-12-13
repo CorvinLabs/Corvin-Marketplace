@@ -60,6 +60,44 @@ public final class ClientE2E {
         return o.toByteArray();
     }
 
+    private static void offlineOpenPaths() throws Exception {
+        Path base = Files.createTempDirectory("corvin-e2e-open");
+        try {
+            Path root = Files.createDirectories(base.resolve("proj"));
+            Path outside = Files.createDirectories(base.resolve("elsewhere"));
+            Files.writeString(root.resolve("a.py"), "x\n");
+            Files.createDirectories(root.resolve("src/sub"));
+            Files.writeString(root.resolve("src/sub/b.py"), "y\n");
+            Files.writeString(outside.resolve("secret.txt"), "no\n");
+            Files.createSymbolicLink(root.resolve("leak"), outside);
+            List<Path> roots = List.of(root);
+            check(ProjectPaths.resolve(roots, "a.py").file() != null, "a relative path inside the folder resolves");
+            check(ProjectPaths.resolve(roots, "src/sub/b.py").file() != null, "a nested relative path resolves");
+            check(ProjectPaths.resolve(roots, "proj/a.py").file() != null, "a path that starts with the folder's name resolves");
+            check(ProjectPaths.resolve(roots, root.resolve("a.py").toString()).file() != null, "an absolute path inside the folder resolves");
+            check(ProjectPaths.resolve(roots, "../elsewhere/secret.txt").file() == null, "a .. path is refused");
+            check(ProjectPaths.resolve(roots, "src/../a.py").file() == null, "a .. part in the middle is refused");
+            check(ProjectPaths.resolve(roots, outside.resolve("secret.txt").toString()).info().contains("outside the open folders"), "an absolute path outside the folder is refused with a sentence");
+            check(ProjectPaths.resolve(roots, root.toString() + "/../elsewhere/secret.txt").file() == null, "an absolute path with .. is refused");
+            check(ProjectPaths.resolve(roots, "leak/secret.txt").file() == null, "a link that leads out of the folder is not followed");
+            check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");
+            check(ProjectPaths.resolve(roots, "src").file() == null, "a folder is not a file");
+            check(ProjectPaths.resolve(roots, "").info().equals("That path is not a file.") && ProjectPaths.resolve(roots, "a\0b").file() == null, "an empty path or a NUL is refused");
+            check(ProjectPaths.resolve(List.of(), "a.py").info().startsWith("Open a folder first"), "no open folder: say so");
+            check("bar".equals(ProjectPaths.symbolQuery("Foo.bar()")) && "bar".equals(ProjectPaths.symbolQuery("bar")) && "$x".equals(ProjectPaths.symbolQuery("a.$x")),
+                    "symbolQuery takes the last part of a dotted name");
+            check(ProjectPaths.symbolQuery("a b") == null && ProjectPaths.symbolQuery("a;rm") == null && ProjectPaths.symbolQuery("") == null
+                    && ProjectPaths.symbolQuery("Foo.") == null && ProjectPaths.symbolQuery("x".repeat(201)) == null && ProjectPaths.symbolQuery("../x") == null,
+                    "symbolQuery ignores anything that is not a plain name");
+            check(ProjectPaths.position(Double.NaN) == 1 && ProjectPaths.position(-5) == 1 && ProjectPaths.position(0) == 1 && ProjectPaths.position(7.9) == 7
+                    && ProjectPaths.position(1e18) == 10_000_000, "line and column numbers are clamped");
+        } finally {
+            try (var walk = Files.walk(base)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
     private static void offlineAttachments() throws Exception {
         Path root = Files.createTempDirectory("corvin-e2e-folder");
         try {
@@ -352,6 +390,7 @@ public final class ClientE2E {
             System.exit(2);
         }
         offlineAttachments();
+        offlineOpenPaths();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.

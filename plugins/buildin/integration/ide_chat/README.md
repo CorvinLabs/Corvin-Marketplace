@@ -14,7 +14,8 @@ CorvinOS; the plugins relay, render and record.
 | Streaming answers (Markdown, code blocks with Copy / Insert at cursor) | yes | yes |
 | Chat history: open, switch, start, delete console chats | yes | yes |
 | Editor context: active file, selection, open editors (switchable) | yes | yes |
-| Tool calls with file diffs | yes | yes |
+| Tool calls with file diffs (line numbers, jump to the code, the IDE's side-by-side diff) | yes | yes |
+| Paths and code names in answers open the file at the line / the IDE's symbol search | yes | yes |
 | Voice input (push to talk, transcript sent) | yes (arecord / ffmpeg) | yes (Java Sound) |
 | Voice output (answers read aloud) | yes | yes |
 | Note to a running answer (`/btw`), stop an answer | yes | yes |
@@ -22,7 +23,7 @@ CorvinOS; the plugins relay, render and record.
 | Voice summary on from the first start | yes | yes |
 | All console slash commands, with a command list as you type | yes | yes |
 | Setup card: Claude Code installed and signed in, voice ready | yes | yes |
-| Set up the open folder as a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
+| One click: make the open folder a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
 | New project from a template, opened afterwards | yes | project is created; open it with File > Open |
 
 Tool calls run with the permissions the console chat has (`spec.web_chat.permission_mode`); the IDE

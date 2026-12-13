@@ -34,8 +34,13 @@
   const newBtn = $("new-chat");
   const delBtn = $("delete-chat");
   const statusEl = $("status");
-  const ctxToggle = $("ctx-toggle");
+  const ctxBtn = $("ctx-toggle");
   const ctxLabel = $("ctx-label");
+  // The editor-context switch is a symbol, not a sentence; `checked` keeps the on/off state the rest of the file reads.
+  const ctxToggle = {
+    get checked() { return ctxBtn.getAttribute("aria-pressed") === "true"; },
+    set checked(v) { ctxBtn.setAttribute("aria-pressed", String(!!v)); ctxBtn.classList.toggle("on", !!v); },
+  };
   const consoleBtn = $("open-console");
   const settingsBtn = $("open-settings");
   const settingsBox = $("settings");
@@ -64,8 +69,24 @@
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
     icon: (name) => icon(name),
+    fold: (...a) => fold(...a),
   };
   const rich = () => window.CorvinRich || null;
+
+  // Foldable cards (setup check, background activity): the person's choice is remembered per card, in this view's own storage.
+  function foldPref(key) { try { return localStorage.getItem(`corvinos.fold.${key}`) === "1"; } catch { return false; } }
+  function fold(section, key, button) {
+    const apply = (c) => {
+      section.classList.toggle("collapsed", c);
+      button.setAttribute("aria-expanded", String(!c));
+    };
+    apply(foldPref(key));
+    button.addEventListener("click", () => {
+      const c = !section.classList.contains("collapsed");
+      try { localStorage.setItem(`corvinos.fold.${key}`, c ? "1" : "0"); } catch { /* unavailable: the choice lasts for this view only */ }
+      apply(c);
+    });
+  }
 
   // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
   const ICONS = {
@@ -88,6 +109,10 @@
     play: '<path d="M8 5.5v13l10-6.5z"/>',
     "layout-left": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
     "layout-right": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 5v14"/>',
+    chevron: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+    "file-code": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4.5M10.5 12.5l-1.7 1.7 1.7 1.7M13.5 12.5l1.7 1.7-1.7 1.7"/>',
+    diff: '<path d="M8.5 4.5v8M4.5 8.5h8"/><path d="M12 17.5h7.5"/>',
+    goto: '<path d="M5 12h12M12 6.5l5.5 5.5-5.5 5.5"/>',
     "layout-tab": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
   };
   function icon(name) {
@@ -159,6 +184,7 @@
       node.textContent = "";
       node.appendChild(frag);
       addCodeActions(node);
+      linkifyRefs(node);
     } catch {
       node.textContent = text;
     }
@@ -264,6 +290,14 @@
       pre.textContent = txt.length > 6000 ? `${txt.slice(0, 6000)}\n...` : txt;
       d.appendChild(pre);
     }
+    d._input = input;
+    const fp = input && typeof input === "object" && typeof input.file_path === "string" ? input.file_path : "";
+    if (fp) {
+      const row = document.createElement("div");
+      row.className = "tool-file";
+      row.appendChild(fileButton(fp, 0));
+      d.insertBefore(row, d.children[1] || null);
+    }
     const parent = state.current ? state.current.node : log;
     parent.appendChild(d);
     if (id) state.tools.set(String(id), d);
@@ -271,32 +305,150 @@
     return d;
   }
 
+  // A path the person can click: it opens in the IDE's own editor (the host checks the file is inside the open folders).
+  function fileButton(filePath, line, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "file-ref";
+    b.dataset.path = filePath;
+    if (line) b.dataset.line = String(line);
+    b.textContent = label || filePath;
+    b.title = `${filePath}${line ? `:${line}` : ""} - open in the editor`;
+    return b;
+  }
+
+  // Unified diff text of the console ("@@ -a,b +c,d @@" then lines starting with a space, + or -) as rows with real file line numbers.
+  function parseDiff(text) {
+    const rows = [];
+    let oldN = 0, newN = 0, add = 0, del = 0;
+    for (const ln of String(text).split("\n")) {
+      const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(ln);
+      if (h) { oldN = +h[1]; newN = +h[2]; rows.push({ k: "hunk", text: ln }); continue; }
+      if (ln.startsWith("\\")) continue;                                  // "\ No newline at end of file"
+      if (ln.startsWith("+")) { rows.push({ k: "add", n: newN, text: ln.slice(1) }); newN++; add++; }
+      else if (ln.startsWith("-")) { rows.push({ k: "del", n: oldN, at: newN, text: ln.slice(1) }); oldN++; del++; }
+      else if (ln.length) { rows.push({ k: "ctx", n: newN, text: ln.slice(1) }); oldN++; newN++; }
+    }
+    return { rows, add, del };
+  }
+
+  const MAX_DIFF_ROWS = 4000;
   function toolDiff(ev) {
     const d = state.tools.get(String(ev.id ?? ""));
     const host = d ?? toolBlock("change", null, ev.id);
-    const pre = document.createElement("pre");
-    pre.className = "diff";
+    const box = document.createElement("div");
+    box.className = "diffv";
+    const filePath = host._input && typeof host._input === "object" && typeof host._input.file_path === "string" ? host._input.file_path : "";
     if (typeof ev.diff === "string") {
-      const MAX_DIFF_LINES = 4000;
-      const all = ev.diff.split("\n");
-      for (const ln of all.slice(0, MAX_DIFF_LINES)) {
-        const span = document.createElement("span");
-        span.className = ln.startsWith("+") ? "add" : ln.startsWith("-") ? "del" : ln.startsWith("@@") ? "hunk" : "";
-        span.textContent = `${ln}\n`;
-        pre.appendChild(span);
+      const { rows, add, del } = parseDiff(ev.diff);
+      const head = document.createElement("div");
+      head.className = "diff-head";
+      const stats = document.createElement("span");
+      stats.className = "diff-stats";
+      const a = document.createElement("span"); a.className = "add"; a.textContent = `+${add}`;
+      const r = document.createElement("span"); r.className = "del"; r.textContent = `-${del}`;
+      stats.append(a, " ", r);
+      head.appendChild(filePath ? fileButton(filePath, 0) : document.createTextNode("Change"));
+      head.appendChild(stats);
+      if (filePath) {
+        const first = rows.find((x) => x.k === "add" || x.k === "del");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "icon xs diff-open";
+        open.innerHTML = icon("diff");
+        open.title = "Open this change as a side-by-side diff in the editor";
+        open.setAttribute("aria-label", "Open the diff in the editor");
+        open.addEventListener("click", () => post({ type: "openDiff", path: filePath, diff: String(ev.diff).slice(0, 200000), truncated: ev.diff_truncated === true, line: first ? (first.n || first.at || 1) : 1 }));
+        head.appendChild(open);
       }
-      if (all.length > MAX_DIFF_LINES) {
-        const more = document.createElement("span");
-        more.className = "hunk";
-        more.textContent = `... ${all.length - MAX_DIFF_LINES} more lines not shown`;
-        pre.appendChild(more);
+      box.appendChild(head);
+      const body = document.createElement("div");
+      body.className = "diff-body";
+      for (const row of rows.slice(0, MAX_DIFF_ROWS)) {
+        const el = document.createElement("div");
+        if (row.k === "hunk") { el.className = "dl hunk"; el.textContent = row.text; body.appendChild(el); continue; }
+        el.className = `dl ${row.k}`;
+        const ln = document.createElement("span"); ln.className = "ln"; ln.textContent = row.k === "del" ? "" : String(row.n);
+        const sg = document.createElement("span"); sg.className = "sg"; sg.textContent = row.k === "add" ? "+" : row.k === "del" ? "-" : " ";
+        const tx = document.createElement("span"); tx.className = "tx"; tx.textContent = row.text;
+        el.append(ln, sg, tx);
+        if (filePath) {
+          el.dataset.path = filePath;
+          el.dataset.line = String(row.k === "del" ? Math.max(1, row.at || 1) : row.n);
+          el.classList.add("go");
+          el.title = `Go to ${filePath}:${el.dataset.line}`;
+        }
+        body.appendChild(el);
       }
+      if (rows.length > MAX_DIFF_ROWS) {
+        const more = document.createElement("div");
+        more.className = "dl hunk";
+        more.textContent = `... ${rows.length - MAX_DIFF_ROWS} more lines not shown`;
+        body.appendChild(more);
+      }
+      if (ev.diff_truncated) {
+        const more = document.createElement("div");
+        more.className = "dl hunk";
+        more.textContent = "The console shortened this change; the full diff is in the file.";
+        body.appendChild(more);
+      }
+      box.appendChild(body);
     } else {
-      pre.textContent = ev.diff_withheld ? `Diff not shown (${ev.diff_withheld})` : "Changed";
+      const note = document.createElement("div");
+      note.className = "dl hunk";
+      note.textContent = ev.diff_withheld ? `Diff not shown (${ev.diff_withheld})` : "Changed";
+      box.appendChild(note);
     }
-    host.appendChild(pre);
+    host.appendChild(box);
+    host.classList.add("has-diff");           // the diff says it better than the raw tool input
     host.open = true;
     scrollDown();
+  }
+
+  // Paths and names in an answer are links into the IDE: `src/app.py:42` opens the file at that line, a name such as `parse_rows`
+  // or `Parser.run()` asks the IDE's own symbol search. Text only, never markup.
+  const PATH_RE = /(?<![\w./:\\-])((?:[A-Za-z]:[\\/])?(?:[\w.@~-]+[\\/])*[\w.@~-]+\.[A-Za-z][A-Za-z0-9]{0,7})(?::(\d{1,6})(?::(\d{1,4}))?)?(?![\w/])/g;
+  const SYMBOL_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
+  function looksLikeSymbol(t) {
+    if (t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
+    return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);          // snake_case, qualified, call, camelCase or PascalCase
+  }
+  function linkifyRefs(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions, code.md-code") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      const text = n.nodeValue;
+      if (text.length < 4) continue;
+      PATH_RE.lastIndex = 0;
+      let last = 0, m, frag = null;
+      while ((m = PATH_RE.exec(text)) !== null) {
+        if (!/[\\/]/.test(m[1]) && !m[2]) continue;                    // "v1.2" or "e.g": a dot alone is not a file
+        frag = frag || document.createDocumentFragment();
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        frag.appendChild(fileButton(m[1], m[2] ? +m[2] : 0, m[0]));
+        last = m.index + m[0].length;
+      }
+      if (frag) {
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        n.replaceWith(frag);
+      }
+    }
+    for (const c of root.querySelectorAll("code.md-code")) {
+      if (c.closest("a, button")) continue;
+      const t = c.textContent.trim();
+      PATH_RE.lastIndex = 0;
+      const pm = PATH_RE.exec(t);
+      if (pm && pm[0] === t && (/[\\/]/.test(pm[1]) || pm[2])) {
+        c.replaceWith(Object.assign(fileButton(pm[1], pm[2] ? +pm[2] : 0, t), { className: "file-ref in-code" }));
+      } else if (looksLikeSymbol(t)) {
+        c.classList.add("sym-ref");
+        c.dataset.symbol = t.replace(/\(\)$/, "");
+        c.title = `Find ${c.dataset.symbol} in the project`;
+      }
+    }
   }
 
   function finishTurn() {
@@ -461,6 +613,7 @@
           if (!p) continue;
           if (p.kind === "tool") {
             toolBlock(String(p.name ?? "tool"), p.input, p.id);
+            if (typeof p.diff === "string" || p.diff_withheld) toolDiff({ id: p.id, diff: p.diff, diff_truncated: p.diff_truncated, diff_withheld: p.diff_withheld });
             cur.split = true;
           } else if (p.kind === "text" && typeof p.text === "string") {
             segmentFor(cur);
@@ -667,7 +820,8 @@
   delBtn.addEventListener("click", () => { if (state.sid) post({ type: "deleteChat", sid: state.sid }); });
   chatSel.addEventListener("change", () => { if (chatSel.value) post({ type: "switchChat", sid: chatSel.value }); });
   chatSel.addEventListener("focus", () => post({ type: "refreshChats" }));
-  ctxToggle.addEventListener("change", () => post({ type: "setContext", on: ctxToggle.checked }));
+  ctxBtn.addEventListener("click", () => { ctxToggle.checked = !ctxToggle.checked; post({ type: "setContext", on: ctxToggle.checked }); });
+  ctxLabel.addEventListener("click", () => { if (state.ctxFile) post({ type: "openAt", path: state.ctxFile, line: state.ctxLine || 1 }); });
   consoleBtn.addEventListener("click", () => post({ type: "openConsole" }));
   // Settings: every management action lives here instead of being a button of its own in the main area.
   function showSettings(open) {
@@ -716,6 +870,18 @@
   // A middle click must not open the page in a new browser window.
   document.addEventListener("auxclick", (e) => e.preventDefault());
   log.addEventListener("click", (e) => {
+    const t = e.target.closest ? e.target : e.target.parentElement;
+    const ref = t && t.closest && t.closest(".file-ref, .dl.go");
+    if (ref && ref.dataset.path) {
+      e.preventDefault();
+      post({ type: "openAt", path: ref.dataset.path, line: Number(ref.dataset.line) || 1 });
+      return;
+    }
+    const sym = t && t.closest && t.closest(".sym-ref");
+    if (sym && sym.dataset.symbol) {
+      post({ type: "gotoSymbol", name: sym.dataset.symbol });
+      return;
+    }
     const a = e.target.closest && e.target.closest("a.md-link");
     if (a) {
       e.preventDefault();
@@ -813,7 +979,15 @@
         playAudio(String(m.mime ?? ""), m.base64);
         break;
       case "context":
-        ctxLabel.textContent = m.file ? `${String(m.file).slice(-60)}${m.selectionLines ? ` · ${Number(m.selectionLines)} lines selected` : ""}` : "no active file";
+        // Only a real file shows as a chip (its name; a click opens it); with no active file there is nothing to say.
+        state.ctxFile = m.file ? String(m.file).slice(0, 1000) : null;
+        state.ctxLine = Number(m.line) > 0 ? Number(m.line) : 0;
+        ctxLabel.hidden = !state.ctxFile;
+        if (state.ctxFile) {
+          const base = state.ctxFile.split(/[\\/]/).pop();
+          ctxLabel.textContent = `${base}${m.selectionLines ? ` · ${Number(m.selectionLines)} lines` : ""}`;
+          ctxLabel.title = `${state.ctxFile} - click to open`;
+        }
         break;
       case "speakDone":
         setSpeaking(false);

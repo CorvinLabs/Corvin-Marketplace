@@ -204,6 +204,51 @@ async function run() {
     await ctl.client._request("DELETE", `/v1/console/projects/${pid}`).catch(() => {});
   }
 
+  // ---- navigation: a path in the chat opens the file at the line, a change opens the IDE's own diff, names go to symbol search ----
+  const navFolder = ctl.workspaceFolder()?.path;
+  if (navFolder) {
+    const dir = path.join(navFolder, "nav-probe");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "nav.py");
+    fs.writeFileSync(file, "def parse_rows(rows):\n    out = [r for r in rows]\n    return out\n\n\ndef main():\n    pass\n");
+    try {
+      const info = () => posts.filter((m) => m.type === "info").map((m) => m.message);
+      await ctl.onMessage({ type: "openAt", path: "nav-probe/nav.py", line: 3, col: 5 });
+      await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === file, 10000, "the file opened by a relative path");
+      assert.strictEqual(vscode.window.activeTextEditor.selection.active.line, 2, "the cursor is on the requested line (breadcrumbs follow it)");
+      assert.strictEqual(vscode.window.activeTextEditor.selection.active.character, 4);
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      await ctl.onMessage({ type: "openAt", path: file, line: 6 });                       // absolute, inside the folder
+      await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === file && vscode.window.activeTextEditor.selection.active.line === 5, 10000, "the file opened by an absolute path");
+      const outside = posts.length;
+      await ctl.onMessage({ type: "openAt", path: "/etc/hostname", line: 1 });
+      await ctl.onMessage({ type: "openAt", path: "../../etc/hostname", line: 1 });
+      assert.ok(posts.slice(outside).filter((m) => m.type === "info").length === 2, "a path outside the open folder is refused with a word, not opened");
+      assert.notStrictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, "/etc/hostname");
+      // the side-by-side diff: the "before" is rebuilt from the console's hunks and the file as it is now
+      const diff = "@@ -1,3 +1,3 @@\n def parse_rows(rows):\n-    out = [r for r in rows[:-1]]\n+    out = [r for r in rows]\n     return out";
+      await ctl.onMessage({ type: "openDiff", path: file, diff, truncated: false, line: 2 });
+      const tab = await waitFor(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input && t.input.original && t.input.original.scheme === "corvinos-before"), 10000, "the diff tab");
+      assert.strictEqual(tab.input.modified.fsPath, file);
+      const beforeDoc = await vscode.workspace.openTextDocument(tab.input.original);
+      assert.match(beforeDoc.getText(), /rows\[:-1\]/, "the left side is the file before the change");
+      assert.doesNotMatch(beforeDoc.getText(), /out = \[r for r in rows\]\n/, "and not the file after it");
+      // a file that moved on since: no wrong "before"; the file opens at the change and the person is told
+      fs.writeFileSync(file, "# the file changed afterwards\n");
+      const n0 = posts.length;
+      await ctl.onMessage({ type: "openDiff", path: file, diff, truncated: false, line: 2 });
+      assert.ok(posts.slice(n0).some((m) => m.type === "info" && /side-by-side view is not available/.test(m.message)), "a stale diff is said, not faked");
+      // names: no language service is needed for this to be safe; with none, the IDE's own symbol box opens
+      await ctl.onMessage({ type: "gotoSymbol", name: "parse_rows" });
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await ctl.onMessage({ type: "gotoSymbol", name: "not a name; rm -rf" });             // never reaches the IDE
+      console.log("[e2e] navigation: open at line (relative, absolute), refusal outside the folder, side-by-side diff from hunks, stale diff, symbol search");
+    } finally {
+      fs.rmSync(path.join(navFolder, "nav-probe"), { recursive: true, force: true });
+    }
+  }
+
+  await vscode.window.showTextDocument(doc);                       // the navigation checks moved the focus to other files
   await ctl.onMessage({ type: "insert", text: "# inserted by test\n" });
   assert.match(ed.document.getText(), /# inserted by test/);
 

@@ -13,6 +13,7 @@
   <select id="chats" aria-label="Chat"></select>
   <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
   <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
+  <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
   <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
@@ -38,7 +39,6 @@
     <span class="set-label">Chat</span>
     <span class="set-actions">
       <button id="delete-chat" type="button" class="icon" title="Delete this chat (it is deleted in the console too)" aria-label="Delete this chat"><span data-icon="trash"></span></button>
-      <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
     </span>
   </div>
 </section>
@@ -46,7 +46,19 @@
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
 </section>
+<section id="convert" hidden>
+  <div class="cv-main">
+    <span class="cv-text"><strong>This folder is not a CorvinOS project yet.</strong> <span class="muted">One click adds a knowledge base, tasks and rules; your files stay as they are.</span></span>
+    <button id="convert-run" type="button" class="primary">Make it a CorvinOS project</button>
+  </div>
+  <div class="cv-opts">
+    <label class="wz-row"><input id="convert-write" type="checkbox" checked> Let Corvin edit files in this project</label>
+    <button id="convert-options" type="button" class="link">Options</button>
+  </div>
+  <div id="convert-log" aria-live="polite"></div>
+</section>
 <section id="onboard" hidden>
+  <button id="onboard-fold" type="button" class="fold" aria-expanded="true" title="Fold or unfold the setup check"><span class="fold-dots" id="onboard-dots" aria-hidden="true"></span><span class="fold-text" id="onboard-sum">Setup</span><span class="fold-chev" data-icon="chevron" aria-hidden="true"></span></button>
   <div id="onboard-list" role="list"></div>
   <div id="wizard" hidden>
     <p id="wizard-mode"></p>
@@ -73,8 +85,8 @@
 <main id="log" aria-live="polite"></main>
 <div id="attach-bar" hidden></div>
 <div class="ctx">
-  <label><input id="ctx-toggle" type="checkbox" checked> Send editor context</label>
-  <span id="ctx-label">no active file</span>
+  <button id="ctx-toggle" type="button" class="icon sm on" aria-pressed="true" title="Editor context is sent with every message: the active file and your selection. Click to switch it off." aria-label="Editor context"><span data-icon="file-code"></span></button>
+  <button id="ctx-label" type="button" class="ctx-chip" hidden title="Open this file in the editor"></button>
   <span class="ctx-actions">
     <button id="attach-files" type="button" class="icon sm" title="Attach files (or drop them here, or paste an image)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
     <button id="attach-folder" type="button" class="icon sm" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>

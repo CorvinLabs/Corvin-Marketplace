@@ -126,9 +126,33 @@ a.md-link { color: var(--link); }
 .tool[open] summary::before { transform: rotate(90deg); }
 .tool[open] summary { color: var(--fg); }
 .tool pre { margin: 6px 0 4px; }
-.diff .add { color: var(--add); }
-.diff .del { color: var(--del); }
-.diff .hunk { color: var(--muted); }
+.tool-file { margin: 4px 0 2px; }
+.tool.has-diff > pre, .tool.has-diff > .tool-file { display: none; }
+
+/* ---- a change as a diff: file, +/- counts, rows with file line numbers; a row (or the file) jumps into the IDE's editor ---- */
+.diffv { margin: 6px 0 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+.diff-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--surface-2); font-size: 11.5px; }
+.diff-head .file-ref { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-stats { font-family: var(--mono); flex: none; }
+.diff-stats .add, .dl.add .sg { color: var(--add); }
+.diff-stats .del, .dl.del .sg { color: var(--del); }
+.diff-body { max-height: 340px; overflow: auto; font: 12px/1.5 var(--mono); }
+.dl { display: flex; white-space: pre; min-width: max-content; }
+.dl .ln { flex: none; width: 4.2em; padding: 0 6px; text-align: right; color: var(--muted); user-select: none; }
+.dl .sg { flex: none; width: 1.4em; text-align: center; user-select: none; }
+.dl .tx { padding-right: 10px; }
+.dl.add { background: color-mix(in srgb, var(--add) 14%, transparent); }
+.dl.del { background: color-mix(in srgb, var(--del) 14%, transparent); }
+.dl.hunk { color: var(--muted); padding: 1px 8px; background: var(--surface); }
+.dl.go { cursor: pointer; }
+.dl.go:hover { outline: 1px solid var(--accent-line); outline-offset: -1px; }
+
+/* paths and names in the text are links into the editor */
+button.file-ref { border: 0; background: transparent; color: var(--link); padding: 0; font: 12px var(--mono); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; border-radius: 3px; }
+button.file-ref:hover { text-decoration-style: solid; background: var(--accent-soft); }
+.msg .body button.file-ref { font-size: .94em; }
+code.sym-ref { cursor: pointer; }
+code.sym-ref:hover { text-decoration: underline dotted; text-underline-offset: 2px; background: var(--accent-soft); }
 
 /* ---- status lines: centred and small, like the console's system messages ---- */
 .line { margin: 0 0 10px; font-size: 11.5px; white-space: pre-wrap; text-align: center; }
@@ -138,8 +162,11 @@ a.md-link { color: var(--link); }
 
 /* ---- composer ---- */
 .ctx { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 11px; color: var(--muted); }
-.ctx label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
-#ctx-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ctx-toggle { border-color: var(--border); background: transparent; opacity: .6; }
+#ctx-toggle.on { opacity: 1; color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.ctx-chip { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
+.ctx-chip:hover { color: var(--fg); border-color: var(--accent-line); }
+.ctx-chip[hidden] { display: none; }
 .ctx-actions { margin-left: auto; display: flex; gap: 4px; flex: none; }
 .ctx-actions button { font-size: 11px; padding: 1px 9px; border-radius: 999px; background: transparent; border-color: var(--border); }
 footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; align-items: flex-end; }
@@ -237,3 +264,33 @@ footer button.icon.round { padding: 0; }
 .set-actions button.icon[hidden] { display: none; }
 header button.icon { width: 30px; height: 30px; }
 #speak.icon:not(.on) { opacity: .7; }
+
+/* ---- foldable cards ---- */
+button.fold { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 11.5px; text-align: left; }
+button.fold:hover { color: var(--fg); }
+.fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-chev { flex: none; display: inline-flex; transition: transform .12s; }
+.fold-chev .svg { width: 14px; height: 14px; }
+.collapsed .fold-chev { transform: rotate(-90deg); }
+.fold-dots { display: inline-flex; gap: 3px; }
+#onboard > .fold { margin-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) { padding-top: 6px; padding-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) > .fold { margin-bottom: 0; }
+#onboard.collapsed:not(.wiz-open) > :not(.fold), #activity.collapsed > :not(.fold) { display: none; }
+.ob-dot.ok { background: var(--add); }
+.ob-dot.warn { background: var(--accent); }
+.ob-dot.todo { background: var(--error); }
+
+/* ---- one-click project banner ---- */
+#convert { margin: 10px 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#convert[hidden] { display: none; }
+#convert .cv-main { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#convert .cv-text { flex: 1 1 200px; min-width: 0; }
+#convert.docs { border-color: var(--error-line); background: var(--error-soft); }
+#convert .cv-opts { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+#convert .cv-opts .wz-row { margin: 0; }
+#convert .cv-opts[hidden] { display: none; }
+button.link { background: transparent; border: 0; color: var(--link); padding: 0; margin-left: auto; text-decoration: underline; }
+#convert-log { margin-top: 6px; font-size: 12px; }
+#convert-log .err { color: var(--error); }
+#convert-log .ok { color: var(--add); }

@@ -242,7 +242,7 @@ test("when the chat moves to another place this view says so, and is usable agai
 
 test("the main area has no management buttons of its own: they live behind Settings", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
-  for (const id of ["move-chat", "delete-chat", "open-console"]) {
+  for (const id of ["move-chat", "delete-chat"]) {
     assert.equal(await page.locator(`header #${id}`).count(), 0, `${id} is not in the header`);
   }
   assert.equal(await page.locator("#move-chat").count(), 0, "the Move button is gone");
@@ -265,6 +265,9 @@ test("the main area has no management buttons of its own: they live behind Setti
   assert.deepEqual((await posted()).at(-1), { type: "detachProject" });
   await page.click("#delete-chat");
   assert.deepEqual((await posted()).at(-1), { type: "deleteChat", sid: "s1" });
+  await page.click("#open-settings");
+  assert.equal(await page.locator("#settings #open-console").count(), 0, "the console button is not inside Settings");
+  assert.equal(await page.locator("header #open-console").count(), 1, "it is in the header, always visible");
   await page.click("#open-console");
   assert.deepEqual((await posted()).at(-1), { type: "openConsole" });
 });
@@ -391,13 +394,15 @@ async function openWizard(page, send, posted, workspace) {
   return apiSeen;
 }
 
-test("a folder with its own docs/ is explained before anything is registered; nothing is asked of the console", { skip }, async (t) => {
+test("a folder with its own docs/ is explained in the banner before anything is registered; nothing is asked of the console", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
-  const before = await openWizard(page, send, posted, { name: "CorvinOS", path: "/p/CorvinOS", projectId: null, docsOccupied: true });
-  assert.match(await page.textContent("#wizard-log"), /already has its own docs\/ folder/);
-  assert.equal(await page.isDisabled("#wizard-run"), true);
+  const before = (await posted()).filter((m) => m.type === "api").length;
+  await send({ type: "readiness", items: [{ id: "project", label: "Project", state: "warn", detail: "x", action: { id: "recheck", label: "Check again" } }], workspace: { name: "CorvinOS", path: "/p/CorvinOS", projectId: null, docsOccupied: true, canConvert: false } });
+  assert.equal(await page.isVisible("#convert"), true);
+  assert.match(await page.textContent("#convert .cv-text"), /already has its own docs\/ folder/);
+  assert.equal(await page.isHidden("#convert .cv-opts"), true, "no consent question for something that cannot be done");
   assert.equal((await posted()).filter((m) => m.type === "api").length, before, "no template list, no adopt");
-  await page.click("#wizard-log button");
+  await page.click("#convert-run");
   assert.deepEqual((await posted()).at(-1), { type: "fix", id: "recheck" });
 });
 

@@ -12,6 +12,10 @@
   const wiz = $("wizard");
   if (!card || !wiz) return;
   const post = (m) => (window.__corvinPost ? window.__corvinPost(m) : undefined);
+  const ui = window.CorvinChatUi;
+  const conv = $("convert");
+  const foldBtn = $("onboard-fold");
+  if (ui && foldBtn) ui.fold(card, "onboard", foldBtn);
 
   // ---- host API relay ----------------------------------------------------
   let seq = 0;
@@ -43,15 +47,59 @@
 
   // ---- setup card --------------------------------------------------------
   let items = [];
-  let workspace = { name: "", path: null, projectId: null, docsOccupied: false };
+  let workspace = { name: "", path: null, projectId: null, docsOccupied: false, canConvert: false };
   const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
   let busyFix = null;
 
+  // The banner above the chat takes over the "set this folder up" step, so the card does not repeat it.
+  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || (workspace.docsOccupied && workspace.path))));
+
+  function renderConvert() {
+    if (!conv) return;
+    const docs = workspace.docsOccupied && !!workspace.path && !workspace.projectId;
+    conv.hidden = !(workspace.canConvert || docs);
+    conv.classList.toggle("docs", docs);
+    if (conv.hidden) return;
+    const text = conv.querySelector(".cv-text");
+    const run = $("convert-run");
+    if (docs) {
+      text.textContent = DOCS_OCCUPIED;
+      run.textContent = "Check again";
+      conv.querySelector(".cv-opts").hidden = true;
+    } else {
+      text.textContent = "";
+      const b = document.createElement("strong");
+      b.textContent = `"${workspace.name}" is not a CorvinOS project yet.`;
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = " One click adds a knowledge base, tasks and rules. Your files stay as they are.";
+      text.append(b, m);
+      run.textContent = "Make it a CorvinOS project";
+      conv.querySelector(".cv-opts").hidden = false;
+    }
+    run.disabled = running;
+  }
+
   function renderCard() {
-    const open = items.some((i) => i.state !== "ok");
+    renderConvert();
+    const shown = shownItems();
+    const open = shown.some((i) => i.state !== "ok");
     card.hidden = !open && wiz.hidden;
+    card.classList.toggle("wiz-open", !wiz.hidden);
+    const ready = shown.filter((i) => i.state === "ok").length;
+    const sum = $("onboard-sum");
+    if (sum) sum.textContent = `Setup: ${ready} of ${shown.length} ready`;
+    const dots = $("onboard-dots");
+    if (dots) {
+      dots.textContent = "";
+      for (const it of shown) {
+        const d = document.createElement("span");
+        d.className = `ob-dot ${it.state}`;
+        dots.appendChild(d);
+      }
+    }
     list.textContent = "";
-    for (const it of items) {
+    for (const it of shown) {
       const row = document.createElement("div");
       row.className = `ob-row ${it.state}`;
       const dot = document.createElement("span");
@@ -100,11 +148,12 @@
   let mode = "retrofit"; // retrofit: this folder; new: a new project in the console's projects folder
   let running = false;
 
+  let logTarget = wLog;
   function logLine(text, cls) {
     const d = document.createElement("div");
     d.className = cls || "";
     d.textContent = text;
-    wLog.appendChild(d);
+    logTarget.appendChild(d);
   }
 
   function pickedTemplate() {
@@ -140,23 +189,49 @@
       wRun.disabled = true;
       return;
     }
+    logTarget = wLog;
     try {
-      const data = await api("GET", "/v1/console/projects/templates");
-      templates = (data.templates || []).filter((t) => t.available !== false);
-      wTemplate.textContent = "";
-      for (const t of templates) {
-        const o = document.createElement("option");
-        o.value = t.id;
-        o.textContent = t.title || t.id;
-        wTemplate.appendChild(o);
-      }
-      const dflt = templates.find((t) => t.id === "software-development") || templates[0];
-      if (dflt) wTemplate.value = dflt.id;
-      fillDescription();
+      await loadTemplates();
       wRun.disabled = templates.length === 0;
-      if (!templates.length) logLine("The console offers no project templates. Enable the Project Templates plugin in CorvinOS.", "err");
     } catch (e) {
       logLine(explain(e), "err");
+    }
+  }
+
+  // The templates the console offers; the software-development one is the default (the person is a developer in an IDE).
+  async function loadTemplates() {
+    const data = await api("GET", "/v1/console/projects/templates");
+    templates = (data.templates || []).filter((t) => t.available !== false);
+    wTemplate.textContent = "";
+    for (const t of templates) {
+      const o = document.createElement("option");
+      o.value = t.id;
+      o.textContent = t.title || t.id;
+      wTemplate.appendChild(o);
+    }
+    const dflt = templates.find((t) => t.id === "software-development") || templates[0];
+    if (dflt) wTemplate.value = dflt.id;
+    fillDescription();
+    if (!templates.length) logLine("The console offers no project templates. Enable the Project Templates plugin in CorvinOS.", "err");
+  }
+
+  // One click: the default template, the person's visible choice about editing, progress shown in the banner itself.
+  async function quick() {
+    if (running) return;
+    const cLog = $("convert-log");
+    cLog.textContent = "";
+    logTarget = cLog;
+    mode = "retrofit";
+    wAccess.checked = $("convert-write").checked;
+    $("convert-run").disabled = true;
+    try {
+      if (!templates.length) await loadTemplates();
+      if (templates.length) await run();
+    } catch (e) {
+      logLine(explain(e), "err");
+    } finally {
+      $("convert-run").disabled = false;
+      logTarget = wLog;
     }
   }
 
@@ -228,7 +303,14 @@
   }
 
   wTemplate.addEventListener("change", fillDescription);
-  wRun.addEventListener("click", run);
+  wRun.addEventListener("click", () => { logTarget = wLog; run(); });
+  if (conv) {
+    $("convert-run").addEventListener("click", () => {
+      if (workspace.docsOccupied && !workspace.canConvert) post({ type: "fix", id: "recheck" });
+      else quick();
+    });
+    $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
+  }
   wCancel.addEventListener("click", closeWizard);
 
   // ---- messages from the host --------------------------------------------
@@ -243,6 +325,7 @@
           path: typeof m.workspace.path === "string" ? m.workspace.path : null,
           projectId: typeof m.workspace.projectId === "string" ? m.workspace.projectId : null,
           docsOccupied: m.workspace.docsOccupied === true,
+          canConvert: m.workspace.canConvert === true,
         };
       }
       busyFix = null;
