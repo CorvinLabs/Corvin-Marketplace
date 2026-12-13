@@ -8,7 +8,14 @@ const path = require("path");
 
 const bin = process.env.VSCODE_BIN || "code";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
+// CORVIN_URL points the extension at another console (its machine-scoped setting is written into the throw-away profile);
+// CORVIN_E2E_FOLDER opens a folder as the workspace, which the project flow of the suite works on.
+if (process.env.CORVIN_URL) {
+  fs.mkdirSync(path.join(tmp, "user", "User"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": process.env.CORVIN_URL }));
+}
 const args = [
+  ...(process.env.CORVIN_E2E_FOLDER ? [process.env.CORVIN_E2E_FOLDER] : []),
   "--extensionDevelopmentPath", path.join(__dirname, ".."),
   "--extensionTestsPath", path.join(__dirname, "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),

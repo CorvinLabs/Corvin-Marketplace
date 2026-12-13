@@ -8,7 +8,7 @@
   "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
   "tier": "buildin",
   "category": "integration",
-  "description": "The CorvinOS chat inside VS Code and JetBrains IDEs such as PyCharm: streaming answers, chat history, editor context (file, selection, open editors), tool calls with diffs, voice input and output, notes to a running answer. Thin clients of the local console; when CorvinOS is missing they offer to install it. Ships a VS Code .vsix and a JetBrains plugin ZIP.",
+  "description": "The CorvinOS chat inside VS Code and JetBrains IDEs such as PyCharm: streaming answers, a spoken voice summary of every answer (on by default), all slash commands, editor context, tool calls with diffs, and one-click setup of Corvin projects with knowledge base and tasks. Thin clients of the local console; they check Claude Code and offer to install CorvinOS. Ships a VS Code .vsix and a JetBrains plugin ZIP.",
   "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/ide_chat/README.md",
   "distribution": {
     "supports_source": true,

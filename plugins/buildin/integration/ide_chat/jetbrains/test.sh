@@ -11,5 +11,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatConnection.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/VoiceRecorder.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java"
 "$JAVA_HOME/bin/java" -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

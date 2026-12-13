@@ -100,10 +100,10 @@ test("while an answer runs, the input sends a /btw note and Stop cancels", { ski
   assert.deepEqual((await posted()).at(-1), { type: "cancel" });
 });
 
-test("voice output asks the host to speak the finished answer", { skip }, async (t) => {
+test("the voice summary is on from the start and asks the host to speak the finished answer", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
-  await page.click("#speak");
-  assert.deepEqual((await posted()).at(-1), { type: "setVoiceOut", on: true });
+  assert.equal(await page.getAttribute("#speak", "aria-pressed"), "true");
+  assert.match(await page.textContent("#speak"), /Voice summary/);
   await send({ type: "event", event: { type: "delta", text: "Spoken answer" } });
   await send({ type: "event", event: { type: "done" } });
   assert.deepEqual((await posted()).at(-1), { type: "speak", text: "Spoken answer" });
@@ -222,4 +222,206 @@ test("a bare /btw with nothing running is not sent; an undelivered note is shown
   assert.deepEqual((await posted()).at(-1), { type: "send", text: "check the tests", includeContext: true });
   await send({ type: "event", event: { type: "btw_undelivered", client_id: "abcdefgh" } });
   assert.match(await page.textContent("#log"), /not delivered/);
+});
+
+test("slash palette: opens on /, filters, completes with Tab, runs /new and /stop locally", { skip }, async (t) => {
+  const { page, posted } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.type("/");
+  assert.ok(await page.isVisible("#slash"));
+  assert.ok((await page.locator(".slash-item").count()) >= 15);
+  await page.keyboard.type("use-engine a");
+  assert.equal(await page.locator(".slash-item").count(), 1);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.inputValue("#input"), "/use-engine acs ");
+  assert.ok(!(await page.isVisible("#slash")));
+  await page.fill("#input", "/new");
+  await page.press("#input", "Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "newChat" });
+  await page.fill("#input", "/halt");
+  await page.press("#input", "Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "cancel" });
+  await page.fill("#input", "/help");
+  await page.press("#input", "Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/help", includeContext: true });
+});
+
+test("while an answer runs, other slash commands are refused and /stop works", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "event", event: { type: "delta", text: "working" } });
+  await page.fill("#input", "/whoami");
+  await page.press("#input", "Enter");
+  assert.ok(!(await posted()).some((m) => m.type === "btw" || (m.type === "send" && m.text === "/whoami")));
+  assert.match(await page.textContent("#log"), /Wait for it to finish/);
+  await page.fill("#input", "/stop");
+  await page.press("#input", "Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "cancel" });
+});
+
+test("setup card lists what is missing, with one action each", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc" }, items: [
+    { id: "claude", label: "Claude Code", state: "todo", detail: "is not installed.", action: { id: "claude_install", label: "Install Claude Code" } },
+    { id: "voice", label: "Voice summary", state: "ok", detail: "is ready." },
+    { id: "project", label: "Project", state: "warn", detail: "not a project", action: { id: "project", label: "Set up project" } },
+  ] });
+  assert.ok(await page.isVisible("#onboard"));
+  assert.equal(await page.locator(".ob-row").count(), 3);
+  await page.click("button:has-text('Install Claude Code')");
+  assert.deepEqual((await posted()).at(-1), { type: "fix", id: "claude_install" });
+  await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc" }, items: [{ id: "claude", label: "Claude Code", state: "ok", detail: "is ready." }] });
+  assert.ok(!(await page.isVisible("#onboard")));
+});
+
+test("project assistant retrofits the open folder through the console's own project API", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc" }, items: [
+    { id: "project", label: "Project", state: "warn", detail: "not a project", action: { id: "project", label: "Set up project" } }] });
+  await page.click("button:has-text('Set up project')");
+  const reply = async (match, ok, data, error) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data, error });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [
+    { id: "knowledge-only", title: "Knowledge only", features: ["core", "kb", "graph"] },
+    { id: "software-development", title: "Software engineering", features: ["core", "kb", "tasks", "graph", "gates", "claude"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  assert.equal(await page.inputValue("#wizard-template"), "software-development");
+  await page.click("#wizard-run");
+  await reply("POST /v1/console/projects/adopt", true, { id: "calc", path: "/home/u/calc" });
+  await reply("PUT /v1/console/projects/calc/features", true, {});
+  await reply("PUT /v1/console/projects/calc/settings", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  const calls = (await posted()).filter((x) => x.type === "api");
+  assert.deepEqual(calls[1].body, { location: "/home/u/calc", title: "calc" });
+  assert.deepEqual(calls[2].body, { set: { kb: true, tasks: true, graph: true, gates: true, claude: true }, accept_dependencies: true });
+  assert.deepEqual(calls[3].body, { assistant_access: "write", confirm: true });
+  assert.match(await page.textContent("#wizard-log"), /Done/);
+});
+
+test("the assistant completes a folder that is already a project instead of failing", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc" }, items: [] });
+  await send({ type: "wizard" });
+  const reply = async (match, ok, data, error) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data, error });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [{ id: "knowledge-only", title: "K", features: ["core", "kb"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  await page.uncheck("#wizard-access");
+  await page.click("#wizard-run");
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "taken", detail: { reason_class: "already_registered" } });
+  await reply("GET /v1/console/projects", true, { projects: [{ id: "calc", path: "/home/u/calc" }] });
+  await reply("PUT /v1/console/projects/calc/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  assert.ok(!(await posted()).some((x) => x.type === "api" && x.path.endsWith("/settings")), "no write access without the box ticked");
+});
+
+test("the voice summary button shows while the summary is prepared and read, and a click stops it", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "event", event: { type: "delta", text: "An answer." } });
+  await send({ type: "event", event: { type: "done" } });
+  assert.deepEqual((await posted()).at(-1), { type: "speak", text: "An answer." });
+  assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
+  await send({ type: "info", message: "Speech output failed: no engine" });
+  assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"));
+  await send({ type: "event", event: { type: "delta", text: "Again." } });
+  await send({ type: "event", event: { type: "done" } });
+  assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
+  await page.click("#speak");   // off: stops and no longer speaks
+  assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"));
+  assert.deepEqual((await posted()).at(-1), { type: "setVoiceOut", on: false });
+});
+
+test("Enter on a complete command sends it: /engine is not completed to /engine-auto", { skip }, async (t) => {
+  const { page, posted } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.type("/engine");
+  assert.equal(await page.locator(".slash-item code").first().textContent(), "/engine", "the exact command comes first");
+  await page.keyboard.press("Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true });
+});
+
+test("the wizard completes an already registered folder through the host's resolved project id", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace: { name: "calc", path: "c:\\Users\\x\\calc", projectId: "calc" }, items: [] });
+  await send({ type: "wizard" });
+  const reply = async (match, ok, data, error) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data, error });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [{ id: "knowledge-only", title: "K", features: ["core", "kb"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  await page.uncheck("#wizard-access");
+  await page.click("#wizard-run");
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "x", detail: { reason_class: "already_registered" } });
+  await reply("PUT /v1/console/projects/calc/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  assert.ok(!(await posted()).some((x) => x.type === "api" && x.method === "GET" && x.path === "/v1/console/projects"), "no list lookup needed");
+});
+
+test("a template with only the core feature skips the features call", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc", projectId: null }, items: [] });
+  await send({ type: "wizard" });
+  const reply = async (match, ok, data) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [{ id: "bare", title: "Bare", features: ["core"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  await page.uncheck("#wizard-access");
+  await page.click("#wizard-run");
+  await reply("POST /v1/console/projects/adopt", true, { id: "calc" });
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  assert.ok(!(await posted()).some((x) => x.type === "api" && x.path.endsWith("/features")));
+});
+
+test("a summary that arrives after voice was switched off is not played; a host that cannot speak releases the button", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "event", event: { type: "delta", text: "Answer." } });
+  await send({ type: "event", event: { type: "done" } });
+  assert.ok((await page.getAttribute("#speak", "class")).includes("speaking"));
+  await send({ type: "speakDone" });
+  assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"));
+  await page.click("#speak");                                  // off
+  await send({ type: "audio", mime: "audio/mpeg", base64: "AAAA" });
+  assert.ok(!(await page.getAttribute("#speak", "class")).includes("speaking"), "nothing plays while voice is off");
+});
+
+test("a prefilled text is never replaced by the palette's first command", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.type("/");
+  assert.ok(await page.isVisible("#slash"));
+  await send({ type: "prefill", text: "Explain the selected code." });
+  assert.ok(!(await page.isVisible("#slash")));
+  await page.press("#input", "Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "Explain the selected code.", includeContext: true });
+});
+
+test("arrow selection beats Enter-sends-the-typed-command", { skip }, async (t) => {
+  const { page, posted } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.type("/engine");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue("#input"), "/engine-auto ");
+  assert.ok(!(await posted()).some((m) => m.type === "send"));
+});
+
+test("moving the highlight and then typing a complete command sends that command", { skip }, async (t) => {
+  const { page, posted } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.type("/e");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("ngine");
+  await page.keyboard.press("Enter");
+  assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true });
 });

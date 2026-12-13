@@ -14,7 +14,8 @@ function isExe(p) {
 
 /** Finds an executable on PATH or in the user-level bin directories installers use. */
 export function findExecutable(name, platform = process.platform, env = process.env) {
-  const exts = platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  // On Windows an npm install leaves an extensionless sh script next to claude.cmd: the runnable ones come first.
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
   const home = homedir();
   const extra = platform === "win32"
     ? [join(home, ".local", "bin"), join(env.USERPROFILE ?? home, ".local", "bin")]

@@ -22,11 +22,12 @@ export const LIMITS = Object.freeze({
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 export class CorvinError extends Error {
-  constructor(message, { status, code } = {}) {
+  constructor(message, { status, code, detail } = {}) {
     super(message);
     this.name = "CorvinError";
     this.status = status;
     this.code = code;
+    this.detail = detail; // the console's structured reason (message, reason_class), when it sent one
   }
 }
 
@@ -53,6 +54,31 @@ export function validateBaseUrl(raw) {
   }
   if (u.username || u.password) throw new CorvinError("The console URL must not carry credentials", { code: "bad_url" });
   return `${u.protocol}//${u.host}`;
+}
+
+const PID = "[a-z0-9][a-z0-9-]{0,27}";
+const API_ALLOW = [
+  ["GET", /^\/v1\/console\/projects$/],
+  ["GET", /^\/v1\/console\/projects\/templates$/],
+  ["GET", new RegExp(`^/v1/console/projects/${PID}$`)],
+  ["GET", new RegExp(`^/v1/console/projects/${PID}/health$`)],
+  ["GET", /^\/v1\/console\/voice\/status$/],
+  ["GET", /^\/v1\/console\/setup\/status$/],
+  ["POST", /^\/v1\/console\/projects\/plan$/],
+  ["POST", /^\/v1\/console\/projects$/],
+  ["POST", /^\/v1\/console\/projects\/adopt$/],
+  ["POST", new RegExp(`^/v1/console/projects/${PID}/repair$`)],
+  ["PUT", new RegExp(`^/v1/console/projects/${PID}/features$`)],
+  ["PUT", new RegExp(`^/v1/console/projects/${PID}/settings$`)],
+];
+
+/**
+ * The only console calls the chat view may make through the host: reading templates, projects and
+ * readiness, and setting up a project. No deletes, no commits of the person's own files, no chats.
+ */
+export function isAllowedApi(method, path) {
+  if (typeof method !== "string" || typeof path !== "string") return false;
+  return API_ALLOW.some(([m, re]) => m === method && re.test(path));
 }
 
 export function assertSid(sid) {
@@ -165,7 +191,7 @@ export class CorvinClient {
     return who;
   }
 
-  async _request(method, path, body, { retry = true, raw = false, form } = {}) {
+  async _request(method, path, body, { retry = true, raw = false, form, timeoutMs } = {}) {
     if (!this.cookie && retry) await this.login();
     const headers = this._headers();
     if (method !== "GET") headers["x-csrf-token"] = this.csrf ?? "";
@@ -177,20 +203,22 @@ export class CorvinClient {
     }
     let r;
     try {
-      r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual" });
+      r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
     } catch (e) {
+      if (e?.name === "TimeoutError") throw new CorvinError(`${method} ${path} did not answer in ${Math.round(timeoutMs / 1000)} s`, { code: "timeout" });
       throw new CorvinError(`CorvinOS console not reachable (${e.cause?.code ?? e.message})`, { code: "unreachable" });
     }
     if ((r.status === 401 || r.status === 403) && retry) {
       this.cookie = null;
       await this.login();
-      return this._request(method, path, body, { retry: false, raw, form });
+      return this._request(method, path, body, { retry: false, raw, form, timeoutMs });
     }
     if (!r.ok) {
-      let detail = "";
-      try { detail = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
-      if (typeof detail !== "string") detail = JSON.stringify(detail).slice(0, 300);
-      throw new CorvinError(`${method} ${path} failed: HTTP ${r.status}${detail ? ` (${detail})` : ""}`, { status: r.status });
+      let raw = "";
+      try { raw = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
+      const structured = raw && typeof raw === "object" && typeof raw.message === "string" && raw.message ? { message: String(raw.message ?? "").slice(0, 400), reason_class: String(raw.reason_class ?? "").slice(0, 60) } : undefined;
+      const text = typeof raw === "string" ? raw : String(raw?.message ?? JSON.stringify(raw)).slice(0, 300);
+      throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, detail: structured });
     }
     if (raw) return r;
     return r.status === 204 ? null : r.json();
@@ -245,14 +273,41 @@ export class CorvinClient {
     }
   }
 
+  /** A call the chat view asked for. Refuses anything outside the allowlist. */
+  api(method, path, body) {
+    if (!isAllowedApi(method, path)) throw new CorvinError(`Not allowed: ${method} ${path}`, { code: "not_allowed" });
+    return this._request(method, path, body);
+  }
+
+  /** The Corvin project registered at a folder, or null. Paths are compared after resolving links. */
+  async projectAt(folder, realpath = (p) => p) {
+    const want = realpath(folder);
+    const d = await this._request("GET", "/v1/console/projects");
+    return (Array.isArray(d?.projects) ? d.projects : []).find((p) => typeof p?.path === "string" && realpath(p.path) === want) ?? null;
+  }
+
+  /** Connects a chat to a project (the assistant then sees the project's rules and, with write access, its files). */
+  attachProject(projectId, sid) {
+    if (!new RegExp(`^${PID}$`).test(projectId)) throw new CorvinError("Invalid project id", { code: "bad_project" });
+    return this._request("POST", `/v1/console/projects/${projectId}/attach`, { session_id: assertSid(sid) });
+  }
+
   /** Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them. */
-  async tts(text, lang = "de") {
+  async tts(text, lang = "de", sid) {
     const t = String(text ?? "").trim().slice(0, LIMITS.ttsChars);
     if (!t) throw new CorvinError("Nothing to speak");
     const safeLang = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/.test(lang) ? lang : "de";
-    const r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: safeLang }, { raw: true });
+    // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
+    const body = { text: t, lang: safeLang, ...(sid && SID_RE.test(sid) ? { sid } : {}) };
+    const r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
     const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
-    const data = new Uint8Array(await r.arrayBuffer());
+    let data;
+    try {
+      data = new Uint8Array(await r.arrayBuffer());          // the 90 s limit covers the body too
+    } catch (e) {
+      if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new CorvinError("The speech audio did not arrive in time", { code: "timeout" });
+      throw e;
+    }
     if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio");
     return { mime, data };
   }

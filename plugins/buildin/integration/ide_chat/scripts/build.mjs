@@ -13,6 +13,8 @@ const parts = {
   CHAT_CSS: read("shared/webview/chat.css"),
   MARKDOWN_JS: read("shared/webview/markdown.js"),
   CHAT_JS: read("shared/webview/chat.js"),
+  SLASH_JS: read("shared/webview/slash.js"),
+  ONBOARD_JS: read("shared/webview/onboard.js"),
 };
 for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);

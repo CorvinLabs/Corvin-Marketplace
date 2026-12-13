@@ -48,11 +48,18 @@ public final class CorvinClient {
     public static final class CorvinException extends Exception {
         public final int status;
         public final String code;
+        /** The console's structured reason ({message, reason_class}) when it sent one, else null. */
+        public final JsonObject detail;
 
-        public CorvinException(String message, int status, String code) {
+        public CorvinException(String message, int status, String code, JsonObject detail) {
             super(message);
             this.status = status;
             this.code = code;
+            this.detail = detail;
+        }
+
+        public CorvinException(String message, int status, String code) {
+            this(message, status, code, null);
         }
 
         public CorvinException(String message) {
@@ -214,6 +221,78 @@ public final class CorvinClient {
         return b;
     }
 
+    private static final String PID = "[a-z0-9][a-z0-9-]{0,27}";
+    private static final List<Object[]> API_ALLOW = List.of(
+            new Object[]{"GET", Pattern.compile("^/v1/console/projects$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/projects/templates$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/projects/" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/projects/" + PID + "/health$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/voice/status$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/setup/status$")},
+            new Object[]{"POST", Pattern.compile("^/v1/console/projects/plan$")},
+            new Object[]{"POST", Pattern.compile("^/v1/console/projects$")},
+            new Object[]{"POST", Pattern.compile("^/v1/console/projects/adopt$")},
+            new Object[]{"POST", Pattern.compile("^/v1/console/projects/" + PID + "/repair$")},
+            new Object[]{"PUT", Pattern.compile("^/v1/console/projects/" + PID + "/features$")},
+            new Object[]{"PUT", Pattern.compile("^/v1/console/projects/" + PID + "/settings$")});
+
+    /**
+     * The only console calls the chat view may make through the host: reading templates, projects and
+     * readiness, and setting up a project. No deletes, no commits of the person's own files, no chats.
+     */
+    public static boolean isAllowedApi(String method, String path) {
+        if (method == null || path == null) {
+            return false;
+        }
+        for (Object[] rule : API_ALLOW) {
+            if (rule[0].equals(method) && ((Pattern) rule[1]).matcher(path).matches()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A call the chat view asked for. Refuses anything outside the allowlist. */
+    public JsonElement api(String method, String path, JsonElement body) throws CorvinException {
+        if (!isAllowedApi(method, path)) {
+            throw new CorvinException("Not allowed: " + method + " " + path, 0, "not_allowed");
+        }
+        return send(method, path, body, true);
+    }
+
+    private static String realPath(String p) {
+        try {
+            return java.nio.file.Path.of(p).toRealPath().toString();
+        } catch (IOException | RuntimeException e) {
+            return p;
+        }
+    }
+
+    /** The Corvin project registered at a folder, or null. Paths are compared after resolving links. */
+    public JsonObject projectAt(String folder) throws CorvinException {
+        String want = realPath(folder);
+        JsonElement d = send("GET", "/v1/console/projects", null, true);
+        if (d.isJsonObject() && d.getAsJsonObject().has("projects") && d.getAsJsonObject().get("projects").isJsonArray()) {
+            for (JsonElement e : d.getAsJsonObject().getAsJsonArray("projects")) {
+                if (e.isJsonObject() && e.getAsJsonObject().has("path") && e.getAsJsonObject().get("path").isJsonPrimitive()
+                        && realPath(e.getAsJsonObject().get("path").getAsString()).equals(want)) {
+                    return e.getAsJsonObject();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Connects a chat to a project (the assistant then sees the project's rules and, with write access, its files). */
+    public void attachProject(String projectId, String sid) throws CorvinException {
+        if (projectId == null || !Pattern.compile("^" + PID + "$").matcher(projectId).matches()) {
+            throw new CorvinException("Invalid project id", 0, "bad_project");
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("session_id", assertSid(sid));
+        send("POST", "/v1/console/projects/" + projectId + "/attach", body, true);
+    }
+
     /** Localhost auto-login: cookie from the 302, CSRF token from whoami. */
     public synchronized JsonObject login() throws CorvinException {
         HttpResponse<String> r;
@@ -296,11 +375,22 @@ public final class CorvinClient {
         }
         if (r.statusCode() < 200 || r.statusCode() >= 300) {
             String detail = "";
+            JsonObject structured = null;
             try {
                 JsonElement e = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
                 if (e.isJsonObject() && e.getAsJsonObject().has("detail")) {
                     JsonElement d = e.getAsJsonObject().get("detail");
-                    detail = d.isJsonPrimitive() ? d.getAsString() : d.toString();
+                    if (d.isJsonObject()) {
+                        JsonObject o = d.getAsJsonObject();
+                        structured = new JsonObject();
+                        String msg = o.has("message") && o.get("message").isJsonPrimitive() ? o.get("message").getAsString() : "";
+                        String rc = o.has("reason_class") && o.get("reason_class").isJsonPrimitive() ? o.get("reason_class").getAsString() : "";
+                        structured.addProperty("message", msg.length() > 400 ? msg.substring(0, 400) : msg);
+                        structured.addProperty("reason_class", rc.length() > 60 ? rc.substring(0, 60) : rc);
+                        detail = msg;
+                    } else {
+                        detail = d.isJsonPrimitive() ? d.getAsString() : d.toString();
+                    }
                 }
             } catch (RuntimeException ignored) {
                 // not JSON
@@ -308,8 +398,9 @@ public final class CorvinClient {
             if (detail.length() > 300) {
                 detail = detail.substring(0, 300);
             }
-            throw new CorvinException(method + " " + path + " failed: HTTP " + r.statusCode()
-                    + (detail.isEmpty() ? "" : " (" + detail + ")"), r.statusCode(), "");
+            throw new CorvinException(structured != null && !detail.isEmpty() ? detail
+                    : method + " " + path + " failed: HTTP " + r.statusCode() + (detail.isEmpty() ? "" : " (" + detail + ")"),
+                    r.statusCode(), "", structured);
         }
         return r;
     }
@@ -401,7 +492,7 @@ public final class CorvinClient {
         }
     }
 
-    public Audio tts(String text, String lang) throws CorvinException {
+    public Audio tts(String text, String lang, String sid) throws CorvinException {
         String t = text == null ? "" : text.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Nothing to speak");
@@ -409,6 +500,10 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("text", t.length() > 50_000 ? t.substring(0, 50_000) : t);
         body.addProperty("lang", lang != null && LANG.matcher(lang).matches() ? lang : "de");
+        // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
+        if (sid != null && SID.matcher(sid).matches()) {
+            body.addProperty("sid", sid);
+        }
         HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/tts",
                 HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
         String mime = r.headers().firstValue("content-type").orElse("audio/mpeg").split(";")[0].trim();

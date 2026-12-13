@@ -19,6 +19,11 @@ CorvinOS; the plugins relay, render and record.
 | Voice output (answers read aloud) | yes | yes |
 | Note to a running answer (`/btw`), stop an answer | yes | yes |
 | Install CorvinOS / Start CorvinOS when no console runs | yes | yes |
+| Voice summary on from the first start | yes | yes |
+| All console slash commands, with a command list as you type | yes | yes |
+| Setup card: Claude Code installed and signed in, voice ready | yes | yes |
+| Set up the open folder as a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
+| New project from a template, opened afterwards | yes | project is created; open it with File > Open |
 
 Tool calls run with the permissions the console chat has (`spec.web_chat.permission_mode`); the IDE
 shows each call and its diff but does not add a second approval step — see `docs/ADR-0001`.

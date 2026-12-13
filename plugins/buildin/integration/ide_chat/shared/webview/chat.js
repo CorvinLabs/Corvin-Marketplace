@@ -15,6 +15,7 @@
     if (hostPost) hostPost(msg);
     else queue.push(msg);
   }
+  window.__corvinPost = post; // used by onboard.js
   // JetBrains injects window.corvinHostPost(jsonString) after the page loads.
   window.addEventListener("corvin-host-ready", () => {
     if (typeof window.corvinHostPost !== "function") return;
@@ -48,7 +49,7 @@
     busy: false,
     recording: false,
     transcribing: false,
-    voiceOut: false,
+    voiceOut: true,
     voiceIn: true,
     current: null,
     tools: new Map(),
@@ -217,7 +218,10 @@
       clearTimeout(cur.timer);
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
-      if (state.voiceOut && cur.all.trim()) post({ type: "speak", text: cur.all });
+      if (state.voiceOut && cur.all.trim()) {
+        setSpeaking(true);
+        post({ type: "speak", text: cur.all });
+      }
     }
     state.current = null;
     setBusy(false);
@@ -402,8 +406,22 @@
   function submit() {
     const text = input.value.trim();
     if (!text) return;
+    hideSlash();
+    // /new and /stop (and the aliases) are performed by the view itself, like the console's composer.
+    const local = window.CorvinSlash.localAction(text);
+    if (local) {
+      input.value = "";
+      autoGrow();
+      post({ type: local });
+      return;
+    }
     if (state.busy) {
-      const note = text.replace(/^\/btw\s+/i, "");
+      if (text.startsWith("/") && !/^\/btw(\s|$)/i.test(text)) {
+        line("muted", "An answer is running. Wait for it to finish, or use /stop.");
+        return;
+      }
+      const note = text.replace(/^\/btw\s*/i, "");
+      if (!note) return;
       post({ type: "btw", text: note });
       line("muted", `Note sent: ${note}`);
     } else {
@@ -421,6 +439,59 @@
     autoGrow();
   }
 
+  // ---- slash command palette ---------------------------------------------
+  const slashBox = $("slash");
+  let slashItems = [];
+  let slashSel = 0;
+
+  function hideSlash() {
+    slashBox.hidden = true;
+    slashItems = [];
+  }
+
+  function pickSlash(i) {
+    const c = slashItems[i];
+    if (!c) return;
+    input.value = c.args ? `${c.cmd} ` : `${c.cmd} `;
+    hideSlash();
+    autoGrow();
+    input.focus();
+  }
+
+  function renderSlash() {
+    slashBox.textContent = "";
+    slashItems.forEach((c, i) => {
+      const row = document.createElement("div");
+      row.className = `slash-item${i === slashSel ? " sel" : ""}`;
+      row.setAttribute("role", "option");
+      const code = document.createElement("code");
+      code.textContent = c.cmd;
+      const args = document.createElement("span");
+      args.className = "args";
+      args.textContent = c.args;
+      const desc = document.createElement("span");
+      desc.className = "desc";
+      desc.textContent = c.desc;
+      row.append(code, args, desc);
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        pickSlash(i);
+      });
+      slashBox.appendChild(row);
+    });
+    slashBox.hidden = slashItems.length === 0;
+  }
+
+  function updateSlash() {
+    const v = input.value;
+    // Only while the first word is being typed or a known command is being completed.
+    const found = v.startsWith("/") ? window.CorvinSlash.match(v) : [];
+    const exact = found.length === 1 && found[0].cmd === v.trim().toLowerCase();
+    slashItems = exact ? [] : found;
+    slashSel = Math.min(slashSel, Math.max(0, slashItems.length - 1));
+    renderSlash();
+  }
+
   function autoGrow() {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
@@ -431,6 +502,25 @@
     else submit();
   });
   input.addEventListener("keydown", (e) => {
+    if (!slashBox.hidden && slashItems.length && !e.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : slashItems.length - 1)) % slashItems.length;
+        renderSlash();
+        return;
+      }
+      // Enter sends a command that is typed in full, unless the person moved the highlight to another row with the arrows.
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !(window.CorvinSlash.isComplete(input.value) && slashSel === 0))) {
+        e.preventDefault();
+        pickSlash(slashSel);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hideSlash();
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -438,10 +528,15 @@
       post({ type: "cancel" });
     }
   });
-  input.addEventListener("input", autoGrow);
+  input.addEventListener("input", () => {
+    autoGrow();
+    slashSel = 0;                       // typing starts the choice over; only the arrow keys move the highlight
+    updateSlash();
+  });
   micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
   speakBtn.addEventListener("click", () => {
     state.voiceOut = !state.voiceOut;
+    if (!state.voiceOut) stopSpeaking();
     post({ type: "setVoiceOut", on: state.voiceOut });
     updateControls();
   });
@@ -485,8 +580,22 @@
 
   // ---- audio -------------------------------------------------------------
   let player = null;
+  // The voice summary is the signature feature: the button shows while it is being prepared and read.
+  function setSpeaking(on) {
+    speakBtn.classList.toggle("speaking", on);
+    speakBtn.setAttribute("aria-busy", String(on));
+  }
+  function stopSpeaking() {
+    if (player) {
+      player.pause();
+      try { URL.revokeObjectURL(player.src); } catch { /* already gone */ }
+      player = null;
+    }
+    setSpeaking(false);
+  }
   function playAudio(mime, b64) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
+    if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
     try {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
@@ -494,8 +603,10 @@
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
       if (player) { player.pause(); URL.revokeObjectURL(player.src); }
       player = new Audio(url);
-      player.addEventListener("ended", () => URL.revokeObjectURL(url), { once: true });
-      player.play().catch(() => line("muted", "Audio could not start. Click the speaker button once to allow playback."));
+      setSpeaking(true);
+      player.addEventListener("ended", () => { URL.revokeObjectURL(url); setSpeaking(false); }, { once: true });
+      player.addEventListener("error", () => setSpeaking(false), { once: true });
+      player.play().catch(() => { setSpeaking(false); line("muted", "Audio could not start. Click the Voice summary button twice to allow playback."); });
     } catch {
       line("error", "The audio answer could not be played.");
     }
@@ -539,6 +650,7 @@
       case "transcript": {
         const t = String(m.text ?? "").trim();
         if (!t) { line("muted", "Nothing was understood."); break; }
+        hideSlash();
         if (m.autoSend && !state.busy) {
           input.value = t;
           submit();
@@ -555,7 +667,11 @@
       case "context":
         ctxLabel.textContent = m.file ? `${String(m.file).slice(-60)}${m.selectionLines ? ` · ${Number(m.selectionLines)} lines selected` : ""}` : "no active file";
         break;
+      case "speakDone":
+        setSpeaking(false);
+        break;
       case "prefill":
+        hideSlash();
         input.value = String(m.text ?? "");
         autoGrow();
         input.focus();
@@ -564,6 +680,7 @@
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
+        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
         line("muted", String(m.message ?? ""));
         break;
       default:

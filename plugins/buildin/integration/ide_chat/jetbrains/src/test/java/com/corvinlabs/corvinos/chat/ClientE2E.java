@@ -65,6 +65,15 @@ public final class ClientE2E {
         String big = CorvinClient.withContext(longQ, "a.py", "python", "s".repeat(30_000), "lines 1-9", List.of("a.py"));
         check(big.length() <= CorvinClient.PROMPT_CHARS && big.endsWith(longQ), "a long question arrives whole; the context shrinks");
 
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/projects"), "api allows reading projects");
+        check(CorvinClient.isAllowedApi("PUT", "/v1/console/projects/my-proj/features"), "api allows setting features");
+        check(!CorvinClient.isAllowedApi("DELETE", "/v1/console/projects/my-proj"), "api refuses deleting a project");
+        check(!CorvinClient.isAllowedApi("POST", "/v1/console/projects/my-proj/repository/save"), "api refuses committing the person's files");
+        check(!CorvinClient.isAllowedApi("GET", "/v1/console/chat/sessions"), "api refuses chats");
+        check(!CorvinClient.isAllowedApi("PUT", "/v1/console/projects/../x/features"), "api refuses path tricks");
+        ClaudeCheck.Status cs = ClaudeCheck.status(null);
+        System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
+
         String base = System.getenv().getOrDefault("CORVIN_URL", "http://127.0.0.1:8765");
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
@@ -79,6 +88,10 @@ public final class ClientE2E {
         String sid = c.createSession("ide-chat jetbrains e2e").get("sid").getAsString();
         try {
             check(c.listSessions().toString().contains(sid), "new chat is listed");
+            check(c.api("GET", "/v1/console/projects/templates", null).toString().contains("software-development"), "api reads the project templates");
+            check(c.api("GET", "/v1/console/voice/status", null).getAsJsonObject().has("tts"), "api reads the voice status");
+            JsonObject here = c.projectAt(System.getenv().getOrDefault("CORVIN_PROBE_PROJECT", "/nonexistent"));
+            check(here == null, "projectAt finds nothing for an unknown folder");
             check(c.turns(sid).size() == 0, "new chat has no turns");
             check("no_active_stream".equals(c.btw(sid, "test note").get("status").getAsString()), "btw without a running turn");
 
@@ -100,7 +113,7 @@ public final class ClientE2E {
             }
             conn.close();
 
-            CorvinClient.Audio a = c.tts("Hello from the IDE.", "en");
+            CorvinClient.Audio a = c.tts("Hello from the IDE.", "en", null);
             check(a.mime.startsWith("audio/") && a.data.length > 1000, "speech synthesis returns audio (" + a.mime + ")");
             String heard = c.transcribe(a.data, a.mime, "en");
             check(heard.toLowerCase().matches("(?s).*(hello|hallo).*"), "transcription of the synthesised speech: " + heard);

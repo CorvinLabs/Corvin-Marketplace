@@ -16,7 +16,8 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
         public int voiceMaxSeconds = 120;
         public String installDirectory = "";
         public String lastSid = "";
-        public boolean voiceOut = false;
+        // The voice summary is the product's signature: on from the first start.
+        public boolean voiceOut = true;
         public boolean includeContext = true;
     }
 

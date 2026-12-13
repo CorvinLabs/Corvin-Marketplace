@@ -70,3 +70,30 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
 #setup[hidden] { display: none; }
 #setup p { margin: 0 0 8px; white-space: pre-wrap; }
 .setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+#onboard { margin: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+#onboard[hidden], #wizard[hidden] { display: none; }
+.ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.ob-row .ob-text { flex: 1; min-width: 0; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.ob-row.ok .ob-dot { background: var(--add); }
+.ob-row.warn .ob-dot { background: var(--accent); }
+.ob-row.todo .ob-dot { background: var(--error); }
+#wizard { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+#wizard p { margin: 0 0 6px; }
+#wizard .muted { color: var(--muted); font-size: 12px; }
+.wz-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+#wizard-name { width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font: inherit; margin-bottom: 6px; }
+#wizard-template { flex: 1; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; font: inherit; }
+#wizard-log { margin-top: 6px; font-size: 12px; white-space: pre-wrap; }
+#wizard-log .ok { color: var(--add); }
+#wizard-log .err { color: var(--error); }
+footer { position: relative; }
+#slash { position: absolute; left: 8px; right: 8px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 -2px 8px rgba(0,0,0,.35); z-index: 5; }
+#slash[hidden] { display: none; }
+.slash-item { display: flex; gap: 8px; padding: 4px 8px; cursor: pointer; align-items: baseline; }
+.slash-item.sel, .slash-item:hover { background: var(--btn2-bg); }
+.slash-item code { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.slash-item .args { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.slash-item .desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#speak.on { background: var(--accent); color: #11161D; }
+#speak.speaking { animation: pulse 1.2s infinite; }

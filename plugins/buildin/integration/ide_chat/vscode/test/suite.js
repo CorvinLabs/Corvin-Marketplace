@@ -2,6 +2,8 @@
 // drives the host against the running CorvinOS console. Started by test/run.js.
 "use strict";
 const vscode = require("vscode");
+const fs = require("fs");
+const path = require("path");
 const assert = require("assert");
 
 function waitFor(pred, ms, what) {
@@ -23,7 +25,8 @@ async function run() {
   // Run only while the extension's own new chat cannot evict a real one, and never touch a chat
   // that existed before the run.
   const { CorvinClient } = await import("../lib/corvin-client.mjs");
-  const probe = new CorvinClient({ baseUrl: "http://127.0.0.1:8765" });
+  const base = process.env.CORVIN_URL || "http://127.0.0.1:8765";
+  const probe = new CorvinClient({ baseUrl: base });
   await probe.login();
   const before = new Set((await probe.listSessions()).map((s) => s.sid));
   assert.ok(before.size <= 48, "console is at its chat limit; refusing to run (a test chat would delete a real one)");
@@ -64,6 +67,51 @@ async function run() {
     const turns = await ctl.client.turns(sid);
     const userText = turns.find((t) => t.role === "user")?.parts?.map((p) => p.text).join("") ?? "";
     assert.match(userText, /<ide-context>[\s\S]*return a \+ b/, "the selection reached the console");
+  }
+
+  // ---- the product flow: set up the open folder as a project, attach the chat, let the assistant write, find it committed ----
+  const folder = process.env.CORVIN_E2E_FOLDER;
+  if (folder && process.env.CORVIN_E2E_TURN !== "0") {
+    const { execFileSync } = require("child_process");
+    const git = (...a) => execFileSync("git", ["-C", folder, ...a], { encoding: "utf8" }).trim();
+    const call = async (id, method, apiPath, body) => {
+      const from = posts.length;
+      await ctl.onMessage({ type: "api", id, method, path: apiPath, body });
+      await waitFor(() => posts.slice(from).some((m) => m.type === "apiResult" && m.id === id), 60000, `api ${id}`);
+      return posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
+    };
+    assert.equal(ctl.workspaceFolder()?.path, folder, "the folder is the workspace");
+    // the allowlist holds in the host, not only in the client
+    const denied = await call("d1", "DELETE", "/v1/console/projects/x");
+    assert.equal(denied.ok, false);
+    let r = await ctl.computeReadiness();
+    const proj0 = r.items.find((i) => i.id === "project");
+    assert.equal(proj0.state, "warn", "a plain folder is offered setup");
+    assert.equal(proj0.action.id, "project");
+    const claude = r.items.find((i) => i.id === "claude");
+    console.log(`[e2e] readiness: ${r.items.map((i) => `${i.id}=${i.state}`).join(" ")}`);
+    assert.equal(claude.state, "ok", "Claude Code is installed and signed in on this machine");
+    const adopted = await call("p1", "POST", "/v1/console/projects/adopt", { location: folder, title: "IDE probe" });
+    assert.ok(adopted.ok, JSON.stringify(adopted.error));
+    const pid = adopted.data.id;
+    assert.ok((await call("p2", "PUT", `/v1/console/projects/${pid}/features`, { set: { kb: true, tasks: true, graph: true, gates: true, claude: true }, accept_dependencies: true })).ok);
+    assert.ok((await call("p3", "PUT", `/v1/console/projects/${pid}/settings`, { assistant_access: "write", confirm: true })).ok);
+    await ctl.onMessage({ type: "projectDone" });
+    r = await ctl.computeReadiness();
+    assert.equal(r.items.find((i) => i.id === "project").state, "ok", JSON.stringify(r.items.find((i) => i.id === "project")));
+    await waitFor(() => ctl._attachedKey === `${ctl.sid}:${pid}`, 20000, "the chat attached to the project");
+    const att = await ctl.client._request("GET", `/v1/console/projects/chat-attachment?session_id=${ctl.sid}`);
+    console.log(`[e2e] chat attachment: ${JSON.stringify(att).slice(0, 120)}`);
+    const headBefore = git("rev-parse", "HEAD");
+    const from = posts.length;
+    await ctl.onMessage({ type: "send", text: "Use your Write tool to create the file notes/vscode-probe.md in the project folder " + folder + " with the single line VSCODE-PROBE-OK. Do not run any git command and do not commit: leave that to Corvin. Then answer with the word done.", includeContext: true });
+    await waitFor(() => posts.slice(from).some((m) => m.type === "event" && m.event.type === "done"), 240000, "the assistant to finish");
+    assert.ok(fs.existsSync(path.join(folder, "notes", "vscode-probe.md")), "the assistant wrote the file");
+    await waitFor(() => git("rev-parse", "HEAD") !== headBefore, 20000, "Corvin's commit");
+    assert.match(git("log", "-1", "--format=%s"), /^project: chat/);
+    assert.equal(git("status", "--porcelain").split("\n").filter((l) => l && !l.includes("mine.txt")).length, 0, "nothing but the person's own file is left uncommitted");
+    console.log(`[e2e] committed by Corvin: ${git("log", "-1", "--format=%h %s")}`);
+    await ctl.client._request("DELETE", `/v1/console/projects/${pid}`).catch(() => {});
   }
 
   await ctl.onMessage({ type: "insert", text: "# inserted by test\n" });

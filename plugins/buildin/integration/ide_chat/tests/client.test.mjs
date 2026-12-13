@@ -75,3 +75,54 @@ test("the question keeps priority over the context at the size limit", () => {
     if (n === 1000) assert.match(t, /Open editors/);
   }
 });
+
+test("a validation error without a message keeps its readable text", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const c = new CorvinClient({ fetchImpl: async () => new Response(JSON.stringify({ detail: [{ loc: ["body", "set"], msg: "too short" }] }), { status: 422 }) });
+  c.cookie = "x";
+  c.csrf = "y";
+  await assert.rejects(c.api("PUT", "/v1/console/projects/calc/features", { set: {} }), (e) => e.status === 422 && e.message.length > 5 && e.detail === undefined);
+});
+
+test("on Windows the runnable shims are found before the extensionless sh script", async () => {
+  const { findExecutable } = await import("../shared/client/setup.mjs");
+  const { mkdtempSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const d = mkdtempSync(join(tmpdir(), "winbin-"));
+  for (const n of ["claude", "claude.cmd"]) { writeFileSync(join(d, n), "x"); chmodSync(join(d, n), 0o755); }
+  const found = findExecutable("claude", "win32", { PATH: d });
+  assert.ok(found.endsWith("claude.cmd"), found);
+});
+
+test("a Windows .cmd path with spaces is wrapped so cmd.exe keeps it whole", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../vscode/src/claude.js", import.meta.url), "utf8");
+  // one outer pair of quotes around the whole command string, because cmd's /s strips the first and the last quote
+  assert.match(src, /"\/d", "\/s", "\/c", `"\$\{\[`"\$\{bin\}"`, \.\.\.args\]\.join\(" "\)\}"`/);
+});
+
+test("a speech request that does not answer in time ends as a timeout error, not a hang", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => AbortSignal.abort(new DOMException("timed out", "TimeoutError"));   // the 90 s limit, made instant
+  try {
+    const c = new CorvinClient({ fetchImpl: (url, init) => (init.signal.aborted ? Promise.reject(init.signal.reason) : new Promise((_res, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason)))) });
+    c.cookie = "x";
+    c.csrf = "y";
+    await assert.rejects(c.tts("hello", "en"), (e) => e.code === "timeout" && /did not answer/.test(e.message));
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+});
+
+test("speech audio whose body stalls past the limit ends as a timeout error", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const c = new CorvinClient({
+    fetchImpl: async () => ({ ok: true, status: 200, headers: new Headers({ "content-type": "audio/mpeg" }),
+      arrayBuffer: async () => { throw new DOMException("timed out", "TimeoutError"); } }),
+  });
+  c.cookie = "x";
+  c.csrf = "y";
+  await assert.rejects(c.tts("hello", "en"), (e) => e.code === "timeout" && /did not arrive/.test(e.message));
+});

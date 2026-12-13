@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { Recorder, detect } = require("./recorder");
+const { claudeStatus, installCommand: claudeInstallCommand } = require("./claude");
 
 let clientModule;
 let setupModule;
@@ -90,7 +91,11 @@ class ChatController {
     this._poll = null;
   }
 
-  get voiceOut() { return this.context.globalState.get(KEY_VOICE_OUT, false); }
+  // The voice summary is the product's signature: on from the first start, switchable by the person.
+  get voiceOut() {
+    const chosen = this.context.globalState.get(KEY_VOICE_OUT);
+    return typeof chosen === "boolean" ? chosen : cfg().get("voice.summary") !== false;
+  }
   get includeContext() { return this.context.globalState.get(KEY_CONTEXT, true); }
 
   post(msg) { this.view?.webview.postMessage(msg); }
@@ -154,6 +159,8 @@ class ChatController {
       const sessions = await client.listSessions();
       if (gen !== this._gen) return;
       this.client = client;
+      this.project = null;              // a new console knows nothing of the old one's project or attachments
+      this._attachedKey = null;
       this.sessions = sessions;
     } catch (e) {
       if (gen !== this._gen) return;
@@ -184,6 +191,7 @@ class ChatController {
     this.voiceIn = !!(await detect(cfg().get("voice.inputDevice")));
     this.postState();
     this.postContext();
+    this.refreshReadiness();
   }
 
   /** Shows the setup card: install, start or retry. */
@@ -280,6 +288,8 @@ class ChatController {
       }
       return;
     }
+    // Every chat is attached to the project on its own: a new or switched chat would otherwise run without the project.
+    this.ensureAttached();
     if (this.pendingPrefill) {
       this.post({ type: "prefill", text: this.pendingPrefill });
       this.pendingPrefill = null;
@@ -400,10 +410,13 @@ class ChatController {
         break;
       case "speak": {
         const text = str(m.text, 50_000);
-        if (!this.voiceOut || !text.trim() || this.speaking || !this.client) return;
+        if (!this.voiceOut || !text.trim() || this.speaking || !this.client) {
+          this.post({ type: "speakDone" });          // the view marked the summary as pending: release it
+          return;
+        }
         this.speaking = true;
         try {
-          const { mime, data } = await this.client.tts(text, voiceLang());
+          const { mime, data } = await this.client.tts(text, voiceLang(), this.sid);
           this.post({ type: "audio", mime, base64: Buffer.from(data).toString("base64") });
         } catch (e) {
           this.post({ type: "info", message: `Speech output failed: ${e.message}` });
@@ -434,6 +447,33 @@ class ChatController {
       case "retry":
         await this.init();
         break;
+      case "checkSetup":
+        await this.refreshReadiness();
+        break;
+      case "fix":
+        await this.fix(str(m.id, 40));
+        break;
+      case "projectDone":
+        this._attachedKey = null;
+        await this.refreshReadiness();
+        break;
+      case "api": {
+        const id = str(m.id, 20);
+        try {
+          const data = await this.client.api(str(m.method, 8), str(m.path, 300), m.body && typeof m.body === "object" ? m.body : undefined);
+          this.post({ type: "apiResult", id, ok: true, data });
+        } catch (e) {
+          this.post({ type: "apiResult", id, ok: false, error: { message: e.message, detail: e.detail } });
+        }
+        break;
+      }
+      case "openFolder": {
+        const p = str(m.path, 1000);
+        if (!path.isAbsolute(p)) return;
+        const inRemote = vscode.workspace.workspaceFolders?.some((f) => f.uri.scheme !== "file");
+        await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(p), { forceNewWindow: !!inRemote });
+        break;
+      }
       case "installCorvin":
         await this.installCorvin();
         break;
@@ -445,6 +485,158 @@ class ChatController {
         break;
       default:
         break;
+    }
+  }
+
+  // ---- readiness and project --------------------------------------------
+
+  workspaceFolder() {
+    const f = vscode.workspace.workspaceFolders?.[0];
+    return f && f.uri.scheme === "file" ? { name: f.name, path: f.uri.fsPath } : null;
+  }
+
+  realpath(p) {
+    try { return fs.realpathSync(p); } catch { return p; }
+  }
+
+  /** What must be true for the chat to work well, with one action per open item. */
+  async computeReadiness() {
+    const items = [];
+    const folder = this.workspaceFolder();
+    const { findExecutable } = await loadSetup();
+    const st = await claudeStatus((n) => findExecutable(n));
+    if (st.unknown) {
+      items.push({ id: "claude", label: "Claude Code", state: "warn", detail: "did not answer in time, so its state is unknown. Check it in a terminal (claude auth status)." });
+    } else if (!st.installed) {
+      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: st.broken ? "does not start. Reinstall it." : "is not installed. The chat runs on it.", action: { id: "claude_install", label: "Install Claude Code" } });
+    } else if (!st.loggedIn) {
+      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: "is installed but not signed in.", action: { id: "claude_login", label: "Sign in" } });
+    } else {
+      items.push({ id: "claude", label: "Claude Code", state: "ok", detail: "is ready." });
+    }
+    try {
+      const v = await this.client.api("GET", "/v1/console/voice/status");
+      const ready = (group) => Object.values(v?.[group] ?? {}).some((x) => x && x.ready === true);
+      const tts = ready("tts");
+      const stt = ready("stt");
+      items.push(tts && stt
+        ? { id: "voice", label: "Voice summary", state: "ok", detail: "and speech input are ready." }
+        : { id: "voice", label: "Voice summary", state: tts ? "warn" : "todo", detail: tts ? "is ready; speech input is not (set it up in the console under Voice)." : "has no speech engine ready (set one up in the console under Voice)." });
+    } catch { /* the console is up; voice status is optional */ }
+    const remote = vscode.workspace.workspaceFolders?.[0] && vscode.workspace.workspaceFolders[0].uri.scheme !== "file";
+    let known = true;
+    let proj = null;
+    if (remote) {
+      known = false;
+      items.push({ id: "project", label: "Project", state: "warn", detail: "This folder is on a remote machine. Corvin projects live on this computer, so setup is offered for local folders only." });
+    } else if (!folder) {
+      items.push({ id: "project", label: "Project", state: "warn", detail: "No folder is open.", action: { id: "project", label: "New project..." } });
+    } else {
+      try {
+        proj = await this.client.projectAt(folder.path, (p) => this.realpath(p));
+      } catch (e) {
+        // A console that cannot answer is not "this folder is not a project": no setup is offered on a guess.
+        known = false;
+        items.push({ id: "project", label: "Project", state: "warn", detail: `The project status could not be read: ${e.message}` });
+      }
+      if (known && !proj) {
+        items.push({ id: "project", label: "Project", state: "warn", detail: `"${folder.name}" is not a Corvin project yet: no knowledge base, tasks or rules.`, action: { id: "project", label: "Set up project" } });
+      } else if (known) {
+        const missingKb = !proj.kb;
+        const readOnly = proj.assistant_access !== "write";
+        if (missingKb) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" has no knowledge base yet.`, action: { id: "project", label: "Complete setup" } });
+        else if (readOnly) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" is set up, but Corvin may only read it.`, action: { id: "allow_write", label: "Allow edits" } });
+        else items.push({ id: "project", label: "Project", state: "ok", detail: `"${proj.title || proj.id}" is set up with a knowledge base and tasks.` });
+      }
+    }
+    // Not assigned here: only the newest run (refreshReadiness, after its generation checks) may set this.project.
+    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null } };
+  }
+
+  async refreshReadiness() {
+    if (!this.view || !this.client || this.connState === "offline") return;
+    const gen = this._gen;
+    const seq = (this._readySeq = (this._readySeq ?? 0) + 1);      // a slow earlier run must not overwrite a later one
+    try {
+      const r = await this.computeReadiness();
+      if (gen !== this._gen || seq !== this._readySeq) return;
+      if (r.known) this.project = r.proj;
+      this.post({ type: "readiness", items: r.items, workspace: r.workspace });
+      await this.ensureAttached();
+    } catch (e) {
+      this.post({ type: "info", message: `Setup check failed: ${e.message}` });
+    }
+  }
+
+  /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
+  async ensureAttached() {
+    if (!this.project || !this.sid || !this.client) return;
+    // Read once, before the await: the person may switch chats while the call is running.
+    const sid = this.sid;
+    const pid = this.project.id;
+    const key = `${sid}:${pid}`;
+    if (this._attachedKey === key) return;
+    try {
+      await this.client.attachProject(pid, sid);
+      this._attachedKey = key;
+    } catch (e) {
+      this.post({ type: "info", message: `The chat could not be connected to the project: ${e.message}` });
+    }
+  }
+
+  /** Re-checks every few seconds until Claude Code is installed and signed in (or 15 minutes pass). */
+  watchClaude() {
+    clearInterval(this._claudeWatch);
+    const until = Date.now() + 15 * 60_000;
+    let checking = false;
+    this._claudeWatch = setInterval(async () => {
+      if (Date.now() > until || !this.view) { clearInterval(this._claudeWatch); return; }
+      if (checking) return; // a check can take up to 30 s: never two at once
+      checking = true;
+      try {
+        const { findExecutable } = await loadSetup();
+        const st = await claudeStatus((n) => findExecutable(n));
+        if (st.installed && st.loggedIn && !st.unknown) {
+          clearInterval(this._claudeWatch);
+          this.refreshReadiness();
+        }
+      } finally {
+        checking = false;
+      }
+    }, 5000);
+  }
+
+  async fix(id) {
+    if (id === "claude_install") {
+      const c = claudeInstallCommand();
+      const ok = await vscode.window.showWarningMessage(
+        "Install Claude Code?",
+        { modal: true, detail: `The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in a terminal:\n\n${c.display}` },
+        "Install");
+      if (ok !== "Install") { this.refreshReadiness(); return; }
+      const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args });
+      term.show();
+      this.watchClaude();
+    } else if (id === "claude_login") {
+      // In the person's own shell: it finds `claude` exactly as they do (nvm, npm shims, PATH), on every platform.
+      const term = vscode.window.createTerminal({ name: "Claude sign-in" });
+      term.show();
+      term.sendText("claude auth login");
+      this.watchClaude();
+    } else if (id === "allow_write" && this.project) {
+      const ok = await vscode.window.showWarningMessage(
+        `Let Corvin edit files in "${this.project.title || this.project.id}"?`,
+        { modal: true, detail: "The assistant can then create and change files in this project folder when you ask it to. The console's data-class rules still apply." },
+        "Allow edits");
+      if (ok === "Allow edits") {
+        try {
+          await this.client.api("PUT", `/v1/console/projects/${this.project.id}/settings`, { assistant_access: "write", confirm: true });
+        } catch (e) {
+          this.post({ type: "error", message: e.message });
+        }
+      }
+      this._attachedKey = null;
+      await this.refreshReadiness();
     }
   }
 
@@ -483,7 +675,7 @@ class ChatController {
       return;
     }
     const dir = String(cfg().get("install.directory") || "").trim() || defaultInstallDir();
-    const choices = found.claude ? ["Install"] : ["Install", "Install with Claude Code"];
+    const withClaude = !found.claude;
     const pick = await vscode.window.showWarningMessage(
       "Install CorvinOS on this computer?",
       {
@@ -491,13 +683,13 @@ class ChatController {
         detail: `This clones the public CorvinOS repository to ${dir} and runs its installer in a terminal. `
           + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765 "
           + "(also at login on Linux and macOS)."
-          + (found.claude ? "" : "\n\nThe chat needs the Claude Code CLI, which was not found. Choose \"Install with Claude Code\" to install it as well."),
+          + (withClaude ? "\n\nThe chat runs on the Claude Code CLI, which was not found, so it is installed too (Anthropic's installer from claude.ai). You sign in to Claude afterwards." : ""),
       },
-      ...choices);
+      "Install");
     if (!pick) return;
     let plan;
     try {
-      plan = installPlan({ dir, withClaudeCode: pick === "Install with Claude Code" });
+      plan = installPlan({ dir, withClaudeCode: withClaude });
     } catch (e) {
       this.setup = { ...this.setup, hint: e.message };
       this.postState();
@@ -608,6 +800,7 @@ class ChatController {
 
   dispose() {
     clearInterval(this._poll);
+    clearInterval(this._claudeWatch);
     this.conn?.close();
     this.recorder.dispose();
     clearTimeout(this._ctxTimer);
@@ -629,6 +822,15 @@ function activate(context) {
       else if (await ctl.whenReady()) await ctl.startRecording();
     }),
     vscode.commands.registerCommand("corvinos.reconnect", () => ctl.init()),
+    vscode.commands.registerCommand("corvinos.setupProject", async () => {
+      await ctl.reveal();
+      if (await ctl.whenReady()) ctl.post({ type: "wizard" });
+    }),
+    vscode.commands.registerCommand("corvinos.checkSetup", async () => {
+      await ctl.reveal();
+      if (await ctl.whenReady()) await ctl.refreshReadiness();
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => ctl.refreshReadiness()),
     vscode.commands.registerCommand("corvinos.installCorvin", async () => {
       await ctl.reveal();
       await ctl.installCorvin();

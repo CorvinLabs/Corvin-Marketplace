@@ -1,0 +1,89 @@
+name: publish-ide-chat
+
+# Builds, tests and publishes the IDE Chat extension (plugins/buildin/integration/ide_chat) when a tag ide-chat-vX.Y.Z is pushed.
+# Publishing needs the repository secret VSCE_PAT (and optionally OVSX_PAT) and the approval of the environment marketplace-publish.
+on:
+  push:
+    tags: ["ide-chat-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: plugins/buildin/integration/ide_chat
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Version agrees with the tag and the changelog
+        id: v
+        run: |
+          v=$(node -p "require('./vscode/package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "ide-chat-v$v" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match package.json version $v"; exit 1
+          fi
+          esc=$(printf '%s' "$v" | sed 's/[.]/\\./g')
+          grep -Eq "^## ${esc}( |$)" vscode/CHANGELOG.md || { echo "vscode/CHANGELOG.md has no entry for $v"; exit 1; }
+          grep -q "\"version\": \"$v\"" plugin.json || { echo "plugin.json is not at $v"; exit 1; }
+      - name: Shared parts are built into the packages
+        run: |
+          node scripts/build.mjs
+          # status, not diff: a generated file that was never committed must fail too
+          test -z "$(git status --porcelain -- vscode/lib vscode/media jetbrains/src/main/resources)" || { git status --short; echo "build.mjs output differs from what is committed"; exit 1; }
+      - name: Tests (the live-console tests skip without a console)
+        run: |
+          npm ci
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          PLAYWRIGHT_DIR="$PWD" npm test
+      - name: Package
+        run: |
+          cd vscode
+          npm ci --omit=dev
+          npx --yes @vscode/vsce package --out "../dist/corvinos-chat-${{ steps.v.outputs.version }}.vsix"
+          npx --yes @vscode/vsce ls | tee ../vsix-files.txt
+          ! grep -E "(^|/)test/|\.pem$|\.env" ../vsix-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corvinos-chat-vsix
+          path: plugins/buildin/integration/ide_chat/dist/corvinos-chat-*.vsix
+
+  publish:
+    needs: test-and-package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: marketplace-publish      # required reviewers = the approval before anything goes public
+    defaults:
+      run:
+        working-directory: .              # this job has no checkout: the plugin directory does not exist here
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: corvinos-chat-vsix
+          path: pkg
+      - name: VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce publish --packagePath pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix
+      - name: Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            npx --yes ovsx publish pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix -p "$OVSX_PAT"
+          else
+            echo "OVSX_PAT is not set; Open VSX skipped"
+          fi

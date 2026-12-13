@@ -78,6 +78,33 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
 #setup[hidden] { display: none; }
 #setup p { margin: 0 0 8px; white-space: pre-wrap; }
 .setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+#onboard { margin: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+#onboard[hidden], #wizard[hidden] { display: none; }
+.ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.ob-row .ob-text { flex: 1; min-width: 0; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.ob-row.ok .ob-dot { background: var(--add); }
+.ob-row.warn .ob-dot { background: var(--accent); }
+.ob-row.todo .ob-dot { background: var(--error); }
+#wizard { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+#wizard p { margin: 0 0 6px; }
+#wizard .muted { color: var(--muted); font-size: 12px; }
+.wz-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+#wizard-name { width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font: inherit; margin-bottom: 6px; }
+#wizard-template { flex: 1; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; font: inherit; }
+#wizard-log { margin-top: 6px; font-size: 12px; white-space: pre-wrap; }
+#wizard-log .ok { color: var(--add); }
+#wizard-log .err { color: var(--error); }
+footer { position: relative; }
+#slash { position: absolute; left: 8px; right: 8px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 -2px 8px rgba(0,0,0,.35); z-index: 5; }
+#slash[hidden] { display: none; }
+.slash-item { display: flex; gap: 8px; padding: 4px 8px; cursor: pointer; align-items: baseline; }
+.slash-item.sel, .slash-item:hover { background: var(--btn2-bg); }
+.slash-item code { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.slash-item .args { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.slash-item .desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#speak.on { background: var(--accent); color: #11161D; }
+#speak.speaking { animation: pulse 1.2s infinite; }
 </style>
 </head>
 <body>
@@ -85,10 +112,25 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
   <select id="chats" aria-label="Chat"></select>
   <button id="new-chat" type="button" title="New chat">New</button>
   <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
-  <button id="speak" type="button" title="Speak answers aloud" aria-pressed="false">Voice</button>
+  <button id="speak" type="button" title="Voice summary: every answer is read to you as a short spoken summary" aria-pressed="false">Voice summary</button>
   <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<section id="onboard" hidden>
+  <div id="onboard-list" role="list"></div>
+  <div id="wizard" hidden>
+    <p id="wizard-mode"></p>
+    <input id="wizard-name" type="text" maxlength="120" placeholder="Project name" aria-label="Project name" hidden>
+    <label class="wz-row">Template <select id="wizard-template" aria-label="Template"></select></label>
+    <p id="wizard-desc" class="muted"></p>
+    <label class="wz-row"><input id="wizard-access" type="checkbox" checked> Let Corvin edit files in this project (needed for the assistant to change your code)</label>
+    <div class="setup-row">
+      <button id="wizard-run" type="button" class="primary" disabled>Set up project</button>
+      <button id="wizard-cancel" type="button">Close</button>
+    </div>
+    <div id="wizard-log" aria-live="polite"></div>
+  </div>
+</section>
 <section id="setup" hidden>
   <p id="setup-text"></p>
   <div class="setup-row">
@@ -103,6 +145,7 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
   <span id="ctx-label">no active file</span>
 </div>
 <footer>
+  <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
   <button id="mic" type="button">Mic</button>
   <button id="send" type="button" class="primary">Send</button>
@@ -271,6 +314,66 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
   root.CorvinMarkdown = { render };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
+<script nonce="{{NONCE}}">// The console's slash commands, as the IDE chat offers them. This is the console's own "honest"
+// palette (web-next/src/components/chat/SlashCommandPalette.tsx): every entry acts. Most are
+// answered by the console; /new and /stop (aliases /cancel, /halt) are performed by this view,
+// exactly like the console's composer. tests/slash-palette.test.mjs pins this list against that file.
+(function (root) {
+  "use strict";
+  const COMMANDS = [
+    { cmd: "/help", args: "", desc: "List available console commands" },
+    { cmd: "/stop", args: "", desc: "Abort the running task (aliases: /cancel, /halt)" },
+    { cmd: "/new", args: "", desc: "Start a new chat (the current one keeps its history)" },
+    { cmd: "/resume", args: "<task_id>", desc: "Scope this chat to a task and restore its saved context" },
+    { cmd: "/use-engine tiered_delegation", args: "<task>", desc: "Parallel three-gate delegation (needs Worker Engine = tde)" },
+    { cmd: "/use-engine acs", args: "<task>", desc: "Force ACS manager/worker fan-out" },
+    { cmd: "/use-engine claude_code", args: "<task>", desc: "Force the sequential OS engine" },
+    { cmd: "/delegate", args: "<task>", desc: "Force ACS delegation for this turn" },
+    { cmd: "/engine-auto", args: "<task>", desc: "Explicit auto-detection (normal behavior)" },
+    { cmd: "/debug-engine", args: "<task>", desc: "Show engine-selection signals for this turn" },
+    { cmd: "/create task", args: '[name="..."]', desc: "Create an ATS task" },
+    { cmd: "/erase", args: "user uid=<id>", desc: "GDPR Art. 17 erasure; asks you to confirm first" },
+    { cmd: "/audit", args: "[last <n>]", desc: "Show the most recent audit events" },
+    { cmd: "/engine", args: "", desc: "Show the configured engine" },
+    { cmd: "/quota", args: "", desc: "Check your message quota" },
+    { cmd: "/btw", args: "<text>", desc: "Inject a note into the running answer" },
+    { cmd: "/whoami", args: "", desc: "Show your identity and role" },
+    { cmd: "/role", args: "", desc: "Show your current role" },
+    { cmd: "/federation", args: "[capability]", desc: "List local agents and the agents your A2A peers advertise" },
+    { cmd: "/plugin-builder", args: "[status|cancel]", desc: "Interview-driven plugin design" },
+  ];
+
+  /** Commands whose first typed words prefix the command's words; only while a command is being typed. */
+  function match(input) {
+    if (typeof input !== "string" || !input.startsWith("/") || input.includes("\n")) return [];
+    const q = input.toLowerCase().trimStart();
+    const qParts = q.split(/\s+/);
+    const hits = COMMANDS.filter(({ cmd }) => {
+      if (cmd.startsWith(q)) return true;
+      const cParts = cmd.split(/\s+/);
+      if (qParts.length > cParts.length + 3) return false;
+      return qParts.every((tok, i) => i < cParts.length && cParts[i].startsWith(tok));
+    });
+    // A command typed in full comes first (/engine before /engine-auto).
+    return hits.sort((a, b) => Number(b.cmd === q.trim()) - Number(a.cmd === q.trim()));
+  }
+
+  /** True when the text is, or starts with, a complete listed command: Enter then sends it instead of completing. */
+  function isComplete(input) {
+    const t = String(input || "").trimEnd().toLowerCase();
+    return COMMANDS.some(({ cmd }) => t === cmd || t.startsWith(`${cmd} `));
+  }
+
+  /** What the view does itself. Everything else goes to the console as typed. */
+  const LOCAL = { "/new": "newChat", "/stop": "cancel", "/cancel": "cancel", "/halt": "cancel" };
+  function localAction(text) {
+    const t = String(text || "").trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(LOCAL, t) ? LOCAL[t] : null;
+  }
+
+  root.CorvinSlash = { COMMANDS, match, localAction, isComplete };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script nonce="{{NONCE}}">// Chat view shared by the VS Code and JetBrains hosts. It renders what the host
 // relays from the CorvinOS console and sends user intents back; it holds no
 // credentials and talks to no server itself. Message contract: docs/PROTOCOL.md.
@@ -288,6 +391,7 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
     if (hostPost) hostPost(msg);
     else queue.push(msg);
   }
+  window.__corvinPost = post; // used by onboard.js
   // JetBrains injects window.corvinHostPost(jsonString) after the page loads.
   window.addEventListener("corvin-host-ready", () => {
     if (typeof window.corvinHostPost !== "function") return;
@@ -321,7 +425,7 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
     busy: false,
     recording: false,
     transcribing: false,
-    voiceOut: false,
+    voiceOut: true,
     voiceIn: true,
     current: null,
     tools: new Map(),
@@ -490,7 +594,10 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
       clearTimeout(cur.timer);
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
-      if (state.voiceOut && cur.all.trim()) post({ type: "speak", text: cur.all });
+      if (state.voiceOut && cur.all.trim()) {
+        setSpeaking(true);
+        post({ type: "speak", text: cur.all });
+      }
     }
     state.current = null;
     setBusy(false);
@@ -675,8 +782,22 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
   function submit() {
     const text = input.value.trim();
     if (!text) return;
+    hideSlash();
+    // /new and /stop (and the aliases) are performed by the view itself, like the console's composer.
+    const local = window.CorvinSlash.localAction(text);
+    if (local) {
+      input.value = "";
+      autoGrow();
+      post({ type: local });
+      return;
+    }
     if (state.busy) {
-      const note = text.replace(/^\/btw\s+/i, "");
+      if (text.startsWith("/") && !/^\/btw(\s|$)/i.test(text)) {
+        line("muted", "An answer is running. Wait for it to finish, or use /stop.");
+        return;
+      }
+      const note = text.replace(/^\/btw\s*/i, "");
+      if (!note) return;
       post({ type: "btw", text: note });
       line("muted", `Note sent: ${note}`);
     } else {
@@ -694,6 +815,59 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
     autoGrow();
   }
 
+  // ---- slash command palette ---------------------------------------------
+  const slashBox = $("slash");
+  let slashItems = [];
+  let slashSel = 0;
+
+  function hideSlash() {
+    slashBox.hidden = true;
+    slashItems = [];
+  }
+
+  function pickSlash(i) {
+    const c = slashItems[i];
+    if (!c) return;
+    input.value = c.args ? `${c.cmd} ` : `${c.cmd} `;
+    hideSlash();
+    autoGrow();
+    input.focus();
+  }
+
+  function renderSlash() {
+    slashBox.textContent = "";
+    slashItems.forEach((c, i) => {
+      const row = document.createElement("div");
+      row.className = `slash-item${i === slashSel ? " sel" : ""}`;
+      row.setAttribute("role", "option");
+      const code = document.createElement("code");
+      code.textContent = c.cmd;
+      const args = document.createElement("span");
+      args.className = "args";
+      args.textContent = c.args;
+      const desc = document.createElement("span");
+      desc.className = "desc";
+      desc.textContent = c.desc;
+      row.append(code, args, desc);
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        pickSlash(i);
+      });
+      slashBox.appendChild(row);
+    });
+    slashBox.hidden = slashItems.length === 0;
+  }
+
+  function updateSlash() {
+    const v = input.value;
+    // Only while the first word is being typed or a known command is being completed.
+    const found = v.startsWith("/") ? window.CorvinSlash.match(v) : [];
+    const exact = found.length === 1 && found[0].cmd === v.trim().toLowerCase();
+    slashItems = exact ? [] : found;
+    slashSel = Math.min(slashSel, Math.max(0, slashItems.length - 1));
+    renderSlash();
+  }
+
   function autoGrow() {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
@@ -704,6 +878,25 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
     else submit();
   });
   input.addEventListener("keydown", (e) => {
+    if (!slashBox.hidden && slashItems.length && !e.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : slashItems.length - 1)) % slashItems.length;
+        renderSlash();
+        return;
+      }
+      // Enter sends a command that is typed in full, unless the person moved the highlight to another row with the arrows.
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !(window.CorvinSlash.isComplete(input.value) && slashSel === 0))) {
+        e.preventDefault();
+        pickSlash(slashSel);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hideSlash();
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -711,10 +904,15 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
       post({ type: "cancel" });
     }
   });
-  input.addEventListener("input", autoGrow);
+  input.addEventListener("input", () => {
+    autoGrow();
+    slashSel = 0;                       // typing starts the choice over; only the arrow keys move the highlight
+    updateSlash();
+  });
   micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
   speakBtn.addEventListener("click", () => {
     state.voiceOut = !state.voiceOut;
+    if (!state.voiceOut) stopSpeaking();
     post({ type: "setVoiceOut", on: state.voiceOut });
     updateControls();
   });
@@ -758,8 +956,22 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
 
   // ---- audio -------------------------------------------------------------
   let player = null;
+  // The voice summary is the signature feature: the button shows while it is being prepared and read.
+  function setSpeaking(on) {
+    speakBtn.classList.toggle("speaking", on);
+    speakBtn.setAttribute("aria-busy", String(on));
+  }
+  function stopSpeaking() {
+    if (player) {
+      player.pause();
+      try { URL.revokeObjectURL(player.src); } catch { /* already gone */ }
+      player = null;
+    }
+    setSpeaking(false);
+  }
   function playAudio(mime, b64) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
+    if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
     try {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
@@ -767,8 +979,10 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
       if (player) { player.pause(); URL.revokeObjectURL(player.src); }
       player = new Audio(url);
-      player.addEventListener("ended", () => URL.revokeObjectURL(url), { once: true });
-      player.play().catch(() => line("muted", "Audio could not start. Click the speaker button once to allow playback."));
+      setSpeaking(true);
+      player.addEventListener("ended", () => { URL.revokeObjectURL(url); setSpeaking(false); }, { once: true });
+      player.addEventListener("error", () => setSpeaking(false), { once: true });
+      player.play().catch(() => { setSpeaking(false); line("muted", "Audio could not start. Click the Voice summary button twice to allow playback."); });
     } catch {
       line("error", "The audio answer could not be played.");
     }
@@ -812,6 +1026,7 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
       case "transcript": {
         const t = String(m.text ?? "").trim();
         if (!t) { line("muted", "Nothing was understood."); break; }
+        hideSlash();
         if (m.autoSend && !state.busy) {
           input.value = t;
           submit();
@@ -828,7 +1043,11 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
       case "context":
         ctxLabel.textContent = m.file ? `${String(m.file).slice(-60)}${m.selectionLines ? ` · ${Number(m.selectionLines)} lines selected` : ""}` : "no active file";
         break;
+      case "speakDone":
+        setSpeaking(false);
+        break;
       case "prefill":
+        hideSlash();
         input.value = String(m.text ?? "");
         autoGrow();
         input.focus();
@@ -837,6 +1056,7 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
+        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
         line("muted", String(m.message ?? ""));
         break;
       default:
@@ -847,6 +1067,252 @@ textarea { flex: 1; resize: none; min-height: 34px; max-height: 200px; backgroun
   setBusy(false);
   updateControls();
   post({ type: "ready" });
+})();
+</script>
+<script nonce="{{NONCE}}">// Setup card and project assistant of the IDE chat. The host supplies the facts (is Claude Code
+// installed and signed in, is voice ready, is this folder a Corvin project) as a `readiness`
+// message; this file shows them with one action per open item, and drives the console's own
+// project API (templates, adopt, features, settings, plan, create) through the host's `api` relay.
+// Nothing here decides anything the console does not already decide.
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const card = $("onboard");
+  const list = $("onboard-list");
+  const wiz = $("wizard");
+  if (!card || !wiz) return;
+  const post = (m) => (window.__corvinPost ? window.__corvinPost(m) : undefined);
+
+  // ---- host API relay ----------------------------------------------------
+  let seq = 0;
+  const pending = new Map();
+  function api(method, path, body) {
+    return new Promise((resolve, reject) => {
+      const id = `a${++seq}`;
+      pending.set(id, { resolve, reject });
+      post({ type: "api", id, method, path, body });
+      setTimeout(() => {
+        if (pending.delete(id)) reject(new Error("The console did not answer in time."));
+      }, 120000);
+    });
+  }
+
+  function explain(err) {
+    if (!err) return "Something went wrong.";
+    if (typeof err === "string") return err;
+    const d = err.detail ?? err;
+    if (typeof d === "string") return d;
+    if (d && typeof d.message === "string") return d.message;
+    return err.message || "Something went wrong.";
+  }
+
+  // ---- setup card --------------------------------------------------------
+  let items = [];
+  let workspace = { name: "", path: null, projectId: null };
+  let busyFix = null;
+
+  function renderCard() {
+    const open = items.some((i) => i.state !== "ok");
+    card.hidden = !open && wiz.hidden;
+    list.textContent = "";
+    for (const it of items) {
+      const row = document.createElement("div");
+      row.className = `ob-row ${it.state}`;
+      const dot = document.createElement("span");
+      dot.className = "ob-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const text = document.createElement("span");
+      text.className = "ob-text";
+      const strong = document.createElement("strong");
+      strong.textContent = it.label;
+      text.appendChild(strong);
+      if (it.detail) text.appendChild(document.createTextNode(` ${it.detail}`));
+      row.append(dot, text);
+      if (it.action) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = it.action.label;
+        b.disabled = busyFix === it.action.id;
+        b.addEventListener("click", () => {
+          if (it.action.id === "project") {
+            openWizard();
+          } else {
+            busyFix = it.action.id;
+            renderCard();
+            post({ type: "fix", id: it.action.id });
+            // The button stays locked while the person works in the terminal; a closed terminal must not lock it for good.
+            setTimeout(() => { if (busyFix === it.action.id) { busyFix = null; renderCard(); } }, 30000);
+          }
+        });
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+  }
+
+  // ---- project assistant -------------------------------------------------
+  const wTitle = $("wizard-title");
+  const wTemplate = $("wizard-template");
+  const wDesc = $("wizard-desc");
+  const wAccess = $("wizard-access");
+  const wRun = $("wizard-run");
+  const wCancel = $("wizard-cancel");
+  const wLog = $("wizard-log");
+  const wName = $("wizard-name");
+  const wMode = $("wizard-mode");
+  let templates = [];
+  let mode = "retrofit"; // retrofit: this folder; new: a new project in the console's projects folder
+  let running = false;
+
+  function logLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = cls || "";
+    d.textContent = text;
+    wLog.appendChild(d);
+  }
+
+  function pickedTemplate() {
+    return templates.find((t) => t.id === wTemplate.value);
+  }
+
+  function fillDescription() {
+    const t = pickedTemplate();
+    wDesc.textContent = t
+      ? `${t.title || t.id}: ${(t.features || []).filter((f) => f !== "core").join(", ")}`
+      : "";
+  }
+
+  async function openWizard() {
+    wiz.hidden = false;
+    card.hidden = false;
+    wLog.textContent = "";
+    wRun.disabled = true;
+    const hasFolder = !!workspace.path;
+    mode = hasFolder ? "retrofit" : "new";
+    wMode.textContent = hasFolder
+      ? `Set up the open folder "${workspace.name}" as a Corvin project. Your files stay as they are; Corvin adds project.yaml, a knowledge base with tasks, and rules for the assistant, and commits what it creates.`
+      : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
+    wName.hidden = hasFolder;
+    wName.value = "";
+    try {
+      const data = await api("GET", "/v1/console/projects/templates");
+      templates = (data.templates || []).filter((t) => t.available !== false);
+      wTemplate.textContent = "";
+      for (const t of templates) {
+        const o = document.createElement("option");
+        o.value = t.id;
+        o.textContent = t.title || t.id;
+        wTemplate.appendChild(o);
+      }
+      const dflt = templates.find((t) => t.id === "software-development") || templates[0];
+      if (dflt) wTemplate.value = dflt.id;
+      fillDescription();
+      wRun.disabled = templates.length === 0;
+      if (!templates.length) logLine("The console offers no project templates. Enable the Project Templates plugin in CorvinOS.", "err");
+    } catch (e) {
+      logLine(explain(e), "err");
+    }
+  }
+
+  function closeWizard() {
+    wiz.hidden = true;
+    renderCard();
+  }
+
+  async function run() {
+    if (running) return;
+    running = true;
+    wRun.disabled = true;
+    wLog.textContent = "";
+    const t = pickedTemplate();
+    const write = wAccess.checked;
+    try {
+      if (!t) throw new Error("Choose a template first.");
+      if (mode === "retrofit") {
+        logLine("Registering the folder as a project...");
+        let project;
+        try {
+          project = await api("POST", "/v1/console/projects/adopt", { location: workspace.path, title: workspace.name.slice(0, 120) });
+        } catch (e) {
+          const rc = (e && e.detail && e.detail.reason_class) || "";
+          if (rc === "id_taken" || rc === "already_registered") {
+            // The host resolved the project of this folder (links, drive-letter case); a plain path comparison is the fallback.
+            project = workspace.projectId ? { id: workspace.projectId } : null;
+            if (!project) {
+              const all = await api("GET", "/v1/console/projects");
+              project = (all.projects || []).find((p) => p.path === workspace.path);
+            }
+            if (!project) throw e;
+            logLine("The folder is already a project; completing it.");
+          } else {
+            throw e;
+          }
+        }
+        const features = {};
+        for (const f of t.features || []) if (f !== "core") features[f] = true;
+        if (Object.keys(features).length) {
+          logLine(`Adding ${Object.keys(features).join(", ")}...`);
+          await api("PUT", `/v1/console/projects/${encodeURIComponent(project.id)}/features`, { set: features, accept_dependencies: true });
+        }
+        if (write) {
+          logLine("Allowing Corvin to edit files in this project...");
+          await api("PUT", `/v1/console/projects/${encodeURIComponent(project.id)}/settings`, { assistant_access: "write", confirm: true });
+        }
+        logLine("Done. The project is set up and this chat is connected to it.", "ok");
+        post({ type: "projectDone" });
+      } else {
+        const title = wName.value.trim();
+        if (!title) throw new Error("Give the project a name.");
+        logLine("Planning the project...");
+        const plan = await api("POST", "/v1/console/projects/plan", {
+          template: t.id, title, assistant_access: write ? "write" : "read",
+        });
+        if (plan.conflicts && plan.conflicts.length) throw new Error("The plan has conflicts: " + JSON.stringify(plan.conflicts).slice(0, 300));
+        logLine(`Creating ${plan.project_id}...`);
+        const made = await api("POST", "/v1/console/projects", { plan_id: plan.plan_id });
+        logLine("Done. Opening the new project.", "ok");
+        post({ type: "openFolder", path: made.path || plan.location });
+      }
+    } catch (e) {
+      logLine(explain(e), "err");
+    } finally {
+      running = false;
+      wRun.disabled = false;
+    }
+  }
+
+  wTemplate.addEventListener("change", fillDescription);
+  wRun.addEventListener("click", run);
+  wCancel.addEventListener("click", closeWizard);
+
+  // ---- messages from the host --------------------------------------------
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || typeof m !== "object") return;
+    if (m.type === "readiness") {
+      items = Array.isArray(m.items) ? m.items.filter((i) => i && typeof i.label === "string") : [];
+      if (m.workspace && typeof m.workspace === "object") {
+        workspace = {
+          name: String(m.workspace.name || ""),
+          path: typeof m.workspace.path === "string" ? m.workspace.path : null,
+          projectId: typeof m.workspace.projectId === "string" ? m.workspace.projectId : null,
+        };
+      }
+      busyFix = null;
+      renderCard();
+    } else if (m.type === "apiResult" && typeof m.id === "string") {
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      if (m.ok) p.resolve(m.data);
+      else p.reject(m.error || new Error("failed"));
+    } else if (m.type === "wizard") {
+      openWizard();
+    }
+  });
+
+  window.CorvinOnboard = { openWizard };
 })();
 </script>
 </body>

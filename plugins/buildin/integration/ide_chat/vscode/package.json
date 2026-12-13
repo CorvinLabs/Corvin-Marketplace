@@ -1,7 +1,7 @@
 {
   "name": "corvinos-chat",
-  "displayName": "CorvinOS Chat",
-  "description": "The CorvinOS chat in VS Code: streaming answers, chat history, editor context, tool calls with diffs, and voice input and output.",
+  "displayName": "CorvinOS: Chat with Voice Summary",
+  "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, all slash commands, your editor context, and one-click setup of Corvin projects with knowledge base and tasks.",
   "version": "0.1.0",
   "publisher": "corvinlabs",
   "license": "Apache-2.0",
@@ -12,7 +12,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CorvinLabs/Corvin-Marketplace.git"
+    "url": "https://github.com/CorvinLabs/Corvin-Marketplace.git",
+    "directory": "plugins/buildin/integration/ide_chat/vscode"
   },
   "homepage": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/ide_chat",
   "bugs": {
@@ -27,8 +28,13 @@
     "corvinos",
     "chat",
     "voice",
+    "voice summary",
     "assistant",
-    "ai"
+    "ai",
+    "claude",
+    "knowledge base",
+    "tasks",
+    "slash commands"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -91,6 +97,16 @@
       {
         "command": "corvinos.installCorvin",
         "title": "Install CorvinOS",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.setupProject",
+        "title": "Set up this folder as a Corvin project",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.checkSetup",
+        "title": "Check setup (Claude Code, voice, project)",
         "category": "CorvinOS"
       }
     ],
@@ -157,11 +173,22 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "Where **Install CorvinOS** puts the CorvinOS checkout. Empty uses `CorvinOS` in your home directory."
+        },
+        "corvinos.voice.summary": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
         }
       }
     }
   },
   "dependencies": {
     "ws": "^8.18.0"
-  }
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "preview": true,
+  "qna": "marketplace"
 }

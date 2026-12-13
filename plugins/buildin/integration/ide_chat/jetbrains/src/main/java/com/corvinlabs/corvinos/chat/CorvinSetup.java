@@ -20,10 +20,19 @@ public final class CorvinSetup {
 
     /** Finds an executable on PATH or in the user-level bin directories installers use. */
     public static String findExecutable(String name) {
-        List<String> exts = windows() ? List.of("", ".exe", ".cmd", ".bat") : List.of("");
+        return findExecutable(name, null);
+    }
+
+    /**
+     * @param pathVar the PATH to search, e.g. the IDE's shell environment (an IDE started from the Dock has a minimal PATH of its
+     *                own); null = this process' PATH
+     */
+    public static String findExecutable(String name, String pathVar) {
+        // On Windows an npm install leaves an extensionless sh script next to claude.cmd: the real ones come first.
+        List<String> exts = windows() ? List.of(".exe", ".cmd", ".bat", "") : List.of("");
         String home = System.getProperty("user.home", "");
         List<String> dirs = new ArrayList<>();
-        String path = System.getenv("PATH");
+        String path = pathVar != null && !pathVar.isBlank() ? pathVar : System.getenv("PATH");
         if (path != null) {
             for (String d : path.split(File.pathSeparator)) {
                 if (!d.isEmpty()) {

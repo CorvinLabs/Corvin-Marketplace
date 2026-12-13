@@ -13,6 +13,11 @@
 | `POST /v1/console/voice/transcribe` (multipart `audio`, `lang`) | Speech to text |
 | `POST /v1/console/voice/tts` `{text, lang}` | Text to speech (audio body); the console condenses long text |
 | `GET /v1/console/healthz` | Poll while installing or starting |
+| `GET /v1/console/voice/status`, `GET /v1/console/setup/status` | Readiness of speech engines |
+| `GET /v1/console/projects`, `/projects/templates`, `/projects/{id}`, `/{id}/health` | Is this folder a Corvin project, which templates exist |
+| `POST /projects/plan`, `POST /projects`, `POST /projects/adopt`, `POST /{id}/repair`, `PUT /{id}/features`, `PUT /{id}/settings` | Set a project up (`settings` with `assistant_access: write` needs `confirm: true`) |
+| `POST /projects/{id}/attach {session_id}` | Connect a chat to the project: the assistant then sees its rules and, with write access, its files |
+| `POST /v1/console/voice/tts {text, lang, sid}` | The voice summary; `sid` makes the console keep the audio with the chat |
 
 Every mutating call carries `x-csrf-token`. The Java client forces HTTP/1.1: the JDK's default h2c
 upgrade makes the console answer 400 to a POST with a body.
@@ -46,6 +51,13 @@ The selection fence is longer than any backtick run inside the selection; single
 their line breaks removed; the selection is capped at 20 000 characters and the list at 20 files.
 
 ## Host ↔ view messages
+
+View → host (setup and projects): `checkSetup`, `fix {id}` (`claude_install`, `claude_login`, `allow_write`), `api {id, method, path,
+body}` (a relay for the console's project and status routes; the host refuses everything outside a fixed allowlist, see
+`isAllowedApi`), `projectDone`, `openFolder {path}`.
+
+Host → view (setup and projects): `readiness {items:[{id, label, state ok|warn|todo, detail, action:{id,label}}], workspace:{name,
+path}}`, `apiResult {id, ok, data | error:{message, detail:{message, reason_class}}}`, `wizard` (open the project assistant).
 
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,

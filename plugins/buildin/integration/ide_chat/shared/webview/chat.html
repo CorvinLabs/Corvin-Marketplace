@@ -13,10 +13,25 @@
   <select id="chats" aria-label="Chat"></select>
   <button id="new-chat" type="button" title="New chat">New</button>
   <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
-  <button id="speak" type="button" title="Speak answers aloud" aria-pressed="false">Voice</button>
+  <button id="speak" type="button" title="Voice summary: every answer is read to you as a short spoken summary" aria-pressed="false">Voice summary</button>
   <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<section id="onboard" hidden>
+  <div id="onboard-list" role="list"></div>
+  <div id="wizard" hidden>
+    <p id="wizard-mode"></p>
+    <input id="wizard-name" type="text" maxlength="120" placeholder="Project name" aria-label="Project name" hidden>
+    <label class="wz-row">Template <select id="wizard-template" aria-label="Template"></select></label>
+    <p id="wizard-desc" class="muted"></p>
+    <label class="wz-row"><input id="wizard-access" type="checkbox" checked> Let Corvin edit files in this project (needed for the assistant to change your code)</label>
+    <div class="setup-row">
+      <button id="wizard-run" type="button" class="primary" disabled>Set up project</button>
+      <button id="wizard-cancel" type="button">Close</button>
+    </div>
+    <div id="wizard-log" aria-live="polite"></div>
+  </div>
+</section>
 <section id="setup" hidden>
   <p id="setup-text"></p>
   <div class="setup-row">
@@ -31,11 +46,14 @@
   <span id="ctx-label">no active file</span>
 </div>
 <footer>
+  <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
   <button id="mic" type="button">Mic</button>
   <button id="send" type="button" class="primary">Send</button>
 </footer>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
+<script nonce="{{NONCE}}">{{SLASH_JS}}</script>
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>
+<script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
 </body>
 </html>
