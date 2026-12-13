@@ -999,7 +999,7 @@ public final class ChatPanel implements Disposable {
     }
 
     private void attachPick(boolean folder) {
-        VirtualFile start = ProjectUtil.guessProjectDir(project);
+        VirtualFile start = projectDir();
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed() || disposed) {
                 attachedReply(new JsonArray(), new JsonArray(), sid);
@@ -1134,7 +1134,7 @@ public final class ChatPanel implements Disposable {
     /** The folders a path from the view may point into: the project folder and the content roots. */
     private List<java.nio.file.Path> projectRoots() {
         List<java.nio.file.Path> roots = new ArrayList<>();
-        VirtualFile base = ProjectUtil.guessProjectDir(project);
+        VirtualFile base = projectDir();
         if (base != null && base.isInLocalFileSystem()) {
             roots.add(VfsUtilCore.virtualToIoFile(base).toPath());
         }
@@ -1277,7 +1277,7 @@ public final class ChatPanel implements Disposable {
     // ---- editor -------------------------------------------------------------
 
     private String relative(VirtualFile f) {
-        VirtualFile base = ProjectUtil.guessProjectDir(project);
+        VirtualFile base = projectDir();
         String rel = base != null ? VfsUtilCore.getRelativePath(f, base) : null;
         return rel != null ? rel : f.getName();
     }
@@ -1508,8 +1508,24 @@ public final class ChatPanel implements Disposable {
         return CorvinSetup.findExecutable(name, EnvironmentUtil.getValue("PATH"));
     }
 
+    /**
+     * The folder of the open project. The project's own base path comes first: guessProjectDir() answers with a MODULE's content root
+     * when the project has one module, and a module attached from elsewhere (another project added to this window) can lie in a
+     * folder that is not this project at all (measured 2026-12-13: a module under /tmp made setup refuse "a system folder").
+     */
+    private VirtualFile projectDir() {
+        String base = project.getBasePath();
+        if (base != null) {
+            VirtualFile f = com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(base);
+            if (f != null && f.isDirectory()) {
+                return f;
+            }
+        }
+        return ProjectUtil.guessProjectDir(project);
+    }
+
     private String workspacePath() {
-        VirtualFile base = ProjectUtil.guessProjectDir(project);
+        VirtualFile base = projectDir();
         return base != null && base.isInLocalFileSystem() ? base.getPath() : null;
     }
 
