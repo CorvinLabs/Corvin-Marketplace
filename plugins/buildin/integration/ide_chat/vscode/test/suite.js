@@ -30,7 +30,7 @@ async function run() {
   await probe.login();
   const before = new Set((await probe.listSessions()).map((s) => s.sid));
   assert.ok(before.size <= 48, "console is at its chat limit; refusing to run (a test chat would delete a real one)");
-  const ext = vscode.extensions.getExtension("corvinlabs.corvinos-chat");
+  const ext = vscode.extensions.getExtension("corvinos.corvinos-chat");
   assert.ok(ext, "extension is installed");
   const api = await ext.activate();
   const ctl = api.controller;

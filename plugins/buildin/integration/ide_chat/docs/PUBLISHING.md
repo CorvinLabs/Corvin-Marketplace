@@ -6,13 +6,13 @@ here (`repository.directory`, issues, README).
 
 | Target | Package | Id | Account needed |
 |---|---|---|---|
-| VS Code Marketplace | `dist/corvinos-chat-<v>.vsix` | `corvinlabs.corvinos-chat` | Publisher `corvinlabs` + Azure DevOps token |
-| Open VSX (VSCodium, Cursor, Windsurf, Gitpod) | the same `.vsix` | `corvinlabs.corvinos-chat` | Eclipse account + Open VSX token |
+| VS Code Marketplace | `dist/corvinos-chat-<v>.vsix` | `corvinos.corvinos-chat` | Publisher `corvinos` + Azure DevOps token |
+| Open VSX (VSCodium, Cursor, Windsurf, Gitpod) | the same `.vsix` | `corvinos.corvinos-chat` | Eclipse account + Open VSX token |
 | JetBrains Marketplace (PyCharm, IntelliJ, ...) | `dist/corvinos-chat-jetbrains-<v>.zip` | `com.corvinlabs.corvinos-chat` | Vendor profile on plugins.jetbrains.com |
 
 ## 1. Once: the VS Code publisher (about 15 minutes)
 
-1. Sign in at <https://marketplace.visualstudio.com/manage> with a Microsoft account and **Create publisher**: id `corvinlabs`
+1. Sign in at <https://marketplace.visualstudio.com/manage> with a Microsoft account and **Create publisher**: id `corvinos`
    (the id in `vscode/package.json`; it cannot be changed later), display name "CorvinLabs". Use a company account, not a personal
    address: the publisher's contact data is shown publicly.
 2. Create the token at <https://dev.azure.com> -> User settings -> Personal access tokens -> New token: **Organization: All
@@ -43,7 +43,7 @@ the Marketplace scans it for malware first.
 
 ## 3. Open VSX (optional, same package)
 
-`npx ovsx create-namespace corvinlabs -p $OVSX_PAT` once, then `npx ovsx publish dist/corvinos-chat-<v>.vsix -p $OVSX_PAT`.
+`npx ovsx create-namespace corvinos -p $OVSX_PAT` once, then `npx ovsx publish dist/corvinos-chat-<v>.vsix -p $OVSX_PAT`.
 Sign the publisher agreement at <https://open-vsx.org> first.
 
 ## 4. JetBrains Marketplace
@@ -67,5 +67,5 @@ Sign the publisher agreement at <https://open-vsx.org> first.
 
 ## 6. Rolling back
 
-`npx @vscode/vsce unpublish corvinlabs.corvinos-chat` removes the listing (and its install count). To withdraw one version,
+`npx @vscode/vsce unpublish corvinos.corvinos-chat` removes the listing (and its install count). To withdraw one version,
 publish a higher one; the Marketplace never serves a lower version than the newest.

@@ -3,7 +3,7 @@
   "displayName": "CorvinOS: Chat with Voice Summary",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, all slash commands, your editor context, and one-click setup of Corvin projects with knowledge base and tasks.",
   "version": "0.1.0",
-  "publisher": "corvinlabs",
+  "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
   "galleryBanner": {

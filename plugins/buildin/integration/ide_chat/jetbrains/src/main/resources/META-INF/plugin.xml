@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
-  <name>CorvinOS Chat</name>
-  <version>0.1.0</version>
+  <name>CorvinOS</name>
+  <version>0.1.1</version>
   <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,7 +25,8 @@
     <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm),
     together with Claude Code if that is missing, and connects as soon as the console runs.</p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
+  <change-notes><![CDATA[<p>0.1.1: the plugin is listed as "CorvinOS".</p>
+  <p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (JetBrains plugin only)
+
+- The plugin is listed as "CorvinOS" instead of "CorvinOS Chat". The VS Code extension stays at 0.1.0.
+
 ## 0.1.0
 
 First release (preview).

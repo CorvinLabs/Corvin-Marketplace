@@ -31,7 +31,7 @@ shows each call and its diff but does not add a second approval step — see `do
 ## Install
 
 - **VS Code**: `dist/corvinos-chat-0.1.0.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.1.0.vsix`. Publisher id `corvinlabs.corvinos-chat`.
+  `code --install-extension dist/corvinos-chat-0.1.0.vsix`. Publisher id `corvinos.corvinos-chat`.
 - **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.1.0.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`.
 
