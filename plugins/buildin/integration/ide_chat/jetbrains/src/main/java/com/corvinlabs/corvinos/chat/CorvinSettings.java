@@ -1,0 +1,51 @@
+package com.corvinlabs.corvinos.chat;
+
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.components.PersistentStateComponent;
+import com.intellij.openapi.components.State;
+import com.intellij.openapi.components.Storage;
+import org.jetbrains.annotations.NotNull;
+
+/** Application-wide settings. Stored per machine, never in a project. */
+@State(name = "CorvinOSChatSettings", storages = @Storage("corvinos-chat.xml"))
+public final class CorvinSettings implements PersistentStateComponent<CorvinSettings.Data> {
+    public static final class Data {
+        public String consoleUrl = "http://127.0.0.1:8765";
+        public String voiceLanguage = "";
+        public boolean voiceAutoSend = true;
+        public int voiceMaxSeconds = 120;
+        public String installDirectory = "";
+        public String lastSid = "";
+        public boolean voiceOut = false;
+        public boolean includeContext = true;
+    }
+
+    private Data data = new Data();
+
+    public static CorvinSettings get() {
+        return ApplicationManager.getApplication().getService(CorvinSettings.class);
+    }
+
+    public Data data() {
+        return data;
+    }
+
+    @Override
+    public Data getState() {
+        return data;
+    }
+
+    @Override
+    public void loadState(@NotNull Data state) {
+        data = state;
+    }
+
+    /** Language for speech: the setting, else the IDE locale. */
+    public String voiceLanguage() {
+        String v = data.voiceLanguage == null ? "" : data.voiceLanguage.trim();
+        if (!v.matches("[a-zA-Z]{2,8}")) {
+            v = java.util.Locale.getDefault().getLanguage();
+        }
+        return v == null || v.isEmpty() ? "en" : v.toLowerCase(java.util.Locale.ROOT);
+    }
+}

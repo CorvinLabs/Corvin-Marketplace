@@ -1,0 +1,37 @@
+{
+  "id": "plugin:buildin-integration-ide_chat",
+  "type": "plugin",
+  "name": "IDE Chat (VS Code and PyCharm)",
+  "version": "0.1.0",
+  "author": "CorvinLabs (Shumway + Claude)",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "integration",
+  "description": "The CorvinOS chat inside VS Code and JetBrains IDEs such as PyCharm: streaming answers, chat history, editor context (file, selection, open editors), tool calls with diffs, voice input and output, notes to a running answer. Thin clients of the local console; when CorvinOS is missing they offer to install it. Ships a VS Code .vsix and a JetBrains plugin ZIP.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/ide_chat/README.md",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/ide_chat"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+  "tags": [
+    "integration",
+    "media",
+    "session"
+  ],
+  "capabilities": [
+    "vscode_extension",
+    "jetbrains_plugin",
+    "voice_chat"
+  ],
+  "entry_points": {},
+  "security_audit": {
+    "audited": false
+  }
+}

@@ -1,0 +1,381 @@
+// Thin client for the CorvinOS console chat API, used by the VS Code host.
+// No chat logic lives here: it authenticates, opens a chat, relays events and
+// ships audio. The server contract is core/console/corvin_console/routes/chat.py
+// and routes/voice.py in CorvinOS; docs/PROTOCOL.md describes what is used.
+import WebSocket from "ws";
+
+export const CLIENT_NAME = "CorvinOS-IDE-Chat";
+export const CLIENT_VERSION = "0.1.0";
+const COOKIE = "corvin_console_sid";
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export const LIMITS = Object.freeze({
+  promptChars: 100_000,
+  selectionChars: 20_000,
+  openFiles: 20,
+  btwChars: 4_000,
+  ttsChars: 50_000,
+  audioBytes: 25 * 1024 * 1024,
+  titleChars: 120,
+});
+
+const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+export class CorvinError extends Error {
+  constructor(message, { status, code } = {}) {
+    super(message);
+    this.name = "CorvinError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * The console only grants a session to a loopback peer, so the client only
+ * talks to a loopback console. This also keeps editor content from being sent
+ * to a host named by a settings file.
+ */
+export function validateBaseUrl(raw) {
+  let u;
+  try {
+    u = new URL(String(raw ?? "").trim());
+  } catch {
+    throw new CorvinError(`Invalid console URL: ${raw}`, { code: "bad_url" });
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw new CorvinError("The console URL must use http or https", { code: "bad_url" });
+  }
+  if (!LOOPBACK.has(u.hostname)) {
+    throw new CorvinError(
+      "The console URL must point at this machine (127.0.0.1, localhost or ::1)",
+      { code: "not_loopback" },
+    );
+  }
+  if (u.username || u.password) throw new CorvinError("The console URL must not carry credentials", { code: "bad_url" });
+  return `${u.protocol}//${u.host}`;
+}
+
+export function assertSid(sid) {
+  if (typeof sid !== "string" || !SID_RE.test(sid)) throw new CorvinError("Invalid chat id", { code: "bad_sid" });
+  return sid;
+}
+
+function longestBacktickRun(s) {
+  let best = 0;
+  for (const m of s.matchAll(/`+/g)) best = Math.max(best, m[0].length);
+  return best;
+}
+
+/**
+ * Editor context is folded into the prompt text, so the server needs no new
+ * field. The fence is longer than any backtick run inside the selection, so a
+ * selection cannot close it early.
+ */
+export function withContext(prompt, ctx = {}) {
+  const text = String(prompt ?? "");
+  // A console command must stay first in the text, or the console treats it as a question.
+  if (text.trimStart().startsWith("/")) return text;
+  // The question always arrives whole (up to the limit); the context shrinks to fit beside it:
+  // first the open-editors list goes, then the selection is cut, then the context is left out.
+  const question = text.slice(0, LIMITS.promptChars);
+  const room = LIMITS.promptChars - question.length;
+  let block = contextBlock(ctx, LIMITS.selectionChars, true);
+  if (block.length > room) block = contextBlock(ctx, LIMITS.selectionChars, false);
+  if (block.length > room && ctx.selection) {
+    const fixed = contextBlock({ ...ctx, selection: undefined }, 0, false).length + 200;
+    const fit = room - fixed;
+    block = fit >= 200 ? contextBlock(ctx, fit, false) : contextBlock({ ...ctx, selection: undefined }, 0, false);
+  }
+  if (block.length > room) block = "";
+  return block + question;
+}
+
+function contextBlock(ctx, selectionChars, withOpenFiles) {
+  const parts = [];
+  // Single-line fields: no line breaks, and no angle brackets, so a file name cannot close or
+  // reopen the <ide-context> block and pose as the user's own words.
+  const clean = (s, n) => String(s ?? "").replace(/[\r\n\u2028\u2029]+/g, " ").replace(/</g, "\u2039").replace(/>/g, "\u203a").slice(0, n);
+  if (ctx.file) parts.push(`Active file: ${clean(ctx.file, 500)}${ctx.language ? ` (${clean(ctx.language, 40)})` : ""}`);
+  if (ctx.selection) {
+    let sel = String(ctx.selection);
+    let note = "";
+    if (sel.length > selectionChars) {
+      sel = sel.slice(0, selectionChars);
+      note = ` (truncated to ${selectionChars} characters)`;
+    }
+    const fence = "`".repeat(Math.max(3, longestBacktickRun(sel) + 1));
+    const where = ctx.selectionRange ? ` ${clean(ctx.selectionRange, 60)}` : "";
+    parts.push(`Selected text${where}${note}:\n${fence}${clean(ctx.language ?? "", 40)}\n${sel}\n${fence}`);
+  }
+  if (withOpenFiles && Array.isArray(ctx.openFiles) && ctx.openFiles.length) {
+    parts.push(`Open editors: ${ctx.openFiles.slice(0, LIMITS.openFiles).map((f) => clean(f, 200)).join(", ")}`);
+  }
+  return parts.length ? `<ide-context>\n${parts.join("\n")}\n</ide-context>\n\n` : "";
+}
+
+export class CorvinClient {
+  /** @param {{baseUrl?: string, fetchImpl?: typeof fetch, WebSocketImpl?: any}} opts */
+  constructor({ baseUrl = "http://127.0.0.1:8765", fetchImpl = globalThis.fetch, WebSocketImpl = WebSocket } = {}) {
+    this.baseUrl = validateBaseUrl(baseUrl);
+    this.fetch = fetchImpl;
+    this.WebSocket = WebSocketImpl;
+    this.cookie = null;
+    this.csrf = null;
+    this.tenant = null;
+    this._loginPromise = null;
+  }
+
+  _headers(extra = {}) {
+    const h = { "user-agent": `${CLIENT_NAME}/${CLIENT_VERSION}`, ...extra };
+    if (this.cookie) h.cookie = `${COOKIE}=${this.cookie}`;
+    return h;
+  }
+
+  /** Localhost auto-login: the cookie comes with the 302, the CSRF token from whoami. */
+  login() {
+    this._loginPromise ??= this._login().finally(() => { this._loginPromise = null; });
+    return this._loginPromise;
+  }
+
+  async _login() {
+    let r;
+    try {
+      r = await this.fetch(`${this.baseUrl}/v1/console/auth/local-login`, {
+        redirect: "manual",
+        headers: this._headers(),
+      });
+    } catch (e) {
+      throw new CorvinError(`CorvinOS console not reachable at ${this.baseUrl} (${e.cause?.code ?? e.message})`, { code: "unreachable" });
+    }
+    if (r.status === 403) {
+      throw new CorvinError("The console refused the local login (CORVIN_LOCAL_AUTOLOGIN=0, or not a loopback address)", { status: 403, code: "login_refused" });
+    }
+    const raw = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [r.headers.get("set-cookie") ?? ""];
+    let sid = null;
+    for (const c of raw) {
+      const m = new RegExp(`(?:^|[;,\\s])${COOKIE}=([^;]+)`).exec(` ${c}`);
+      if (m) { sid = m[1]; break; }
+    }
+    if (!sid) throw new CorvinError(`Login failed (HTTP ${r.status}): no session cookie`, { status: r.status, code: "login_failed" });
+    this.cookie = sid;
+    const who = await this._request("GET", "/v1/console/auth/whoami", undefined, { retry: false });
+    if (!who?.csrf_token) throw new CorvinError("Login failed: no CSRF token", { code: "login_failed" });
+    this.csrf = who.csrf_token;
+    this.tenant = who.tenant_id;
+    return who;
+  }
+
+  async _request(method, path, body, { retry = true, raw = false, form } = {}) {
+    if (!this.cookie && retry) await this.login();
+    const headers = this._headers();
+    if (method !== "GET") headers["x-csrf-token"] = this.csrf ?? "";
+    let payload;
+    if (form) payload = form;
+    else if (body !== undefined) {
+      headers["content-type"] = "application/json";
+      payload = JSON.stringify(body);
+    }
+    let r;
+    try {
+      r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual" });
+    } catch (e) {
+      throw new CorvinError(`CorvinOS console not reachable (${e.cause?.code ?? e.message})`, { code: "unreachable" });
+    }
+    if ((r.status === 401 || r.status === 403) && retry) {
+      this.cookie = null;
+      await this.login();
+      return this._request(method, path, body, { retry: false, raw, form });
+    }
+    if (!r.ok) {
+      let detail = "";
+      try { detail = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
+      if (typeof detail !== "string") detail = JSON.stringify(detail).slice(0, 300);
+      throw new CorvinError(`${method} ${path} failed: HTTP ${r.status}${detail ? ` (${detail})` : ""}`, { status: r.status });
+    }
+    if (raw) return r;
+    return r.status === 204 ? null : r.json();
+  }
+
+  async listSessions() {
+    const d = await this._request("GET", "/v1/console/chat/sessions");
+    return Array.isArray(d?.sessions) ? d.sessions : [];
+  }
+
+  async createSession(title = "") {
+    const d = await this._request("POST", "/v1/console/chat/sessions", { title: String(title).slice(0, LIMITS.titleChars) });
+    if (!d?.session?.sid) throw new CorvinError("The console returned no chat id");
+    return d.session;
+  }
+
+  deleteSession(sid) { return this._request("DELETE", `/v1/console/chat/sessions/${assertSid(sid)}`); }
+
+  async renameSession(sid, title) {
+    const d = await this._request("PATCH", `/v1/console/chat/sessions/${assertSid(sid)}`, { title: String(title).slice(0, LIMITS.titleChars) });
+    return d?.session;
+  }
+
+  async turns(sid, limit = 500) {
+    const d = await this._request("GET", `/v1/console/chat/sessions/${assertSid(sid)}/turns?limit=${Math.max(1, Math.min(limit, 2000))}`);
+    return Array.isArray(d?.turns) ? d.turns : [];
+  }
+
+  btw(sid, instruction, via = "text") {
+    const text = String(instruction ?? "").trim().slice(0, LIMITS.btwChars);
+    if (!text) throw new CorvinError("Empty note");
+    return this._request("POST", `/v1/console/chat/sessions/${assertSid(sid)}/btw`, { instruction: text, via: via === "voice" ? "voice" : "text" });
+  }
+
+  async transcribe(audio, mime = "audio/wav", lang) {
+    if (!audio?.length) throw new CorvinError("No audio was recorded");
+    if (audio.length > LIMITS.audioBytes) throw new CorvinError("The recording is too long");
+    const build = () => {
+      const form = new FormData();
+      const ext = mime.includes("wav") ? "wav" : mime.includes("ogg") ? "ogg" : "webm";
+      form.append("audio", new Blob([audio], { type: mime }), `speech.${ext}`);
+      if (lang && /^[a-zA-Z]{2,8}$/.test(lang)) form.append("lang", lang);
+      return form;
+    };
+    if (!this.cookie) await this.login();
+    try {
+      return await this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false });
+    } catch (e) {
+      if (e.status !== 401 && e.status !== 403) throw e;
+      await this.login();
+      return this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false });
+    }
+  }
+
+  /** Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them. */
+  async tts(text, lang = "de") {
+    const t = String(text ?? "").trim().slice(0, LIMITS.ttsChars);
+    if (!t) throw new CorvinError("Nothing to speak");
+    const safeLang = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/.test(lang) ? lang : "de";
+    const r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: safeLang }, { raw: true });
+    const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio");
+    return { mime, data };
+  }
+
+  /** Opens one streaming socket. Reconnecting is ChatConnection's job. */
+  openSocket(sid, { onEvent, onClose, onOpen } = {}) {
+    assertSid(sid);
+    const url = this.baseUrl.replace(/^http/, "ws") + `/v1/console/chat/sessions/${sid}/stream`;
+    const ws = new this.WebSocket(url, { headers: this._headers(), maxPayload: 16 * 1024 * 1024 });
+    ws.on("open", () => onOpen?.());
+    ws.on("message", (d) => {
+      let ev;
+      try { ev = JSON.parse(d.toString()); } catch { return; }
+      if (ev && typeof ev === "object" && typeof ev.type === "string") onEvent?.(ev);
+    });
+    ws.on("error", () => { /* the close handler reports it */ });
+    ws.on("close", (code) => onClose?.(code));
+    return ws;
+  }
+}
+
+/**
+ * One chat with a live socket: reconnects with backoff, logs in again on 4401,
+ * reports 4404 (chat deleted) to the caller, and sends keepalive pings.
+ */
+export class ChatConnection {
+  constructor(client, sid, { onEvent, onState, onGone } = {}) {
+    this.client = client;
+    this.sid = assertSid(sid);
+    this.onEvent = onEvent ?? (() => {});
+    this.onState = onState ?? (() => {});
+    this.onGone = onGone ?? (() => {});
+    this.ws = null;
+    this.closed = false;
+    this.busy = false;
+    this.attempt = 0;
+    this._timer = null;
+    this._ping = null;
+  }
+
+  async start() {
+    if (!this.client.cookie) await this.client.login();
+    this._open();
+  }
+
+  _open() {
+    if (this.closed || this.ws) return;
+    this.onState("connecting");
+    const ws = this.client.openSocket(this.sid, {
+      onOpen: () => {
+        clearInterval(this._ping);
+        this._ping = setInterval(() => this._send({ type: "ping" }), 25_000);
+      },
+      onEvent: (ev) => {
+        if (ev.type === "ready") {
+          this.attempt = 0;
+          this.onState("connected");
+        }
+        if (ev.type === "delta" || ev.type === "tool_use" || ev.type === "engine" || ev.type === "turn_attach") this.busy = true;
+        if (ev.type === "done") this.busy = false;
+        if (ev.type !== "pong") this.onEvent(ev);
+      },
+      onClose: (code) => this._closed(code),
+    });
+    this.ws = ws;
+  }
+
+  async _closed(code) {
+    clearInterval(this._ping);
+    this.ws = null;
+    if (this.busy) {
+      this.busy = false;
+      this.onEvent({ type: "done", interrupted: true });
+    }
+    if (this.closed) return;
+    if (code === 4404) {
+      this.closed = true;
+      this.onState("gone");
+      this.onGone();
+      return;
+    }
+    this.onState("reconnecting");
+    // On 4401, and after a few failed attempts, log in again: that also tells whether the console
+    // is gone (then the view offers Start/Install while this keeps retrying in the background).
+    if (code === 4401 || this.attempt >= 2) {
+      try {
+        await this.client.login();
+      } catch (e) {
+        if (this.closed) return;
+        if (e.code === "unreachable") this.onState("offline");
+        else this.onEvent({ type: "error", message: e.message });
+      }
+    }
+    if (this.closed) return;
+    const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.attempt++, 5));
+    this._timer = setTimeout(() => this._open(), delay);
+  }
+
+  _send(obj) {
+    if (this.ws && this.ws.readyState === 1) {
+      this.ws.send(JSON.stringify(obj));
+      return true;
+    }
+    return false;
+  }
+
+  get connected() { return !!this.ws && this.ws.readyState === 1; }
+
+  send(text, { voiceOn = false } = {}) {
+    const t = String(text ?? "").slice(0, LIMITS.promptChars);
+    if (!t.trim()) return false;
+    const ok = this._send({ type: "user", text: t, voice_on: !!voiceOn });
+    if (ok) this.busy = true;
+    return ok;
+  }
+
+  cancel() { return this._send({ type: "cancel" }); }
+
+  close() {
+    this.closed = true;
+    clearTimeout(this._timer);
+    clearInterval(this._ping);
+    try { this.ws?.close(1000); } catch { /* already closed */ }
+    this.ws = null;
+  }
+}

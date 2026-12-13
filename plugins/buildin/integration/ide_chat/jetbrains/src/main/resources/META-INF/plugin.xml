@@ -1,0 +1,45 @@
+<idea-plugin>
+  <id>com.corvinlabs.corvinos-chat</id>
+  <name>CorvinOS Chat</name>
+  <version>0.1.0</version>
+  <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
+  <idea-version since-build="263"/>
+  <description><![CDATA[
+    <p>The CorvinOS chat inside your IDE, connected to the CorvinOS console running on your computer.</p>
+    <ul>
+      <li>Streaming answers with Markdown and code blocks you can copy or insert at the cursor</li>
+      <li>Chat history: open, switch, start and delete the same chats as in the console</li>
+      <li>Editor context: the active file, your selection and open editors are sent along (switchable)</li>
+      <li>Tool calls of the agent with their file diffs</li>
+      <li>Voice: speak to CorvinOS with the microphone, and hear the answers</li>
+      <li>Add a note to a running answer, or stop it</li>
+    </ul>
+    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository
+    (after you confirm) and connects as soon as the console runs.</p>
+  ]]></description>
+  <change-notes><![CDATA[<p>0.1.0: first release.</p>]]></change-notes>
+
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.modules.jcef</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <toolWindow id="CorvinOS" anchor="right" icon="/icons/toolWindow.svg"
+                factoryClass="com.corvinlabs.corvinos.chat.ChatToolWindowFactory"/>
+    <applicationService serviceImplementation="com.corvinlabs.corvinos.chat.CorvinSettings"/>
+    <applicationConfigurable parentId="tools" id="com.corvinlabs.corvinos.chat.settings" displayName="CorvinOS Chat"
+                             instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>
+  </extensions>
+
+  <actions>
+    <group id="CorvinOS.Chat.Group" text="CorvinOS" popup="true" icon="/icons/toolWindow.svg">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="CorvinOS.Chat.AskSelection" class="com.corvinlabs.corvinos.chat.ChatActions$AskSelection"
+              text="Ask CorvinOS About the Selection" icon="/icons/toolWindow.svg">
+        <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      </action>
+      <action id="CorvinOS.Chat.NewChat" class="com.corvinlabs.corvinos.chat.ChatActions$NewChat" text="New CorvinOS Chat"/>
+      <action id="CorvinOS.Chat.ToggleVoice" class="com.corvinlabs.corvinos.chat.ChatActions$ToggleVoice"
+              text="Start or Stop CorvinOS Voice Input"/>
+    </group>
+  </actions>
+</idea-plugin>

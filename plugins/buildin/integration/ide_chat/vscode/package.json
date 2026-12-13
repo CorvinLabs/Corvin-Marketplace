@@ -1,0 +1,167 @@
+{
+  "name": "corvinos-chat",
+  "displayName": "CorvinOS Chat",
+  "description": "The CorvinOS chat in VS Code: streaming answers, chat history, editor context, tool calls with diffs, and voice input and output.",
+  "version": "0.1.0",
+  "publisher": "corvinlabs",
+  "license": "Apache-2.0",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#161b26",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CorvinLabs/Corvin-Marketplace.git"
+  },
+  "homepage": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/ide_chat",
+  "bugs": {
+    "url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "corvinos",
+    "chat",
+    "voice",
+    "assistant",
+    "ai"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./src/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not."
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "corvinos",
+          "title": "CorvinOS",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "corvinos": [
+        {
+          "type": "webview",
+          "id": "corvinos.chat",
+          "name": "Chat",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "corvinos.askSelection",
+        "title": "Ask about the selection",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.newChat",
+        "title": "New chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.toggleRecording",
+        "title": "Start or stop voice input",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.reconnect",
+        "title": "Reconnect",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openConsole",
+        "title": "Open the console in the browser",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.installCorvin",
+        "title": "Install CorvinOS",
+        "category": "CorvinOS"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "corvinos.askSelection",
+          "when": "editorHasSelection",
+          "group": "corvinos@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "corvinos.toggleRecording",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v"
+      },
+      {
+        "command": "corvinos.askSelection",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c",
+        "when": "editorHasSelection"
+      }
+    ],
+    "configuration": {
+      "title": "CorvinOS",
+      "properties": {
+        "corvinos.consoleUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "scope": "machine",
+          "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
+        },
+        "corvinos.voice.language": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "pattern": "^([a-zA-Z]{2,8})?$",
+          "markdownDescription": "Language for speech input and output, for example `de` or `en`. Empty uses the VS Code display language."
+        },
+        "corvinos.voice.autoSend": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Send the transcript as soon as a recording ends. When off, it is placed in the input box."
+        },
+        "corvinos.voice.maxSeconds": {
+          "type": "number",
+          "default": 120,
+          "minimum": 5,
+          "maximum": 600,
+          "scope": "machine",
+          "description": "Longest recording in seconds."
+        },
+        "corvinos.voice.inputDevice": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
+        },
+        "corvinos.install.directory": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Where **Install CorvinOS** puts the CorvinOS checkout. Empty uses `CorvinOS` in your home directory."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,1142 @@
+package com.corvinlabs.corvinos.chat;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.RunContentExecutor;
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.process.OSProcessHandler;
+import com.intellij.execution.process.ProcessEvent;
+import com.intellij.execution.process.ProcessListener;
+import com.intellij.ide.BrowserUtil;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.EditorFactory;
+import com.intellij.openapi.editor.SelectionModel;
+import com.intellij.openapi.editor.event.SelectionEvent;
+import com.intellij.openapi.editor.event.SelectionListener;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
+import com.intellij.openapi.fileEditor.FileEditorManagerListener;
+import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectUtil;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VfsUtilCore;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.JBColor;
+import com.intellij.ui.jcef.JBCefBrowser;
+import com.intellij.ui.jcef.JBCefBrowserBase;
+import com.intellij.ui.jcef.JBCefJSQuery;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.NamedColorUtil;
+import com.intellij.util.ui.UIUtil;
+import org.cef.browser.CefBrowser;
+import org.cef.browser.CefFrame;
+import org.cef.callback.CefDragData;
+import org.cef.handler.CefDragHandler;
+import org.cef.handler.CefLifeSpanHandlerAdapter;
+import org.cef.handler.CefLoadHandlerAdapter;
+import org.cef.handler.CefRequestHandlerAdapter;
+import org.cef.network.CefRequest;
+import org.jetbrains.annotations.NotNull;
+
+import javax.swing.JComponent;
+import java.awt.Color;
+import java.awt.datatransfer.StringSelection;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * The CorvinOS chat tool window for one project: hosts the shared webview in
+ * JCEF and relays between it and the local console. Mirrors the VS Code host
+ * (vscode/src/extension.js); the message contract is docs/PROTOCOL.md.
+ */
+public final class ChatPanel implements Disposable {
+    private static final Logger LOG = Logger.getInstance(ChatPanel.class);
+    private static final Set<ChatPanel> PANELS = ConcurrentHashMap.newKeySet();
+    private static final String DEFAULT_TITLE = "IDE chat";
+    /**
+     * The console keeps at most this many chats per tenant and deletes the oldest one, for good, when
+     * a new one is created at the limit. The plugin never lets that happen silently.
+     */
+    private static final int CHAT_CAP = 50;
+    /**
+     * A chat is created without asking only below this count, so several IDE windows starting at the
+     * same moment cannot reach the limit together (the console has no atomic "create if there is room").
+     */
+    private static final int AUTO_CREATE_BELOW = CHAT_CAP - 5;
+
+    /** Session with the newest (newest=true) or oldest last activity, or null. */
+    private static JsonObject byActivity(JsonArray list, boolean newest) {
+        return byActivity(list, newest, null);
+    }
+
+    private static JsonObject byActivity(JsonArray list, boolean newest, String skipSid) {
+        JsonObject pick = null;
+        double best = 0;
+        for (JsonElement e : list) {
+            if (!e.isJsonObject()) {
+                continue;
+            }
+            JsonObject o = e.getAsJsonObject();
+            if (skipSid != null && o.has("sid") && skipSid.equals(o.get("sid").getAsString())) {
+                continue;
+            }
+            double t = o.has("last_active_at") && !o.get("last_active_at").isJsonNull() ? o.get("last_active_at").getAsDouble() : 0;
+            if (pick == null || (newest ? t > best : t < best)) {
+                pick = o;
+                best = t;
+            }
+        }
+        return pick;
+    }
+
+    private final Project project;
+    private final JBCefBrowser browser;
+    private final JBCefJSQuery query;
+    private final ExecutorService serial = AppExecutorUtil.createBoundedApplicationPoolExecutor("CorvinOS chat", 1);
+    private final VoiceRecorder recorder = new VoiceRecorder();
+
+    private volatile CorvinClient client;
+    private volatile ChatConnection conn;
+    private volatile String sid;
+    private volatile JsonArray sessions = new JsonArray();
+    private volatile String connState = "connecting";
+    private volatile boolean transcribing;
+    private volatile boolean speaking;
+    private volatile boolean voiceIn = true;
+    private volatile JsonObject setup;
+    private volatile String setupBusy;
+    private volatile ScheduledFuture<?> poll;
+    private volatile String pendingPrefill;
+    private volatile boolean disposed;
+    private final Object connLock = new Object();
+    /** URL of our own page once it has loaded; the bridge exists only on that page. */
+    private volatile String pageUrl;
+    private int initToken;
+
+    public ChatPanel(@NotNull Project project) {
+        this.project = project;
+        this.browser = JBCefBrowser.createBuilder().build();
+        this.query = JBCefJSQuery.create((JBCefBrowserBase) browser);
+        Disposer.register(this, browser);
+        Disposer.register(this, query);
+        query.addHandler(raw -> {
+            runSerial(() -> handle(raw));
+            return null;
+        });
+        // The panel only ever shows its own page: no navigation away from it (links open in the
+        // system browser through the host), no dropped files or URLs, and the bridge is injected
+        // into, and messages are accepted from, that page alone.
+        browser.getJBCefClient().addRequestHandler(new CefRequestHandlerAdapter() {
+            @Override
+            public boolean onBeforeBrowse(CefBrowser b, CefFrame frame, CefRequest request, boolean userGesture, boolean isRedirect) {
+                String url = request.getURL();
+                String own = pageUrl;
+                boolean allowed = own == null ? url != null && url.startsWith("file:///jbcefbrowser/") : own.equals(url);
+                return !allowed;
+            }
+        }, browser.getCefBrowser());
+        browser.getJBCefClient().addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
+            @Override
+            public boolean onBeforePopup(CefBrowser b, CefFrame frame, String targetUrl, String targetFrameName) {
+                return true;
+            }
+        }, browser.getCefBrowser());
+        browser.getJBCefClient().addDragHandler(new CefDragHandler() {
+            @Override
+            public boolean onDragEnter(CefBrowser b, CefDragData dragData, int mask) {
+                return true;
+            }
+        }, browser.getCefBrowser());
+        browser.getJBCefClient().addLoadHandler(new CefLoadHandlerAdapter() {
+            @Override
+            public void onLoadEnd(CefBrowser b, CefFrame frame, int httpStatusCode) {
+                if (!frame.isMain()) {
+                    return;
+                }
+                String url = b.getURL();
+                if (pageUrl == null && url != null && url.startsWith("file:///jbcefbrowser/")) {
+                    pageUrl = url;
+                }
+                if (pageUrl != null && pageUrl.equals(url)) {
+                    String js = "window.corvinHostPost = function(s) { " + query.inject("s") + " };"
+                            + "window.dispatchEvent(new Event('corvin-host-ready'));";
+                    b.executeJavaScript(js, url, 0);
+                }
+            }
+        }, browser.getCefBrowser());
+        browser.loadHTML(pageHtml());
+        listenToEditors();
+        PANELS.add(this);
+    }
+
+    private void runSerial(Runnable r) {
+        if (disposed) {
+            return;
+        }
+        try {
+            serial.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // the panel is being disposed
+        }
+    }
+
+    public JComponent getComponent() {
+        return browser.getComponent();
+    }
+
+    public static void reconnectAll() {
+        for (ChatPanel p : PANELS) {
+            p.runSerial(p::init);
+        }
+    }
+
+    public static ChatPanel forProject(Project project) {
+        for (ChatPanel p : PANELS) {
+            if (p.project == project) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    // ---- page ---------------------------------------------------------------
+
+    private static String hex(Color c) {
+        return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+    }
+
+    private static String themeCss() {
+        String font = UIUtil.getLabelFont().getFamily().replaceAll("[^A-Za-z0-9 _-]", "");
+        int size = UIUtil.getLabelFont().getSize();
+        StringBuilder css = new StringBuilder(":root {");
+        css.append("--vscode-sideBar-background:").append(hex(UIUtil.getPanelBackground())).append(';');
+        css.append("--vscode-foreground:").append(hex(UIUtil.getLabelForeground())).append(';');
+        css.append("--vscode-descriptionForeground:").append(hex(NamedColorUtil.getInactiveTextColor())).append(';');
+        css.append("--vscode-panel-border:").append(hex(JBColor.border())).append(';');
+        css.append("--vscode-input-background:").append(hex(UIUtil.getTextFieldBackground())).append(';');
+        css.append("--vscode-input-foreground:").append(hex(UIUtil.getTextFieldForeground())).append(';');
+        css.append("--vscode-textCodeBlock-background:").append(hex(UIUtil.getTextFieldBackground())).append(';');
+        css.append("--vscode-textLink-foreground:").append(hex(JBUI.CurrentTheme.Link.Foreground.ENABLED)).append(';');
+        css.append("--vscode-errorForeground:").append(hex(NamedColorUtil.getErrorForeground())).append(';');
+        css.append("--vscode-font-family:'").append(font).append("', system-ui, sans-serif;");
+        css.append("--vscode-font-size:").append(size).append("px;");
+        css.append('}');
+        return css.toString();
+    }
+
+    private static String pageHtml() {
+        String tpl;
+        try (InputStream in = ChatPanel.class.getResourceAsStream("/webview/chat.html")) {
+            if (in == null) {
+                throw new IOException("missing resource");
+            }
+            tpl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "<html><body>CorvinOS Chat could not load its view: " + e.getMessage() + "</body></html>";
+        }
+        byte[] n = new byte[18];
+        new SecureRandom().nextBytes(n);
+        String nonce = Base64.getEncoder().encodeToString(n).replaceAll("[^A-Za-z0-9]", "");
+        return tpl.replace("{{NONCE}}", nonce).replace("{{THEME_CSS}}", themeCss());
+    }
+
+    private boolean onOwnPage() {
+        String own = pageUrl;
+        return own != null && own.equals(browser.getCefBrowser().getURL());
+    }
+
+    private void post(JsonObject msg) {
+        if (disposed || !onOwnPage()) {
+            return;
+        }
+        String js = "window.dispatchEvent(new MessageEvent('message', { data: " + msg + " }));";
+        browser.getCefBrowser().executeJavaScript(js, pageUrl, 0);
+    }
+
+    private static JsonObject msg(String type) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", type);
+        return o;
+    }
+
+    private void info(String type, String text) {
+        JsonObject o = msg(type);
+        o.addProperty("message", text);
+        post(o);
+    }
+
+    private void postState() {
+        JsonObject o = msg("state");
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        o.addProperty("conn", connState);
+        o.addProperty("sid", sid);
+        JsonArray list = new JsonArray();
+        for (JsonElement e : sessions) {
+            if (!e.isJsonObject()) {
+                continue;
+            }
+            JsonObject s = e.getAsJsonObject();
+            JsonObject t = new JsonObject();
+            t.add("sid", s.get("sid"));
+            t.add("title", s.get("title"));
+            list.add(t);
+        }
+        o.add("sessions", list);
+        o.addProperty("recording", recorder.active());
+        o.addProperty("transcribing", transcribing);
+        o.addProperty("voiceOut", d.voiceOut);
+        o.addProperty("voiceIn", voiceIn);
+        o.addProperty("includeContext", d.includeContext);
+        if ("offline".equals(connState) && setup != null) {
+            JsonObject s = setup.deepCopy();
+            s.addProperty("busy", setupBusy);
+            o.add("setup", s);
+        }
+        post(o);
+    }
+
+    // ---- connection ---------------------------------------------------------
+
+    private void init() {
+        int token = ++initToken;
+        closeConn();
+        connState = "connecting";
+        postState();
+        CorvinClient c;
+        JsonArray list;
+        try {
+            c = new CorvinClient(CorvinSettings.get().data().consoleUrl);
+            c.login();
+            list = c.listSessions();
+        } catch (CorvinClient.CorvinException e) {
+            if (token == initToken && !disposed) {
+                goOffline(e);
+            }
+            return;
+        }
+        if (token != initToken || disposed) {
+            return;
+        }
+        client = c;
+        sessions = list;
+        setupBusy = null;
+        cancelPoll();
+        String remembered = CorvinSettings.get().data().lastSid;
+        String pick = null;
+        for (JsonElement e : sessions) {
+            if (e.isJsonObject() && remembered != null && remembered.equals(e.getAsJsonObject().get("sid").getAsString())) {
+                pick = remembered;
+            }
+        }
+        try {
+            if (pick == null && sessions.size() >= AUTO_CREATE_BELOW) {
+                // A new chat would delete the oldest one; open the most recent instead.
+                JsonObject recent = byActivity(sessions, true);
+                if (recent != null) {
+                    pick = recent.get("sid").getAsString();
+                    info("info", "Opened your most recent chat. The console holds at most " + CHAT_CAP
+                            + " chats; use New to start another.");
+                }
+            }
+            if (pick == null) {
+                pick = createChat();
+            }
+            if (token != initToken || disposed) {
+                return;
+            }
+            openChat(pick);
+        } catch (CorvinClient.CorvinException e) {
+            info("error", e.getMessage());
+        }
+        voiceIn = VoiceRecorder.available();
+        postState();
+        postContext();
+        for (Runnable r : pendingActions) {
+            pendingActions.remove(r);
+            r.run();
+        }
+    }
+
+    /** Shows the setup card: install, start or retry. */
+    private void goOffline(CorvinClient.CorvinException err) {
+        connState = "offline";
+        String serve = CorvinSetup.findExecutable("corvinos-serve");
+        String git = CorvinSetup.findExecutable("git");
+        if (poll == null) {
+            setupBusy = null;
+        }
+        JsonObject s = new JsonObject();
+        s.addProperty("canStart", serve != null);
+        s.addProperty("canInstall", git != null);
+        String hint = err == null || "unreachable".equals(err.code)
+                ? (git == null && serve == null ? "Installing needs git. Install git first, then retry." : "")
+                : err.getMessage();
+        s.addProperty("hint", hint);
+        setup = s;
+        postState();
+    }
+
+    private String createChat() throws CorvinClient.CorvinException {
+        JsonObject s = client.createSession(DEFAULT_TITLE);
+        sessions = client.listSessions();
+        return s.get("sid").getAsString();
+    }
+
+    private void closeConn() {
+        ChatConnection c;
+        synchronized (connLock) {
+            c = conn;
+            conn = null;
+        }
+        if (c != null) {
+            c.close();
+        }
+    }
+
+    private void reloadHistory(String forSid) {
+        CorvinClient cl = client;
+        if (cl == null) {
+            return;
+        }
+        try {
+            JsonArray turns = cl.turns(forSid);
+            ChatConnection c = conn;
+            // Never replace the view while a turn runs: it would drop the question just sent.
+            if (forSid.equals(sid) && (c == null || !c.isBusy())) {
+                JsonObject h = msg("history");
+                h.add("turns", turns);
+                post(h);
+            }
+        } catch (CorvinClient.CorvinException ignored) {
+            // the live view stays
+        }
+    }
+
+    private void openChat(String newSid) throws CorvinClient.CorvinException {
+        CorvinClient.assertSid(newSid);
+        closeConn();
+        sid = newSid;
+        CorvinSettings.get().data().lastSid = newSid;
+        postState();
+        JsonObject h = msg("history");
+        try {
+            h.add("turns", client.turns(newSid));
+        } catch (CorvinClient.CorvinException e) {
+            h.add("turns", new JsonArray());
+            info("error", "History could not be loaded: " + e.getMessage());
+        }
+        if (disposed || !newSid.equals(sid)) {
+            return;
+        }
+        post(h);
+        AtomicReference<ChatConnection> self = new AtomicReference<>();
+        // After a reconnect the record may hold an answer that finished while the socket was down;
+        // reload it unless the console replays a still-running turn (turn_attach follows ready).
+        java.util.concurrent.atomic.AtomicInteger readies = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicReference<ScheduledFuture<?>> reload = new AtomicReference<>();
+        ChatConnection c = new ChatConnection(client, newSid, AppExecutorUtil.getAppScheduledExecutorService(),
+                ev -> {
+                    if (conn != self.get()) {
+                        return;
+                    }
+                    String evType = ev.get("type").getAsString();
+                    if (evType.equals("ready") && readies.getAndIncrement() > 0) {
+                        reload.set(AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> {
+                            ChatConnection me = self.get();
+                            if (conn == me && me != null && !me.isBusy()) {
+                                reloadHistory(newSid);
+                            }
+                        }, 800, TimeUnit.MILLISECONDS));
+                    }
+                    if (evType.equals("turn_attach")) {
+                        ScheduledFuture<?> f = reload.getAndSet(null);
+                        if (f != null) {
+                            f.cancel(false);
+                        }
+                    }
+                    JsonObject m = msg("event");
+                    m.add("event", ev);
+                    post(m);
+                    // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
+                    if (ev.has("attached") && "done".equals(ev.get("type").getAsString())) {
+                        AppExecutorUtil.getAppExecutorService().execute(() -> reloadHistory(newSid));
+                    }
+                },
+                st -> {
+                    if (conn != self.get()) {
+                        return;
+                    }
+                    if (st.equals("offline")) {
+                        if (!"offline".equals(connState)) {
+                            // Re-checked on the serial thread: the connection may be back by then.
+                            runSerial(() -> {
+                                ChatConnection me = self.get();
+                                if (conn == me && me != null && !me.connected() && !"offline".equals(connState)) {
+                                    goOffline(null);
+                                }
+                            });
+                        }
+                        return;
+                    }
+                    // While offline the connection retries in the background; the card stays until it connects.
+                    if ("offline".equals(connState) && !st.equals("connected") && !st.equals("gone")) {
+                        return;
+                    }
+                    connState = st;
+                    postState();
+                },
+                () -> runSerial(() -> {
+                    if (conn != self.get() || disposed) {
+                        return;
+                    }
+                    info("info", "This chat was deleted in the console. Opening another one.");
+                    try {
+                        sessions = client.listSessions();
+                        String next = sessions.size() > 0 ? sessions.get(0).getAsJsonObject().get("sid").getAsString() : createChat();
+                        openChat(next);
+                    } catch (CorvinClient.CorvinException e) {
+                        info("error", e.getMessage());
+                    }
+                }));
+        self.set(c);
+        synchronized (connLock) {
+            if (disposed) {
+                return;
+            }
+            conn = c;
+        }
+        c.start();
+        String prefill = pendingPrefill;
+        if (prefill != null) {
+            pendingPrefill = null;
+            JsonObject p = msg("prefill");
+            p.addProperty("text", prefill);
+            post(p);
+        }
+    }
+
+    // ---- messages from the page -------------------------------------------
+
+    private static String str(JsonObject m, String key, int max) {
+        JsonElement e = m.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
+            return "";
+        }
+        String s = e.getAsString();
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    private static boolean bool(JsonObject m, String key) {
+        JsonElement e = m.get(key);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
+    }
+
+    private boolean knownSid(String s) {
+        for (JsonElement e : sessions) {
+            if (e.isJsonObject() && s.equals(e.getAsJsonObject().get("sid").getAsString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void handle(String raw) {
+        if (disposed || !onOwnPage()) {
+            return;
+        }
+        JsonObject m;
+        try {
+            JsonElement e = JsonParser.parseString(raw);
+            if (!e.isJsonObject() || !e.getAsJsonObject().has("type")) {
+                return;
+            }
+            m = e.getAsJsonObject();
+        } catch (RuntimeException e) {
+            return;
+        }
+        try {
+            dispatch(str(m, "type", 40), m);
+        } catch (CorvinClient.CorvinException e) {
+            info("error", e.getMessage());
+        } catch (RuntimeException e) {
+            LOG.warn("CorvinOS chat message failed", e);
+            info("error", "Unexpected error: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatch(String type, JsonObject m) throws CorvinClient.CorvinException {
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        switch (type) {
+            case "ready", "retry" -> init();
+            case "send" -> {
+                String text = str(m, "text", CorvinClient.PROMPT_CHARS);
+                if (text.isBlank()) {
+                    return;
+                }
+                ChatConnection c = conn;
+                if (c == null || !c.connected()) {
+                    JsonObject err = msg("event");
+                    JsonObject ev = msg("error");
+                    ev.addProperty("message", "Not connected to CorvinOS. The message was not sent.");
+                    err.add("event", ev);
+                    post(err);
+                    JsonObject done = msg("event");
+                    done.add("event", msg("done"));
+                    post(done);
+                    return;
+                }
+                String prompt = bool(m, "includeContext") ? withEditorContext(text) : text;
+                c.send(prompt, d.voiceOut);
+            }
+            case "cancel" -> {
+                ChatConnection c = conn;
+                if (c != null) {
+                    c.cancel();
+                }
+            }
+            case "btw" -> {
+                String text = str(m, "text", 4000).trim();
+                String s = sid;
+                if (text.isEmpty() || s == null || client == null) {
+                    return;
+                }
+                CorvinClient cl = client;
+                AppExecutorUtil.getAppExecutorService().execute(() -> {
+                    try {
+                        JsonObject r = cl.btw(s, text);
+                        String status = r.has("status") ? r.get("status").getAsString() : "";
+                        if (!status.equals("injected") && !status.equals("queued")) {
+                            info("info", "Note not delivered (" + status + ").");
+                        }
+                    } catch (CorvinClient.CorvinException e) {
+                        info("error", e.getMessage());
+                    }
+                });
+            }
+            case "newChat" -> {
+                if (client == null) {
+                    init();
+                    return;
+                }
+                sessions = client.listSessions();
+                if (sessions.size() >= CHAT_CAP) {
+                    // At the limit the console deletes its least recently used chat that is not answering
+                    // right now. The plugin cannot see other windows' running turns, so it names the likely
+                    // one and leaves the choice (which spares running turns) to the console.
+                    ChatConnection live = conn;
+                    JsonObject likely = byActivity(sessions, false, live != null && live.isBusy() ? sid : null);
+                    String name = likely != null && likely.has("title") && !likely.get("title").getAsString().isBlank()
+                            ? likely.get("title").getAsString() : "Untitled chat";
+                    String text = "The console holds at most " + CHAT_CAP + " chats. A new chat permanently deletes your least"
+                            + " recently used chat that is not answering right now"
+                            + (likely != null ? " (most likely \"" + name + "\")" : "") + ".";
+                    boolean[] ok = {false};
+                    ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
+                            text, "New Chat", "Create and Delete the Oldest", "Cancel", Messages.getWarningIcon()) == Messages.YES,
+                            ModalityState.any());
+                    if (!ok[0]) {
+                        return;
+                    }
+                }
+                openChat(createChat());
+            }
+            case "switchChat" -> {
+                String s = str(m, "sid", 128);
+                if (knownSid(s) && !s.equals(sid)) {
+                    openChat(s);
+                }
+            }
+            case "deleteChat" -> {
+                String s = str(m, "sid", 128);
+                if (!knownSid(s)) {
+                    return;
+                }
+                boolean[] ok = {false};
+                ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
+                        "Delete this chat? It is also removed from the CorvinOS console.", "Delete Chat",
+                        "Delete", "Cancel", Messages.getWarningIcon()) == Messages.YES, ModalityState.any());
+                if (!ok[0]) {
+                    return;
+                }
+                boolean current = s.equals(sid);
+                client.deleteSession(s);
+                if (current) {
+                    closeConn();
+                }
+                sessions = client.listSessions();
+                if (current) {
+                    openChat(sessions.size() > 0 ? sessions.get(0).getAsJsonObject().get("sid").getAsString() : createChat());
+                } else {
+                    postState();
+                }
+            }
+            case "refreshChats" -> {
+                if (client != null) {
+                    sessions = client.listSessions();
+                    postState();
+                }
+            }
+            case "recordStart" -> startRecording();
+            case "recordStop" -> AppExecutorUtil.getAppExecutorService().execute(this::stopRecording);
+            case "setVoiceOut" -> {
+                d.voiceOut = bool(m, "on");
+                postState();
+            }
+            case "setContext" -> d.includeContext = bool(m, "on");
+            case "speak" -> {
+                String text = str(m, "text", 50_000);
+                if (!d.voiceOut || text.isBlank() || speaking || client == null) {
+                    return;
+                }
+                speaking = true;
+                CorvinClient cl = client;
+                String lang = CorvinSettings.get().voiceLanguage();
+                AppExecutorUtil.getAppExecutorService().execute(() -> {
+                    try {
+                        CorvinClient.Audio a = cl.tts(text, lang);
+                        JsonObject o = msg("audio");
+                        o.addProperty("mime", a.mime);
+                        o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                        post(o);
+                    } catch (CorvinClient.CorvinException e) {
+                        info("info", "Speech output failed: " + e.getMessage());
+                    } finally {
+                        speaking = false;
+                    }
+                });
+            }
+            case "copy" -> {
+                String text = str(m, "text", 1_000_000);
+                ApplicationManager.getApplication().invokeLater(() -> CopyPasteManager.getInstance().setContents(new StringSelection(text)));
+            }
+            case "insert" -> insert(str(m, "text", 1_000_000));
+            case "openLink" -> {
+                String url = str(m, "url", 4000);
+                if (url.matches("(?i)^(https?:|mailto:).*")) {
+                    BrowserUtil.browse(url);
+                }
+            }
+            case "openConsole" -> BrowserUtil.browse((client != null ? client.baseUrl() : "http://127.0.0.1:8765") + "/console/");
+            case "installCorvin" -> installCorvin();
+            case "startCorvin" -> startCorvin();
+            default -> {
+            }
+        }
+    }
+
+    // ---- editor -------------------------------------------------------------
+
+    private String relative(VirtualFile f) {
+        VirtualFile base = ProjectUtil.guessProjectDir(project);
+        String rel = base != null ? VfsUtilCore.getRelativePath(f, base) : null;
+        return rel != null ? rel : f.getName();
+    }
+
+    /** Last selected line; a selection ending at the start of a line does not include that line. */
+    private static int lastLine(Document doc, SelectionModel sm) {
+        int startLine = doc.getLineNumber(sm.getSelectionStart());
+        int endLine = doc.getLineNumber(sm.getSelectionEnd());
+        if (endLine > startLine && doc.getLineStartOffset(endLine) == sm.getSelectionEnd()) {
+            return endLine - 1;
+        }
+        return endLine;
+    }
+
+    private String withEditorContext(String text) {
+        AtomicReference<String> out = new AtomicReference<>(text);
+        ApplicationManager.getApplication().invokeAndWait(() -> {
+            if (project.isDisposed()) {
+                return;
+            }
+            FileEditorManager fem = FileEditorManager.getInstance(project);
+            Editor ed = fem.getSelectedTextEditor();
+            List<String> open = new ArrayList<>();
+            for (VirtualFile f : fem.getOpenFiles()) {
+                open.add(relative(f));
+            }
+            String file = null;
+            String lang = null;
+            String selection = null;
+            String range = null;
+            if (ed != null) {
+                Document doc = ed.getDocument();
+                VirtualFile vf = FileDocumentManager.getInstance().getFile(doc);
+                file = vf != null ? relative(vf) : "untitled";
+                lang = vf != null ? vf.getFileType().getName().toLowerCase() : "";
+                SelectionModel sm = ed.getSelectionModel();
+                if (sm.hasSelection()) {
+                    selection = sm.getSelectedText();
+                    range = "lines " + (doc.getLineNumber(sm.getSelectionStart()) + 1) + "-" + (lastLine(doc, sm) + 1);
+                }
+            }
+            out.set(CorvinClient.withContext(text, file, lang, selection, range, new ArrayList<>(new LinkedHashSet<>(open))));
+        }, ModalityState.any());
+        return out.get();
+    }
+
+    private void postContext() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            Editor ed = FileEditorManager.getInstance(project).getSelectedTextEditor();
+            JsonObject o = msg("context");
+            if (ed != null) {
+                VirtualFile vf = FileDocumentManager.getInstance().getFile(ed.getDocument());
+                if (vf != null) {
+                    o.addProperty("file", relative(vf));
+                }
+                SelectionModel sm = ed.getSelectionModel();
+                if (sm.hasSelection()) {
+                    Document doc = ed.getDocument();
+                    o.addProperty("selectionLines", lastLine(doc, sm) - doc.getLineNumber(sm.getSelectionStart()) + 1);
+                }
+            }
+            post(o);
+        });
+    }
+
+    private volatile ScheduledFuture<?> contextTimer;
+
+    private void scheduleContext() {
+        ScheduledFuture<?> t = contextTimer;
+        if (t != null) {
+            t.cancel(false);
+        }
+        contextTimer = AppExecutorUtil.getAppScheduledExecutorService().schedule(this::postContext, 150, TimeUnit.MILLISECONDS);
+    }
+
+    private void listenToEditors() {
+        project.getMessageBus().connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, new FileEditorManagerListener() {
+            @Override
+            public void selectionChanged(@NotNull FileEditorManagerEvent event) {
+                scheduleContext();
+            }
+        });
+        EditorFactory.getInstance().getEventMulticaster().addSelectionListener(new SelectionListener() {
+            @Override
+            public void selectionChanged(@NotNull SelectionEvent e) {
+                if (e.getEditor().getProject() == project) {
+                    scheduleContext();
+                }
+            }
+        }, this);
+    }
+
+    private void insert(String text) {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed()) {
+                return;
+            }
+            Editor ed = FileEditorManager.getInstance(project).getSelectedTextEditor();
+            if (ed == null || !ed.getDocument().isWritable()) {
+                Messages.showInfoMessage(project, "Open a writable editor to insert the code.", "CorvinOS Chat");
+                return;
+            }
+            WriteCommandAction.runWriteCommandAction(project, "Insert from CorvinOS", null, () -> {
+                SelectionModel sm = ed.getSelectionModel();
+                int start = sm.hasSelection() ? sm.getSelectionStart() : ed.getCaretModel().getOffset();
+                int end = sm.hasSelection() ? sm.getSelectionEnd() : start;
+                ed.getDocument().replaceString(start, end, text);
+                ed.getCaretModel().moveToOffset(start + text.length());
+                sm.removeSelection();
+            });
+        });
+    }
+
+    // ---- voice --------------------------------------------------------------
+
+    private void startRecording() {
+        if (recorder.active() || transcribing) {
+            return;
+        }
+        ChatConnection c = conn;
+        if (c == null || !c.connected()) {
+            info("error", "Not connected to CorvinOS.");
+            return;
+        }
+        try {
+            recorder.start(CorvinSettings.get().data().voiceMaxSeconds,
+                    () -> AppExecutorUtil.getAppExecutorService().execute(this::stopRecording));
+        } catch (IOException e) {
+            info("error", e.getMessage());
+        }
+        postState();
+    }
+
+    private void stopRecording() {
+        byte[] wav;
+        try {
+            wav = recorder.stop();
+        } catch (IOException e) {
+            info("error", e.getMessage());
+            postState();
+            return;
+        }
+        if (wav == null) {
+            return; // the other stop (time limit or button) already took this recording
+        }
+        transcribing = true;
+        postState();
+        try {
+            CorvinClient cl = client;
+            if (cl == null) {
+                throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
+            }
+            String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().voiceLanguage());
+            JsonObject o = msg("transcript");
+            o.addProperty("text", text);
+            o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);
+            post(o);
+        } catch (CorvinClient.CorvinException e) {
+            info("error", e.getMessage());
+        } finally {
+            transcribing = false;
+            postState();
+        }
+    }
+
+    public void toggleRecording() {
+        whenReady(() -> {
+            if (recorder.active()) {
+                AppExecutorUtil.getAppExecutorService().execute(this::stopRecording);
+            } else {
+                startRecording();
+            }
+        });
+    }
+
+    public void prefill(String text) {
+        ChatConnection c = conn;
+        if (c == null) {
+            pendingPrefill = text;
+            return;
+        }
+        JsonObject p = msg("prefill");
+        p.addProperty("text", text);
+        post(p);
+    }
+
+    /** Actions from menus that arrive before the page and the chat are ready run after init. */
+    private final java.util.List<Runnable> pendingActions = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private void whenReady(Runnable action) {
+        runSerial(() -> {
+            ChatConnection c = conn;
+            if (onOwnPage() && c != null) {
+                action.run();
+            } else {
+                pendingActions.add(action);
+            }
+        });
+    }
+
+    public void newChat() {
+        whenReady(() -> handle("{\"type\":\"newChat\"}"));
+    }
+
+    // ---- setup --------------------------------------------------------------
+
+    private void cancelPoll() {
+        ScheduledFuture<?> p = poll;
+        poll = null;
+        if (p != null) {
+            p.cancel(false);
+        }
+    }
+
+    private void waitForConsole(int maxMinutes) {
+        cancelPoll();
+        String base;
+        try {
+            base = CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+        } catch (CorvinClient.CorvinException e) {
+            return;
+        }
+        long until = System.currentTimeMillis() + maxMinutes * 60_000L;
+        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).proxy(HttpClient.Builder.NO_PROXY).build();
+        poll = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
+            if (disposed) {
+                cancelPoll();
+                return;
+            }
+            if (System.currentTimeMillis() > until) {
+                cancelPoll();
+                setupBusy = null;
+                setupHint("The console did not come up. Check the output, then retry.");
+                return;
+            }
+            try {
+                HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(base + "/v1/console/healthz"))
+                        .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.discarding());
+                if (r.statusCode() == 200) {
+                    cancelPoll();
+                    runSerial(this::init);
+                }
+            } catch (IOException ignored) {
+                // not up yet
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, 3, 3, TimeUnit.SECONDS);
+    }
+
+    /** Replaces one field of the setup card. The object is never changed in place (postState copies it). */
+    private synchronized void setupField(String key, Object value) {
+        JsonObject next = setup == null ? new JsonObject() : setup.deepCopy();
+        if (value instanceof Boolean b) {
+            next.addProperty(key, b);
+        } else {
+            next.addProperty(key, String.valueOf(value));
+        }
+        setup = next;
+    }
+
+    private void setupHint(String hint) {
+        setupField("hint", hint);
+        postState();
+    }
+
+    private void installCorvin() {
+        if (setupBusy != null) {
+            return;
+        }
+        if (CorvinSetup.findExecutable("git") == null) {
+            setupHint("Installing needs git. Install git first, then retry.");
+            return;
+        }
+        boolean hasClaude = CorvinSetup.findExecutable("claude") != null;
+        String dir = CorvinSettings.get().data().installDirectory;
+        String target = dir == null || dir.isBlank() ? CorvinSetup.defaultInstallDir() : dir.trim();
+        String[] options = hasClaude ? new String[]{"Install", "Cancel"} : new String[]{"Install", "Install with Claude Code", "Cancel"};
+        String text = "This clones the public CorvinOS repository to " + target + " and runs its installer. "
+                + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765"
+                + (CorvinSetup.windows() ? "." : " (also at login).")
+                + (hasClaude ? "" : "\n\nThe chat needs the Claude Code CLI, which was not found. Choose \"Install with Claude Code\" to install it as well.");
+        int[] choice = {-1};
+        ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, text,
+                "Install CorvinOS", options, 0, Messages.getQuestionIcon()), ModalityState.any());
+        if (choice[0] < 0 || options[choice[0]].equals("Cancel")) {
+            return;
+        }
+        List<String> cmd;
+        try {
+            cmd = CorvinSetup.installCommand(target, options[choice[0]].equals("Install with Claude Code"));
+        } catch (IllegalArgumentException e) {
+            setupHint(e.getMessage());
+            return;
+        }
+        setupBusy = "installing";
+        postState();
+        OSProcessHandler handler;
+        try {
+            // The process is created here, on a pooled thread; only showing it runs on the EDT.
+            handler = new OSProcessHandler(new GeneralCommandLine(cmd)
+                    .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE));
+        } catch (ExecutionException e) {
+            setupBusy = null;
+            setupHint("The installer could not be started: " + e.getMessage());
+            return;
+        }
+        handler.addProcessListener(new ProcessListener() {
+            @Override
+            public void processTerminated(@NotNull ProcessEvent event) {
+                if (!"installing".equals(setupBusy)) {
+                    return;
+                }
+                if (event.getExitCode() != 0) {
+                    // A failed installer unlocks the card at once instead of after the 45-minute poll.
+                    cancelPoll();
+                    setupBusy = null;
+                    setupHint("The installer ended with exit code " + event.getExitCode() + ". See its output, then retry.");
+                } else {
+                    // Finished: the console should answer within a short while; stop waiting after that.
+                    waitForConsole(2);
+                }
+            }
+        });
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                handler.destroyProcess();
+                return;
+            }
+            new RunContentExecutor(project, handler).withTitle("CorvinOS install").withActivateToolWindow(true).run();
+        });
+        waitForConsole(45);
+    }
+
+    private void startCorvin() {
+        if (setupBusy != null) {
+            return;
+        }
+        String serve = CorvinSetup.findExecutable("corvinos-serve");
+        if (serve == null) {
+            setupField("canStart", false);
+            postState();
+            return;
+        }
+        try {
+            Process proc = new ProcessBuilder(serve, "--no-browser")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectInput(ProcessBuilder.Redirect.PIPE)
+                    .start();
+            proc.getOutputStream().close();
+            proc.onExit().thenAccept(pr -> {
+                if (pr.exitValue() != 0 && "starting".equals(setupBusy)) {
+                    cancelPoll();
+                    setupBusy = null;
+                    setupHint("CorvinOS stopped right away (exit code " + pr.exitValue() + "). Is port 8765 in use?");
+                }
+            });
+        } catch (IOException e) {
+            setupHint("CorvinOS could not be started: " + e.getMessage());
+            return;
+        }
+        setupBusy = "starting";
+        postState();
+        waitForConsole(3);
+    }
+
+    @Override
+    public void dispose() {
+        synchronized (connLock) {
+            disposed = true;
+        }
+        PANELS.remove(this);
+        cancelPoll();
+        closeConn();
+        recorder.dispose();
+        serial.shutdownNow();
+    }
+}

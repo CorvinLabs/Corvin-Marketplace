@@ -1,0 +1,95 @@
+package com.corvinlabs.corvinos.chat;
+
+import com.intellij.openapi.options.Configurable;
+import com.intellij.openapi.options.ConfigurationException;
+import com.intellij.ui.components.JBCheckBox;
+import com.intellij.ui.components.JBTextField;
+import com.intellij.util.ui.FormBuilder;
+import org.jetbrains.annotations.Nls;
+
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+
+/** Settings | Tools | CorvinOS Chat. */
+public final class CorvinSettingsConfigurable implements Configurable {
+    private JBTextField url;
+    private JBTextField language;
+    private JBCheckBox autoSend;
+    private JSpinner maxSeconds;
+    private JBTextField installDir;
+
+    @Nls
+    @Override
+    public String getDisplayName() {
+        return "CorvinOS Chat";
+    }
+
+    @Override
+    public JComponent createComponent() {
+        url = new JBTextField();
+        language = new JBTextField();
+        autoSend = new JBCheckBox("Send the transcript as soon as a recording ends");
+        maxSeconds = new JSpinner(new SpinnerNumberModel(120, 5, 600, 5));
+        installDir = new JBTextField();
+        JPanel panel = FormBuilder.createFormBuilder()
+                .addLabeledComponent("Console address (this machine only):", url)
+                .addLabeledComponent("Speech language (empty = IDE language):", language)
+                .addComponent(autoSend)
+                .addLabeledComponent("Longest recording (seconds):", maxSeconds)
+                .addLabeledComponent("Install directory (empty = ~/CorvinOS):", installDir)
+                .addComponentFillVertically(new JPanel(), 0)
+                .getPanel();
+        reset();
+        return panel;
+    }
+
+    @Override
+    public boolean isModified() {
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        return !url.getText().trim().equals(d.consoleUrl)
+                || !language.getText().trim().equals(d.voiceLanguage)
+                || autoSend.isSelected() != d.voiceAutoSend
+                || ((Number) maxSeconds.getValue()).intValue() != d.voiceMaxSeconds
+                || !installDir.getText().trim().equals(d.installDirectory);
+    }
+
+    @Override
+    public void apply() throws ConfigurationException {
+        String u = url.getText().trim();
+        try {
+            CorvinClient.validateBaseUrl(u);
+        } catch (CorvinClient.CorvinException e) {
+            throw new ConfigurationException(e.getMessage());
+        }
+        String lang = language.getText().trim();
+        if (!lang.isEmpty() && !lang.matches("[a-zA-Z]{2,8}")) {
+            throw new ConfigurationException("The speech language must be a code like de or en.");
+        }
+        String dir = installDir.getText().trim();
+        if (!dir.isEmpty() && !new java.io.File(dir).isAbsolute()) {
+            throw new ConfigurationException("The install directory must be an absolute path.");
+        }
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        boolean urlChanged = !u.equals(d.consoleUrl);
+        d.consoleUrl = u;
+        d.voiceLanguage = lang;
+        d.voiceAutoSend = autoSend.isSelected();
+        d.voiceMaxSeconds = ((Number) maxSeconds.getValue()).intValue();
+        d.installDirectory = dir;
+        if (urlChanged) {
+            ChatPanel.reconnectAll();
+        }
+    }
+
+    @Override
+    public void reset() {
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        url.setText(d.consoleUrl);
+        language.setText(d.voiceLanguage);
+        autoSend.setSelected(d.voiceAutoSend);
+        maxSeconds.setValue(Math.max(5, Math.min(600, d.voiceMaxSeconds)));
+        installDir.setText(d.installDirectory);
+    }
+}

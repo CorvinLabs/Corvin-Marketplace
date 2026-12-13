@@ -1,0 +1,80 @@
+# IDE Chat — CorvinOS in VS Code and PyCharm
+
+The CorvinOS chat inside the IDE. Two thin clients — a VS Code extension and a JetBrains plugin
+(PyCharm, IntelliJ IDEA and the other IntelliJ-based IDEs) — share one chat view and connect to the
+CorvinOS console running on the same computer. All chat logic, models, tools and gates stay in
+CorvinOS; the plugins relay, render and record.
+
+![icon](shared/icon/corvinos-chat-256.png)
+
+## Features
+
+| Feature | VS Code | JetBrains |
+|---|---|---|
+| Streaming answers (Markdown, code blocks with Copy / Insert at cursor) | yes | yes |
+| Chat history: open, switch, start, delete console chats | yes | yes |
+| Editor context: active file, selection, open editors (switchable) | yes | yes |
+| Tool calls with file diffs | yes | yes |
+| Voice input (push to talk, transcript sent) | yes (arecord / ffmpeg) | yes (Java Sound) |
+| Voice output (answers read aloud) | yes | yes |
+| Note to a running answer (`/btw`), stop an answer | yes | yes |
+| Install CorvinOS / Start CorvinOS when no console runs | yes | yes |
+
+Tool calls run with the permissions the console chat has (`spec.web_chat.permission_mode`); the IDE
+shows each call and its diff but does not add a second approval step — see `docs/ADR-0001`.
+
+## Install
+
+- **VS Code**: `dist/corvinos-chat-0.1.0.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.1.0.vsix`. Publisher id `corvinlabs.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.1.0.zip` → *Settings → Plugins →
+  ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`.
+
+When no CorvinOS console answers, the chat view offers **Install CorvinOS** (clones the public
+repository and runs its installer in a visible terminal, after you confirm) or **Start CorvinOS**.
+Neither store lets a plugin install other software by itself, so this is one click, not automatic.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `shared/webview/` | The chat view (HTML, CSS, JS, Markdown renderer) used by both IDEs |
+| `shared/client/` | Node client of the console API (`corvin-client.mjs`) and the install helper (`setup.mjs`) |
+| `shared/icon/` | The icon, colour and monochrome |
+| `vscode/` | VS Code extension (host, recorder, manifest, its own tests) |
+| `jetbrains/` | JetBrains plugin (Java: client, socket, recorder, tool window, settings) |
+| `scripts/build.mjs` | Copies the shared parts into both packages — run after every change under `shared/` |
+| `dist/` | The built packages |
+| `docs/` | Plugin ADRs and the protocol reference |
+
+## Build
+
+```sh
+node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.1.0.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.1.0.zip ../dist/corvinos-chat-jetbrains-0.1.0.zip)
+PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
+```
+
+## Test
+
+```sh
+npm install && npm test                                  # client unit + live-console E2E (Node)
+PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium, fake host
+VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
+(cd jetbrains && ./test.sh)                              # Java client against the live console
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.1.0.zip <IDE dir>
+```
+
+The live tests need a running console on `127.0.0.1:8765` and create and delete their own chats.
+`CORVIN_E2E_TURN=0` skips the one model turn each suite makes.
+
+## Security
+
+- Talks only to a console on this machine (`127.0.0.1`, `localhost`, `::1`); other URLs are refused.
+  The VS Code URL setting is machine-scoped, so a workspace cannot redirect editor content.
+- Logs in with the console's localhost login, the same as the browser; no token is stored.
+- The chat view has a strict Content-Security-Policy with a per-load nonce, renders model output as
+  text nodes only, and can open only `http(s)`/`mailto` links, through the IDE.
+- Recording uses a temporary file (VS Code) or memory (JetBrains); nothing is kept.
+- No telemetry. The HTTP User-Agent is `CorvinOS-IDE-Chat/<version>`.

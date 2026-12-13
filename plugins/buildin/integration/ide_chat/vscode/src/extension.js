@@ -1,0 +1,650 @@
+// VS Code host for the CorvinOS chat: a relay between the shared webview and
+// the local CorvinOS console. Chat logic, tools and models all stay on the server.
+"use strict";
+const vscode = require("vscode");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { Recorder, detect } = require("./recorder");
+
+let clientModule;
+let setupModule;
+const loadClient = () => (clientModule ??= import("../lib/corvin-client.mjs"));
+const loadSetup = () => (setupModule ??= import("../lib/setup.mjs"));
+
+const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const KEY_SID = "corvinos.sid";
+const KEY_VOICE_OUT = "corvinos.voiceOut";
+const KEY_CONTEXT = "corvinos.includeContext";
+const DEFAULT_TITLE = "IDE chat";
+// The console keeps at most this many chats per tenant and deletes the oldest one, for good, when a
+// new one is created at the limit (chat_runtime._MAX_SESSIONS_PER_TENANT). The plugin never lets
+// that happen silently.
+const CHAT_CAP = 50;
+// A chat is created without asking only below this count, so several IDE windows starting at the
+// same moment cannot reach the limit together (the console has no atomic "create if there is room").
+const AUTO_CREATE_BELOW = CHAT_CAP - 5;
+
+const byActivity = (list) => [...list].sort((a, b) => (b.last_active_at ?? 0) - (a.last_active_at ?? 0));
+
+function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
+
+function voiceLang() {
+  const set = String(cfg().get("voice.language") || "").trim();
+  const lang = set || vscode.env.language || "en";
+  return lang.split("-")[0].toLowerCase();
+}
+
+/** Last selected line; a selection ending at column 0 does not include that line. */
+function lastLine(sel) {
+  return sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line - 1 : sel.end.line;
+}
+
+function editorContext() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed) return {};
+  // In Restricted Mode only the user's explicit selection goes along: names of files from an
+  // untrusted repository are not sent automatically.
+  if (!vscode.workspace.isTrusted) {
+    const sel = ed.selection;
+    const text = sel && !sel.isEmpty ? ed.document.getText(sel) : "";
+    return text ? { selection: text, language: ed.document.languageId } : {};
+  }
+  const doc = ed.document;
+  const sel = ed.selection;
+  const text = sel && !sel.isEmpty ? doc.getText(sel) : "";
+  const openFiles = [];
+  for (const g of vscode.window.tabGroups.all) {
+    for (const t of g.tabs) {
+      const uri = t.input && t.input.uri;
+      if (uri) openFiles.push(vscode.workspace.asRelativePath(uri));
+    }
+  }
+  return {
+    file: doc.isUntitled ? "untitled" : vscode.workspace.asRelativePath(doc.uri),
+    language: doc.languageId,
+    selection: text || undefined,
+    selectionRange: text ? `lines ${sel.start.line + 1}-${lastLine(sel) + 1}` : undefined,
+    openFiles: [...new Set(openFiles)],
+  };
+}
+
+class ChatController {
+  constructor(context) {
+    this.context = context;
+    this.view = null;
+    this.client = null;
+    this.conn = null;
+    this.sid = null;
+    this.sessions = [];
+    this.connState = "connecting";
+    this.recorder = new Recorder();
+    this.transcribing = false;
+    this.speaking = false;
+    this.voiceIn = true;
+    this.pendingPrefill = null;
+    this._ctxTimer = null;
+    this._gen = 0;
+    this.setup = null;
+    this.setupBusy = null;
+    this._poll = null;
+  }
+
+  get voiceOut() { return this.context.globalState.get(KEY_VOICE_OUT, false); }
+  get includeContext() { return this.context.globalState.get(KEY_CONTEXT, true); }
+
+  post(msg) { this.view?.webview.postMessage(msg); }
+
+  postState(extra = {}) {
+    this.post({
+      type: "state",
+      conn: this.connState,
+      sid: this.sid,
+      sessions: this.sessions.map((s) => ({ sid: s.sid, title: s.title, turn_count: s.turn_count })),
+      recording: this.recorder.active,
+      transcribing: this.transcribing,
+      voiceOut: this.voiceOut,
+      voiceIn: this.voiceIn,
+      includeContext: this.includeContext,
+      setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy } : null,
+      ...extra,
+    });
+  }
+
+  resolveWebviewView(view) {
+    this.view = view;
+    view.webview.options = { enableScripts: true, localResourceRoots: [] };
+    const nonce = crypto.randomBytes(18).toString("base64").replace(/[^A-Za-z0-9]/g, "");
+    const tpl = fs.readFileSync(path.join(this.context.extensionPath, "media", "chat.html"), "utf8");
+    view.webview.html = tpl.split("{{NONCE}}").join(nonce).split("{{THEME_CSS}}").join("");
+    view.webview.onDidReceiveMessage((m) => this.onMessage(m).catch((e) => this.post({ type: "error", message: e.message })));
+    view.onDidDispose(() => {
+      this.view = null;
+      this.dropConnection();
+      this.recorder.dispose();
+    });
+  }
+
+  /** Closes the live connection on purpose; a newer init/openChat makes older ones stop. */
+  dropConnection() {
+    const c = this.conn;
+    this.conn = null;
+    c?.close();
+    return ++this._gen;
+  }
+
+  /** Resolves once a chat is connected (or immediately when one already is). */
+  whenReady(ms = 15000) {
+    if (this.conn?.connected) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      const tick = () => (this.conn?.connected ? resolve(true) : Date.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+      tick();
+    });
+  }
+
+  async init() {
+    const gen = this.dropConnection();
+    this.connState = "connecting";
+    this.postState();
+    const { CorvinClient } = await loadClient();
+    try {
+      const client = new CorvinClient({ baseUrl: cfg().get("consoleUrl") });
+      await client.login();
+      const sessions = await client.listSessions();
+      if (gen !== this._gen) return;
+      this.client = client;
+      this.sessions = sessions;
+    } catch (e) {
+      if (gen !== this._gen) return;
+      await this.goOffline(e);
+      return;
+    }
+    this.setupBusy = null;
+    clearInterval(this._poll);
+    this._poll = null;
+    const remembered = this.context.globalState.get(KEY_SID);
+    let sid = this.sessions.some((s) => s.sid === remembered) ? remembered : null;
+    try {
+      if (!sid && this.sessions.length >= AUTO_CREATE_BELOW) {
+        // A new chat would delete the oldest one; open the most recent instead.
+        sid = byActivity(this.sessions)[0].sid;
+        this.post({ type: "info", message: `Opened your most recent chat. The console holds at most ${CHAT_CAP} chats; use New to start another.` });
+      }
+      if (!sid) {
+        const created = await this.createChat();
+        if (gen !== this._gen) return;
+        sid = created.sid;
+      }
+      await this.openChat(sid, gen);
+    } catch (e) {
+      if (gen === this._gen) this.post({ type: "error", message: e.message });
+      return;
+    }
+    this.voiceIn = !!(await detect(cfg().get("voice.inputDevice")));
+    this.postState();
+    this.postContext();
+  }
+
+  /** Shows the setup card: install, start or retry. */
+  async goOffline(err) {
+    this.connState = "offline";
+    const { setupState } = await loadSetup();
+    const found = setupState();
+    if (!this._poll) this.setupBusy = null;
+    this.setup = {
+      canStart: !!found.serve,
+      canInstall: !!found.git,
+      hint: !err || err.code === "unreachable"
+        ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
+        : err.message,
+    };
+    this.postState();
+  }
+
+  async createChat() {
+    const s = await this.client.createSession(DEFAULT_TITLE);
+    this.sessions = await this.client.listSessions();
+    if (!this.sessions.some((x) => x.sid === s.sid)) this.sessions.unshift(s);
+    return s;
+  }
+
+  async reloadHistory(sid) {
+    try {
+      const turns = await this.client.turns(sid);
+      // Never replace the view while a turn runs: it would drop the question just sent.
+      if (this.sid === sid && !this.conn?.busy) this.post({ type: "history", turns });
+    } catch { /* the live view stays */ }
+  }
+
+  /** Opens a chat. `gen` is the caller's generation when it already dropped the connection. */
+  async openChat(sid, gen) {
+    if (!SID_RE.test(sid)) throw new Error("Invalid chat id");
+    const myGen = gen ?? this.dropConnection();
+    const { ChatConnection } = await loadClient();
+    if (myGen !== this._gen) return;
+    this.sid = sid;
+    await this.context.globalState.update(KEY_SID, sid);
+    this.postState();
+    let turns = [];
+    let histErr = null;
+    try {
+      turns = await this.client.turns(sid);
+    } catch (e) {
+      histErr = e;
+    }
+    if (myGen !== this._gen) return;
+    this.post({ type: "history", turns });
+    if (histErr) this.post({ type: "error", message: `History could not be loaded: ${histErr.message}` });
+    // After a reconnect the record may hold an answer that finished while the socket was down;
+    // reload it unless the console replays a still-running turn (turn_attach follows ready).
+    let readies = 0;
+    let reloadTimer = null;
+    const conn = new ChatConnection(this.client, sid, {
+      onEvent: (ev) => {
+        if (this.conn !== conn) return;
+        if (ev.type === "ready" && readies++ > 0) {
+          reloadTimer = setTimeout(() => { if (this.conn === conn && !conn.busy) this.reloadHistory(sid); }, 800);
+        }
+        if (ev.type === "turn_attach") clearTimeout(reloadTimer);
+        this.post({ type: "event", event: ev });
+        // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
+        if (ev.type === "done" && ev.attached) this.reloadHistory(sid);
+      },
+      onState: (st) => {
+        if (this.conn !== conn) return;
+        if (st === "offline") {
+          if (this.connState !== "offline") this.goOffline(null);
+          return;
+        }
+        // While offline the connection keeps retrying in the background; the card stays until it connects.
+        if (this.connState === "offline" && st !== "connected" && st !== "gone") return;
+        this.connState = st;
+        this.postState();
+      },
+      onGone: () => {
+        if (this.conn !== conn) return;
+        this.post({ type: "info", message: "This chat was deleted in the console. Opening another one." });
+        this.recoverFromGone().catch((e) => this.post({ type: "error", message: e.message }));
+      },
+    });
+    this.conn = conn;
+    this.cancelReload = () => clearTimeout(reloadTimer);
+    try {
+      await conn.start();
+    } catch (e) {
+      if (this.conn === conn) {
+        this.conn = null;
+        conn.close();
+        await this.goOffline(e);
+      }
+      return;
+    }
+    if (this.pendingPrefill) {
+      this.post({ type: "prefill", text: this.pendingPrefill });
+      this.pendingPrefill = null;
+    }
+  }
+
+  async recoverFromGone() {
+    this.sessions = await this.client.listSessions();
+    const next = this.sessions[0]?.sid ?? (await this.createChat()).sid;
+    await this.openChat(next);
+  }
+
+  postContext() {
+    if (!this.view) return;
+    const ed = vscode.window.activeTextEditor;
+    if (!ed) {
+      this.post({ type: "context" });
+      return;
+    }
+    const sel = ed.selection;
+    const lines = sel && !sel.isEmpty ? lastLine(sel) - sel.start.line + 1 : 0;
+    this.post({ type: "context", file: vscode.workspace.asRelativePath(ed.document.uri), selectionLines: lines });
+  }
+
+  scheduleContext() {
+    clearTimeout(this._ctxTimer);
+    this._ctxTimer = setTimeout(() => this.postContext(), 150);
+  }
+
+  async onMessage(m) {
+    if (!m || typeof m !== "object" || typeof m.type !== "string") return;
+    const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+    switch (m.type) {
+      case "ready":
+        await this.init();
+        break;
+      case "send": {
+        const text = str(m.text, 100_000);
+        if (!text.trim()) return;
+        if (!this.conn?.connected) {
+          this.post({ type: "event", event: { type: "error", message: "Not connected to CorvinOS. The message was not sent." } });
+          this.post({ type: "event", event: { type: "done" } });
+          return;
+        }
+        const { withContext } = await loadClient();
+        const prompt = m.includeContext === true ? withContext(text, editorContext()) : text;
+        this.conn.send(prompt, { voiceOn: this.voiceOut });
+        this.cancelReload?.();
+        break;
+      }
+      case "cancel":
+        this.conn?.cancel();
+        break;
+      case "btw": {
+        const text = str(m.text, 4000).trim();
+        if (!text || !this.sid) return;
+        const r = await this.client.btw(this.sid, text);
+        if (r?.status && r.status !== "injected" && r.status !== "queued") {
+          this.post({ type: "info", message: `Note not delivered (${r.status}${r.reason ? `: ${r.reason}` : ""}).` });
+        }
+        break;
+      }
+      case "newChat": {
+        if (!this.client) return this.init();
+        this.sessions = await this.client.listSessions();
+        if (this.sessions.length >= CHAT_CAP) {
+          // At the limit the console deletes its least recently used chat that is not answering right
+          // now. The plugin cannot see other windows' running turns, so it names the likely one and
+          // leaves the choice (which spares running turns) to the console.
+          const likely = byActivity(this.sessions).filter((x) => !(x.sid === this.sid && this.conn?.busy)).at(-1);
+          const ok = await vscode.window.showWarningMessage(
+            `The console holds at most ${CHAT_CAP} chats. A new chat permanently deletes your least recently used chat that is not answering right now${likely ? ` (most likely "${likely.title || "Untitled chat"}")` : ""}.`,
+            { modal: true }, "Create and delete the oldest");
+          if (ok !== "Create and delete the oldest") return;
+        }
+        await this.openChat((await this.createChat()).sid);
+        break;
+      }
+      case "switchChat": {
+        const sid = str(m.sid, 128);
+        if (!this.sessions.some((s) => s.sid === sid) || sid === this.sid) return;
+        await this.openChat(sid);
+        break;
+      }
+      case "deleteChat": {
+        const sid = str(m.sid, 128);
+        const s = this.sessions.find((x) => x.sid === sid);
+        if (!s) return;
+        const ok = await vscode.window.showWarningMessage(
+          `Delete the chat "${s.title || "Untitled chat"}"? This also removes it from the CorvinOS console.`,
+          { modal: true }, "Delete");
+        if (ok !== "Delete") return;
+        const current = sid === this.sid;
+        await this.client.deleteSession(sid);
+        if (current) this.dropConnection();
+        this.sessions = await this.client.listSessions();
+        if (current) await this.openChat(this.sessions[0]?.sid ?? (await this.createChat()).sid);
+        else this.postState();
+        break;
+      }
+      case "refreshChats":
+        if (!this.client) return;
+        this.sessions = await this.client.listSessions();
+        this.postState();
+        break;
+      case "recordStart":
+        await this.startRecording();
+        break;
+      case "recordStop":
+        await this.stopRecording();
+        break;
+      case "setVoiceOut":
+        await this.context.globalState.update(KEY_VOICE_OUT, m.on === true);
+        this.postState();
+        break;
+      case "setContext":
+        await this.context.globalState.update(KEY_CONTEXT, m.on === true);
+        break;
+      case "speak": {
+        const text = str(m.text, 50_000);
+        if (!this.voiceOut || !text.trim() || this.speaking || !this.client) return;
+        this.speaking = true;
+        try {
+          const { mime, data } = await this.client.tts(text, voiceLang());
+          this.post({ type: "audio", mime, base64: Buffer.from(data).toString("base64") });
+        } catch (e) {
+          this.post({ type: "info", message: `Speech output failed: ${e.message}` });
+        } finally {
+          this.speaking = false;
+        }
+        break;
+      }
+      case "copy":
+        await vscode.env.clipboard.writeText(str(m.text, 1_000_000));
+        break;
+      case "insert": {
+        const text = str(m.text, 1_000_000);
+        const ed = vscode.window.visibleTextEditors.find((e) => e === vscode.window.activeTextEditor) ?? vscode.window.visibleTextEditors[0];
+        if (!ed) {
+          vscode.window.showInformationMessage("Open an editor to insert the code.");
+          return;
+        }
+        await ed.edit((b) => b.replace(ed.selection, text));
+        break;
+      }
+      case "openLink": {
+        const url = str(m.url, 4000);
+        if (!/^(https?:|mailto:)/i.test(url)) return;
+        await vscode.env.openExternal(vscode.Uri.parse(url, true));
+        break;
+      }
+      case "retry":
+        await this.init();
+        break;
+      case "installCorvin":
+        await this.installCorvin();
+        break;
+      case "startCorvin":
+        await this.startCorvin();
+        break;
+      case "openConsole":
+        await vscode.env.openExternal(vscode.Uri.parse(`${this.client?.baseUrl ?? "http://127.0.0.1:8765"}/console/`));
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Polls the console until it answers, then connects. */
+  async waitForConsole(maxMinutes) {
+    clearInterval(this._poll);
+    const until = Date.now() + maxMinutes * 60_000;
+    const { validateBaseUrl } = await loadClient();
+    let base;
+    try { base = validateBaseUrl(cfg().get("consoleUrl")); } catch { return; }
+    this._poll = setInterval(async () => {
+      if (Date.now() > until) {
+        clearInterval(this._poll);
+        this._poll = null;
+        this.setupBusy = null;
+        this.setup = { ...this.setup, hint: "The console did not come up. Check the terminal output, then retry." };
+        this.postState();
+        return;
+      }
+      const ok = await fetch(`${base}/v1/console/healthz`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false);
+      if (ok) {
+        clearInterval(this._poll);
+        this._poll = null;
+        await this.init();
+      }
+    }, 3000);
+  }
+
+  async installCorvin() {
+    if (this.setupBusy) return;
+    const { installPlan, setupState, defaultInstallDir } = await loadSetup();
+    const found = setupState();
+    if (!found.git) {
+      this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry." };
+      this.postState();
+      return;
+    }
+    const dir = String(cfg().get("install.directory") || "").trim() || defaultInstallDir();
+    const choices = found.claude ? ["Install"] : ["Install", "Install with Claude Code"];
+    const pick = await vscode.window.showWarningMessage(
+      "Install CorvinOS on this computer?",
+      {
+        modal: true,
+        detail: `This clones the public CorvinOS repository to ${dir} and runs its installer in a terminal. `
+          + "The installer downloads uv, Python packages and Node.js, and starts the CorvinOS console on 127.0.0.1:8765 "
+          + "(also at login on Linux and macOS)."
+          + (found.claude ? "" : "\n\nThe chat needs the Claude Code CLI, which was not found. Choose \"Install with Claude Code\" to install it as well."),
+      },
+      ...choices);
+    if (!pick) return;
+    let plan;
+    try {
+      plan = installPlan({ dir, withClaudeCode: pick === "Install with Claude Code" });
+    } catch (e) {
+      this.setup = { ...this.setup, hint: e.message };
+      this.postState();
+      return;
+    }
+    const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args });
+    term.show();
+    this.setupBusy = "installing";
+    this.postState();
+    // When the installer's terminal goes away without a console coming up, unlock the card.
+    const sub = vscode.window.onDidCloseTerminal((t) => {
+      if (t !== term) return;
+      sub.dispose();
+      if (this.setupBusy === "installing" && this.connState !== "connected") {
+        clearInterval(this._poll);
+        this._poll = null;
+        this.setupBusy = null;
+        const code = t.exitStatus?.code;
+        this.setup = { ...this.setup, hint: code ? `The installer ended with exit code ${code}. See its output, then retry.` : "The installer ended. Retry when the console runs." };
+        this.postState();
+      }
+    });
+    this.context.subscriptions.push(sub);
+    await this.waitForConsole(45);
+  }
+
+  async startCorvin() {
+    if (this.setupBusy) return;
+    const { setupState } = await loadSetup();
+    const { serve } = setupState();
+    if (!serve) {
+      this.setup = { ...this.setup, canStart: false };
+      this.postState();
+      return;
+    }
+    const { spawn } = require("child_process");
+    try {
+      const child = spawn(serve, ["--no-browser"], { detached: true, stdio: "ignore", windowsHide: true });
+      const failed = (msg) => {
+        if (this.setupBusy !== "starting") return;
+        clearInterval(this._poll);
+        this._poll = null;
+        this.setupBusy = null;
+        this.setup = { ...this.setup, hint: msg };
+        this.postState();
+      };
+      child.on("error", (e) => failed(`CorvinOS could not be started: ${e.message}`));
+      child.on("exit", (code) => { if (code) failed(`CorvinOS stopped right away (exit code ${code}). Is port 8765 in use?`); });
+      child.unref();
+    } catch (e) {
+      this.setup = { ...this.setup, hint: `CorvinOS could not be started: ${e.message}` };
+      this.postState();
+      return;
+    }
+    this.setupBusy = "starting";
+    this.postState();
+    await this.waitForConsole(3);
+  }
+
+  async startRecording() {
+    if (this.recorder.active || this.transcribing) return;
+    if (!this.conn?.connected) {
+      this.post({ type: "error", message: "Not connected to CorvinOS." });
+      return;
+    }
+    try {
+      await this.recorder.start({
+        device: cfg().get("voice.inputDevice"),
+        maxSeconds: cfg().get("voice.maxSeconds"),
+        onAutoStop: () => this.stopRecording().catch((e) => this.post({ type: "error", message: e.message })),
+      });
+    } catch (e) {
+      if (e.message !== "Recording cancelled.") this.post({ type: "error", message: e.message });
+    }
+    this.postState();
+  }
+
+  async stopRecording() {
+    if (this.recorder.starting) {
+      this.recorder.cancelStart();
+      return;
+    }
+    if (!this.recorder.active || this.transcribing) return;
+    this.transcribing = true;
+    this.postState();
+    try {
+      const { data, mime } = await this.recorder.stop();
+      this.postState();
+      if (!this.client) throw new Error("Not connected to CorvinOS. The recording was discarded.");
+      const r = await this.client.transcribe(data, mime, voiceLang());
+      this.post({ type: "transcript", text: String(r?.text ?? ""), autoSend: cfg().get("voice.autoSend") !== false });
+    } catch (e) {
+      this.post({ type: "error", message: e.message });
+    } finally {
+      this.transcribing = false;
+      this.postState();
+    }
+  }
+
+  async reveal(prefill) {
+    if (prefill) this.pendingPrefill = prefill;
+    await vscode.commands.executeCommand("corvinos.chat.focus");
+    if (prefill && this.conn) {
+      this.post({ type: "prefill", text: prefill });
+      this.pendingPrefill = null;
+    }
+  }
+
+  dispose() {
+    clearInterval(this._poll);
+    this.conn?.close();
+    this.recorder.dispose();
+    clearTimeout(this._ctxTimer);
+  }
+}
+
+function activate(context) {
+  const ctl = new ChatController(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("corvinos.askSelection", () => ctl.reveal("Explain the selected code.")),
+    vscode.commands.registerCommand("corvinos.newChat", async () => {
+      await ctl.reveal();
+      if (await ctl.whenReady()) await ctl.onMessage({ type: "newChat" });
+    }),
+    vscode.commands.registerCommand("corvinos.toggleRecording", async () => {
+      await ctl.reveal();
+      if (ctl.recorder.active) await ctl.stopRecording();
+      else if (await ctl.whenReady()) await ctl.startRecording();
+    }),
+    vscode.commands.registerCommand("corvinos.reconnect", () => ctl.init()),
+    vscode.commands.registerCommand("corvinos.installCorvin", async () => {
+      await ctl.reveal();
+      await ctl.installCorvin();
+    }),
+    vscode.commands.registerCommand("corvinos.openConsole", () => ctl.onMessage({ type: "openConsole" })),
+    vscode.window.onDidChangeActiveTextEditor(() => ctl.scheduleContext()),
+    vscode.window.onDidChangeTextEditorSelection(() => ctl.scheduleContext()),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("corvinos.consoleUrl") && ctl.view) ctl.init();
+    }),
+    { dispose: () => ctl.dispose() },
+  );
+  // Exposed for the extension's own integration tests.
+  return { controller: ctl };
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };

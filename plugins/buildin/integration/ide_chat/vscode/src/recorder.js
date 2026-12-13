@@ -1,0 +1,194 @@
+// Microphone recording for the VS Code host. VS Code webviews cannot open the
+// microphone, so the extension host records with a system tool (arecord on
+// Linux, ffmpeg elsewhere) into a temporary WAV file. No shell is involved.
+"use strict";
+const { spawn, execFile } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+function which(bin) {
+  const exts = process.platform === "win32" ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const p = path.join(dir, bin + ext.toLowerCase());
+      const q = path.join(dir, bin + ext);
+      for (const c of [p, q]) {
+        try {
+          fs.accessSync(c, fs.constants.X_OK);
+          if (fs.statSync(c).isFile()) return c;
+        } catch { /* not here */ }
+      }
+    }
+  }
+  return null;
+}
+
+function windowsAudioDevice(ffmpeg) {
+  return new Promise((resolve) => {
+    execFile(ffmpeg, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { timeout: 8000, windowsHide: true }, (_e, _o, stderr) => {
+      const m = /"([^"]+)"\s*\(audio\)/.exec(String(stderr || ""));
+      resolve(m ? m[1] : null);
+    });
+  });
+}
+
+/** Returns a recorder spec or null when no tool is available. */
+async function detect(device) {
+  const dev = typeof device === "string" ? device.trim() : "";
+  if (process.platform === "linux") {
+    const arecord = which("arecord");
+    if (arecord && !dev) {
+      return { bin: arecord, args: (f, s) => ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", String(s), "-t", "wav", f], stop: "SIGINT" };
+    }
+    const ffmpeg = which("ffmpeg");
+    if (ffmpeg) {
+      return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "pulse", "-i", dev || "default", "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
+    }
+    if (arecord) {
+      return { bin: arecord, args: (f, s) => ["-q", "-D", dev, "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", String(s), "-t", "wav", f], stop: "SIGINT" };
+    }
+    return null;
+  }
+  const ffmpeg = which("ffmpeg");
+  if (!ffmpeg) return null;
+  if (process.platform === "darwin") {
+    return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-i", `:${dev || "0"}`, "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
+  }
+  if (process.platform === "win32") {
+    const name = dev || (await windowsAudioDevice(ffmpeg));
+    if (!name) return null;
+    return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "dshow", "-i", `audio=${name}`, "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
+  }
+  return null;
+}
+
+class Recorder {
+  constructor() {
+    this._claimed = false;
+    this._abort = false;
+    this.proc = null;
+    this.dir = null;
+    this.file = null;
+    this._done = null;
+  }
+
+  // Busy from the first moment of start(): detecting the recorder can take seconds (Windows), and a
+  // second start in that window would launch a second, hidden recording.
+  get active() { return !!this.proc || this._claimed; }
+
+  /** Starts recording; `onAutoStop` fires when the time limit ends the recording. */
+  async start({ device, maxSeconds = 120, onAutoStop } = {}) {
+    if (this.proc || this._claimed) throw new Error("Already recording");
+    this._claimed = true;
+    this._abort = false;
+    try {
+      await this._start({ device, maxSeconds, onAutoStop });
+    } finally {
+      this._claimed = false;
+    }
+  }
+
+  /** True while start() is still looking for a recorder (no process yet). */
+  get starting() { return this._claimed && !this.proc; }
+
+  /** Stop or close during detection: the recording is never started. */
+  cancelStart() {
+    if (this._claimed && !this.proc) this._abort = true;
+  }
+
+  async _start({ device, maxSeconds, onAutoStop }) {
+    const spec = await detect(device);
+    if (this._abort) {
+      this._abort = false;
+      throw new Error("Recording cancelled.");
+    }
+    if (!spec) {
+      throw new Error(process.platform === "linux"
+        ? "No recorder found. Install alsa-utils (arecord) or ffmpeg."
+        : "No recorder found. Install ffmpeg and make sure it is on PATH.");
+    }
+    const secs = Math.max(1, Math.min(600, Math.floor(Number(maxSeconds) || 120)));
+    this.dir = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-voice-"));
+    this.file = path.join(this.dir, "speech.wav");
+    this.spec = spec;
+    let stderr = "";
+    const proc = spawn(spec.bin, spec.args(this.file, secs), { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
+    proc.stderr.on("data", (d) => { if (stderr.length < 4000) stderr += d; });
+    this.proc = proc;
+    this._userStop = false;
+    this._starting = true;
+    this._done = new Promise((resolve) => {
+      proc.on("error", (e) => resolve({ error: e }));
+      proc.on("exit", (code) => resolve({ code, stderr }));
+    });
+    this._done.then(() => {
+      if (this.proc === proc && !this._userStop && !this._starting) onAutoStop?.();
+    });
+    // A tool that fails at once (no device, no permission) is reported here.
+    const early = await Promise.race([this._done, new Promise((r) => setTimeout(() => r(null), 400))]);
+    this._starting = false;
+    // An exit caused by the user's own stop is not a start failure; stop() owns that result.
+    if (early && this._userStop) return;
+    if (early) {
+      this.proc = null;
+      this._cleanup();
+      const why = early.error ? early.error.message : (early.stderr || `exit ${early.code}`).trim().split("\n").pop();
+      throw new Error(`Recording could not start: ${why}`);
+    }
+  }
+
+  /** Stops recording and returns {data: Buffer, mime}. */
+  async stop() {
+    const proc = this.proc;
+    if (!proc) throw new Error("Not recording");
+    const requested = proc.exitCode === null && proc.signalCode === null;
+    this._userStop = true;
+    if (proc.exitCode === null) {
+      if (this.spec.stop === "q") {
+        try { proc.stdin.write("q"); proc.stdin.end(); } catch { /* exited */ }
+      } else {
+        proc.kill("SIGINT");
+      }
+    }
+    const killer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 4000);
+    const result = await this._done;
+    clearTimeout(killer);
+    this.proc = null;
+    // A recorder that failed on its own (no stop requested, non-zero exit) reports its own error.
+    const failure = !requested && result && (result.error || result.code)
+      ? (result.error ? result.error.message : String(result.stderr || `exit ${result.code}`).trim().split("\n").pop())
+      : null;
+    try {
+      const data = fs.readFileSync(this.file);
+      if (data.length < 2000) throw new Error(failure ? `Recording failed: ${failure}` : "The recording is empty. Check the microphone.");
+      return { data, mime: "audio/wav" };
+    } catch (e) {
+      if (e.code === "ENOENT") throw new Error(failure ? `Recording failed: ${failure}` : "The recording is empty. Check the microphone.");
+      throw e;
+    } finally {
+      this._cleanup();
+    }
+  }
+
+  dispose() {
+    this.cancelStart();
+    if (this.proc) {
+      this._userStop = true;
+      try { this.proc.kill("SIGKILL"); } catch { /* gone */ }
+      this.proc = null;
+    }
+    this._cleanup();
+  }
+
+  _cleanup() {
+    if (this.dir) {
+      try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    this.dir = null;
+    this.file = null;
+  }
+}
+
+module.exports = { Recorder, detect };

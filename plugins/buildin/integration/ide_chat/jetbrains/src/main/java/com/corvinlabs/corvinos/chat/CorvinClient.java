@@ -1,0 +1,484 @@
+package com.corvinlabs.corvinos.chat;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Thin client for the CorvinOS console chat API, used by the JetBrains host. It
+ * mirrors shared/client/corvin-client.mjs: no chat logic, only login, chats,
+ * the streaming socket and audio transport. It depends on the JDK and Gson only.
+ */
+public final class CorvinClient {
+    public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
+    public static final String CLIENT_VERSION = "0.1.0";
+    public static final int SELECTION_CHARS = 20_000;
+    public static final int OPEN_FILES = 20;
+    public static final int PROMPT_CHARS = 100_000;
+    public static final int AUDIO_BYTES = 25 * 1024 * 1024;
+
+    private static final String COOKIE = "corvin_console_sid";
+    private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "localhost", "::1", "[::1]");
+    private static final Pattern SID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    private static final Pattern LANG = Pattern.compile("[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*");
+
+    public static final class CorvinException extends Exception {
+        public final int status;
+        public final String code;
+
+        public CorvinException(String message, int status, String code) {
+            super(message);
+            this.status = status;
+            this.code = code;
+        }
+
+        public CorvinException(String message) {
+            this(message, 0, "");
+        }
+    }
+
+    public static final class Audio {
+        public final String mime;
+        public final byte[] data;
+
+        Audio(String mime, byte[] data) {
+            this.mime = mime;
+            this.data = data;
+        }
+    }
+
+    private final String baseUrl;
+    private final HttpClient http;
+    private final Gson gson = new Gson();
+    /** Cookie, CSRF token and tenant of one login, published together and never blanked. */
+    private record Session(String cookie, String csrf, String tenant) {
+    }
+
+    private volatile Session session;
+
+    public CorvinClient(String baseUrl) throws CorvinException {
+        this.baseUrl = validateBaseUrl(baseUrl);
+        this.http = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(5))
+                .proxy(HttpClient.Builder.NO_PROXY)
+                .build();
+    }
+
+    public String baseUrl() {
+        return baseUrl;
+    }
+
+    public String tenant() {
+        Session s = session;
+        return s == null ? null : s.tenant();
+    }
+
+    /** Only a console on this machine is accepted: the console grants sessions to loopback peers only. */
+    public static String validateBaseUrl(String raw) throws CorvinException {
+        URI u;
+        try {
+            u = new URI(raw == null ? "" : raw.trim());
+        } catch (URISyntaxException e) {
+            throw new CorvinException("Invalid console URL: " + raw, 0, "bad_url");
+        }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            throw new CorvinException("The console URL must use http or https", 0, "bad_url");
+        }
+        if (u.getRawUserInfo() != null) {
+            throw new CorvinException("The console URL must not carry credentials", 0, "bad_url");
+        }
+        String host = u.getHost();
+        if (host == null || !LOOPBACK.contains(host.toLowerCase(Locale.ROOT))) {
+            throw new CorvinException("The console URL must point at this machine (127.0.0.1, localhost or ::1)", 0, "not_loopback");
+        }
+        return scheme + "://" + host + (u.getPort() > 0 ? ":" + u.getPort() : "");
+    }
+
+    public static String assertSid(String sid) throws CorvinException {
+        if (sid == null || !SID.matcher(sid).matches()) {
+            throw new CorvinException("Invalid chat id", 0, "bad_sid");
+        }
+        return sid;
+    }
+
+    /** Single-line field: no line breaks and no angle brackets, so it cannot close the context block. */
+    private static String oneLine(String s, int max) {
+        String t = s == null ? "" : s.replaceAll("[\\r\\n\\u2028\\u2029]+", " ").replace('<', '\u2039').replace('>', '\u203a');
+        return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    private static int longestBacktickRun(String s) {
+        int best = 0;
+        int run = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == '`') {
+                run++;
+                best = Math.max(best, run);
+            } else {
+                run = 0;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Folds editor context into the prompt text, exactly like the VS Code host. The question always
+     * arrives whole (up to the limit); the context shrinks to fit beside it: first the open-editors
+     * list goes, then the selection is cut, then the context is left out.
+     */
+    public static String withContext(String prompt, String file, String language, String selection,
+                                     String selectionRange, List<String> openFiles) {
+        String text = prompt == null ? "" : prompt;
+        // A console command must stay first in the text, or the console treats it as a question.
+        if (text.stripLeading().startsWith("/")) {
+            return text;
+        }
+        String question = text.length() > PROMPT_CHARS ? text.substring(0, PROMPT_CHARS) : text;
+        int room = PROMPT_CHARS - question.length();
+        String block = contextBlock(file, language, selection, selectionRange, openFiles, SELECTION_CHARS, true);
+        if (block.length() > room) {
+            block = contextBlock(file, language, selection, selectionRange, openFiles, SELECTION_CHARS, false);
+        }
+        if (block.length() > room && selection != null && !selection.isEmpty()) {
+            String without = contextBlock(file, language, null, null, openFiles, 0, false);
+            int fit = room - without.length() - 200;
+            block = fit >= 200 ? contextBlock(file, language, selection, selectionRange, openFiles, fit, false) : without;
+        }
+        if (block.length() > room) {
+            block = "";
+        }
+        return block + question;
+    }
+
+    private static String contextBlock(String file, String language, String selection, String selectionRange,
+                                       List<String> openFiles, int selectionChars, boolean withOpenFiles) {
+        List<String> parts = new ArrayList<>();
+        if (file != null && !file.isEmpty()) {
+            parts.add("Active file: " + oneLine(file, 500)
+                    + (language != null && !language.isEmpty() ? " (" + oneLine(language, 40) + ")" : ""));
+        }
+        if (selection != null && !selection.isEmpty()) {
+            String sel = selection;
+            String note = "";
+            if (sel.length() > selectionChars) {
+                sel = sel.substring(0, selectionChars);
+                note = " (truncated to " + selectionChars + " characters)";
+            }
+            String fence = "`".repeat(Math.max(3, longestBacktickRun(sel) + 1));
+            String where = selectionRange != null && !selectionRange.isEmpty() ? " " + oneLine(selectionRange, 60) : "";
+            parts.add("Selected text" + where + note + ":\n" + fence + oneLine(language, 40) + "\n" + sel + "\n" + fence);
+        }
+        if (withOpenFiles && openFiles != null && !openFiles.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (String f : openFiles.subList(0, Math.min(OPEN_FILES, openFiles.size()))) {
+                names.add(oneLine(f, 200));
+            }
+            parts.add("Open editors: " + String.join(", ", names));
+        }
+        return parts.isEmpty() ? "" : "<ide-context>\n" + String.join("\n", parts) + "\n</ide-context>\n\n";
+    }
+
+    private HttpRequest.Builder request(String path, String cookie) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .timeout(Duration.ofSeconds(120))
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+        if (cookie != null) {
+            b.header("Cookie", COOKIE + "=" + cookie);
+        }
+        return b;
+    }
+
+    /** Localhost auto-login: cookie from the 302, CSRF token from whoami. */
+    public synchronized JsonObject login() throws CorvinException {
+        HttpResponse<String> r;
+        try {
+            r = http.send(request("/v1/console/auth/local-login", null).GET().build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new CorvinException("CorvinOS console not reachable at " + baseUrl + " (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CorvinException("Interrupted", 0, "interrupted");
+        }
+        if (r.statusCode() == 403) {
+            throw new CorvinException("The console refused the local login (CORVIN_LOCAL_AUTOLOGIN=0, or not a loopback address)", 403, "login_refused");
+        }
+        String sid = null;
+        Pattern p = Pattern.compile("(?:^|[;,\\s])" + COOKIE + "=([^;]+)");
+        for (String c : r.headers().allValues("set-cookie")) {
+            Matcher m = p.matcher(" " + c);
+            if (m.find()) {
+                sid = m.group(1);
+                break;
+            }
+        }
+        if (sid == null) {
+            throw new CorvinException("Login failed (HTTP " + r.statusCode() + "): no session cookie", r.statusCode(), "login_failed");
+        }
+        HttpResponse<byte[]> w = exchange(request("/v1/console/auth/whoami", sid).GET().build());
+        JsonObject who;
+        try {
+            who = JsonParser.parseString(new String(w.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new CorvinException("Login failed: unreadable whoami (HTTP " + w.statusCode() + ")", w.statusCode(), "login_failed");
+        }
+        if (w.statusCode() != 200 || !who.has("csrf_token")) {
+            throw new CorvinException("Login failed: no CSRF token (HTTP " + w.statusCode() + ")", w.statusCode(), "login_failed");
+        }
+        session = new Session(sid, who.get("csrf_token").getAsString(),
+                who.has("tenant_id") ? who.get("tenant_id").getAsString() : null);
+        return who;
+    }
+
+    private HttpResponse<byte[]> exchange(HttpRequest req) throws CorvinException {
+        try {
+            return http.send(req, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException e) {
+            throw new CorvinException("CorvinOS console not reachable (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CorvinException("Interrupted", 0, "interrupted");
+        }
+    }
+
+    public boolean loggedIn() {
+        return session != null;
+    }
+
+    private HttpResponse<byte[]> raw(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean retry)
+            throws CorvinException {
+        Session sess = session;
+        if (sess == null) {
+            login();
+            sess = session;
+        }
+        HttpRequest.Builder b = request(path, sess.cookie()).method(method, body == null ? HttpRequest.BodyPublishers.noBody() : body);
+        if (!method.equals("GET")) {
+            b.header("x-csrf-token", sess.csrf());
+        }
+        if (contentType != null) {
+            b.header("Content-Type", contentType);
+        }
+        HttpResponse<byte[]> r = exchange(b.build());
+        if ((r.statusCode() == 401 || r.statusCode() == 403) && retry) {
+            // Log in again unless another thread already replaced the session we used.
+            synchronized (this) {
+                if (session == sess) {
+                    login();
+                }
+            }
+            return raw(method, path, body, contentType, false);
+        }
+        if (r.statusCode() < 200 || r.statusCode() >= 300) {
+            String detail = "";
+            try {
+                JsonElement e = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
+                if (e.isJsonObject() && e.getAsJsonObject().has("detail")) {
+                    JsonElement d = e.getAsJsonObject().get("detail");
+                    detail = d.isJsonPrimitive() ? d.getAsString() : d.toString();
+                }
+            } catch (RuntimeException ignored) {
+                // not JSON
+            }
+            if (detail.length() > 300) {
+                detail = detail.substring(0, 300);
+            }
+            throw new CorvinException(method + " " + path + " failed: HTTP " + r.statusCode()
+                    + (detail.isEmpty() ? "" : " (" + detail + ")"), r.statusCode(), "");
+        }
+        return r;
+    }
+
+    private JsonElement send(String method, String path, Object body, boolean retry) throws CorvinException {
+        HttpRequest.BodyPublisher pub = body == null ? null : HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8);
+        HttpResponse<byte[]> r = raw(method, path, pub, body == null ? null : "application/json", retry);
+        if (r.statusCode() == 204 || r.body().length == 0) {
+            return new JsonObject();
+        }
+        try {
+            return JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
+        } catch (RuntimeException e) {
+            throw new CorvinException("The console returned an unreadable answer");
+        }
+    }
+
+    public JsonArray listSessions() throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/chat/sessions", null, true);
+        if (d.isJsonObject() && d.getAsJsonObject().has("sessions") && d.getAsJsonObject().get("sessions").isJsonArray()) {
+            return d.getAsJsonObject().getAsJsonArray("sessions");
+        }
+        return new JsonArray();
+    }
+
+    public JsonObject createSession(String title) throws CorvinException {
+        JsonObject body = new JsonObject();
+        body.addProperty("title", title.length() > 120 ? title.substring(0, 120) : title);
+        JsonElement d = send("POST", "/v1/console/chat/sessions", body, true);
+        if (!d.isJsonObject() || !d.getAsJsonObject().has("session")) {
+            throw new CorvinException("The console returned no chat id");
+        }
+        JsonObject s = d.getAsJsonObject().getAsJsonObject("session");
+        assertSid(s.get("sid").getAsString());
+        return s;
+    }
+
+    public void deleteSession(String sid) throws CorvinException {
+        send("DELETE", "/v1/console/chat/sessions/" + assertSid(sid), null, true);
+    }
+
+    public JsonArray turns(String sid) throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/turns?limit=500", null, true);
+        if (d.isJsonObject() && d.getAsJsonObject().has("turns") && d.getAsJsonObject().get("turns").isJsonArray()) {
+            return d.getAsJsonObject().getAsJsonArray("turns");
+        }
+        return new JsonArray();
+    }
+
+    public JsonObject btw(String sid, String instruction) throws CorvinException {
+        String t = instruction == null ? "" : instruction.trim();
+        if (t.isEmpty()) {
+            throw new CorvinException("Empty note");
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("instruction", t.length() > 4000 ? t.substring(0, 4000) : t);
+        body.addProperty("via", "text");
+        JsonElement d = send("POST", "/v1/console/chat/sessions/" + assertSid(sid) + "/btw", body, true);
+        return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
+    }
+
+    public String transcribe(byte[] audio, String mime, String lang) throws CorvinException {
+        if (audio == null || audio.length == 0) {
+            throw new CorvinException("No audio was recorded");
+        }
+        if (audio.length > AUDIO_BYTES) {
+            throw new CorvinException("The recording is too long");
+        }
+        String boundary = "----corvin" + UUID.randomUUID().toString().replace("-", "");
+        ByteArrayOutputStream out = new ByteArrayOutputStream(audio.length + 512);
+        String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"speech.wav\"\r\n"
+                + "Content-Type: " + mime + "\r\n\r\n";
+        out.writeBytes(head.getBytes(StandardCharsets.UTF_8));
+        out.writeBytes(audio);
+        out.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
+        if (lang != null && lang.matches("[a-zA-Z]{2,8}")) {
+            out.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"lang\"\r\n\r\n" + lang + "\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        out.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        byte[] body = out.toByteArray();
+        HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/transcribe", HttpRequest.BodyPublishers.ofByteArray(body),
+                "multipart/form-data; boundary=" + boundary, true);
+        try {
+            JsonObject o = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+            return o.has("text") && !o.get("text").isJsonNull() ? o.get("text").getAsString() : "";
+        } catch (RuntimeException e) {
+            throw new CorvinException("The console returned an unreadable transcript");
+        }
+    }
+
+    public Audio tts(String text, String lang) throws CorvinException {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) {
+            throw new CorvinException("Nothing to speak");
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("text", t.length() > 50_000 ? t.substring(0, 50_000) : t);
+        body.addProperty("lang", lang != null && LANG.matcher(lang).matches() ? lang : "de");
+        HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/tts",
+                HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+        String mime = r.headers().firstValue("content-type").orElse("audio/mpeg").split(";")[0].trim();
+        if (!mime.startsWith("audio/") || r.body().length == 0) {
+            throw new CorvinException("The console returned no audio");
+        }
+        return new Audio(mime, r.body());
+    }
+
+    /** Opens the streaming socket. Text frames are reassembled and handed to onEvent as JSON objects. */
+    public CompletableFuture<WebSocket> openSocket(String sid, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
+            throws CorvinException {
+        assertSid(sid);
+        String ws = baseUrl.replaceFirst("^http", "ws") + "/v1/console/chat/sessions/" + sid + "/stream";
+        WebSocket.Listener listener = new WebSocket.Listener() {
+            private final StringBuilder buf = new StringBuilder();
+            private volatile boolean closed;
+
+            @Override
+            public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+                buf.append(data);
+                if (buf.length() > 32 * 1024 * 1024) {
+                    buf.setLength(0);
+                    socket.abort();
+                    return null;
+                }
+                if (last) {
+                    String s = buf.toString();
+                    buf.setLength(0);
+                    try {
+                        JsonElement e = JsonParser.parseString(s);
+                        if (e.isJsonObject() && e.getAsJsonObject().has("type")) {
+                            onEvent.accept(e.getAsJsonObject());
+                        }
+                    } catch (RuntimeException ignored) {
+                        // not an event
+                    }
+                }
+                socket.request(1);
+                return null;
+            }
+
+            @Override
+            public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
+                if (!closed) {
+                    closed = true;
+                    onClose.accept(statusCode);
+                }
+                return null;
+            }
+
+            @Override
+            public void onError(WebSocket socket, Throwable error) {
+                if (!closed) {
+                    closed = true;
+                    onClose.accept(1006);
+                }
+            }
+        };
+        WebSocket.Builder b = http.newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+        Session sess = session;
+        if (sess != null) {
+            b.header("Cookie", COOKIE + "=" + sess.cookie());
+        }
+        return b.buildAsync(URI.create(ws), listener);
+    }
+
+    public static String json(JsonObject o) {
+        return o.toString();
+    }
+}

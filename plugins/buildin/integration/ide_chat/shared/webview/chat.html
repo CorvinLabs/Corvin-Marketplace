@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data:;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CorvinOS Chat</title>
+<style nonce="{{NONCE}}">{{THEME_CSS}}
+{{CHAT_CSS}}</style>
+</head>
+<body>
+<header>
+  <select id="chats" aria-label="Chat"></select>
+  <button id="new-chat" type="button" title="New chat">New</button>
+  <button id="delete-chat" type="button" title="Delete this chat">Delete</button>
+  <button id="speak" type="button" title="Speak answers aloud" aria-pressed="false">Voice</button>
+  <button id="open-console" type="button" title="Open the CorvinOS console in the browser">Console</button>
+  <span id="status" role="status" data-conn="connecting">Connecting...</span>
+</header>
+<section id="setup" hidden>
+  <p id="setup-text"></p>
+  <div class="setup-row">
+    <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
+    <button id="setup-start" type="button">Start CorvinOS</button>
+    <button id="setup-retry" type="button">Retry</button>
+  </div>
+</section>
+<main id="log" aria-live="polite"></main>
+<div class="ctx">
+  <label><input id="ctx-toggle" type="checkbox" checked> Send editor context</label>
+  <span id="ctx-label">no active file</span>
+</div>
+<footer>
+  <textarea id="input" rows="1" aria-label="Message"></textarea>
+  <button id="mic" type="button">Mic</button>
+  <button id="send" type="button" class="primary">Send</button>
+</footer>
+<script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
+<script nonce="{{NONCE}}">{{CHAT_JS}}</script>
+</body>
+</html>

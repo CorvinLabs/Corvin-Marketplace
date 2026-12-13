@@ -1,0 +1,39 @@
+// Assembles the shared webview and client into both IDE packages.
+// Run from the plugin root: node scripts/build.mjs
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(root, p), "utf8");
+const write = (p, s) => { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), s); };
+const copy = (a, b) => { mkdirSync(dirname(join(root, b)), { recursive: true }); copyFileSync(join(root, a), join(root, b)); };
+
+const parts = {
+  CHAT_CSS: read("shared/webview/chat.css"),
+  MARKDOWN_JS: read("shared/webview/markdown.js"),
+  CHAT_JS: read("shared/webview/chat.js"),
+};
+for (const [k, v] of Object.entries(parts)) {
+  if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);
+  if (v.includes("{{")) throw new Error(`${k} must not contain a template placeholder`);
+}
+let html = read("shared/webview/chat.html");
+for (const [k, v] of Object.entries(parts)) html = html.split(`{{${k}}}`).join(v);
+const left = [...html.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE" && k !== "THEME_CSS");
+if (left.length) throw new Error(`Unfilled placeholders: ${left.join(", ")}`);
+
+write("vscode/media/chat.html", html);
+write("jetbrains/src/main/resources/webview/chat.html", html);
+copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
+copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
+copy("shared/icon/corvinos-chat-mono.svg", "vscode/media/activity.svg");
+
+const color = read("shared/icon/corvinos-chat.svg");
+const pluginIcon = color.replace('width="128" height="128"', 'width="40" height="40"');
+write("jetbrains/src/main/resources/META-INF/pluginIcon.svg", pluginIcon);
+write("jetbrains/src/main/resources/META-INF/pluginIcon_dark.svg", pluginIcon);
+const mono = read("shared/icon/corvinos-chat-mono.svg").replace('width="24" height="24"', 'width="16" height="16"');
+write("jetbrains/src/main/resources/icons/toolWindow.svg", mono.replaceAll("currentColor", "#6C707E"));
+write("jetbrains/src/main/resources/icons/toolWindow_dark.svg", mono.replaceAll("currentColor", "#CED0D6"));
+console.log("build: webview, client and icons written for vscode/ and jetbrains/");
