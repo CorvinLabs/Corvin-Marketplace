@@ -327,6 +327,7 @@ body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden])))
 .wb-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .wb-bar select, .wb-bar input, #proj-form input[type="text"], #proj-form select { flex: 1 1 140px; min-width: 0; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; }
 .wb-bar .icon, button.icon.sm { background: transparent; color: var(--muted); padding: 2px 6px; }
+.wb-bar .wb-pin.on, .wb-bar .wb-pin.on:disabled { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); opacity: 1; cursor: default; }
 button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-bar .seg button, .wb-chips .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
 .wb-bar .seg button.on, .wb-chips .chip.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }

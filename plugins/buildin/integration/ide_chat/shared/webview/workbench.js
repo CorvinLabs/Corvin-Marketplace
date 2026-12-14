@@ -66,12 +66,27 @@
       sel.value = ctx.pid || "";
       sel.disabled = !ctx.projects.length;
     }
+    // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
+    const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
+    for (const b of document.querySelectorAll(".wb-pin")) {
+      b.setAttribute("aria-pressed", String(pinned));
+      b.classList.toggle("on", pinned);
+      b.disabled = pinned || !ctx.pid;
+      b.title = pinned ? "This is the project the chat works in" : "Use this project in the chat";
+    }
   }
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
     ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
+  }
+  for (const b of document.querySelectorAll(".wb-pin")) {
+    b.addEventListener("click", () => {
+      if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
+      ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
+      post({ type: "attachProjectId", pid: ctx.pid });
+    });
   }
   for (const sel of document.querySelectorAll(".wb-project")) {
     sel.addEventListener("change", () => {

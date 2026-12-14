@@ -69,7 +69,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   in your VS Code colours and theme (it follows a theme change). Prefer your browser? Set `corvinos.console.openIn` to `browser`.
 - **Steer the project without the console.** Tabs next to the chat show the project's **Tasks** (initiatives, epics, tasks with progress and
   filters, in seven views: List, Board, Table, Timeline, Graph, Team and Activity), its **Knowledge** (ADRs, concepts, plans: search, a graph, and a reader with each entry's links and the code paths it governs,
-  one click into the editor) and all **Projects** (switch, open, create one from a template in a folder you choose). Ids such as `ADR-0042`
+  one click into the editor) and all **Projects** (switch, open, create one from a template in a folder you choose). The project selector of both tabs starts on the chat's project; the pin next to it makes the project you are looking at the chat's project. Ids such as `ADR-0042`
   or `T-0007` in answers open the reader.
 - **Full screen.** The maximize symbol gives the chat the whole window; press it again to go back.
 - **Always at the newest message.** The chat follows every answer to its end; scroll up to read and it stays put, with a button back down.

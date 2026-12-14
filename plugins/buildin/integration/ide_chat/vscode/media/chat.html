@@ -335,6 +335,7 @@ body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden])))
 .wb-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .wb-bar select, .wb-bar input, #proj-form input[type="text"], #proj-form select { flex: 1 1 140px; min-width: 0; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; }
 .wb-bar .icon, button.icon.sm { background: transparent; color: var(--muted); padding: 2px 6px; }
+.wb-bar .wb-pin.on, .wb-bar .wb-pin.on:disabled { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); opacity: 1; cursor: default; }
 button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-bar .seg button, .wb-chips .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
 .wb-bar .seg button.on, .wb-chips .chip.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
@@ -778,6 +779,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 <section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
   </div>
   <div class="wb-bar">
@@ -808,6 +810,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 <section id="view-kb" class="wb-view" role="tabpanel" aria-labelledby="tab-kb" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
   </div>
   <div class="wb-bar">
@@ -1207,6 +1210,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     users: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="8" r="2.4"/><path d="M16 13.4a4.6 4.6 0 0 1 4.5 4.1"/>',
     activity: '<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>',
     minus: '<path d="M5 12h14"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     fit: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
     speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
     "speaker-off": '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/>',
@@ -5134,12 +5138,27 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       sel.value = ctx.pid || "";
       sel.disabled = !ctx.projects.length;
     }
+    // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
+    const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
+    for (const b of document.querySelectorAll(".wb-pin")) {
+      b.setAttribute("aria-pressed", String(pinned));
+      b.classList.toggle("on", pinned);
+      b.disabled = pinned || !ctx.pid;
+      b.title = pinned ? "This is the project the chat works in" : "Use this project in the chat";
+    }
   }
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
     ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
+  }
+  for (const b of document.querySelectorAll(".wb-pin")) {
+    b.addEventListener("click", () => {
+      if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
+      ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
+      post({ type: "attachProjectId", pid: ctx.pid });
+    });
   }
   for (const sel of document.querySelectorAll(".wb-project")) {
     sel.addEventListener("change", () => {

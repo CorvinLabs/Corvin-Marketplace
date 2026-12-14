@@ -28,6 +28,7 @@
   <change-notes><![CDATA[<p>0.5.0 (what the chat does is unchanged from 0.4.0; this release tidies the message box and brings the new store listing):</p>
   <ul>
     <li><b>A tidier message box:</b> the Files and Folder buttons moved from the right to the left end of the row above the message box and form one small group, followed by the editor-context switch and the active-file chip.</li>
+    <li><b>Pin a project from Tasks and Knowledge:</b> the project selector in both tabs starts on the chat's pinned project, you can switch to any other project's knowledge base, and the pin button next to it makes the project you are looking at the chat's project with one click.</li>
     <li><b>A new, fully English description</b> with a 60-word voice summary, up to 60 % lower costs, the Infinite Session, graph engineering, context engineering, the task board and the knowledge graph.</li>
     <li><b>Six screenshots</b> of the tasks, the board, the graph and the knowledge graph in VS Code and PyCharm.</li>
     <li><b>Links</b> to the CorvinOS website and its GitHub repository in the description.</li>
