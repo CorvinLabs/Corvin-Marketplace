@@ -14,7 +14,7 @@ function installerWhere() {
 }
 const { Recorder, detect } = require("./recorder");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
-const { uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
+const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
 
@@ -1820,8 +1820,7 @@ class ChatController {
   async saveMedia(p, name) {
     const sid = this.sid;
     if (!this.client || !sid || !p) return;
-    let safe = (name || p.split("/").pop() || "file").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, "_").trim().slice(0, 120);
-    if (!safe || /^\.+$/.test(safe)) safe = "file";
+    const safe = saveName(name, p);
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(os.homedir(), safe)), title: "Save a copy of this file" });
     if (!target) return;
     try {

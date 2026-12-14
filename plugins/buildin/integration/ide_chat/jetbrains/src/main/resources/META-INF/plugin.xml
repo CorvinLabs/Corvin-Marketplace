@@ -29,6 +29,7 @@
   <ul>
     <li><b>A tidier message box:</b> the Files and Folder buttons moved from the right to the left end of the row above the message box and form one small group, followed by the editor-context switch and the active-file chip.</li>
     <li><b>Pin a project from Tasks and Knowledge:</b> the project selector in both tabs starts on the chat's pinned project, you can switch to any other project's knowledge base, and the pin button next to it makes the project you are looking at the chat's project with one click.</li>
+    <li><b>Works the same on every system PyCharm runs on:</b> voice input records in whatever format Windows, macOS or Linux offers (16 to 48 kHz, mono or stereo) and says so when the microphone delivers only silence (macOS: allow the IDE under Privacy &amp; Security &gt; Microphone); Claude Code and git are found in more places; a file saved from the chat never gets a name Windows rejects.</li>
     <li><b>A new, fully English description</b> with a 60-word voice summary, up to 60 % lower costs, the Infinite Session, graph engineering, context engineering, the task board and the knowledge graph.</li>
     <li><b>Six screenshots</b> of the tasks, the board, the graph and the knowledge graph in VS Code and PyCharm.</li>
     <li><b>Links</b> to the CorvinOS website and its GitHub repository in the description.</li>

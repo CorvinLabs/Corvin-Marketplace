@@ -41,6 +41,8 @@ shows each call and its diff but does not add a second approval step — see `do
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
+  One ZIP serves Windows, macOS (Intel and Apple Silicon) and Linux, and every PyCharm 2026.3+ (the single PyCharm that replaced
+  Community and Professional); `docs/PLATFORMS.md` lists what differs per system and what was checked where.
 
 When no CorvinOS console answers, the chat view offers **Install CorvinOS** (clones the public
 repository and runs its installer in a visible terminal or Run window, after you confirm) or **Start

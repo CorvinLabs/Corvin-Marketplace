@@ -70,9 +70,19 @@ public final class CorvinSetup {
             dirs.add(Paths.get(local, "Programs", "Git", "cmd").toString());
             dirs.add(Paths.get(local, "Microsoft", "WinGet", "Links").toString());
             dirs.add(Paths.get(pf, "nodejs").toString());
+            // npm's global folder (claude.cmd of an npm install lives here) and the native installer's own folder
+            String roaming = env("APPDATA") != null ? env("APPDATA") : Paths.get(up, "AppData", "Roaming").toString();
+            dirs.add(Paths.get(roaming, "npm").toString());
+            dirs.add(Paths.get(up, ".claude", "local").toString());
         } else {
             dirs.add(Paths.get(home, ".local", "bin").toString());
-            dirs.addAll(List.of("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"));
+            // Claude Code's own folder, npm / Bun / Volta / Nix user installs, and the package managers' prefixes (Apple Silicon and
+            // Intel Homebrew, Linuxbrew, snap): none of them is on the PATH of an IDE started from the Dock, Toolbox or a snap
+            dirs.add(Paths.get(home, ".claude", "local").toString());
+            for (String rel : List.of(".npm-global/bin", ".bun/bin", ".volta/bin", ".nix-profile/bin")) {
+                dirs.add(Paths.get(home, rel).toString());
+            }
+            dirs.addAll(List.of("/usr/local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin", "/usr/bin", "/bin"));
         }
         for (String d : dirs) {
             for (String e : exts) {

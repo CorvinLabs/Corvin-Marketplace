@@ -153,4 +153,18 @@ async function uploadPaths(client, sid, paths) {
   return { files: stored, failed };
 }
 
-module.exports = { walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, isSecretPath, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, HARDLINK_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS };
+/**
+ * The file name offered in the Save dialog of a chat file: the name the view gives, else the last part of its path, else "file". The same
+ * rule as ProjectPaths.saveName in the JetBrains host (tests/save-name.json): separators, Windows' reserved characters, control and
+ * invisible ones become "_"; the name is trimmed and cut to 120 characters; trailing dots and spaces go (Windows drops them silently);
+ * a name Windows reserves for a device (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension) gets a "_" in front; a name
+ * of dots only becomes "file". Applied on every system, so a saved file opens on any other.
+ */
+function saveName(name, p) {
+  const raw = name || String(p || "").split("/").pop() || "file";
+  let safe = raw.replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, "_").trim().slice(0, 120).replace(/[. ]+$/, "");
+  if (/^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\.|$)/i.test(safe)) safe = "_" + safe;
+  return !safe || /^\.+$/.test(safe) ? "file" : safe;
+}
+
+module.exports = { saveName, walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, isSecretPath, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, HARDLINK_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS };

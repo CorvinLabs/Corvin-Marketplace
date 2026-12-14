@@ -125,14 +125,21 @@ public final class ProjectPaths {
 
     /** Characters a saved file name never keeps: path separators, Windows' reserved ones, control and invisible (zero-width, BOM) ones. */
     private static final java.util.regex.Pattern UNSAFE_NAME = java.util.regex.Pattern.compile("[\\\\/:*?\"<>|\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u2028\\u2029\\ufeff]");
+    /** Trailing dots and spaces: Windows silently drops them, so the name would not be the one that was asked for. */
+    private static final java.util.regex.Pattern TRAILING = java.util.regex.Pattern.compile("[. ]+$");
+    /** The device names Windows reserves, before the first dot: CON, PRN, AUX, NUL, COM0-9, LPT0-9 (also with the superscript digits). */
+    private static final java.util.regex.Pattern RESERVED = java.util.regex.Pattern.compile(
+            "^(?i:con|prn|aux|nul|com[0-9\\u00b9\\u00b2\\u00b3]|lpt[0-9\\u00b9\\u00b2\\u00b3])(?:\\.|$)");
     /** What JavaScript's String.prototype.trim removes (Java's strip() misses U+00A0 and U+FEFF). */
     private static final java.util.regex.Pattern JS_SPACE = java.util.regex.Pattern.compile(
             "^[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+|[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+$");
 
     /**
      * The file name offered in the save dialog for a file of the chat's folder: the name the view gives, else the last part of its path,
-     * else "file". The same rule as saveMedia in vscode/src/extension.js: the characters above become "_", the name is trimmed and cut to
-     * 120 characters, and a name of dots only ("..", ".") becomes "file".
+     * else "file". The same rule as saveName in vscode/src/attachments.js (tests/save-name.json holds the cases both follow): the characters
+     * above become "_", the name is trimmed and cut to 120 characters, trailing dots and spaces go (Windows drops them silently), a name
+     * Windows reserves for a device (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension) gets a "_" in front, and a name of
+     * dots only ("..", ".") becomes "file". The rule is applied on every system so a file saved on one machine opens on any other.
      */
     public static String saveName(String name, String path) {
         String p = path == null ? "" : path;
@@ -141,6 +148,10 @@ public final class ProjectPaths {
         String safe = JS_SPACE.matcher(UNSAFE_NAME.matcher(raw).replaceAll("_")).replaceAll("");
         if (safe.length() > 120) {
             safe = safe.substring(0, 120);
+        }
+        safe = TRAILING.matcher(safe).replaceAll("");
+        if (RESERVED.matcher(safe).find()) {
+            safe = "_" + safe;
         }
         return safe.isEmpty() || safe.matches("\\.+") ? "file" : safe;
     }

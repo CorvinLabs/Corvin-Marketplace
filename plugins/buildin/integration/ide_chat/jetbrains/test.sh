@@ -24,6 +24,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PlatformFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
@@ -65,4 +66,6 @@ $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewFixesE2E
 # Second review round: the speech queue after an Error, a stopped save while the console stalls, the moved docs/ report, and source pins for
 # the console window following an address change and the full screen button following the IDE.
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewRound2E2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
+# Cross-platform behaviour (Windows, macOS, Linux): the recorder's formats and silence check, the Save dialog's file name, where tools are searched, shortcuts.
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PlatformFixesE2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E
