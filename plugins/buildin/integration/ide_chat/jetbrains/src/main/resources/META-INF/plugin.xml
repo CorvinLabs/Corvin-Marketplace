@@ -45,6 +45,7 @@
     <li><b>The console follows a changed address</b> as soon as you apply the settings (Reload and Retry use the new one too). Offline, Install and Start show on every tab; the voice button keeps showing a summary that is still being prepared; Team reads the team again after a refresh in another view; Stop ends a save at once; the full screen button follows the IDE's own restore; moving docs/ refreshes only the moved folders.</li>
     <li><b>A folder with its own docs/</b> can be set up: <i>Move docs/ to documentation/</i> renames it after you confirm (never a delete or an overwrite).</li>
     <li><b>Release hardening</b> after a full adversarial review: a second quick New chat can no longer push out your oldest chat; long chats open fast; files that may hold secrets (.env, keys, .ssh) are left out when you attach a folder; the install dialog lets you choose whether Claude Code is installed too; signing in to Claude Code runs in a real terminal; a failed Claude Code install says so at once; the chat follows a theme change; many smaller fixes.</li>
+    <li><b>Fixes from an acceptance run in a real PyCharm:</b> uninstalling, disabling or updating the plugin no longer asks for a restart (the IDE kept the tool window icon's disabled form, and with it the plugin, in a shared cache); the <i>CorvinOS Console</i> window has its own icon, and its <i>Reload</i> reloads the page; with a long chat history the project banner and the setup card keep their buttons in view; after <i>Make it a CorvinOS project</i> the Tasks and Knowledge tabs show the new project at once; the editor-context switch's tooltip says when the context is off.</li>
     <li><b>Second hardening round:</b> more secrets stay out of folder attachments (.envrc, .git-credentials, Terraform state and variables, kubeconfig, secrets.yaml, .config/gh, a folder inside .aws, hard links); Install continues an unfinished download only when it is a plain one and refuses a ZIP download before asking; on Windows the installer always gets your console's port; the console window opens an outside page only after your own click in it, one page per click.</li>
   </ul>
   <p>0.3.0 (not published):</p>
@@ -72,12 +73,16 @@
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="CorvinOS" anchor="right" icon="/icons/toolWindow.svg"
                 factoryClass="com.corvinlabs.corvinos.chat.ChatToolWindowFactory"/>
-    <toolWindow id="CorvinOS Console" anchor="right" secondary="true" icon="/icons/toolWindow.svg"
+    <toolWindow id="CorvinOS Console" anchor="right" secondary="true" icon="/icons/consoleToolWindow.svg"
                 factoryClass="com.corvinlabs.corvinos.chat.ConsoleToolWindowFactory"/>
     <applicationService serviceImplementation="com.corvinlabs.corvinos.chat.CorvinSettings"/>
     <applicationConfigurable parentId="tools" id="com.corvinlabs.corvinos.chat.settings" displayName="CorvinOS Chat"
                              instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>
   </extensions>
+
+  <applicationListeners>
+    <listener class="com.corvinlabs.corvinos.chat.UnloadCleanup" topic="com.intellij.ide.plugins.DynamicPluginListener"/>
+  </applicationListeners>
 
   <actions>
     <group id="CorvinOS.Chat.Group" text="CorvinOS" popup="true" icon="/icons/toolWindow.svg">

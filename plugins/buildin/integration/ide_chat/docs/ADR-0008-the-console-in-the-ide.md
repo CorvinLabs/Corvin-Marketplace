@@ -42,7 +42,10 @@ framing itself is allowed. A JetBrains tool window with a JCEF browser loads the
      only an `http` console on this computer is fronted.
 3. **PyCharm: a tool window with a `JBCefBrowser`.** No proxy is needed. Links to other hosts open in the system browser; nothing stays in the window but loopback pages. A link or a new window goes
    out only after the person's own mouse click in the console (a key press does not count, and CEF's own gesture flag alone is not enough), and one
-   click opens at most one outside page (`ConsoleTarget.Gesture`).
+   click opens at most one outside page (`ConsoleTarget.Gesture`). A sub frame's own navigation never leaves the window: it loads only pages of this
+   machine and inline content. A link with `target=_top` in a same-origin, non-sandboxed sub frame navigates the main frame, and CEF reports that as a
+   main-frame navigation, so it is judged by the main-frame rule above: an outside address opens in the system browser only after the person's own
+   click (seen in the 0.4.0 acceptance run in a real PyCharm; a page cannot do it without that click).
 4. **The Console button opens it** (VS Code: an editor tab, one at a time; PyCharm: the tool window). The setting `corvinos.console.openIn` = `browser` (PyCharm: the same choice in its settings) opens the
    system browser instead. VS Code: the address is always the setting `corvinos.consoleUrl` (checked: on this machine), also while no chat is connected; before anything opens,
    the console's `/v1/console/healthz` is asked. A console that does not answer, or cannot be put through the proxy, is reported in a notification (visible without the chat view)

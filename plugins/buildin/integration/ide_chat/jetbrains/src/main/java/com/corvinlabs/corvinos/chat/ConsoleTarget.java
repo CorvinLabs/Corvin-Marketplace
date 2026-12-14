@@ -117,10 +117,11 @@ public final class ConsoleTarget {
     }
 
     /**
-     * A navigation in the embedded console. A sub frame (an HTML artifact, a plugin panel) stays inside the page: it may load pages of
-     * this machine and its own inline content, never anything elsewhere, and it never opens the system browser. The main frame stays on
-     * the configured console (scheme, host and port); a web link elsewhere goes to the system browser only when the person clicked it.
-     * {@code file:} and every other scheme are refused.
+     * A navigation in the embedded console. A sub frame's own navigation (an HTML artifact, a plugin panel) stays inside the page: it
+     * may load pages of this machine and its own inline content, never anything elsewhere, and it never opens the system browser. A
+     * link with target=_top in a same-origin, non-sandboxed sub frame navigates the main frame instead; CEF reports that as a main-frame
+     * navigation, so it is judged by the main-frame rule. The main frame stays on the configured console (scheme, host and port); a web
+     * link elsewhere goes to the system browser only when the person clicked it. {@code file:} and every other scheme are refused.
      */
     public static Nav navigation(boolean mainFrame, boolean userGesture, String url, String consoleBase) {
         if (url == null || url.isBlank()) {

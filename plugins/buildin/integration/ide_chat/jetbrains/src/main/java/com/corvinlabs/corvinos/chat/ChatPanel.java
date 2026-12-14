@@ -2414,9 +2414,17 @@ public final class ChatPanel implements Disposable {
             attachedKey = key;
         } catch (CorvinClient.CorvinException e) {
             info("info", "The chat could not be connected to the project: " + e.getMessage());
+            return;
         } catch (RuntimeException e) {
             warn("CorvinOS attach project failed", e);
             info("info", "The chat could not be connected to the project (" + e.getClass().getSimpleName() + ").");
+            return;
+        }
+        // The views follow the chat's new project at once (a folder just made a CorvinOS project showed the old project's tasks until a
+        // manual refresh): the page learns the attachment and the settings name it.
+        if (s.equals(sid)) {
+            postWorkbenchContext();
+            postSettings();
         }
     }
 
@@ -2812,6 +2820,13 @@ public final class ChatPanel implements Disposable {
         PANELS.remove(this);
         tasks.stop();
         cancelPoll();
+        // timers of the IDE's shared scheduler hold this panel (and so the plugin's class loader) until they run: ended here, so an
+        // uninstall or update can unload the plugin at once
+        for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer}) {
+            if (f != null) {
+                f.cancel(false);
+            }
+        }
         closeConn();
         recorder.dispose();
         serial.shutdownNow();

@@ -66,9 +66,10 @@ import java.util.concurrent.TimeUnit;
 /**
  * The real CorvinOS console as a tool window: one embedded browser per project window, built once and released with the window. The
  * console is a first-party page here (a top-level page of this machine), so its local login works as in a browser. The main frame stays
- * on the configured console; a clicked link elsewhere opens in the system browser, and a sub frame (an HTML artifact, a plugin panel)
- * never reaches the system browser (ConsoleTarget.navigation/popup). Only scheme and host of an address are logged. No credentials are
- * handled and nothing is written to settings.
+ * on the configured console; a clicked link elsewhere opens in the system browser. A sub frame's own navigation (an HTML artifact, a
+ * plugin panel) never opens the system browser; a top-level navigation it causes (a target=_top link in a same-origin sub frame) is a
+ * main-frame navigation and needs the person's own click like any other (ConsoleTarget.navigation/popup). Only scheme and host of an
+ * address are logged. No credentials are handled and nothing is written to settings.
  */
 public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAware {
     public static final String ID = "CorvinOS Console";
@@ -128,6 +129,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         private volatile String loaded;     // the console address the browser was pointed at (read by the 5-s probe)
         private final ConsoleTarget.Gesture gesture = new ConsoleTarget.Gesture();    // the person's last click inside the console
         private ScheduledFuture<?> probe;
+        private HttpClient probeHttp;       // the probe's own client, closed with the probe (its selector thread ends with it)
         private AWTEventListener inputListener;
         private boolean disposed;
 
@@ -178,7 +180,14 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             }
             stopProbe();
             show(browser.getComponent());
-            browser.loadURL(loaded);
+            // the same address again: Chromium treats loadURL to the page it already shows as a no-op (Reload did nothing), so the
+            // page is reloaded as such, past the cache; a page that never loaded (the console was down) is loaded again
+            String now = browser.getCefBrowser().getURL();
+            if (now != null && ConsoleTarget.onConsoleOrigin(now, currentBase())) {
+                browser.getCefBrowser().reloadIgnoreCache();
+            } else {
+                browser.loadURL(loaded);
+            }
         }
 
         void themeChanged() {
@@ -301,6 +310,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             String startedOn = loaded;
             HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
                     .proxy(HttpClient.Builder.NO_PROXY).build();
+            probeHttp = http;
             probe = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
                 if (disposed || !toolWindow.isVisible()) {
                     return;             // nobody looks at it: no request
@@ -332,6 +342,11 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             probe = null;
             if (p != null) {
                 p.cancel(false);
+            }
+            HttpClient h = probeHttp;
+            probeHttp = null;
+            if (h != null) {
+                h.shutdownNow();
             }
         }
 

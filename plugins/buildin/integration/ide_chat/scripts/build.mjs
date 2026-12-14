@@ -56,4 +56,8 @@ write("jetbrains/src/main/resources/META-INF/pluginIcon_dark.svg", pluginIcon);
 const mono = read("shared/icon/corvinos-chat-mono.svg").replace('width="24" height="24"', 'width="16" height="16"');
 write("jetbrains/src/main/resources/icons/toolWindow.svg", mono.replaceAll("currentColor", "#6C707E"));
 write("jetbrains/src/main/resources/icons/toolWindow_dark.svg", mono.replaceAll("currentColor", "#CED0D6"));
+// the CorvinOS Console tool window: the same prompt mark inside a window frame, so the two stripe buttons can be told apart
+const consoleMono = read("shared/icon/corvinos-console-mono.svg").replace('width="24" height="24"', 'width="16" height="16"');
+write("jetbrains/src/main/resources/icons/consoleToolWindow.svg", consoleMono.replaceAll("currentColor", "#6C707E"));
+write("jetbrains/src/main/resources/icons/consoleToolWindow_dark.svg", consoleMono.replaceAll("currentColor", "#CED0D6"));
 console.log("build: webview, client and icons written for vscode/ and jetbrains/");
