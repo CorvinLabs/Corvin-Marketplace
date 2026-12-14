@@ -865,15 +865,31 @@ class ChatController {
    * that does not answer, or cannot be put through the proxy, is reported and the browser is OFFERED, never opened blindly.
    */
   async openConsole() {
+    // Every open (and every applied address change) takes a new generation; an older one that is still waiting for a health check, the proxy
+    // or the external URI stops at its next step, so the tab and the proxy never end on an address the setting no longer holds.
+    const gen = (this._consoleGen = (this._consoleGen || 0) + 1);
+    this._consoleOpening = gen;
+    try { await this._openConsole(gen); } finally { if (this._consoleOpening === gen) this._consoleOpening = null; }
+  }
+
+  async _openConsole(gen) {
+    const stale = () => gen !== this._consoleGen;
     let base;
     try {
       base = await this.consoleBase();
     } catch (e) {
+      if (stale()) return;
+      this._dropConsoleTab();                 // its proxy is gone: a tab left on it would be dead
       vscode.window.showInformationMessage(`The console cannot be opened: ${e.message}. Check the setting corvinos.consoleUrl.`);
       return;
     }
-    if (!(await this.consoleUp(base))) {
-      if (this._consolePanel) this._consolePanel.dispose();          // a tab left on an address that does not answer is closed, not left dead
+    // After a wait: a newer open owns the tab (stop); the setting moved on without one yet (start again on the setting's address).
+    const outdated = async () => stale() || (await this.consoleBase().catch(() => null)) !== base || stale();
+    const again = () => (stale() ? undefined : this._openConsole(gen));
+    const up = await this.consoleUp(base);
+    if (await outdated()) return again();
+    if (!up) {
+      this._dropConsoleTab();          // a tab left on an address that does not answer is closed, not left dead
       await this.offerBrowser(base, `The CorvinOS console does not answer at ${base}. Start CorvinOS (or check the setting corvinos.consoleUrl), then open the console again.`);
       return;
     }
@@ -884,20 +900,28 @@ class ChatController {
     }
     let proxy;
     try {
-      proxy = await this.ensureConsoleProxy(base);
+      proxy = await this.ensureConsoleProxy(base, gen);
     } catch (e) {
-      if (this._consolePanel) this._consolePanel.dispose();
+      if (stale()) return;
+      this._dropConsoleTab();
       await this.offerBrowser(base, `The console cannot be shown in the editor (${e.message}).`);
       return;
     }
+    if (!proxy || (await outdated())) return again();
     const ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl("/console/")));   // a remote window forwards the port
+    if (await outdated()) return again();
     const frame = `${ext.scheme}://${ext.authority}`;
     let panel = this._consolePanel;
     if (!panel) {
       panel = vscode.window.createWebviewPanel("corvinos.console", "CorvinOS Console", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
       this._consolePanel = panel;
-      // closing the tab ends the proxy (and its capability); the next open starts a new one with a new token
-      panel.onDidDispose(() => { if (this._consolePanel === panel) this._consolePanel = null; this.closeConsoleProxy(); });
+      // closing the tab ends the proxy (and its capability); the next open starts a new one with a new token. Closed by the person (not by an
+      // address that does not answer), an address change later does not bring it back.
+      panel.onDidDispose(() => {
+        if (this._consolePanel === panel) this._consolePanel = null;
+        if (!this._droppingTab) this._consoleWanted = 0;
+        this.closeConsoleProxy();
+      });
       panel.webview.onDidReceiveMessage(async (m) => {
         if (m && m.type === "external") await vscode.env.openExternal(vscode.Uri.parse(`${await this.consoleBase().catch(() => base)}/console/`));
       });
@@ -908,11 +932,39 @@ class ChatController {
     panel.webview.html = consoleHtml(nonce, frame, ext.toString(true));   // a tab that showed an older address loads the new one here
   }
 
-  /** `corvinos.consoleUrl` changed: the proxy to the old address goes; an open console tab follows to the new one (or closes, with a word). */
-  async consoleUrlChanged() {
-    const open = !!this._consolePanel;
+  /** Closes the console tab because its address is unusable (not because the person closed it): a later corrected address reopens it. */
+  _dropConsoleTab() {
+    if (!this._consolePanel) return;
+    this._droppingTab = true;
+    try { this._consolePanel.dispose(); } finally { this._droppingTab = false; }
+  }
+
+  /**
+   * `corvinos.consoleUrl` changed. The Settings editor fires on every keystroke (`:87`, `:876`, `:8765`), so the change is applied only once the
+   * value has rested for CONSOLE_URL_SETTLE_MS; then the proxy to the old address goes and an open console tab follows to the new one (or closes,
+   * with a word). A tab that was open when the editing started is remembered across such a close, so the corrected value opens it again.
+   * Resolves when the settled value has been applied.
+   */
+  consoleUrlChanged() {
+    if (this._consolePanel || this._consoleOpening) this._consoleWanted = Date.now() + 120_000;
+    clearTimeout(this._urlTimer);
+    return new Promise((resolve) => {
+      (this._urlWaiters ??= []).push(resolve);
+      this._urlTimer = setTimeout(async () => {
+        const waiters = this._urlWaiters;
+        this._urlWaiters = [];
+        try { await this.applyConsoleUrl(); } catch { /* reported by openConsole */ } finally { for (const r of waiters) r(); }
+      }, ChatController.CONSOLE_URL_SETTLE_MS);
+    });
+  }
+
+  async applyConsoleUrl() {
+    const want = !!this._consolePanel || (this._consoleWanted || 0) > Date.now();
+    this._consoleGen = (this._consoleGen || 0) + 1;       // an open still waiting on the old address stops
     await this.closeConsoleProxy();
-    if (open) await this.openConsole();
+    if (!want) return;
+    await this.openConsole();
+    if (this._consolePanel) this._consoleWanted = 0;
   }
 
   async closeConsoleProxy() {
@@ -924,14 +976,18 @@ class ChatController {
   /** What the proxy has seen (requests by status, WebSocket upgrades): the evidence a test reads, never shown to a person. */
   consoleStats() { return this._proxy ? { ...this._proxy.p.stats, port: this._proxy.p.port, cookies: [...this._proxy.p.jar.keys()] } : null; }
 
-  async ensureConsoleProxy(base) {
+  /** The proxy to `base`; null when a newer open (generation `gen`) took over while it started, so that open's proxy is the only one listening. */
+  async ensureConsoleProxy(base, gen) {
     if (this._proxy && this._proxy.target === base) return this._proxy.p;
     await this.closeConsoleProxy();
     let themeScript = "";
     try { themeScript = fs.readFileSync(path.join(__dirname, "..", "media", "console-theme.js"), "utf8"); } catch { /* the console keeps its own colours */ }
     const p = createConsoleProxy({ target: base, themeScript });          // refuses a console that is not on this computer
     await p.listen();
+    if (gen !== undefined && gen !== this._consoleGen) { await p.close().catch(() => {}); return null; }
+    const prev = this._proxy;                                             // never overwritten while it still listens
     this._proxy = { target: base, p };
+    if (prev) await prev.p.close().catch(() => {});
     return p;
   }
 
@@ -1763,10 +1819,14 @@ class ChatController {
     this.conn?.close();
     this.recorder.dispose();
     clearTimeout(this._ctxTimer);
+    clearTimeout(this._urlTimer);
     this._consolePanel?.dispose();
     this.closeConsoleProxy();
   }
 }
+
+/** How long `corvinos.consoleUrl` must rest before a change is applied (the Settings editor fires on every keystroke). */
+ChatController.CONSOLE_URL_SETTLE_MS = 600;
 
 /** The page of the console tab: a thin bar (reload, open in the browser) over the console in an iframe. */
 function consoleHtml(nonce, frameOrigin, src) {
