@@ -53,8 +53,9 @@
   TV.team = { isoWeek, isoWeekStart, shiftWeek, whoDid, historyText };
 
   // The view is drawn again on every filter change; the team and its weeks are read once per project and kept until the person asks
-  // for a fresh read (the refresh button: env.reload). A failed read is not kept.
+  // for a fresh read (the refresh button, in any view: env.reloads counts them per project). A failed read is not kept.
   const cache = new Map();           // "<pid>|members" or "<pid>|<week>" -> Promise of the answer
+  const seenReloads = new Map();     // pid -> env.reloads when its cache was last emptied
   function cached(env, key, path) {
     const k = `${env.pid}|${key}`;
     if (!cache.has(k)) {
@@ -68,7 +69,9 @@
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
-    if (env.reload) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
+    const reloads = Number(env.reloads) || 0;
+    if (seenReloads.has(pid) && seenReloads.get(pid) !== reloads) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
+    seenReloads.set(pid, reloads);
     const scope = `scope=project:${pid}`;
     const needle = String(env.q || "").trim().toLowerCase();
     const has = (...parts) => !needle || parts.some((p) => String(p || "").toLowerCase().includes(needle));

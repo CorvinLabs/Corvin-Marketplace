@@ -314,7 +314,9 @@ body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="ch
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
 body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
-body[data-view]:not([data-view="chat"]) #cards { display: none !important; }
+body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
+/* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
+body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }

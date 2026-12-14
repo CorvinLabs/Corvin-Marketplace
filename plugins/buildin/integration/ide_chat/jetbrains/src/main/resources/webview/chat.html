@@ -322,7 +322,9 @@ body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="ch
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
 body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
-body[data-view]:not([data-view="chat"]) #cards { display: none !important; }
+body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
+/* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
+body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }
@@ -1152,6 +1154,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     // so a second IDE sees the same events), and only the newest request is ever played.
     asked: false,
     speakSeq: 0,
+    hostSpeakDone: false,       // the host said (state.speakDone) or showed that it sends speakDone; then no text fallback
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -2212,6 +2215,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
+        if (m.speakDone === true) state.hostSpeakDone = true;     // the host ends every summary without audio with speakDone (and its id)
         if (Array.isArray(m.sessions)) {
           chatSel.textContent = "";
           for (const s of m.sessions) {
@@ -2267,6 +2271,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       case "speakDone":
         // the host's answer for a summary that brings no audio (speech failed, or the request was dropped): it ends the waiting only
         // for the newest request; one for an older request says nothing about the summary still being prepared
+        state.hostSpeakDone = true;
         if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
         break;
       case "settings":
@@ -2300,7 +2305,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
-        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);       // fallback for a host without speakDone
+        // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared
+        if (!state.hostSpeakDone && /Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
         line("muted", String(m.message ?? ""));
         break;
       default:
@@ -3412,7 +3418,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 //   open(item) read the item (the reader); ask(text) puts text into the chat input; api(method, path) the allowlisted, read-only console relay
 //   shortId(title) -> {id, title} for "T-0001 · Title"; uidOf(item) -> the knowledge-base uid or null
 //   refresh()  read everything again
-//   reload     true when this drawing follows a read the person asked for (the refresh button): drop anything the view cached
+//   reloads    how many reads the person asked for in this project (the refresh button, in any view); a view that caches drops its cache
+//              when the number differs from the one it last saw (a refresh in Board is not used up before Team is drawn)
 // A view is disposed when the Tasks tab is left or the reader opens over it, and drawn again on return; the filter redraws it once typing
 // pauses (200 ms), so a view that reads from the console caches per project (tv-team.js) instead of reading on every drawing.
 // A view is read-only: moving a task is the knowledge base's job (`kb task ...`), the IDE only shows and opens.
@@ -4571,8 +4578,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   TV.team = { isoWeek, isoWeekStart, shiftWeek, whoDid, historyText };
 
   // The view is drawn again on every filter change; the team and its weeks are read once per project and kept until the person asks
-  // for a fresh read (the refresh button: env.reload). A failed read is not kept.
+  // for a fresh read (the refresh button, in any view: env.reloads counts them per project). A failed read is not kept.
   const cache = new Map();           // "<pid>|members" or "<pid>|<week>" -> Promise of the answer
+  const seenReloads = new Map();     // pid -> env.reloads when its cache was last emptied
   function cached(env, key, path) {
     const k = `${env.pid}|${key}`;
     if (!cache.has(k)) {
@@ -4586,7 +4594,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
-    if (env.reload) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
+    const reloads = Number(env.reloads) || 0;
+    if (seenReloads.has(pid) && seenReloads.get(pid) !== reloads) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
+    seenReloads.set(pid, reloads);
     const scope = `scope=project:${pid}`;
     const needle = String(env.q || "").trim().toLowerCase();
     const has = (...parts) => !needle || parts.some((p) => String(p || "").toLowerCase().includes(needle));
@@ -5222,7 +5232,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
-  let tvReload = false;          // the next drawing follows a read the person asked for: views drop what they cached
+  // per project: how many reads the person asked for (the refresh button, in any view). A view that caches (Team) compares it with the count
+  // it last saw, so a refresh asked for in Board or List is not used up before Team is drawn again.
+  const tvReloads = new Map();
 
   function disposeTaskView() {
     if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
@@ -5234,8 +5246,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const host = $("tasks-host");
     const list = $("tasks-list");
     disposeTaskView();
-    const reload = tvReload;
-    tvReload = false;
     host.textContent = "";
     for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
       const on = b.dataset.tv === taskView;
@@ -5265,7 +5275,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
-      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reload,
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reloads: tvReloads.get(ctx.pid) || 0,
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -5303,7 +5313,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
-      if (force) tvReload = true;
+      if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
     }
     // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
     if (pid === ctx.pid && view === "tasks" && reader.hidden) drawTaskView();

@@ -186,7 +186,9 @@
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
-  let tvReload = false;          // the next drawing follows a read the person asked for: views drop what they cached
+  // per project: how many reads the person asked for (the refresh button, in any view). A view that caches (Team) compares it with the count
+  // it last saw, so a refresh asked for in Board or List is not used up before Team is drawn again.
+  const tvReloads = new Map();
 
   function disposeTaskView() {
     if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
@@ -198,8 +200,6 @@
     const host = $("tasks-host");
     const list = $("tasks-list");
     disposeTaskView();
-    const reload = tvReload;
-    tvReload = false;
     host.textContent = "";
     for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
       const on = b.dataset.tv === taskView;
@@ -229,7 +229,7 @@
       items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
-      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reload,
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reloads: tvReloads.get(ctx.pid) || 0,
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -267,7 +267,7 @@
       }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
-      if (force) tvReload = true;
+      if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
     }
     // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
     if (pid === ctx.pid && view === "tasks" && reader.hidden) drawTaskView();

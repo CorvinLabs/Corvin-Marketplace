@@ -64,6 +64,7 @@
     // so a second IDE sees the same events), and only the newest request is ever played.
     asked: false,
     speakSeq: 0,
+    hostSpeakDone: false,       // the host said (state.speakDone) or showed that it sends speakDone; then no text fallback
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -1124,6 +1125,7 @@
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
+        if (m.speakDone === true) state.hostSpeakDone = true;     // the host ends every summary without audio with speakDone (and its id)
         if (Array.isArray(m.sessions)) {
           chatSel.textContent = "";
           for (const s of m.sessions) {
@@ -1179,6 +1181,7 @@
       case "speakDone":
         // the host's answer for a summary that brings no audio (speech failed, or the request was dropped): it ends the waiting only
         // for the newest request; one for an older request says nothing about the summary still being prepared
+        state.hostSpeakDone = true;
         if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
         break;
       case "settings":
@@ -1212,7 +1215,8 @@
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
-        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);       // fallback for a host without speakDone
+        // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared
+        if (!state.hostSpeakDone && /Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
         line("muted", String(m.message ?? ""));
         break;
       default:

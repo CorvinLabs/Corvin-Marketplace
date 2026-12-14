@@ -175,6 +175,7 @@ class ChatController {
       voiceOut: this.voiceOut,
       voiceIn: this.voiceIn,
       includeContext: this.includeContext,
+      speakDone: true,                     // every summary that brings no audio is released with speakDone (the view needs no text fallback)
       setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy } : null,
       ...extra,
     });

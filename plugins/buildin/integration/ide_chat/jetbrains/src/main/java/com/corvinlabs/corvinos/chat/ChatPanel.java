@@ -543,6 +543,7 @@ public final class ChatPanel implements Disposable {
         o.addProperty("recording", recorder.active());
         o.addProperty("transcribing", transcribing);
         o.addProperty("voiceOut", d.voiceOut);
+        o.addProperty("speakDone", true);       // SpeakQueue releases every summary without audio with speakDone: no text fallback in the view
         o.addProperty("voiceIn", voiceIn);
         o.addProperty("includeContext", d.includeContext);
         if ("offline".equals(connState) && setup != null) {

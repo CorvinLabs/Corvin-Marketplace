@@ -13,7 +13,8 @@
 //   open(item) read the item (the reader); ask(text) puts text into the chat input; api(method, path) the allowlisted, read-only console relay
 //   shortId(title) -> {id, title} for "T-0001 · Title"; uidOf(item) -> the knowledge-base uid or null
 //   refresh()  read everything again
-//   reload     true when this drawing follows a read the person asked for (the refresh button): drop anything the view cached
+//   reloads    how many reads the person asked for in this project (the refresh button, in any view); a view that caches drops its cache
+//              when the number differs from the one it last saw (a refresh in Board is not used up before Team is drawn)
 // A view is disposed when the Tasks tab is left or the reader opens over it, and drawn again on return; the filter redraws it once typing
 // pauses (200 ms), so a view that reads from the console caches per project (tv-team.js) instead of reading on every drawing.
 // A view is read-only: moving a task is the knowledge base's job (`kb task ...`), the IDE only shows and opens.
