@@ -20,6 +20,11 @@
 - **Files stay inside your folders.** VS Code never opens a file found by its name, or in a remote folder, through a link that leads out of the
   folder; *Sign in* and the installers no longer start in the workspace folder. PyCharm's console opens an outside page only after your own click
   in it, one page per click.
+- **Fixes from an acceptance run in a real PyCharm.** PyCharm: uninstalling, disabling or updating the plugin no longer asks for a restart
+  ("didn't unload fully": the IDE kept the tool window icon's disabled form, and with it the plugin, in a shared cache); the *CorvinOS Console*
+  window has its own icon, and its *Reload* reloads the page (it did nothing while the address was unchanged). Both IDEs: with a long chat history
+  the project banner and the setup card keep their buttons in view (they were squeezed to a few pixels); after *Make it a CorvinOS project* the
+  Tasks and Knowledge tabs show the new project at once, without a refresh; the editor-context switch's tooltip says when the context is off.
 - **Needs VS Code 1.106 or newer** (the chat in the right side bar).
 - **The console follows a changed address.** Editing the console address no longer closes the console for good or leaves it on the old address:
   VS Code applies the address once you stop typing and reopens a console tab an unusable value had closed; PyCharm's console window follows it as soon

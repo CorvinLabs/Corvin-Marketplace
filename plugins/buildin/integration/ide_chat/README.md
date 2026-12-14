@@ -38,7 +38,9 @@ shows each call and its diff but does not add a second approval step — see `do
 - **VS Code**: `dist/corvinos-chat-0.4.0.vsix` → *Extensions → … → Install from VSIX*, or
   `code --install-extension dist/corvinos-chat-0.4.0.vsix`. Publisher id `corvinos.corvinos-chat`.
 - **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.4.0.zip` → *Settings → Plugins →
-  ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`.
+  ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
+  it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
+  every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
 
 When no CorvinOS console answers, the chat view offers **Install CorvinOS** (clones the public
 repository and runs its installer in a visible terminal or Run window, after you confirm) or **Start
