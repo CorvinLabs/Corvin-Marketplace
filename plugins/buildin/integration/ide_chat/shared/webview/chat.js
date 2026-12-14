@@ -39,7 +39,14 @@
   // The editor-context switch is a symbol, not a sentence; `checked` keeps the on/off state the rest of the file reads.
   const ctxToggle = {
     get checked() { return ctxBtn.getAttribute("aria-pressed") === "true"; },
-    set checked(v) { ctxBtn.setAttribute("aria-pressed", String(!!v)); ctxBtn.classList.toggle("on", !!v); },
+    set checked(v) {
+      ctxBtn.setAttribute("aria-pressed", String(!!v));
+      ctxBtn.classList.toggle("on", !!v);
+      // the tooltip says what happens now and what a click does; it followed the page's first state only
+      ctxBtn.title = v
+        ? "Editor context is sent with every message: the active file and your selection. Click to switch it off."
+        : "Editor context is off: the active file and your selection are not sent. Click to switch it on.";
+    },
   };
   const consoleBtn = $("open-console");
   const settingsBtn = $("open-settings");

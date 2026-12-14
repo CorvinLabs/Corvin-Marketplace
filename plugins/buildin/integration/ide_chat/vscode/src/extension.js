@@ -1419,6 +1419,13 @@ class ChatController {
       this._attachedKey = key;
     } catch (e) {
       this.post({ type: "info", message: `The chat could not be connected to the project: ${e.message}` });
+      return;
+    }
+    // The views follow the chat's new project at once (a folder just made a CorvinOS project showed the old project's tasks until a
+    // manual refresh): the page learns the attachment and the settings name it.
+    if (this.sid === sid) {
+      await this.postWorkbenchContext();
+      await this.postSettings();
     }
   }
 

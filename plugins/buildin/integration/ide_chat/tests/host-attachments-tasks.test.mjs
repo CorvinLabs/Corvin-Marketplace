@@ -916,3 +916,29 @@ test("B3b: in a remote folder a relative path through a symbolic link is refused
   vscodeStub.workspace.findFiles = async (glob) => glob === "**/id_rsa" ? [remote.uri.with({ path: "/home/me/proj/l/id_rsa" })] : [];
   assert.equal(await ctl.resolveFile("id_rsa"), null, "found by its name through the link: refused");
 });
+
+// ---- a folder that just became a project: the views hear about the chat's new project (acceptance run 0.4.0, finding 4) ------------
+test("after the chat is connected to the folder's new project, the page gets the new workbench context and settings", async () => {
+  const ext = loadExtension();
+  const posts = [];
+  const ctl = Object.create(ext.ChatController.prototype);
+  let attached = null;
+  Object.assign(ctl, {
+    context: { globalState: { get: (_k, dflt) => dflt } }, sid: "s1", project: { id: "pcu-proj" }, post: (m) => posts.push(m),
+    workspaceFolder: () => ({ name: "pcu-proj", path: "/x/pcu-proj" }),
+    client: {
+      attachProject: async (pid, sid) => { attached = { pid, sid }; },
+      chatAttachment: async () => (attached ? { project_id: attached.pid, title: attached.pid } : null),
+    },
+  });
+  await ctl.ensureAttached();
+  assert.deepEqual(attached, { pid: "pcu-proj", sid: "s1" });
+  const wb = posts.find((m) => m.type === "wbContext");
+  assert.ok(wb, "a wbContext message follows the attach");
+  assert.deepEqual(wb.attached, { id: "pcu-proj", title: "pcu-proj" });
+  const st = posts.find((m) => m.type === "settings");
+  assert.ok(st && st.project && st.project.id === "pcu-proj", "the settings name the new project");
+  posts.length = 0;
+  await ctl.ensureAttached();
+  assert.equal(posts.length, 0, "an attach that changed nothing posts nothing");
+});

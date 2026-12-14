@@ -141,12 +141,47 @@
     if (recs.some((r) => [...r.addedNodes].some((n) => n.classList && n.classList.contains("msg")))) chatDot.hidden = false;
   }).observe(ui.log, { childList: true });
 
+  /**
+   * The chat's project or the folder's project changed (a folder just made a CorvinOS project, "Use in this chat", another chat). The
+   * views follow it at once: a project the list does not know yet is read again first, and the Tasks or Knowledge view that is shown
+   * is drawn for the new project (it kept the old project's data until a manual refresh). A project the person picked in the selector
+   * stays picked, unless it is the chat's own project that changed.
+   */
+  let projectsStale = false;
+  function followContext(before) {
+    const attached = ctx.attached && ctx.attached.id;
+    const folder = ctx.folder && ctx.folder.id;
+    if (attached === before.attached && folder === before.folder) {
+      fillProjectSelects();
+      return;
+    }
+    if (attached !== before.attached) ctx.chosen = false;
+    const known = new Set(ctx.projects.map((p) => p.id));
+    if ((attached && !known.has(attached)) || (folder && !known.has(folder))) projectsStale = true;
+    const pid0 = ctx.pid;
+    if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
+    fillProjectSelects();
+    if (attached && attached !== before.attached) {
+      // a project that was just set up (or completed) has new tasks and entries: read again, never from an earlier visit
+      taskCache.delete(attached);
+      graphCache.delete(attached);
+    }
+    if (view === "projects") {
+      if (projectsStale) refresh(false); else renderProjects();
+    } else if ((view === "tasks" || view === "kb") && (projectsStale || ctx.pid !== pid0 || ctx.pid === attached)) {
+      refresh(false);
+    }
+  }
+
   async function refresh(force) {
     const v = view;
     if (v === "chat") return;
     let pid0 = null;
     try {
-      if (force || !ctx.projects.length) await loadProjects();
+      if (force || projectsStale || !ctx.projects.length) {
+        projectsStale = false;
+        await loadProjects();
+      }
       pid0 = ctx.pid;
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
@@ -1039,12 +1074,11 @@
       pending.delete(m.id);
       if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
     } else if (m.type === "wbContext") {
+      const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
       ctx.folder = m.folder && PID_RE.test(String(m.folder.id)) ? { id: m.folder.id } : null;
       if (typeof m.sep === "string" && (m.sep === "/" || m.sep === "\\")) ctx.sep = m.sep;
-      if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
-      fillProjectSelects();
-      if (view === "projects") renderProjects();
+      followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
       ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true };
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
@@ -1068,10 +1102,9 @@
     } else if (m.type === "settings") {
       const pid = m.project && PID_RE.test(String(m.project.id)) ? m.project.id : null;
       if ((ctx.attached && ctx.attached.id) !== pid) {
+        const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
         ctx.attached = pid ? { id: pid, title: String(m.project.title || pid) } : null;
-        if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
-        fillProjectSelects();
-        if (view === "projects") renderProjects();
+        followContext(before);
       }
     }
   });
