@@ -28,7 +28,9 @@ const KEY_VOICE_OUT = "corvinos.voiceOut";
 const KEY_CONTEXT = "corvinos.includeContext";
 const DEFAULT_TITLE = "IDE chat";
 // Said before anything is registered: the knowledge base needs docs/ for itself (the scaffold never mixes with a person's own files).
-const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
+const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files. Move your docs folder to documentation/ (nothing is deleted or overwritten), then the project can be set up.";
+// Where a person's own docs/ goes when Corvin needs docs/ for the knowledge base: the first of these that does not exist yet.
+const DOCS_TARGETS = ["documentation", "project-docs", "docs-original"];
 // The console keeps at most this many chats per tenant and deletes the oldest one, for good, when a
 // new one is created at the limit (chat_runtime._MAX_SESSIONS_PER_TENANT). The plugin never lets
 // that happen silently.
@@ -50,6 +52,16 @@ function voiceLang() {
 /** Last selected line; a selection ending at column 0 does not include that line. */
 function lastLine(sel) {
   return sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line - 1 : sel.end.line;
+}
+
+/** Corvin's own source checkout: its docs/ belongs to the code, CI and the build, so it is never moved and the folder is never made a project. */
+function isCorvinSource(dir) {
+  try {
+    const isDir = (...p) => fs.statSync(path.join(dir, ...p)).isDirectory();
+    return fs.statSync(path.join(dir, "CLAUDE.md")).isFile() && isDir("core", "console", "corvin_console") && isDir("corvin_operator");
+  } catch {
+    return false;
+  }
 }
 
 function editorContext() {
@@ -575,6 +587,12 @@ class ChatController {
         await ed.edit((b) => b.replace(ed.selection, text));
         break;
       }
+      case "moveDocs":
+        await this.moveDocs();
+        break;
+      case "attachBuiltin":
+        await this.attachBuiltin();
+        break;
       case "openAt":
         await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col));
         break;
@@ -707,6 +725,51 @@ class ChatController {
       this._pendingSpeak = null;
       this.speaking = false;
     }
+  }
+
+  /** A modal yes/no in the IDE. A method of its own so that a test inside a real VS Code can answer it (the dialog refuses to open there). */
+  async confirm(message, detail, button) {
+    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
+  }
+
+  /**
+   * Makes room for Corvin's knowledge base: the person's own docs/ is MOVED (renamed) to a free name next to it, after they confirm.
+   * Nothing is deleted, nothing is overwritten (a target that exists is never used), no content is read or changed, and git sees an
+   * ordinary rename. Corvin's own source folder is refused: its docs/ is part of the code.
+   */
+  async moveDocs() {
+    const folder = this.workspaceFolder();
+    if (!folder) { this.post({ type: "info", message: "Open a folder first." }); return; }
+    if (isCorvinSource(folder.path)) { this.post({ type: "info", message: "This is the CorvinOS source folder: its docs/ folder belongs to the code and is not moved." }); return; }
+    const from = path.join(folder.path, "docs");
+    let st;
+    try { st = fs.lstatSync(from); } catch { this.post({ type: "info", message: "There is no docs/ folder here (any more). Checking again." }); await this.refreshReadiness(); return; }
+    if (!st.isDirectory() || st.isSymbolicLink()) { this.post({ type: "info", message: "docs is a link or a file, not a folder: it is left alone. Move it yourself, then check again." }); return; }
+    const free = DOCS_TARGETS.find((n) => { try { fs.lstatSync(path.join(folder.path, n)); return false; } catch { return true; } });
+    if (!free) { this.post({ type: "info", message: `${DOCS_TARGETS.join(", ")} all exist already. Move your docs folder yourself, then check again.` }); return; }
+    let count = 0;
+    try { count = fs.readdirSync(from).length; } catch { /* the number is only for the question */ }
+    const ok = await this.confirm(`Move the folder docs/ to ${free}/?`,
+      `${count} item${count === 1 ? "" : "s"} at the top level of docs/ are moved as they are. Nothing is deleted or overwritten. Links in your files that point to docs/ keep the old name, so update them if you have any. Corvin then creates its own docs/ for the knowledge base and tasks.`, "Move");
+    if (!ok) return;
+    try {
+      fs.renameSync(from, path.join(folder.path, free));
+    } catch (e) {
+      this.post({ type: "error", message: `docs/ could not be moved: ${e.message}` });
+      return;
+    }
+    this.post({ type: "info", message: `Moved docs/ to ${free}/. Nothing was deleted. Checking the folder again.` });
+    await this.refreshReadiness();
+  }
+
+  /** The built-in Corvin project (its knowledge and tasks) for this chat, instead of turning the source folder into a project. */
+  async attachBuiltin() {
+    if (!this.client || !this.sid) return;
+    let list;
+    try { list = await this.client.listProjects(); } catch (e) { this.post({ type: "error", message: `The projects could not be listed: ${e.message}` }); return; }
+    const corvin = list.find((p) => p.builtin === true || p.id === "corvin");
+    if (!corvin) { this.post({ type: "info", message: "The console has no built-in Corvin project." }); return; }
+    await this.chooseProject(corvin.id);
   }
 
   // ---- navigation: the IDE's own editor, diff view and symbol search ------------------------------------------------
@@ -958,7 +1021,7 @@ class ChatController {
       }
     }
     // Not assigned here: only the newest run (refreshReadiness, after its generation checks) may set this.project.
-    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied, canConvert: !!folder && known && !proj && !docsOccupied && !remote } };
+    return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied, canConvert: !!folder && known && !proj && !docsOccupied && !remote && !isCorvinSource(folder?.path), corvinSource: !!folder && !remote && isCorvinSource(folder.path) } };
   }
 
   async refreshReadiness() {

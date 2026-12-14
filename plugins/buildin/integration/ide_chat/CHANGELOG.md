@@ -2,6 +2,13 @@
 
 ## 0.3.0
 
+- **A better knowledge graph.** The graph is laid out like the Corvin console's: linked entries form islands (communities) with the best-connected
+  entry in the middle, loose entries share one dashed island, nothing overlaps and nothing drifts off. Colour is the status (the console's hues),
+  an ADR is a rounded square. The **whole** graph is visible: it fits the view on load, after every resize and with the **Fit** button (or a
+  double click), with padding all round; names and labels are kept inside the view. Zoom with the wheel or the + and - buttons; a status legend sits below.
+- **A folder with its own `docs/` can be set up.** The banner offers **Move docs/ to documentation/**: after you confirm, your folder is renamed
+  (never deleted, never overwritten, a name that exists is never used; the next free one is taken), then the check runs again and the one-click
+  setup follows. Corvin's own source folder is never asked to move its `docs/` (it belongs to the code); there the banner offers the built-in Corvin project instead.
 - **Tasks, knowledge and projects next to the chat.** A tab row under the header switches between *Chat*, *Tasks*, *Knowledge* and *Projects*;
   the chat keeps running meanwhile and a dot on its tab marks a new answer.
 - **Tasks**: the project's board as initiative, epic and task with counts, progress, a text and a status filter. A task opens in the reader;

@@ -290,6 +290,51 @@ async function run() {
     await ctl.client._request("DELETE", `/v1/console/projects/${pid}`).catch(() => {});
   }
 
+  // ---- a folder with its own docs/: moved on a yes, nothing lost, then the project can be set up there ----
+  const docsFolder = process.env.CORVIN_E2E_DOCS_FOLDER;
+  if (docsFolder && ctl.workspaceFolder()?.path === docsFolder) {
+    const crypto = require("crypto");
+    const digest = (dir) => {
+      const h = crypto.createHash("sha256");
+      const walk = (d, rel = "") => { for (const n of fs.readdirSync(d).sort()) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) walk(f, `${rel}${n}/`); else h.update(`${rel}${n}\0`).update(fs.readFileSync(f)); } };
+      walk(dir);
+      return h.digest("hex");
+    };
+    const mine = digest(path.join(docsFolder, "docs"));
+    let r = await ctl.computeReadiness();
+    assert.equal(r.workspace.docsOccupied, true, "the folder's own docs/ is noticed");
+    assert.equal(r.workspace.canConvert, false, "and no setup is offered over it");
+    const asked = [];
+    const realConfirm = ctl.confirm.bind(ctl);                      // the real dialog refuses to open inside a test run: the answer is given here
+    ctl.confirm = async (...a) => { asked.push(a); return false; };
+    await ctl.onMessage({ type: "moveDocs" });
+    assert.equal(asked.length, 1, "the person is asked first");
+    assert.ok(fs.existsSync(path.join(docsFolder, "docs")), "without a yes nothing moved");
+    ctl.confirm = async (...a) => { asked.push(a); return true; };
+    await ctl.onMessage({ type: "moveDocs" });
+    assert.match(asked[1][0], /Move the folder docs\/ to documentation\//);
+    ctl.confirm = realConfirm;
+    assert.ok(!fs.existsSync(path.join(docsFolder, "docs")), "docs/ made room");
+    assert.equal(digest(path.join(docsFolder, "documentation")), mine, "every file of the person arrived unchanged");
+    r = await ctl.computeReadiness();
+    assert.equal(r.workspace.docsOccupied, false);
+    assert.equal(r.workspace.canConvert, true, "the one-click setup is offered now");
+    const call = async (id, method, apiPath, body) => {
+      const from = posts.length;
+      await ctl.onMessage({ type: "api", id, method, path: apiPath, body });
+      await waitFor(() => posts.slice(from).some((m) => m.type === "apiResult" && m.id === id), 60000, `api ${id}`);
+      return posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
+    };
+    const adopted = await call("dm1", "POST", "/v1/console/projects/adopt", { location: docsFolder, title: "Docs mover" });
+    assert.ok(adopted.ok, JSON.stringify(adopted.error));
+    const feats = await call("dm2", "PUT", `/v1/console/projects/${adopted.data.id}/features`, { set: { kb: true, tasks: true }, accept_dependencies: true });
+    assert.ok(feats.ok, `the knowledge base is created in the freed docs/: ${JSON.stringify(feats.error)}`);
+    assert.ok(fs.existsSync(path.join(docsFolder, "docs", "kb", "_meta")), "Corvin's own docs/ exists now");
+    assert.equal(digest(path.join(docsFolder, "documentation")), mine, "and the person's files are still untouched");
+    await ctl.client._request("DELETE", `/v1/console/projects/${adopted.data.id}`).catch(() => {});
+    console.log("[e2e] own docs/: asked, moved on a yes, files byte-identical, project set up in the freed docs/");
+  }
+
   // ---- navigation: a path in the chat opens the file at the line, a change opens the IDE's own diff, names go to symbol search ----
   const navFolder = ctl.workspaceFolder()?.path;
   if (navFolder) {

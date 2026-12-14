@@ -250,15 +250,17 @@ test("docsState: free, the scaffold's own, or the person's own files (the projec
 });
 
 // ---- spoken summaries: one at a time, the newest request is kept instead of dropped ------------------------------------------------
-test("a summary asked for while another is prepared is run next, not dropped; older waiting ones are replaced", async () => {
+// The VS Code host's own code, loaded with a stand-in for the `vscode` module that the tests can steer.
+const vscodeStub = { workspace: { getConfiguration: () => ({ get: () => "" }) }, env: { language: "en" }, window: { showWarningMessage: async () => undefined }, commands: {}, extensions: {} };
+function loadExtension() {
   const Module = require("node:module");
   const realLoad = Module._load;
-  Module._load = function (request, ...rest) {
-    if (request === "vscode") return { workspace: { getConfiguration: () => ({ get: () => "" }) }, env: { language: "en" }, window: {}, commands: {}, extensions: {} };
-    return realLoad.call(this, request, ...rest);
-  };
-  let ext;
-  try { ext = require(join(root, "vscode/src/extension.js")); } finally { Module._load = realLoad; }
+  Module._load = function (request, ...rest) { return request === "vscode" ? vscodeStub : realLoad.call(this, request, ...rest); };
+  try { return require(join(root, "vscode/src/extension.js")); } finally { Module._load = realLoad; }
+}
+
+test("a summary asked for while another is prepared is run next, not dropped; older waiting ones are replaced", async () => {
+  const ext = loadExtension();
   const posts = [];
   const release = [];
   const ctl = Object.create(ext.ChatController.prototype);
@@ -279,4 +281,113 @@ test("a summary asked for while another is prepared is run next, not dropped; ol
   await first;
   const audio = posts.filter((m) => m.type === "audio");
   assert.deepEqual(audio.map((m) => [m.id, Buffer.from(m.base64, "base64").toString()]), [[1, "one"], [3, "three"]]);
+});
+
+// ---- the person's own docs/ makes room for Corvin's knowledge base -------------------------------------------------------------------
+import { readFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+function docsHost(dir, answer) {
+  const ext = loadExtension();
+  const posts = [];
+  let rechecked = 0;
+  vscodeStub.window.showWarningMessage = async (msg, opts, ...buttons) => { posts.push({ type: "asked", msg, detail: opts && opts.detail, buttons }); return answer; };
+  const ctl = Object.create(ext.ChatController.prototype);
+  Object.assign(ctl, { workspaceFolder: () => ({ name: "app", path: dir }), post: (m) => posts.push(m), refreshReadiness: async () => { rechecked++; } });
+  return { ctl, posts, rechecked: () => rechecked };
+}
+const digest = (dir) => {
+  const h = createHash("sha256");
+  const walk = (d, rel = "") => { for (const n of readdirSync(d).sort()) { const f = join(d, n); if (lstatSync(f).isDirectory()) walk(f, `${rel}${n}/`); else h.update(`${rel}${n}\0`).update(readFileSync(f)); } };
+  walk(dir);
+  return h.digest("hex");
+};
+function appWithDocs(extra = []) {
+  const d = mkdtempSync(join(tmpdir(), "ide-docs-"));
+  mkdirSync(join(d, "docs", "guide"), { recursive: true });
+  writeFileSync(join(d, "docs", "index.md"), "# my own docs\n");
+  writeFileSync(join(d, "docs", "guide", "a.md"), "guide \u00e4\u00f6\u00fc\n");
+  for (const n of extra) mkdirSync(join(d, n));
+  return d;
+}
+
+test("docs/ is moved to documentation/ after the person confirms: byte-identical, nothing deleted, then the check runs again", async () => {
+  const d = appWithDocs();
+  const before = digest(join(d, "docs"));
+  const { ctl, posts, rechecked } = docsHost(d, "Move");
+  await ctl.moveDocs();
+  assert.ok(!existsSync(join(d, "docs")), "docs/ is free for Corvin");
+  assert.equal(digest(join(d, "documentation")), before, "every file arrived unchanged");
+  const asked = posts.find((m) => m.type === "asked");
+  assert.match(asked.msg, /Move the folder docs\/ to documentation\//);
+  assert.match(asked.detail, /Nothing is deleted or overwritten/);
+  assert.equal(rechecked(), 1);
+  assert.ok(posts.some((m) => m.type === "info" && /Moved docs\/ to documentation\//.test(m.message)));
+});
+
+test("without a yes nothing moves; an existing documentation/ is never used, the next free name is", async () => {
+  const d = appWithDocs();
+  const before = digest(join(d, "docs"));
+  const declined = docsHost(d, undefined);
+  await declined.ctl.moveDocs();
+  assert.equal(digest(join(d, "docs")), before, "no answer, no change");
+  assert.equal(declined.rechecked(), 0);
+  const e = appWithDocs(["documentation"]);
+  writeFileSync(join(e, "documentation", "mine.md"), "already here");
+  const { ctl, posts } = docsHost(e, "Move");
+  await ctl.moveDocs();
+  assert.equal(readFileSync(join(e, "documentation", "mine.md"), "utf8"), "already here", "the existing folder is untouched");
+  assert.ok(existsSync(join(e, "project-docs", "index.md")));
+  assert.match(posts.find((m) => m.type === "asked").msg, /to project-docs\//);
+});
+
+test("when every free name is taken, a link, or no docs/ at all: nothing is moved and the person is told", async () => {
+  const full = appWithDocs(DOCS_NAMES());
+  const a = docsHost(full, "Move");
+  await a.ctl.moveDocs();
+  assert.ok(existsSync(join(full, "docs", "index.md")));
+  assert.ok(a.posts.some((m) => m.type === "info" && /all exist already/.test(m.message)));
+  const linked = mkdtempSync(join(tmpdir(), "ide-docs-"));
+  mkdirSync(join(linked, "real"));
+  writeFileSync(join(linked, "real", "x.md"), "x");
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(join(linked, "real"), join(linked, "docs"));
+  const b = docsHost(linked, "Move");
+  await b.ctl.moveDocs();
+  assert.ok(lstatSync(join(linked, "docs")).isSymbolicLink(), "a link is left alone");
+  assert.ok(b.posts.some((m) => m.type === "info" && /link or a file/.test(m.message)));
+  const none = mkdtempSync(join(tmpdir(), "ide-docs-"));
+  const c = docsHost(none, "Move");
+  await c.ctl.moveDocs();
+  assert.equal(c.rechecked(), 1, "no docs/ (it was moved already): just check again");
+});
+
+test("Corvin's own source folder is never asked to move its docs/", async () => {
+  const d = appWithDocs();
+  mkdirSync(join(d, "core", "console", "corvin_console"), { recursive: true });
+  mkdirSync(join(d, "corvin_operator"));
+  writeFileSync(join(d, "CLAUDE.md"), "# repo conventions\n");
+  const before = digest(join(d, "docs"));
+  const { ctl, posts } = docsHost(d, "Move");
+  await ctl.moveDocs();
+  assert.equal(digest(join(d, "docs")), before);
+  assert.ok(!posts.some((m) => m.type === "asked"), "the person is not even asked");
+  assert.ok(posts.some((m) => m.type === "info" && /CorvinOS source folder/.test(m.message)));
+});
+function DOCS_NAMES() { return ["documentation", "project-docs", "docs-original"]; }
+
+test("attachBuiltin hangs the built-in Corvin project on the chat, and says so when the console has none", async () => {
+  const ext = loadExtension();
+  const posts = [];
+  const chosen = [];
+  const make = (projects) => {
+    const ctl = Object.create(ext.ChatController.prototype);
+    Object.assign(ctl, { sid: "s1", post: (m) => posts.push(m), chooseProject: async (id) => { chosen.push(id); }, client: { listProjects: async () => projects } });
+    return ctl;
+  };
+  await make([{ id: "app" }, { id: "corvin", builtin: true }]).attachBuiltin();
+  assert.deepEqual(chosen, ["corvin"]);
+  await make([{ id: "app" }]).attachBuiltin();
+  assert.deepEqual(chosen, ["corvin"], "nothing is attached when there is no built-in project");
+  assert.ok(posts.some((m) => m.type === "info" && /no built-in Corvin project/.test(m.message)));
 });

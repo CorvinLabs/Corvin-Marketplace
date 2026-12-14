@@ -359,7 +359,7 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-err { color: var(--error); padding: 8px 6px; }
 #kb-graph-wrap { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 #kb-graph-wrap[hidden] { display: none; }
-#kb-graph { display: block; width: 100%; height: 240px; cursor: grab; }
+#kb-graph { display: block; width: 100%; height: clamp(260px, 44vh, 440px); cursor: grab; }
 body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
 .wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
@@ -392,6 +392,15 @@ body.fullscreen footer, body.fullscreen .ctx { padding-left: max(12px, calc((100
 /* a hidden button stays hidden, whatever display its look gives it (the full-screen button in a host without the capability) */
 button[hidden] { display: none !important; }
 button.icon.sm { width: 24px; height: 24px; }
+
+/* ---- knowledge graph: view tools and the status legend ---- */
+.kb-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.kb-tools button { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; }
+.kb-tools button:hover { background: var(--surface-2); }
+.kb-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 2px 0; font-size: 10.5px; color: var(--muted); }
+.kb-legend:empty { display: none; }
+.kb-key { display: inline-flex; align-items: center; gap: 4px; }
+.kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 </style>
 </head>
 <body data-view="chat">
@@ -443,6 +452,7 @@ button.icon.sm { width: 24px; height: 24px; }
   <div class="cv-main">
     <span class="cv-text"><strong>This folder is not a CorvinOS project yet.</strong> <span class="muted">One click adds a knowledge base, tasks and rules; your files stay as they are.</span></span>
     <button id="convert-run" type="button" class="primary">Make it a CorvinOS project</button>
+    <button id="convert-alt" type="button" hidden>Check again</button>
   </div>
   <div class="cv-opts">
     <label class="wz-row"><input id="convert-write" type="checkbox" checked> Let Corvin edit files in this project</label>
@@ -504,7 +514,16 @@ button.icon.sm { width: 24px; height: 24px; }
     <input id="kb-search" type="search" placeholder="Search id or title, e.g. ADR-0004 or cache" aria-label="Search the knowledge base">
   </div>
   <div id="kb-types" class="wb-chips" role="group" aria-label="Types"></div>
-  <div id="kb-graph-wrap"><canvas id="kb-graph" aria-label="Knowledge graph"></canvas><div id="kb-graph-note" class="muted"></div></div>
+  <div id="kb-graph-wrap">
+    <canvas id="kb-graph" aria-label="Knowledge graph: drag to move, wheel to zoom, double-click to fit"></canvas>
+    <div class="kb-tools" role="group" aria-label="Graph view">
+      <button id="kb-zoom-in" type="button" class="icon xs" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
+      <button id="kb-zoom-out" type="button" class="icon xs" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+      <button id="kb-fit" type="button" class="icon xs" title="Fit the whole graph into the view" aria-label="Fit the whole graph"><span data-icon="fit"></span></button>
+    </div>
+    <div id="kb-graph-note" class="muted"></div>
+  </div>
+  <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" hidden>
@@ -872,6 +891,8 @@ button.icon.sm { width: 24px; height: 24px; }
   // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    fit: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
     speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
     "speaker-off": '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -2422,24 +2443,33 @@ button.icon.sm { width: 24px; height: 24px; }
 
   // ---- setup card --------------------------------------------------------
   let items = [];
-  let workspace = { name: "", path: null, projectId: null, docsOccupied: false, canConvert: false };
-  const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
+  let workspace = { name: "", path: null, projectId: null, docsOccupied: false, canConvert: false, corvinSource: false };
+  // Corvin keeps a project's knowledge base in docs/ and never mixes it with a person's files: their own docs/ has to make room first.
+  const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files. Move your docs folder to documentation/ (nothing is deleted or overwritten), then the project can be set up.";
+  const CORVIN_SOURCE = "This is the CorvinOS source folder itself. Its docs/ folder belongs to the code and the build, so it is not moved and the folder is not turned into a project. Its knowledge and tasks live in the built-in Corvin project: attach that one to this chat instead.";
   let busyFix = null;
 
   // The banner above the chat takes over the "set this folder up" step, so the card does not repeat it.
-  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || (workspace.docsOccupied && workspace.path))));
+  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || workspace.corvinSource || (workspace.docsOccupied && workspace.path))));
 
   function renderConvert() {
     if (!conv) return;
-    const docs = workspace.docsOccupied && !!workspace.path && !workspace.projectId;
-    conv.hidden = !(workspace.canConvert || docs);
-    conv.classList.toggle("docs", docs);
+    const src = workspace.corvinSource && !!workspace.path && !workspace.projectId;
+    const docs = !src && workspace.docsOccupied && !!workspace.path && !workspace.projectId;
+    conv.hidden = !(workspace.canConvert || docs || src);
+    conv.classList.toggle("docs", docs || src);
     if (conv.hidden) return;
     const text = conv.querySelector(".cv-text");
     const run = $("convert-run");
-    if (docs) {
+    const alt = $("convert-alt");
+    alt.hidden = !docs;
+    if (src) {
+      text.textContent = CORVIN_SOURCE;
+      run.textContent = "Attach the Corvin project";
+      conv.querySelector(".cv-opts").hidden = true;
+    } else if (docs) {
       text.textContent = DOCS_OCCUPIED;
-      run.textContent = "Check again";
+      run.textContent = "Move docs/ to documentation/";
       conv.querySelector(".cv-opts").hidden = true;
     } else {
       text.textContent = "";
@@ -2681,9 +2711,11 @@ button.icon.sm { width: 24px; height: 24px; }
   wRun.addEventListener("click", () => { logTarget = wLog; run(); });
   if (conv) {
     $("convert-run").addEventListener("click", () => {
-      if (workspace.docsOccupied && !workspace.canConvert) post({ type: "fix", id: "recheck" });
+      if (workspace.corvinSource && !workspace.projectId) post({ type: "attachBuiltin" });
+      else if (workspace.docsOccupied && !workspace.canConvert) post({ type: "moveDocs" });
       else quick();
     });
+    $("convert-alt").addEventListener("click", () => post({ type: "fix", id: "recheck" }));
     $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
   }
   wCancel.addEventListener("click", closeWizard);
@@ -2701,6 +2733,7 @@ button.icon.sm { width: 24px; height: 24px; }
           projectId: typeof m.workspace.projectId === "string" ? m.workspace.projectId : null,
           docsOccupied: m.workspace.docsOccupied === true,
           canConvert: m.workspace.canConvert === true,
+          corvinSource: m.workspace.corvinSource === true,
         };
       }
       busyFix = null;
@@ -2718,6 +2751,207 @@ button.icon.sm { width: 24px; height: 24px; }
 
   window.CorvinOnboard = { openWizard };
 })();
+</script>
+<script nonce="{{NONCE}}">// Layout of the knowledge graph, ported from the Corvin console's Knowledge Graph explorer (pages/corvin-knowledge/island-layout.ts):
+// the graph is split into communities ("islands", Louvain modularity), each island is laid out on its own (best-connected entry in the
+// middle, neighbours spiralling out in breadth-first order) and the islands are packed so that no two touch. Positions are fixed, so no
+// physics runs, nothing collapses into a clump and nothing drifts off to the side - which is what made the old force layout clip.
+// Pure functions, no DOM: the view (workbench.js) draws what this returns, and the layout test loads this file on its own.
+(function (root) {
+  "use strict";
+
+  /** Minimum distance between two node centres, and the free space between two islands (world units; the view scales them). */
+  const NODE_PITCH = 46;
+  const ISLAND_GAP = 70;
+  const SPIRAL_SCALE = NODE_PITCH * 1.1;
+  const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+  /** The ring drawn around an island lies this far outside its outermost node. */
+  const RING_MARGIN = 24;
+
+  // One pass of local moving; returns the community per node and whether any node moved.
+  function localMoving(nbr) {
+    const n = nbr.length;
+    const k = nbr.map((m) => { let t = 0; for (const w of m.values()) t += w; return t; });
+    const m2 = k.reduce((a, b) => a + b, 0);
+    const comm = Array.from({ length: n }, (_, i) => i);
+    const tot = [...k];
+    let moved = false;
+    if (m2 === 0) return { comm, moved };
+    for (let pass = 0; pass < 30; pass++) {
+      let changed = false;
+      for (let i = 0; i < n; i++) {
+        const own = comm[i];
+        const kin = new Map();
+        for (const [j, w] of nbr[i]) if (j !== i) kin.set(comm[j], (kin.get(comm[j]) || 0) + w);
+        tot[own] -= k[i];
+        const gain = (c) => (kin.get(c) || 0) - (tot[c] * k[i]) / m2;
+        let best = own;
+        let bestGain = gain(own);
+        for (const c of [...kin.keys()].sort((a, b) => a - b)) {
+          const g = gain(c);
+          if (g > bestGain + 1e-12) { best = c; bestGain = g; }
+        }
+        tot[best] += k[i];
+        if (best !== own) { comm[i] = best; changed = true; moved = true; }
+      }
+      if (!changed) break;
+    }
+    return { comm, moved };
+  }
+
+  // Louvain community detection: robust to bridge edges and hubs, deterministic.
+  function communities(keys, adj) {
+    const index = new Map(keys.map((k, i) => [k, i]));
+    let nbr = keys.map((k) => new Map((adj.get(k) || []).map((n) => [index.get(n), 1])));
+    let members = keys.map((_, i) => [i]);
+    for (let level = 0; level < 10; level++) {
+      const { comm, moved } = localMoving(nbr);
+      if (!moved) break;
+      const ids = [...new Set(comm)].sort((a, b) => a - b);
+      const compact = new Map(ids.map((c, i) => [c, i]));
+      const next = ids.map(() => new Map());
+      const nextMembers = ids.map(() => []);
+      nbr.forEach((row, u) => {
+        const cu = compact.get(comm[u]);
+        nextMembers[cu].push(...members[u]);
+        for (const [v, w] of row) { const cv = compact.get(comm[v]); next[cu].set(cv, (next[cu].get(cv) || 0) + w); }
+      });
+      nbr = next;
+      members = nextMembers;
+    }
+    const label = new Map();
+    for (const group of members) {
+      const rep = group.map((i) => keys[i]).sort()[0];
+      for (const i of group) label.set(keys[i], rep);
+    }
+    return label;
+  }
+
+  // Breadth-first order from the best-connected member, so linked nodes end up near each other.
+  function bfsOrder(members, adj) {
+    const inGroup = new Set(members);
+    const deg = (k) => (adj.get(k) ? adj.get(k).length : 0);
+    const byRank = [...members].sort((a, b) => deg(b) - deg(a) || (a < b ? -1 : 1));
+    const seen = new Set();
+    const out = [];
+    for (const start of byRank) {
+      if (seen.has(start)) continue;
+      seen.add(start);
+      const queue = [start];
+      for (let i = 0; i < queue.length; i++) {
+        out.push(queue[i]);
+        const next = (adj.get(queue[i]) || []).filter((n) => inGroup.has(n) && !seen.has(n)).sort();
+        for (const n of next) { seen.add(n); queue.push(n); }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * nodes: [{id, label?, title?}], edges: [{from_id, to_id}].
+   * Returns { positions: Map(id -> {x, y}), islands: [{id, name, count, cx, cy, r, loose}], islandOf: Map(id -> island id) }.
+   */
+  function islandLayout(nodes, edges) {
+    const byKey = new Map(nodes.map((n) => [n.id, n]));
+    const keys = [...byKey.keys()].sort();
+    const adjSet = new Map(keys.map((k) => [k, new Set()]));
+    for (const e of edges) {
+      if (e.from_id === e.to_id || !byKey.has(e.from_id) || !byKey.has(e.to_id)) continue;
+      adjSet.get(e.from_id).add(e.to_id);
+      adjSet.get(e.to_id).add(e.from_id);
+    }
+    const adj = new Map([...adjSet].map(([k, s]) => [k, [...s].sort()]));
+
+    const groups = new Map();
+    for (const [k, l] of communities(keys, adj)) {
+      if (!groups.has(l)) groups.set(l, []);
+      groups.get(l).push(k);
+    }
+    const linked = [...groups.values()].filter((g) => g.length > 1);
+    const loose = [...groups.values()].filter((g) => g.length === 1).map((g) => g[0]).sort();
+
+    const build = (id, name, members, isLoose) => {
+      const order = isLoose ? members : bfsOrder(members, adj);
+      const local = new Map();
+      order.forEach((k, i) => {
+        const r = SPIRAL_SCALE * Math.sqrt(i);
+        local.set(k, { x: r * Math.cos(i * GOLDEN_ANGLE), y: r * Math.sin(i * GOLDEN_ANGLE) });
+      });
+      const r = SPIRAL_SCALE * Math.sqrt(Math.max(order.length - 1, 0)) + NODE_PITCH * 0.6;
+      return { island: { id, name, count: order.length, cx: 0, cy: 0, r, loose: isLoose }, local };
+    };
+
+    const locals = linked.map((members) => {
+      const head = bfsOrder(members, adj)[0];
+      const n = byKey.get(head);
+      const title = String((n && n.title) || "");
+      return build(head, `${(n && n.label) || head}${title ? ` · ${title.length > 30 ? `${title.slice(0, 29)}…` : title}` : ""}`, members, false);
+    });
+    if (loose.length > 0) locals.push(build("__unlinked__", "Unlinked", loose, true));
+    locals.sort((a, b) => b.island.r - a.island.r || (a.island.id < b.island.id ? -1 : 1));
+
+    // Pack: walk an outward spiral from the middle and take the first spot that touches no island.
+    const placed = [];
+    for (const l of locals) {
+      const isl = l.island;
+      for (let step = 0; ; step++) {
+        const rad = 10 * step;
+        const ang = 0.7 * step;
+        const cx = rad * Math.cos(ang);
+        const cy = rad * Math.sin(ang);
+        if (placed.every((p) => Math.hypot(p.cx - cx, p.cy - cy) >= p.r + isl.r + ISLAND_GAP)) {
+          isl.cx = cx;
+          isl.cy = cy;
+          break;
+        }
+      }
+      placed.push(isl);
+    }
+
+    const positions = new Map();
+    const islandOf = new Map();
+    for (const l of locals) {
+      for (const [k, p] of l.local) {
+        positions.set(k, { x: p.x + l.island.cx, y: p.y + l.island.cy });
+        islandOf.set(k, l.island.id);
+      }
+    }
+    return { positions, islands: locals.map((l) => l.island), islandOf };
+  }
+
+  /**
+   * The box that holds EVERYTHING drawn: every island ring (which holds its nodes and their labels' anchor points) and, when there are
+   * no islands, every node with `nodeR` around it. `labelH` extra room above each ring is for the island's name.
+   */
+  function worldBox(layout, nodeR, labelH) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const i of layout.islands) {
+      const r = i.r + RING_MARGIN;
+      minX = Math.min(minX, i.cx - r); maxX = Math.max(maxX, i.cx + r);
+      minY = Math.min(minY, i.cy - r - labelH); maxY = Math.max(maxY, i.cy + r);
+    }
+    for (const p of layout.positions.values()) {
+      minX = Math.min(minX, p.x - nodeR); maxX = Math.max(maxX, p.x + nodeR);
+      minY = Math.min(minY, p.y - nodeR); maxY = Math.max(maxY, p.y + nodeR);
+    }
+    if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+    return { minX, minY, maxX, maxY };
+  }
+
+  /** Scale and offset that put the whole box inside a w x h view with `pad` pixels free on every side, centred. Never zooms in past maxScale. */
+  function fitTransform(box, w, h, pad, maxScale) {
+    const bw = Math.max(1, box.maxX - box.minX);
+    const bh = Math.max(1, box.maxY - box.minY);
+    const scale = Math.min(maxScale, Math.max(0.01, (w - 2 * pad)) / bw, Math.max(0.01, (h - 2 * pad)) / bh);
+    return {
+      scale,
+      ox: (w - bw * scale) / 2 - box.minX * scale,
+      oy: (h - bh * scale) / 2 - box.minY * scale,
+    };
+  }
+
+  root.CorvinGraphLayout = { islandLayout, worldBox, fitTransform, NODE_PITCH, ISLAND_GAP, RING_MARGIN };
+})(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script nonce="{{NONCE}}">// The IDE workbench (plugin ADR-0006): Tasks, Knowledge and Projects next to the chat, and a reader for any knowledge entity.
 // Everything is READ through the host's `api` relay (an allowlist of GET routes, scoped to one project); every item leads into the
@@ -3063,10 +3297,10 @@ button.icon.sm { width: 24px; height: 24px; }
     if (g) renderKb(g);
   });
 
-  // A small force layout on a canvas: the whole (filtered) graph up to 250 nodes, otherwise the two-hop neighbourhood of the
+  // The graph on a canvas, laid out in islands like the console's (graph-layout.js): the whole (filtered) graph up to 250 nodes, otherwise the two-hop neighbourhood of the
   // selected entity, or the links among the top search results. Click a node to read it; drag to pan; wheel to zoom.
   const canvas = $("kb-graph");
-  const gview = { nodes: [], edges: [], scale: 1, ox: 0, oy: 0, hover: null };
+  const gview = { nodes: [], edges: [], layout: null, scale: 1, ox: 0, oy: 0, hover: null, needsFit: true, key: null };
   const NODE_CAP = 250;
 
   function pickSubgraph(g) {
@@ -3096,55 +3330,23 @@ button.icon.sm { width: 24px; height: 24px; }
     return { nodes, edges, note };
   }
 
-  function layout(nodes, edges, w, h) {
-    const n = nodes.length;
-    const pos = new Map();
-    // deterministic start on a spiral, so a refresh does not reshuffle the picture
-    nodes.forEach((e, i) => {
-      const a = i * 2.399963, r = 12 * Math.sqrt(i + 1);
-      pos.set(e.id, { x: w / 2 + r * Math.cos(a), y: h / 2 + r * Math.sin(a), dx: 0, dy: 0 });
-    });
-    if (n < 2) return pos;
-    const k = Math.sqrt((w * h) / n) * 0.75;
-    const list = [...pos.values()];
-    const iters = n > 150 ? 120 : 220;
-    let t = Math.min(w, h) / 8;
-    for (let it = 0; it < iters; it++) {
-      for (const p of list) { p.dx = 0; p.dy = 0; }
-      for (let i = 0; i < n; i++) {
-        const a = list[i];
-        for (let j = i + 1; j < n; j++) {
-          const b = list[j];
-          let dx = a.x - b.x, dy = a.y - b.y;
-          let d2 = dx * dx + dy * dy;
-          if (d2 < 0.01) { dx = 0.1 * (i - j); dy = 0.1; d2 = 0.02; }
-          const f = (k * k) / d2;
-          a.dx += dx * f; a.dy += dy * f; b.dx -= dx * f; b.dy -= dy * f;
-        }
-      }
-      for (const r of edges) {
-        const a = pos.get(r.from_id), b = pos.get(r.to_id);
-        const dx = a.x - b.x, dy = a.y - b.y;
-        const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
-        const f = d / k;
-        a.dx -= dx * f; a.dy -= dy * f; b.dx += dx * f; b.dy += dy * f;
-      }
-      for (const p of list) {
-        // a weak pull to the centre keeps unconnected nodes on screen
-        p.dx += (w / 2 - p.x) * 0.02 * k / 10; p.dy += (h / 2 - p.y) * 0.02 * k / 10;
-        const d = Math.sqrt(p.dx * p.dx + p.dy * p.dy) || 1;
-        p.x += (p.dx / d) * Math.min(d, t);
-        p.y += (p.dy / d) * Math.min(d, t);
-      }
-      t *= 0.97;
-    }
-    return pos;
-  }
-
   function cssVar(name, fallback) {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return v || fallback;
   }
+
+  // Colour = status, as in the Corvin console's graph (the same hues); the shape says the kind: an ADR is a rounded square, the rest dots.
+  const STATUS_COLORS = {
+    proposed: "#ca9b49", accepted: "#d6b171", frozen: "#775822", rejected: "#b0306a", superseded: "#8a8a8a",
+    open: "#8a8a8a", in_progress: "#c08a1e", blocked: "#b0306a", done: "#2a78c6", cancelled: "#775822",
+  };
+  const STATUS_ORDER = ["proposed", "accepted", "frozen", "rejected", "superseded", "open", "in_progress", "blocked", "done", "cancelled"];
+  const statusColor = (e) => STATUS_COLORS[e.status] || STATUS_COLORS.superseded;
+  const GL = window.CorvinGraphLayout;
+  const FIT_PAD = 22;          // pixels kept free around the whole graph
+  const MAX_FIT_SCALE = 1.4;   // a small graph is not blown up past this
+  const MIN_SCALE = 0.04;
+  const MAX_SCALE = 8;
 
   function drawGraph() {
     const g = graphCache.get(ctx.pid);
@@ -3153,27 +3355,59 @@ button.icon.sm { width: 24px; height: 24px; }
     wrap.hidden = false;
     const { nodes, edges, note } = pickSubgraph(g);
     $("kb-graph-note").textContent = note;
-    const w = Math.max(200, wrap.clientWidth || 300);
-    const h = Math.max(180, canvas.clientHeight || 240);
+    renderLegend(nodes);
     const key = `${ctx.pid}|${nodes.map((x) => x.id).join(",")}`;
     if (gview.key !== key) {
-      const pos = layout(nodes, edges, w, h);
-      gview.nodes = nodes.map((e) => ({ e, ...pos.get(e.id) }));
+      const lay = GL.islandLayout(nodes, edges);
+      gview.layout = lay;
+      gview.nodes = nodes.map((e) => ({ e, ...lay.positions.get(e.id) }));
       gview.edges = edges;
       gview.key = key;
-      fit(w, h);
+      gview.needsFit = true;
     }
     paint();
   }
 
-  function fit(w, h) {
-    if (!gview.nodes.length) return;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const p of gview.nodes) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
-    const pad = 24;
-    gview.scale = Math.min(2, (w - 2 * pad) / Math.max(1, maxX - minX), (h - 2 * pad) / Math.max(1, maxY - minY));
-    gview.ox = pad - minX * gview.scale + ((w - 2 * pad) - (maxX - minX) * gview.scale) / 2;
-    gview.oy = pad - minY * gview.scale + ((h - 2 * pad) - (maxY - minY) * gview.scale) / 2;
+  function renderLegend(nodes) {
+    const box = $("kb-legend");
+    if (!box) return;
+    box.textContent = "";
+    const seen = new Set(nodes.map((n) => n.status));
+    for (const st of STATUS_ORDER) {
+      if (!seen.has(st)) continue;
+      const item = document.createElement("span");
+      item.className = "kb-key";
+      const dot = document.createElement("span");
+      dot.className = "kb-dot";
+      dot.style.background = STATUS_COLORS[st];
+      item.append(dot, st.replace("_", " "));
+      box.appendChild(item);
+    }
+  }
+
+  // Fit everything: every island ring, every node and the islands' names inside the view, centred, with padding. The view's size is the
+  // canvas's own (not a guess), so this is right in a narrow side bar and in full screen alike.
+  function fitView() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!gview.layout || !w || !h) return;
+    const box = GL.worldBox(gview.layout, 12, 26);
+    const t = GL.fitTransform(box, w, h, FIT_PAD, MAX_FIT_SCALE);
+    gview.scale = t.scale; gview.ox = t.ox; gview.oy = t.oy;
+    gview.needsFit = false;
+  }
+
+  function zoomAt(x, y, f) {
+    const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, gview.scale * f));
+    const k = s / gview.scale;
+    gview.ox = x - (x - gview.ox) * k; gview.oy = y - (y - gview.oy) * k; gview.scale = s;
+    paint();
+  }
+
+  function shorten(c, text, max) {
+    if (c.measureText(text).width <= max) return text;
+    let t = text;
+    while (t.length > 1 && c.measureText(`${t}…`).width > max) t = t.slice(0, -1);
+    return `${t}…`;
   }
 
   function paint() {
@@ -3182,38 +3416,86 @@ button.icon.sm { width: 24px; height: 24px; }
     if (!w || !h) return;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
+    if (gview.needsFit) fitView();
     const c = canvas.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
     const fg = cssVar("--vscode-foreground", "#ccc");
     const muted = cssVar("--vscode-descriptionForeground", "#888");
+    const bg = getComputedStyle(document.body).backgroundColor || "#1e1e1e";
+    const font = getComputedStyle(document.body).fontFamily || "sans-serif";
     const byId = new Map(gview.nodes.map((p) => [p.e.id, p]));
     const S = (p) => [p.x * gview.scale + gview.ox, p.y * gview.scale + gview.oy];
     const sel = kbState.selected;
+    const hov = gview.hover ? gview.hover.e.id : null;
     const near = sel ? new Set([sel, ...((graphCache.get(ctx.pid) || {}).adj?.get(sel) || [])]) : null;
+    const lay = gview.layout;
+
+    // islands: a faint ring (dashed for the unlinked ones) and the island's name above it, kept inside the view
     c.lineWidth = 1;
+    c.textBaseline = "alphabetic";
+    c.font = `600 10.5px ${font}`;
+    for (const i of lay.islands) {
+      const cx = i.cx * gview.scale + gview.ox, cy = i.cy * gview.scale + gview.oy;
+      const r = (i.r + GL.RING_MARGIN) * gview.scale;
+      if (cx + r < 0 || cx - r > w || cy + r < 0 || cy - r > h) continue;
+      c.globalAlpha = 0.3;
+      c.strokeStyle = muted;
+      c.setLineDash(i.loose ? [5, 4] : []);
+      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+      c.globalAlpha = 0.85;
+      c.fillStyle = muted;
+      // the name is no wider than its own ring, so neighbouring islands' names do not run into each other
+      const label = shorten(c, `${i.name} (${i.count})`, Math.min(Math.max(w - 12, 40), Math.max(64, r * 2.1)));
+      const tw = c.measureText(label).width;
+      const lx = Math.min(Math.max(cx - tw / 2, 6), Math.max(6, w - tw - 6));
+      const ly = Math.min(Math.max(cy - r - 6, 13), h - 5);
+      c.fillText(label, lx, ly);
+    }
+
+    // links: inside an island always; between islands only for the selected or hovered entry (they would cross the whole picture)
     for (const r of gview.edges) {
       const a = byId.get(r.from_id), b = byId.get(r.to_id);
       if (!a || !b) continue;
+      const same = lay.islandOf.get(r.from_id) === lay.islandOf.get(r.to_id);
+      const lit = (sel && (r.from_id === sel || r.to_id === sel)) || (hov && (r.from_id === hov || r.to_id === hov));
+      if (!same && !lit) continue;
       const [x1, y1] = S(a), [x2, y2] = S(b);
-      const lit = sel && (r.from_id === sel || r.to_id === sel);
-      c.strokeStyle = muted;
-      c.globalAlpha = lit ? 0.9 : near ? 0.12 : 0.35;
+      c.strokeStyle = lit ? fg : muted;
+      c.globalAlpha = lit ? 0.75 : near ? 0.12 : 0.32;
+      c.lineWidth = lit ? 1.4 : 1;
       c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
     }
+    c.lineWidth = 1;
     c.globalAlpha = 1;
-    const showLabels = gview.nodes.length <= 60 || gview.scale > 1.2;
-    c.font = `10px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`;
+
+    // entries
+    const size = Math.min(9, Math.max(3.2, 2.6 + gview.scale * 4));
+    const showLabels = gview.nodes.length <= 40 || gview.scale >= 0.75;
+    c.font = `10px ${font}`;
     for (const p of gview.nodes) {
       const [x, y] = S(p);
-      const isSel = p.e.id === sel, isHover = gview.hover === p;
-      c.globalAlpha = near && !near.has(p.e.id) ? 0.3 : 1;
-      c.fillStyle = TYPE_COLORS[p.e.type] || muted;
-      c.beginPath(); c.arc(x, y, isSel ? 7 : isHover ? 6 : 4.5, 0, Math.PI * 2); c.fill();
-      if (isSel) { c.strokeStyle = fg; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
+      if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+      const isSel = p.e.id === sel, isHover = p.e.id === hov;
+      const dim = near && !near.has(p.e.id);
+      c.globalAlpha = dim ? 0.28 : 1;
+      const k = isSel ? size * 1.45 : isHover ? size * 1.25 : size;
+      c.fillStyle = statusColor(p.e);
+      c.strokeStyle = bg;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      if (p.e.type === "decision") c.roundRect(x - k, y - k, 2 * k, 2 * k, Math.max(1.5, k * 0.3));
+      else c.arc(x, y, k * 0.85, 0, Math.PI * 2);
+      c.fill(); c.stroke();
+      if (isSel) { c.strokeStyle = fg; c.lineWidth = 2; c.stroke(); }
+      c.lineWidth = 1;
       if (showLabels || isSel || isHover || (near && near.has(p.e.id))) {
+        const text = isHover ? `${p.e.label || ""} ${String(p.e.title || "").slice(0, 48)}`.trim() : (p.e.label || "");
+        const tw = c.measureText(text).width;
+        const right = x + k + 4 + tw <= w - 3;                  // keep the text inside the view: flip to the left at the right edge
         c.fillStyle = isSel || isHover ? fg : muted;
-        c.fillText(isHover ? `${p.e.label} ${String(p.e.title || "").slice(0, 60)}` : p.e.label || "", x + 8, y + 3);
+        c.fillText(text, right ? x + k + 4 : Math.max(3, x - k - 4 - tw), Math.min(h - 3, Math.max(10, y + 3.5)));
       }
     }
     c.globalAlpha = 1;
@@ -3222,7 +3504,7 @@ button.icon.sm { width: 24px; height: 24px; }
   function nodeAt(ev) {
     const r = canvas.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
-    let best = null, bd = 100;
+    let best = null, bd = 144;
     for (const p of gview.nodes) {
       const dx = p.x * gview.scale + gview.ox - x, dy = p.y * gview.scale + gview.oy - y;
       const d = dx * dx + dy * dy;
@@ -3254,12 +3536,15 @@ button.icon.sm { width: 24px; height: 24px; }
   canvas.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     const r = canvas.getBoundingClientRect();
-    const x = ev.clientX - r.left, y = ev.clientY - r.top;
-    const f = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
-    gview.ox = x - (x - gview.ox) * f; gview.oy = y - (y - gview.oy) * f; gview.scale *= f;
-    paint();
+    zoomAt(ev.clientX - r.left, ev.clientY - r.top, ev.deltaY < 0 ? 1.15 : 1 / 1.15);
   }, { passive: false });
-  new ResizeObserver(() => { if (view === "kb" && graphCache.has(ctx.pid)) { gview.key = null; drawGraph(); } }).observe($("kb-graph-wrap"));
+  canvas.addEventListener("dblclick", () => { fitView(); paint(); });
+  const centre = () => [canvas.clientWidth / 2, canvas.clientHeight / 2];
+  $("kb-zoom-in").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1.3); });
+  $("kb-zoom-out").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1 / 1.3); });
+  $("kb-fit").addEventListener("click", () => { fitView(); paint(); });
+  // A new size (the side bar was resized, full screen was switched, the tab became visible) fits the picture again.
+  new ResizeObserver(() => { if (view === "kb" && graphCache.has(ctx.pid)) { gview.needsFit = true; paint(); } }).observe($("kb-graph-wrap"));
 
   // ---- reader -----------------------------------------------------------------------------------------------------------------
   let readerDoc = null;

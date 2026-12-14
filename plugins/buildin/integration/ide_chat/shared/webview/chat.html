@@ -57,6 +57,7 @@
   <div class="cv-main">
     <span class="cv-text"><strong>This folder is not a CorvinOS project yet.</strong> <span class="muted">One click adds a knowledge base, tasks and rules; your files stay as they are.</span></span>
     <button id="convert-run" type="button" class="primary">Make it a CorvinOS project</button>
+    <button id="convert-alt" type="button" hidden>Check again</button>
   </div>
   <div class="cv-opts">
     <label class="wz-row"><input id="convert-write" type="checkbox" checked> Let Corvin edit files in this project</label>
@@ -118,7 +119,16 @@
     <input id="kb-search" type="search" placeholder="Search id or title, e.g. ADR-0004 or cache" aria-label="Search the knowledge base">
   </div>
   <div id="kb-types" class="wb-chips" role="group" aria-label="Types"></div>
-  <div id="kb-graph-wrap"><canvas id="kb-graph" aria-label="Knowledge graph"></canvas><div id="kb-graph-note" class="muted"></div></div>
+  <div id="kb-graph-wrap">
+    <canvas id="kb-graph" aria-label="Knowledge graph: drag to move, wheel to zoom, double-click to fit"></canvas>
+    <div class="kb-tools" role="group" aria-label="Graph view">
+      <button id="kb-zoom-in" type="button" class="icon xs" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
+      <button id="kb-zoom-out" type="button" class="icon xs" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+      <button id="kb-fit" type="button" class="icon xs" title="Fit the whole graph into the view" aria-label="Fit the whole graph"><span data-icon="fit"></span></button>
+    </div>
+    <div id="kb-graph-note" class="muted"></div>
+  </div>
+  <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" hidden>
@@ -169,6 +179,7 @@
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>
 <script nonce="{{NONCE}}">{{RICH_JS}}</script>
 <script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
+<script nonce="{{NONCE}}">{{GRAPH_LAYOUT_JS}}</script>
 <script nonce="{{NONCE}}">{{WORKBENCH_JS}}</script>
 </body>
 </html>

@@ -351,7 +351,7 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-err { color: var(--error); padding: 8px 6px; }
 #kb-graph-wrap { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 #kb-graph-wrap[hidden] { display: none; }
-#kb-graph { display: block; width: 100%; height: 240px; cursor: grab; }
+#kb-graph { display: block; width: 100%; height: clamp(260px, 44vh, 440px); cursor: grab; }
 body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
 .wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
@@ -384,3 +384,12 @@ body.fullscreen footer, body.fullscreen .ctx { padding-left: max(12px, calc((100
 /* a hidden button stays hidden, whatever display its look gives it (the full-screen button in a host without the capability) */
 button[hidden] { display: none !important; }
 button.icon.sm { width: 24px; height: 24px; }
+
+/* ---- knowledge graph: view tools and the status legend ---- */
+.kb-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.kb-tools button { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; }
+.kb-tools button:hover { background: var(--surface-2); }
+.kb-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 2px 0; font-size: 10.5px; color: var(--muted); }
+.kb-legend:empty { display: none; }
+.kb-key { display: inline-flex; align-items: center; gap: 4px; }
+.kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }

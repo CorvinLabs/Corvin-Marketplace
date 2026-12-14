@@ -59,3 +59,19 @@ Project templates, plan and create already exist (ADR-0003). No server change is
 - A change the console withholds because the file looks like a credential (`diff_withheld: "credential"`) has no diff to open; the card says why.
 - A large graph costs one 1-2 MB read per refresh; the views read on open and on an explicit refresh, never on a timer.
 - Not done here: moving tasks from the IDE, editing entities, the personal knowledge space (it needs the console's unlock).
+
+
+## Amendment 2026-12-14 - the graph view and a folder with its own docs/
+
+**Graph.** The knowledge graph uses the console's island layout (`shared/webview/graph-layout.js`, a port of `island-layout.ts`: Louvain communities,
+breadth-first spiral per island, islands packed on an outward spiral) instead of a force layout. Positions are fixed, so the same graph always gives
+the same picture, and the view fits the box of every island ring plus the island names into the canvas (`worldBox`, `fitTransform`), again on every
+resize. Colour is the entry's status (the console's hues), the shape its kind. Proof: `tests/graph-layout.test.mjs` (layout invariants, no pixel on the
+canvas border for 1, 25, 120 and 220 entries, narrow views, Fit and double click).
+
+**docs/.** Corvin keeps a project's knowledge base in `docs/` and never mixes it with a person's files; a folder with its own `docs/` therefore could
+only be explained. The host now moves it on request (`moveDocs`): confirmation first, a rename to the first free of `documentation`, `project-docs`,
+`docs-original`, never a delete or an overwrite, never through a link, never in Corvin's own source folder (`isCorvinSource`: its `docs/` is part of the
+code and build; the banner offers the built-in project instead, `attachBuiltin`). The permanent fix - a configurable knowledge-base folder per project -
+is PLAN-0975 / ADR-2346 in Corvin-Knowledge. Proof: `tests/host-attachments-tasks.test.mjs` (real file system, byte-identical hash) and the real VS Code
+suite (`CORVIN_E2E_DOCS_FOLDER`: asked, moved on a yes, project set up in the freed `docs/`, the person's files unchanged).

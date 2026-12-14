@@ -402,8 +402,24 @@ test("a folder with its own docs/ is explained in the banner before anything is 
   assert.match(await page.textContent("#convert .cv-text"), /already has its own docs\/ folder/);
   assert.equal(await page.isHidden("#convert .cv-opts"), true, "no consent question for something that cannot be done");
   assert.equal((await posted()).filter((m) => m.type === "api").length, before, "no template list, no adopt");
-  await page.click("#convert-run");
+  assert.equal(await page.textContent("#convert-run"), "Move docs/ to documentation/");
+  await page.click("#convert-alt");
   assert.deepEqual((await posted()).at(-1), { type: "fix", id: "recheck" });
+  await page.click("#convert-run");
+  assert.deepEqual((await posted()).at(-1), { type: "moveDocs" }, "one click asks the host to move it; the host asks the person to confirm");
+});
+
+test("the CorvinOS source folder is not asked to rename its docs/: it explains and offers the built-in project", { skip }, async (t) => {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", items: [{ id: "project", label: "Project", state: "warn", detail: "x" }], workspace: { name: "CorvinOS", path: "/p/CorvinOS", projectId: null, docsOccupied: true, canConvert: false, corvinSource: true } });
+  assert.equal(await page.isVisible("#convert"), true);
+  assert.match(await page.textContent("#convert .cv-text"), /CorvinOS source folder itself/);
+  assert.doesNotMatch(await page.textContent("#convert .cv-text"), /Move your docs/);
+  assert.equal(await page.isHidden("#convert-alt"), true);
+  assert.equal(await page.textContent("#convert-run"), "Attach the Corvin project");
+  await page.click("#convert-run");
+  assert.deepEqual((await posted()).at(-1), { type: "attachBuiltin" });
+  assert.equal(await page.locator("#onboard .ob-row").count(), 0, "the card does not repeat the project step");
 });
 
 test("a scaffold refusal that still comes back is put in plain words", { skip }, async (t) => {

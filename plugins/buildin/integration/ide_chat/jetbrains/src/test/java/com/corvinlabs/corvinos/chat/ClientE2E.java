@@ -101,6 +101,120 @@ public final class ClientE2E {
         }
     }
 
+    private static String digest(Path dir) throws Exception {
+        java.security.MessageDigest h = java.security.MessageDigest.getInstance("SHA-256");
+        try (var walk = Files.walk(dir)) {
+            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
+                h.update((dir.relativize(p).toString() + "\0").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                h.update(Files.readAllBytes(p));
+            }
+        }
+        return java.util.HexFormat.of().formatHex(h.digest());
+    }
+
+    private static Path appWithDocs(Path base, String name, String... extra) throws Exception {
+        Path d = Files.createDirectories(base.resolve(name));
+        Files.createDirectories(d.resolve("docs/guide"));
+        Files.writeString(d.resolve("docs/index.md"), "# my own docs\n");
+        Files.writeString(d.resolve("docs/guide/a.md"), "guide äöü\n");
+        for (String n : extra) {
+            Files.createDirectories(d.resolve(n));
+        }
+        return d;
+    }
+
+    private static final class Said implements DocsMove.Notes {
+        final List<String> infos = new ArrayList<>();
+        final List<String> errors = new ArrayList<>();
+        final List<String> asked = new ArrayList<>();
+
+        public void info(String m) {
+            infos.add(m);
+        }
+
+        public void error(String m) {
+            errors.add(m);
+        }
+
+        DocsMove.Confirm answer(boolean yes) {
+            return (title, detail) -> {
+                asked.add(title + " | " + detail);
+                return yes;
+            };
+        }
+
+        boolean told(String re) {
+            return infos.stream().anyMatch(i -> i.matches("(?s).*" + re + ".*"));
+        }
+    }
+
+    private static void offlineDocsMove() throws Exception {
+        Path base = Files.createTempDirectory("corvin-e2e-docsmove");
+        try {
+            Path d = appWithDocs(base, "app");
+            String before = digest(d.resolve("docs"));
+            Said s = new Said();
+            boolean re = DocsMove.run(d, s.answer(true), s);
+            check(re && !Files.exists(d.resolve("docs")) && digest(d.resolve("documentation")).equals(before),
+                    "docs/ is moved to documentation/: byte-identical (sha-256), docs/ is free, the check runs again");
+            check(s.asked.get(0).startsWith("Move the folder docs/ to documentation/?") && s.asked.get(0).contains("Nothing is deleted or overwritten")
+                    && s.asked.get(0).contains("2 items"), "the question names the target and the count: " + s.asked.get(0).substring(0, 60));
+            check(s.told("Moved docs/ to documentation/\\. Nothing was deleted"), "the person is told what happened");
+
+            Path e = appWithDocs(base, "declined");
+            String eb = digest(e.resolve("docs"));
+            Said no = new Said();
+            check(!DocsMove.run(e, no.answer(false), no) && digest(e.resolve("docs")).equals(eb) && !Files.exists(e.resolve("documentation")), "without a yes nothing moves");
+
+            Path f = appWithDocs(base, "taken", "documentation");
+            Files.writeString(f.resolve("documentation/mine.md"), "already here");
+            String fb = digest(f.resolve("docs"));
+            Said sf = new Said();
+            DocsMove.run(f, sf.answer(true), sf);
+            check(Files.readString(f.resolve("documentation/mine.md")).equals("already here") && digest(f.resolve("project-docs")).equals(fb)
+                    && sf.asked.get(0).contains("to project-docs/"), "an existing documentation/ is never used, the next free name is");
+
+            Path g = appWithDocs(base, "full", "documentation", "project-docs", "docs-original");
+            String gb = digest(g.resolve("docs"));
+            Said sg = new Said();
+            check(!DocsMove.run(g, sg.answer(true), sg) && digest(g.resolve("docs")).equals(gb) && sg.told("all exist already") && sg.asked.isEmpty(),
+                    "when every free name is taken nothing is moved and the person is told");
+
+            Path l = Files.createDirectories(base.resolve("linked"));
+            Files.createDirectories(l.resolve("real"));
+            Files.writeString(l.resolve("real/x.md"), "x");
+            Files.createSymbolicLink(l.resolve("docs"), l.resolve("real"));
+            Said sl = new Said();
+            check(!DocsMove.run(l, sl.answer(true), sl) && Files.isSymbolicLink(l.resolve("docs")) && sl.told("link or a file"), "a link is left alone");
+            Path fl = Files.createDirectories(base.resolve("filedocs"));
+            Files.writeString(fl.resolve("docs"), "a file called docs");
+            Said sfl = new Said();
+            check(!DocsMove.run(fl, sfl.answer(true), sfl) && Files.readString(fl.resolve("docs")).equals("a file called docs") && sfl.told("link or a file"), "a file named docs is left alone");
+
+            Path n = Files.createDirectories(base.resolve("none"));
+            Said sn = new Said();
+            check(DocsMove.run(n, sn.answer(true), sn) && sn.asked.isEmpty(), "no docs/ (moved already): just check again");
+
+            Path c = appWithDocs(base, "source");
+            Files.createDirectories(c.resolve("core/console/corvin_console"));
+            Files.createDirectories(c.resolve("corvin_operator"));
+            Files.writeString(c.resolve("CLAUDE.md"), "# repo conventions\n");
+            String cb = digest(c.resolve("docs"));
+            Said sc = new Said();
+            check(DocsMove.isCorvinSource(c) && !DocsMove.run(c, sc.answer(true), sc) && digest(c.resolve("docs")).equals(cb) && sc.asked.isEmpty()
+                    && sc.told("CorvinOS source folder"), "Corvin's own source folder is never asked to move its docs/");
+            check(!DocsMove.isCorvinSource(d) && !DocsMove.isCorvinSource(null), "an ordinary folder is not the Corvin source");
+            Path partial = Files.createDirectories(base.resolve("partialsrc"));
+            Files.writeString(partial.resolve("CLAUDE.md"), "x");
+            Files.createDirectories(partial.resolve("corvin_operator"));
+            check(!DocsMove.isCorvinSource(partial), "CLAUDE.md and corvin_operator alone are not enough (core/console/corvin_console is needed too)");
+        } finally {
+            try (var walk = Files.walk(base)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
     private static void offlineAttachments() throws Exception {
         Path root = Files.createTempDirectory("corvin-e2e-folder");
         try {
@@ -398,6 +512,7 @@ public final class ClientE2E {
         }
         offlineAttachments();
         offlineOpenPaths();
+        offlineDocsMove();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.

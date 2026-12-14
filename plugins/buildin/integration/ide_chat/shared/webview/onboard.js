@@ -47,24 +47,33 @@
 
   // ---- setup card --------------------------------------------------------
   let items = [];
-  let workspace = { name: "", path: null, projectId: null, docsOccupied: false, canConvert: false };
-  const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
+  let workspace = { name: "", path: null, projectId: null, docsOccupied: false, canConvert: false, corvinSource: false };
+  // Corvin keeps a project's knowledge base in docs/ and never mixes it with a person's files: their own docs/ has to make room first.
+  const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files. Move your docs folder to documentation/ (nothing is deleted or overwritten), then the project can be set up.";
+  const CORVIN_SOURCE = "This is the CorvinOS source folder itself. Its docs/ folder belongs to the code and the build, so it is not moved and the folder is not turned into a project. Its knowledge and tasks live in the built-in Corvin project: attach that one to this chat instead.";
   let busyFix = null;
 
   // The banner above the chat takes over the "set this folder up" step, so the card does not repeat it.
-  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || (workspace.docsOccupied && workspace.path))));
+  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || workspace.corvinSource || (workspace.docsOccupied && workspace.path))));
 
   function renderConvert() {
     if (!conv) return;
-    const docs = workspace.docsOccupied && !!workspace.path && !workspace.projectId;
-    conv.hidden = !(workspace.canConvert || docs);
-    conv.classList.toggle("docs", docs);
+    const src = workspace.corvinSource && !!workspace.path && !workspace.projectId;
+    const docs = !src && workspace.docsOccupied && !!workspace.path && !workspace.projectId;
+    conv.hidden = !(workspace.canConvert || docs || src);
+    conv.classList.toggle("docs", docs || src);
     if (conv.hidden) return;
     const text = conv.querySelector(".cv-text");
     const run = $("convert-run");
-    if (docs) {
+    const alt = $("convert-alt");
+    alt.hidden = !docs;
+    if (src) {
+      text.textContent = CORVIN_SOURCE;
+      run.textContent = "Attach the Corvin project";
+      conv.querySelector(".cv-opts").hidden = true;
+    } else if (docs) {
       text.textContent = DOCS_OCCUPIED;
-      run.textContent = "Check again";
+      run.textContent = "Move docs/ to documentation/";
       conv.querySelector(".cv-opts").hidden = true;
     } else {
       text.textContent = "";
@@ -306,9 +315,11 @@
   wRun.addEventListener("click", () => { logTarget = wLog; run(); });
   if (conv) {
     $("convert-run").addEventListener("click", () => {
-      if (workspace.docsOccupied && !workspace.canConvert) post({ type: "fix", id: "recheck" });
+      if (workspace.corvinSource && !workspace.projectId) post({ type: "attachBuiltin" });
+      else if (workspace.docsOccupied && !workspace.canConvert) post({ type: "moveDocs" });
       else quick();
     });
+    $("convert-alt").addEventListener("click", () => post({ type: "fix", id: "recheck" }));
     $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
   }
   wCancel.addEventListener("click", closeWizard);
@@ -326,6 +337,7 @@
           projectId: typeof m.workspace.projectId === "string" ? m.workspace.projectId : null,
           docsOccupied: m.workspace.docsOccupied === true,
           canConvert: m.workspace.canConvert === true,
+          corvinSource: m.workspace.corvinSource === true,
         };
       }
       busyFix = null;

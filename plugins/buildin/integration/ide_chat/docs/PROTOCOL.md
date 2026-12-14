@@ -68,7 +68,7 @@ path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its o
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
-`openLink {url}`, `openAt {path, line, col}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
+`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
 
 Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
 
@@ -127,7 +127,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   line of the file no longer matches, the host sends `info "The side-by-side view is not available (<reason>); the file is opened at the change."` and opens
   the file at the line instead. `gotoSymbol` opens the IDE's symbol search prefilled with the name.
 - Host → view: `context {file?, selectionLines, line}`: `line` is the caret line (1-based); `file` is left out when no file is active.
-  `readiness.workspace.canConvert` is true when the folder is local, the project status is known, the folder is not a project yet and its `docs/` is not occupied.
+  `readiness.workspace.canConvert` is true when the folder is local, the project status is known, the folder is not a project yet and its `docs/` is not occupied (and it is not Corvin's own source folder). `readiness.workspace.corvinSource` marks that folder: no setup and no move, the banner offers `attachBuiltin`. `moveDocs` renames the person's own `docs/` after a confirmation in the host (never a delete or an overwrite).
 
 ## Workbench (plugin ADR-0006)
 

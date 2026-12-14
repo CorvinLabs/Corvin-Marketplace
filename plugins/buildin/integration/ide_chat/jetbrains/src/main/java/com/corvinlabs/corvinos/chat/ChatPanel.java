@@ -366,7 +366,7 @@ public final class ChatPanel implements Disposable {
                 + " window.dispatchEvent(new MessageEvent('message', { data: JSON.parse(p.join('')) })); })();", pageUrl, 0);
     }
 
-    private static final String DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files, so the project cannot be set up here as it is. Rename or move your docs folder (for example to documentation/), then check again.";
+    private static final String DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files. Move your docs folder to documentation/ (nothing is deleted or overwritten), then the project can be set up.";
     private static final int POST_CHUNK = 512 * 1024;
     private static final com.google.gson.Gson GSON = new com.google.gson.Gson();
     private static final java.util.concurrent.atomic.AtomicLong chunkSeq = new java.util.concurrent.atomic.AtomicLong();
@@ -864,6 +864,8 @@ public final class ChatPanel implements Disposable {
                 AppExecutorUtil.getAppExecutorService().execute(() -> openDiff(path, diff, truncated, line));
             }
             case "gotoSymbol" -> gotoSymbol(str(m, "name", 200));
+            case "moveDocs" -> AppExecutorUtil.getAppExecutorService().execute(this::moveDocs);
+            case "attachBuiltin" -> AppExecutorUtil.getAppExecutorService().execute(this::attachBuiltin);
             case "settingsOpen" -> AppExecutorUtil.getAppExecutorService().execute(this::postSettings);
             case "setLocation" -> {
                 // the IDE moves its tool windows itself (canPlace is false): nothing to do
@@ -1780,7 +1782,9 @@ public final class ChatPanel implements Disposable {
         }
         ws.addProperty("projectId", proj != null && proj.has("id") && proj.get("id").isJsonPrimitive() ? proj.get("id").getAsString() : null);
         ws.addProperty("docsOccupied", docsOccupied);
-        ws.addProperty("canConvert", folder != null && projectKnown && proj == null && !docsOccupied);
+        boolean corvinSource = folder != null && DocsMove.isCorvinSource(java.nio.file.Path.of(folder));
+        ws.addProperty("canConvert", folder != null && projectKnown && proj == null && !docsOccupied && !corvinSource);
+        ws.addProperty("corvinSource", corvinSource);
         m.add("workspace", ws);
         post(m);
         ensureAttached();
@@ -2120,6 +2124,53 @@ public final class ChatPanel implements Disposable {
                     .setItemChosenCallback(c -> AppExecutorUtil.getAppExecutorService().execute(() -> chooseProject(c.pid())))
                     .createPopup().showCenteredInCurrentWindow(project);
         }, ModalityState.any());
+    }
+
+    /** The built-in Corvin project (its knowledge and tasks) for this chat, instead of turning the source folder into a project. */
+    private void attachBuiltin() {
+        CorvinClient cl = client;
+        if (cl == null || sid == null) {
+            return;
+        }
+        List<JsonObject> list;
+        try {
+            list = cl.listProjects();
+        } catch (CorvinClient.CorvinException e) {
+            info("error", "The projects could not be listed: " + e.getMessage());
+            return;
+        }
+        for (JsonObject p : list) {
+            boolean builtin = p.has("builtin") && p.get("builtin").isJsonPrimitive() && p.get("builtin").getAsJsonPrimitive().isBoolean() && p.get("builtin").getAsBoolean();
+            if (builtin || "corvin".equals(p.get("id").getAsString())) {
+                chooseProject(p.get("id").getAsString());
+                return;
+            }
+        }
+        info("info", "The console has no built-in Corvin project.");
+    }
+
+    /** Moves the person's own docs/ out of the way (after they confirm), so Corvin can keep its knowledge base there. */
+    private void moveDocs() {
+        String folder = workspacePath();
+        boolean recheck = DocsMove.run(folder == null ? null : java.nio.file.Path.of(folder), (title, detail) -> {
+            boolean[] ok = {false};
+            ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showDialog(project, detail, title,
+                    new String[]{"Move", "Cancel"}, 0, Messages.getWarningIcon()) == 0, ModalityState.any());
+            return ok[0];
+        }, new DocsMove.Notes() {
+            @Override
+            public void info(String message) {
+                ChatPanel.this.info("info", message);
+            }
+
+            @Override
+            public void error(String message) {
+                ChatPanel.this.info("error", message);
+            }
+        });
+        if (recheck) {
+            refreshReadiness();
+        }
     }
 
     private void chooseProject(String pid) {
