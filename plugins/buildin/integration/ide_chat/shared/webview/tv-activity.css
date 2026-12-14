@@ -1,0 +1,43 @@
+/* the activity view: totals, type chips, active and finished runs (plugin ADR-0007) */
+.tva { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.tva-err { color: var(--error); padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--error) 40%, var(--bg)); border-radius: 8px; background: color-mix(in srgb, var(--error) 8%, var(--bg)); }
+.tva-totals { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tva-stat b { font-variant-numeric: tabular-nums; }
+.tva-stat.tva-t-run b { color: var(--accent); }
+.tva-stat.tva-t-warn b { color: #c08a1e; }
+.tva-stat.tva-t-bad b { color: var(--error); }
+.tva-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.tva-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 0.88em; border: 1px solid var(--border); }
+.tva-chip.on { outline: 2px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: -1px; }
+.tva-all.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; outline: none; }
+.tva-faint { opacity: 0.55; }
+.tva-n { font-variant-numeric: tabular-nums; }
+.tva-warnmark { color: var(--error); font-weight: 700; }
+.tva-note { font-size: 0.85em; }
+/* one fixed hue per type; the type is always also written out */
+.tva-type { --tc: hsl(0 0% 55%); border: 1px solid color-mix(in srgb, var(--tc) 55%, var(--bg)); background: color-mix(in srgb, var(--tc) 16%, var(--bg)); color: var(--fg); }
+span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.82em; white-space: nowrap; flex: none; line-height: 1.55; }
+.tva-type-initiative { --tc: hsl(40 75% 48%); } .tva-type-chat { --tc: hsl(205 70% 52%); } .tva-type-background { --tc: hsl(235 55% 62%); }
+.tva-type-acs { --tc: hsl(265 55% 60%); } .tva-type-workflow { --tc: hsl(150 55% 42%); } .tva-type-flow { --tc: hsl(175 60% 40%); }
+.tva-type-gateway { --tc: hsl(220 70% 55%); } .tva-type-a2a { --tc: hsl(345 65% 55%); } .tva-type-forge { --tc: hsl(22 80% 52%); }
+.tva-type-compute { --tc: hsl(305 55% 55%); } .tva-type-scheduled { --tc: hsl(85 50% 42%); } .tva-type-skill_creator { --tc: hsl(325 65% 58%); }
+.tva-type-agent { --tc: hsl(190 65% 42%); } .tva-type-commit { --tc: hsl(30 8% 50%); }
+.tva-h { margin: 0 0 4px; font-size: 0.92em; font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
+.tva-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tva-runs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tva-run { padding: 6px 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tva-run:last-child { border-bottom: 0; }
+.tva-top { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.tva-title { min-width: 0; overflow-wrap: anywhere; }
+.tva-meta { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; font-size: 0.88em; margin-top: 1px; }
+.tva-status { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.tva-sdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.tva-st-run .tva-status { color: var(--accent); } .tva-st-run .tva-sdot { background: var(--accent); border-color: var(--accent); }
+.tva-st-ok .tva-status { color: var(--add); } .tva-st-ok .tva-sdot { background: var(--add); border-color: var(--add); }
+.tva-st-bad .tva-status { color: var(--error); } .tva-st-bad .tva-sdot { background: var(--error); border-color: var(--error); }
+.tva-st-warn .tva-status { color: #c08a1e; } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
+.tva-st-muted .tva-status { color: var(--muted); }
+.tva-dur { font-variant-numeric: tabular-nums; }
+.tva-detail { font-size: 0.85em; }
+.tva-stale { font-size: 0.85em; color: #c08a1e; }
+.tva-none, .tva-more { padding: 4px 2px; }

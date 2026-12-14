@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- **Seven views of the tasks, like the console.** A row of symbols in the Tasks tab switches between **List**, **Board**, **Table**, **Timeline**,
+  **Graph**, **Team** and **Activity**. All read-only: they show, open and link; a task still moves with `kb task` or in the console.
+  The choice is remembered. (There is no Jira here; the Board is the console's own.)
+- **Projects follows Chat** in the tab row.
 - **A better knowledge graph.** The graph is laid out like the Corvin console's: linked entries form islands (communities) with the best-connected
   entry in the middle, loose entries share one dashed island, nothing overlaps and nothing drifts off. Colour is the status (the console's hues),
   an ADR is a rounded square. The **whole** graph is visible: it fits the view on load, after every resize and with the **Fit** button (or a

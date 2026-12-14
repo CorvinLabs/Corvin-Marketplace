@@ -496,6 +496,18 @@ public final class ClientE2E {
         check(CorvinClient.isAllowedApi("PUT", "/v1/console/projects/my-proj/features"), "api allows setting features");
         check(!CorvinClient.isAllowedApi("DELETE", "/v1/console/projects/my-proj"), "api refuses deleting a project");
         check(!CorvinClient.isAllowedApi("POST", "/v1/console/projects/my-proj/repository/save"), "api refuses committing the person's files");
+        // the read-only endpoints of the Team and Activity views (same table as shared/client/corvin-client.mjs; node and java must agree)
+        String[] viewOk = {"/v1/console/task-tracking/team/members?scope=project:demo", "/v1/console/task-tracking/kb/week?scope=project:demo",
+            "/v1/console/task-tracking/kb/week?week=2026-W50&scope=project:demo", "/v1/console/task-tracking/kb/week?scope=project:demo&week=2026-W50",
+            "/v1/console/task-tracking/items/i1/kb-history", "/v1/console/initiatives/tasks", "/v1/console/initiatives/tasks?types=chat,acs&finished_limit=100",
+            "/v1/console/initiatives/tasks?finished_limit=100&finished_since=1797200000"};
+        for (String ok : viewOk) check(CorvinClient.isAllowedApi("GET", ok), "api allows reading " + ok);
+        String[][] viewNo = {{"POST", "/v1/console/task-tracking/team/members?scope=project:demo"}, {"GET", "/v1/console/task-tracking/team/members"},
+            {"GET", "/v1/console/task-tracking/team/members?scope=project:../x"}, {"GET", "/v1/console/task-tracking/kb/week?week=2026-W50"},
+            {"GET", "/v1/console/task-tracking/items/a/b/kb-history"}, {"POST", "/v1/console/task-tracking/items/i1/kb-assign"},
+            {"POST", "/v1/console/task-tracking/items/i1/kb-transition"}, {"GET", "/v1/console/initiatives/tasks?types=chat;rm"},
+            {"DELETE", "/v1/console/initiatives/tasks"}};
+        for (String[] no : viewNo) check(!CorvinClient.isAllowedApi(no[0], no[1]), "api refuses " + no[0] + " " + no[1]);
         check(!CorvinClient.isAllowedApi("GET", "/v1/console/chat/sessions"), "api refuses chats");
         check(!CorvinClient.isAllowedApi("PUT", "/v1/console/projects/../x/features"), "api refuses path tricks");
         check(CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=project:my-proj"), "api allows reading one project's tasks");

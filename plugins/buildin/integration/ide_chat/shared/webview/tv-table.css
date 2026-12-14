@@ -1,0 +1,25 @@
+/* ---- task views: table ---- */
+.tvtb-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; max-width: 100%; }
+.tvtb { border-collapse: collapse; width: 100%; min-width: 820px; font-size: 12px; }
+.tvtb th { text-align: left; background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 0; white-space: nowrap; }
+.tvtb-sort { background: transparent; color: var(--muted); border-radius: 0; padding: 5px 8px; font-size: 11px; font-weight: 600; width: 100%; text-align: left; }
+.tvtb-sort:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { color: var(--fg); }
+.tvtb-arrow { margin-left: 4px; font-size: 9px; }
+.tvtb td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.tvtb tbody tr:last-child td { border-bottom: 0; }
+.tvtb-row { cursor: pointer; }
+.tvtb-row:hover { background: var(--surface-2); }
+.tvtb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.tvtb td.tvtb-title { white-space: normal; min-width: 180px; max-width: 280px; font-weight: 500; }
+.tvtb-title-in { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tvtb-status { display: flex; align-items: center; gap: 6px; }
+.tvtb-deadline { color: var(--muted); }
+.tvtb-deadline.overdue { color: var(--error); font-weight: 600; }
+.tvtb-prog { display: flex; align-items: center; gap: 6px; min-width: 110px; }
+.tvtb-pct { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; width: 32px; text-align: right; }
+.tvtb-id { color: var(--muted); font: 11px var(--mono); font-weight: 400; }
+.tvtb-kind { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; color: var(--muted); }
+.tvtb-prio { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--muted); }
+.tvtb-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); }
+.tvtb-updated, .tvtb-assignee { color: var(--muted); }

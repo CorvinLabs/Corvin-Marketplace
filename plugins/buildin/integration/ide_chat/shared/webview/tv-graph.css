@@ -1,0 +1,50 @@
+/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from CorvinTV.COLORS via --st. ---- */
+.tv-g { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+.tv-g-bar { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
+.tv-g-select { flex: 1 1 140px; min-width: 0; max-width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font: inherit; text-overflow: ellipsis; }
+.tv-g-btn { padding: 3px 9px; min-width: 30px; }
+.tv-g-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); }
+.tv-g-info { margin: 0; font-size: 11.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-g-surface { position: relative; height: clamp(280px, 52vh, 520px); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; cursor: grab; user-select: none; }
+.tv-g-surface:active { cursor: grabbing; }
+.tv-g-svg { display: block; width: 100%; height: 100%; font-family: var(--font); }
+.tv-g-none { position: absolute; inset: 0; margin: 0; padding: 18px; text-align: center; }
+
+.tv-g-frame rect { fill: color-mix(in srgb, var(--fg) 4%, transparent); stroke: var(--border); stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.tv-g-flabel { fill: var(--muted); font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+.tv-g-edge { fill: none; stroke: var(--muted); stroke-opacity: .55; stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.tv-g-dep { fill: none; stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-opacity: .85; }
+.tv-g-dep-open { stroke: var(--tvg-blocked, var(--error)); stroke-dasharray: 5 3; }
+.tv-g-dep-met { stroke: var(--tvg-complete, var(--accent)); }
+
+.tv-g-node { cursor: pointer; --st: var(--muted); }
+.tv-g-node:focus { outline: none; }
+.tv-g-node:focus-visible .tv-g-box { stroke: var(--accent); stroke-width: 2.5px; }
+.tv-g-box { fill: var(--bg); stroke: var(--border); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.tv-g-container .tv-g-box { fill: var(--surface-2); }
+.tv-g-root .tv-g-box { stroke: var(--fg); stroke-width: 2px; }
+.tv-g-node:hover .tv-g-box { stroke: var(--accent); }
+.tv-g-stripe { fill: var(--st); }
+.tv-g-st-in_progress .tv-g-box, .tv-g-st-blocked .tv-g-box, .tv-g-st-complete .tv-g-box { stroke: var(--st); fill: color-mix(in srgb, var(--st) 13%, var(--bg)); }
+.tv-g-st-in_progress.tv-g-container .tv-g-box, .tv-g-st-blocked.tv-g-container .tv-g-box, .tv-g-st-complete.tv-g-container .tv-g-box { fill: color-mix(in srgb, var(--st) 20%, var(--surface-2)); }
+.tv-g-st-open .tv-g-stripe, .tv-g-st-archived .tv-g-stripe { fill: none; }
+.tv-g-mark circle { fill: var(--st); stroke: var(--st); stroke-width: 1.5px; }
+.tv-g-st-open .tv-g-mark circle, .tv-g-st-archived .tv-g-mark circle { fill: none; stroke: var(--muted); }
+.tv-g-glyph { fill: none; stroke: var(--bg); stroke-width: 1.6px; stroke-linecap: round; stroke-linejoin: round; }
+.tv-g-ext .tv-g-box { stroke-dasharray: 4 3; }
+.tv-g-done-node .tv-g-title { fill: var(--muted); text-decoration: line-through; }
+.tv-g-title { fill: var(--fg); font-size: 11.5px; font-weight: 500; }
+.tv-g-container .tv-g-title { font-weight: 650; }
+.tv-g-sub { fill: var(--muted); font-size: 9.5px; }
+.tv-g-dim { opacity: .2; }
+/* far out the text would be unreadable noise: a node is then its mark and its colour */
+.tv-g-lo .tv-g-txt { display: none; }
+
+.tv-g-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; min-width: 0; }
+.tv-g-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tv-g-chip.zero { opacity: .5; }
+.tv-g-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tv-g-sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; flex: none; }
+.tv-g-sw-running, .tv-g-sw-active, .tv-g-sw-blocked, .tv-g-sw-done { border-color: transparent; }
+.tv-g-sw-waiting { border-style: dashed; }
+.tv-g-hint { margin: 0; font-size: 10.5px; }

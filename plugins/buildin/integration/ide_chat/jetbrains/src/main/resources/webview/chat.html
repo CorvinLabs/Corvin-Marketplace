@@ -414,11 +414,253 @@ button.icon.sm { width: 24px; height: 24px; }
 .tv-bar-fill { display: block; height: 100%; background: var(--muted); }
 .wb-list[hidden] { display: none; }
 
+/* the activity view: totals, type chips, active and finished runs (plugin ADR-0007) */
+.tva { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.tva-err { color: var(--error); padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--error) 40%, var(--bg)); border-radius: 8px; background: color-mix(in srgb, var(--error) 8%, var(--bg)); }
+.tva-totals { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tva-stat b { font-variant-numeric: tabular-nums; }
+.tva-stat.tva-t-run b { color: var(--accent); }
+.tva-stat.tva-t-warn b { color: #c08a1e; }
+.tva-stat.tva-t-bad b { color: var(--error); }
+.tva-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.tva-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 0.88em; border: 1px solid var(--border); }
+.tva-chip.on { outline: 2px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: -1px; }
+.tva-all.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; outline: none; }
+.tva-faint { opacity: 0.55; }
+.tva-n { font-variant-numeric: tabular-nums; }
+.tva-warnmark { color: var(--error); font-weight: 700; }
+.tva-note { font-size: 0.85em; }
+/* one fixed hue per type; the type is always also written out */
+.tva-type { --tc: hsl(0 0% 55%); border: 1px solid color-mix(in srgb, var(--tc) 55%, var(--bg)); background: color-mix(in srgb, var(--tc) 16%, var(--bg)); color: var(--fg); }
+span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.82em; white-space: nowrap; flex: none; line-height: 1.55; }
+.tva-type-initiative { --tc: hsl(40 75% 48%); } .tva-type-chat { --tc: hsl(205 70% 52%); } .tva-type-background { --tc: hsl(235 55% 62%); }
+.tva-type-acs { --tc: hsl(265 55% 60%); } .tva-type-workflow { --tc: hsl(150 55% 42%); } .tva-type-flow { --tc: hsl(175 60% 40%); }
+.tva-type-gateway { --tc: hsl(220 70% 55%); } .tva-type-a2a { --tc: hsl(345 65% 55%); } .tva-type-forge { --tc: hsl(22 80% 52%); }
+.tva-type-compute { --tc: hsl(305 55% 55%); } .tva-type-scheduled { --tc: hsl(85 50% 42%); } .tva-type-skill_creator { --tc: hsl(325 65% 58%); }
+.tva-type-agent { --tc: hsl(190 65% 42%); } .tva-type-commit { --tc: hsl(30 8% 50%); }
+.tva-h { margin: 0 0 4px; font-size: 0.92em; font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
+.tva-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tva-runs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tva-run { padding: 6px 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tva-run:last-child { border-bottom: 0; }
+.tva-top { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.tva-title { min-width: 0; overflow-wrap: anywhere; }
+.tva-meta { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; font-size: 0.88em; margin-top: 1px; }
+.tva-status { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.tva-sdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.tva-st-run .tva-status { color: var(--accent); } .tva-st-run .tva-sdot { background: var(--accent); border-color: var(--accent); }
+.tva-st-ok .tva-status { color: var(--add); } .tva-st-ok .tva-sdot { background: var(--add); border-color: var(--add); }
+.tva-st-bad .tva-status { color: var(--error); } .tva-st-bad .tva-sdot { background: var(--error); border-color: var(--error); }
+.tva-st-warn .tva-status { color: #c08a1e; } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
+.tva-st-muted .tva-status { color: var(--muted); }
+.tva-dur { font-variant-numeric: tabular-nums; }
+.tva-detail { font-size: 0.85em; }
+.tva-stale { font-size: 0.85em; color: #c08a1e; }
+.tva-none, .tva-more { padding: 4px 2px; }
 
+/* ---- task views: board ---- */
+.tvb-board { display: flex; flex-direction: column; gap: 8px; }
+.tvb-col { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
+.tvb-col-head { display: flex; align-items: center; gap: 7px; padding: 6px 10px; cursor: pointer; list-style: none; font-weight: 600; user-select: none; }
+.tvb-col-head::-webkit-details-marker { display: none; }
+.tvb-col-head::before { content: "\25B8"; color: var(--muted); font-size: 10px; width: 8px; }
+.tvb-col[open] > .tvb-col-head::before { content: "\25BE"; }
+.tvb-col-head:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; border-radius: 10px; }
+.tvb-count { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tvb-col-body { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 8px; min-width: 0; }
+.tvb-none { text-align: center; margin: 4px 0; font-size: 12px; }
+.tvb-card { background: var(--bg); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 8px; padding: 6px 8px; cursor: pointer; min-width: 0; }
+.tvb-card:hover { background: var(--surface-2); }
+.tvb-card:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.tvb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.tvb-title { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; min-width: 0; }
+.tvb-id { color: var(--muted); font: 11px var(--mono); font-weight: 400; }
+.tvb-root { color: var(--muted); font-size: 11px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.tvb-kind { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; }
+.tvb-deadline { white-space: nowrap; }
+.tvb-deadline.overdue { color: var(--error); font-weight: 600; }
+.tvb-assignee { overflow-wrap: anywhere; }
+.tvb-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.tvb-tag.good { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.tvb-tag.bad { color: var(--error); border-color: var(--error-line); }
+.tvb-prio { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--muted); white-space: nowrap; }
+.tvb-prio.crit { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 45%, var(--bg)); }
+.tvb-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); background: transparent; }
+.tvb-prog { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.tvb-pct { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; width: 32px; text-align: right; }
+.tvb-note { font-size: 11px; margin: 8px 2px 0; }
+@media (min-width: 720px) {
+  .tvb-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+  .tvb-col-head { pointer-events: none; cursor: default; }
+  .tvb-col-head::before { content: none !important; }
+}
 
+/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from CorvinTV.COLORS via --st. ---- */
+.tv-g { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+.tv-g-bar { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
+.tv-g-select { flex: 1 1 140px; min-width: 0; max-width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font: inherit; text-overflow: ellipsis; }
+.tv-g-btn { padding: 3px 9px; min-width: 30px; }
+.tv-g-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); }
+.tv-g-info { margin: 0; font-size: 11.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-g-surface { position: relative; height: clamp(280px, 52vh, 520px); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; cursor: grab; user-select: none; }
+.tv-g-surface:active { cursor: grabbing; }
+.tv-g-svg { display: block; width: 100%; height: 100%; font-family: var(--font); }
+.tv-g-none { position: absolute; inset: 0; margin: 0; padding: 18px; text-align: center; }
 
+.tv-g-frame rect { fill: color-mix(in srgb, var(--fg) 4%, transparent); stroke: var(--border); stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.tv-g-flabel { fill: var(--muted); font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+.tv-g-edge { fill: none; stroke: var(--muted); stroke-opacity: .55; stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.tv-g-dep { fill: none; stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-opacity: .85; }
+.tv-g-dep-open { stroke: var(--tvg-blocked, var(--error)); stroke-dasharray: 5 3; }
+.tv-g-dep-met { stroke: var(--tvg-complete, var(--accent)); }
 
+.tv-g-node { cursor: pointer; --st: var(--muted); }
+.tv-g-node:focus { outline: none; }
+.tv-g-node:focus-visible .tv-g-box { stroke: var(--accent); stroke-width: 2.5px; }
+.tv-g-box { fill: var(--bg); stroke: var(--border); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.tv-g-container .tv-g-box { fill: var(--surface-2); }
+.tv-g-root .tv-g-box { stroke: var(--fg); stroke-width: 2px; }
+.tv-g-node:hover .tv-g-box { stroke: var(--accent); }
+.tv-g-stripe { fill: var(--st); }
+.tv-g-st-in_progress .tv-g-box, .tv-g-st-blocked .tv-g-box, .tv-g-st-complete .tv-g-box { stroke: var(--st); fill: color-mix(in srgb, var(--st) 13%, var(--bg)); }
+.tv-g-st-in_progress.tv-g-container .tv-g-box, .tv-g-st-blocked.tv-g-container .tv-g-box, .tv-g-st-complete.tv-g-container .tv-g-box { fill: color-mix(in srgb, var(--st) 20%, var(--surface-2)); }
+.tv-g-st-open .tv-g-stripe, .tv-g-st-archived .tv-g-stripe { fill: none; }
+.tv-g-mark circle { fill: var(--st); stroke: var(--st); stroke-width: 1.5px; }
+.tv-g-st-open .tv-g-mark circle, .tv-g-st-archived .tv-g-mark circle { fill: none; stroke: var(--muted); }
+.tv-g-glyph { fill: none; stroke: var(--bg); stroke-width: 1.6px; stroke-linecap: round; stroke-linejoin: round; }
+.tv-g-ext .tv-g-box { stroke-dasharray: 4 3; }
+.tv-g-done-node .tv-g-title { fill: var(--muted); text-decoration: line-through; }
+.tv-g-title { fill: var(--fg); font-size: 11.5px; font-weight: 500; }
+.tv-g-container .tv-g-title { font-weight: 650; }
+.tv-g-sub { fill: var(--muted); font-size: 9.5px; }
+.tv-g-dim { opacity: .2; }
+/* far out the text would be unreadable noise: a node is then its mark and its colour */
+.tv-g-lo .tv-g-txt { display: none; }
 
+.tv-g-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; min-width: 0; }
+.tv-g-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tv-g-chip.zero { opacity: .5; }
+.tv-g-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tv-g-sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; flex: none; }
+.tv-g-sw-running, .tv-g-sw-active, .tv-g-sw-blocked, .tv-g-sw-done { border-color: transparent; }
+.tv-g-sw-waiting { border-style: dashed; }
+.tv-g-hint { margin: 0; font-size: 10.5px; }
+
+/* ---- task views: table ---- */
+.tvtb-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; max-width: 100%; }
+.tvtb { border-collapse: collapse; width: 100%; min-width: 820px; font-size: 12px; }
+.tvtb th { text-align: left; background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 0; white-space: nowrap; }
+.tvtb-sort { background: transparent; color: var(--muted); border-radius: 0; padding: 5px 8px; font-size: 11px; font-weight: 600; width: 100%; text-align: left; }
+.tvtb-sort:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { color: var(--fg); }
+.tvtb-arrow { margin-left: 4px; font-size: 9px; }
+.tvtb td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.tvtb tbody tr:last-child td { border-bottom: 0; }
+.tvtb-row { cursor: pointer; }
+.tvtb-row:hover { background: var(--surface-2); }
+.tvtb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.tvtb td.tvtb-title { white-space: normal; min-width: 180px; max-width: 280px; font-weight: 500; }
+.tvtb-title-in { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tvtb-status { display: flex; align-items: center; gap: 6px; }
+.tvtb-deadline { color: var(--muted); }
+.tvtb-deadline.overdue { color: var(--error); font-weight: 600; }
+.tvtb-prog { display: flex; align-items: center; gap: 6px; min-width: 110px; }
+.tvtb-pct { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; width: 32px; text-align: right; }
+.tvtb-id { color: var(--muted); font: 11px var(--mono); font-weight: 400; }
+.tvtb-kind { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; color: var(--muted); }
+.tvtb-prio { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--muted); }
+.tvtb-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); }
+.tvtb-updated, .tvtb-assignee { color: var(--muted); }
+
+/* the team view: member list, weekly overview, assigned work (plugin ADR-0007) */
+.tvm { display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.tvm-sec { min-width: 0; }
+.tvm-h { margin: 0 0 6px; font-size: 0.92em; font-weight: 600; display: flex; align-items: baseline; gap: 6px; }
+.tvm-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tvm-err { color: var(--error); padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--error) 40%, var(--bg)); border-radius: 8px; background: color-mix(in srgb, var(--error) 8%, var(--bg)); }
+.tvm-members, .tvm-tasks, .tvm-hlist { list-style: none; margin: 0; padding: 0; }
+.tvm-member { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tvm-member:last-child { border-bottom: 0; }
+.tvm-members { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tvm-dim { opacity: 0.6; }
+.tvm-name { min-width: 0; font-weight: 500; }
+.tvm-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex: none; }
+.tvm-tag { font-size: 0.8em; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.tvm-tag.tvm-ok { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.tvm-tag.tvm-you { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--bg)); }
+.tvm-weekhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tvm-weekhead .tvm-h { margin: 0; }
+.tvm-nav { display: inline-flex; align-items: center; gap: 4px; }
+.tvm-navbtn { width: 26px; padding: 0 0 2px; line-height: 1.2; font-size: 1.15em; }
+.tvm-navbtn:disabled { opacity: 0.35; cursor: default; }
+.tvm-weeklabel { min-width: 6.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.tvm-weekbody { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.tvm-range, .tvm-hint { font-size: 0.85em; }
+.tvm-person { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 6px 8px; }
+.tvm-phead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 3px; }
+.tvm-who { font-weight: 600; }
+.tvm-task { padding: 3px 4px; border-radius: 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+.tvm-task .tv-dot { align-self: center; }
+.tvm-tid { font-variant-numeric: tabular-nums; color: var(--muted); }
+.tvm-ttl { min-width: 0; }
+.tvm-asg { margin-left: auto; padding-left: 8px; font-size: 0.85em; }
+.tvm-click { cursor: pointer; }
+.tvm-click:hover, .tvm-click:focus-visible { background: var(--surface-2); outline: none; }
+.tvm-hist { margin: 2px 0 6px 10px; padding: 4px 0 4px 10px; border-left: 2px solid var(--border); font-size: 0.92em; }
+.tvm-hrow { padding: 3px 0; }
+.tvm-hhead { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+
+/* ---- timeline view: one row per item, bars on a shared axis; the axis scrolls sideways inside its own container ---- */
+.tvt { min-width: 0; max-width: 100%; }
+.tvt-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; margin: 2px 0 8px; }
+.tvt-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tvt-sw { display: inline-block; flex: none; box-sizing: border-box; }
+.tvt-sw-open { width: 18px; height: 9px; border-radius: 2px; border: 1.5px solid var(--muted); background: var(--bg); }
+.tvt-sw-bar { width: 18px; height: 9px; border-radius: 2px; }
+.tvt-sw-gate { width: 9px; height: 9px; border: 1.5px solid var(--fg); transform: rotate(45deg); }
+.tvt-sw-due { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--fg); }
+.tvt-sw-now { height: 11px; border-left: 2px dashed color-mix(in srgb, var(--fg) 75%, transparent); }
+
+.tvt-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.tvt-grid { min-width: 520px; }
+.tvt-row { display: grid; grid-template-columns: clamp(7rem, 26%, 15rem) minmax(0, 1fr); align-items: stretch; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.tvt-row:last-child { border-bottom: 0; }
+.tvt-item { cursor: pointer; }
+.tvt-item:hover .tvt-title, .tvt-item:focus-visible .tvt-title { background: var(--surface-2); }
+.tvt-item:hover, .tvt-item:focus-visible { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.tvt-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.tvt-title { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding-right: 6px; font-size: 12px; background: var(--surface); border-right: 1px solid var(--border); }
+.tvt-title-head { color: var(--muted); padding-left: 6px; }
+.tvt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvt-container .tvt-name { font-weight: 700; }
+
+.tvt-head { background: var(--surface); }
+.tvt-head .tvt-title { background: var(--surface); }
+.tvt-axis { position: relative; height: 30px; }
+.tvt-tick { position: absolute; top: 7px; transform: translateX(-50%); font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--muted); }
+.tvt-tick-l { transform: none; }
+.tvt-tick-r { transform: translateX(-100%); }
+
+.tvt-lane { position: relative; height: 30px; }
+.tvt-grid-line { position: absolute; top: 0; bottom: 0; border-left: 1px solid color-mix(in srgb, var(--border) 60%, transparent); pointer-events: none; }
+.tvt-now { position: absolute; top: 0; bottom: 0; border-left: 2px dashed color-mix(in srgb, var(--fg) 75%, transparent); pointer-events: none; z-index: 1; }
+
+.tvt-mark { position: absolute; top: 50%; box-sizing: border-box; z-index: 1; }
+.tvt-span { height: 14px; transform: translateY(-50%); border-radius: 4px; }
+.tvt-span-container { height: 8px; border-radius: 3px; }
+.tvt-point { width: 12px; height: 12px; border: 1.5px solid var(--fg); transform: translate(-50%, -50%); }
+.tvt-due { border-radius: 50%; }
+.tvt-gate { transform: translate(-50%, -50%) rotate(45deg); }
+.tvt-hollow { background: var(--bg); border: 1.5px solid var(--muted); }
+.tvt-point.tvt-hollow { border-color: var(--fg); }
+.tvt-overdue { outline: 2px solid var(--error); outline-offset: 1px; }
+
+.tvt-foot { font-size: 11px; margin: 6px 2px 0; }
+.tvt-tip { position: fixed; z-index: 50; max-width: min(260px, calc(100vw - 8px)); padding: 6px 9px; font-size: 11px; line-height: 1.45; pointer-events: none; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+.tvt-tip-title { font-weight: 600; overflow-wrap: anywhere; margin-bottom: 2px; }
+.tvt-tip-line { color: var(--muted); }
 </style>
 </head>
 <body data-view="chat">
@@ -3117,41 +3359,1497 @@ button.icon.sm { width: 24px; height: 24px; }
   };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
-<script nonce="{{NONCE}}">// The activity view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+<script nonce="{{NONCE}}">// The activity view of the task switcher (plugin ADR-0007), read-only: every run on the console (chat turns, background tasks, A2A, ACS,
+// workflows ...) typed, with the totals, a type filter, the active runs above the finished ones. It mirrors the console's Activity view
+// (activity-parts.tsx, run-encodings.ts) and re-reads every few seconds while it is open and visible. Run data is only ever put in
+// with textContent; a run is never linked, opened as HTML or acted on.
 (function () {
   "use strict";
-  window.CorvinTV.register("activity", (host) => { host.appendChild(window.CorvinTV.empty("The activity view is not built yet.")); });
+  const TV = window.CorvinTV;
+  const { el, formatDuration, formatAgo } = TV;
+  const SHOW = 50;
+  const FINISHED_LIMIT = 100;
+  const PATH = `/v1/console/initiatives/tasks?finished_limit=${FINISHED_LIMIT}`;
+  // status is text AND colour; an unknown status renders as itself, neutrally
+  const STATUS = {
+    queued: { label: "Queued", tone: "muted" }, running: { label: "Running", tone: "run" }, paused: { label: "Paused", tone: "muted" },
+    scheduled: { label: "Scheduled", tone: "muted" }, done: { label: "Done", tone: "ok" }, failed: { label: "Failed", tone: "bad" },
+    cancelled: { label: "Cancelled", tone: "muted" }, stale: { label: "Stale", tone: "warn" },
+  };
+  const TYPE_RE = /^[a-z_]{1,40}$/;
+  const errMsg = (e) => (e && (e.message || (e.detail && e.detail.message))) || String(e || "failed");
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const pollMs = () => { const v = TV.activityPollMs; return typeof v === "number" && v > 0 ? v : 8000; };
+
+  // one request at a time, shared by every drawing (the filter box redraws the view; a redraw must not start a second request)
+  let inflight = null;
+  let last = null;                 // { pid, data } the newest answer, drawn at once on a redraw
+  function read(env) {
+    if (inflight) return inflight;
+    const p = env.api("GET", PATH).then((d) => { inflight = null; last = { pid: env.pid, data: d }; return d; }, (e) => { inflight = null; throw e; });
+    inflight = p;
+    return p;
+  }
+
+  function runStart(r) { const t = Date.parse(r.started_at || r.created_at || ""); return Number.isNaN(t) ? null : t; }
+  function runEnd(r) { const t = Date.parse(r.ended_at || r.started_at || r.created_at || ""); return Number.isNaN(t) ? null : t; }
+  /** Running: live from its start; otherwise the duration the server measured. */
+  function duration(r, nowMs) {
+    if (r.status === "running") { const s = runStart(r); if (s !== null) return formatDuration(Math.max(0, (nowMs - s) / 1000)); }
+    return r.duration_s === null || r.duration_s === undefined ? "—" : formatDuration(r.duration_s);
+  }
+  function typeChip(type, label) {
+    const safe = TYPE_RE.test(String(type)) ? type : "other";
+    return el("span", `tva-type tva-type-${safe}`, label || String(type || "other"));
+  }
+
+  TV.register("activity", (host, env) => {
+    let alive = true;
+    let timer = null;
+    let data = last && last.pid === env.pid ? last.data : null;
+    let failure = null;
+    const selected = new Set();
+    const needle = String(env.q || "").trim().toLowerCase();
+    const root = el("div", "tva");
+    host.appendChild(root);
+
+    function draw() {
+      root.textContent = "";
+      if (!data) { root.appendChild(failure ? el("div", "tva-err", `Could not read the activity: ${failure}`) : el("div", "muted", "Reading the activity...")); return; }
+      const now = Date.now();
+      const totals = data.totals || {};
+      const head = el("div", "tva-totals");
+      const stat = (n, label, tone) => { const s = el("span", `tva-stat${tone ? ` tva-t-${tone}` : ""}`); s.append(el("b", "", num(n)), el("span", "muted", ` ${label}`)); return s; };
+      head.append(stat(totals.active, "active"), stat(totals.running, "running", "run"), stat(totals.stale, "stale", num(totals.stale) ? "warn" : ""),
+        stat(totals.finished_24h, "finished 24 h", ""), stat(totals.failed_24h, "failed 24 h", num(totals.failed_24h) ? "bad" : ""));
+      root.appendChild(head);
+      if (failure) root.appendChild(el("div", "tva-err", `The last refresh failed: ${failure}`));
+
+      const types = (Array.isArray(data.types) ? data.types : []).filter((t) => t && typeof t === "object" && t.type);
+      if (types.length) {
+        const chips = el("div", "tva-chips");
+        chips.setAttribute("role", "group");
+        chips.setAttribute("aria-label", "Task types");
+        const all = el("button", `tva-chip tva-all${selected.size === 0 ? " on" : ""}`, "All types");
+        all.type = "button";
+        all.setAttribute("aria-pressed", String(selected.size === 0));
+        all.addEventListener("click", () => { selected.clear(); draw(); });
+        chips.appendChild(all);
+        for (const t of types) {
+          const n = num(t.active) + num(t.stale) + num(t.finished);
+          const on = selected.has(t.type);
+          const b = el("button", `tva-chip tva-type tva-type-${TYPE_RE.test(String(t.type)) ? t.type : "other"}${on ? " on" : ""}${n === 0 && !on ? " tva-faint" : ""}`);
+          b.type = "button";
+          b.dataset.type = String(t.type);
+          b.setAttribute("aria-pressed", String(on));
+          if (t.note || t.error) b.title = String(t.note || t.error);
+          b.append(el("span", "", t.label || t.type), el("b", "tva-n", n));
+          if (t.error) b.appendChild(el("span", "tva-warnmark", "!"));
+          b.addEventListener("click", () => { if (selected.has(t.type)) selected.delete(t.type); else selected.add(t.type); draw(); });
+          chips.appendChild(b);
+        }
+        root.appendChild(chips);
+        const notes = types.filter((t) => t.note || t.error);
+        for (const t of notes) root.appendChild(el("div", "muted tva-note", `${t.label || t.type}: ${t.error ? `could not be read — ${t.error}` : t.note}`));
+      }
+
+      const keep = (r) => r && typeof r === "object" && (!selected.size || selected.has(r.type)) && (!needle || `${r.title || ""} ${r.detail || ""}`.toLowerCase().includes(needle));
+      const active = (Array.isArray(data.active) ? data.active : []).filter(keep);
+      const finished = (Array.isArray(data.finished) ? data.finished : []).filter(keep);
+      section("Active", active, now, "Nothing is running.");
+      section("Finished", finished, now, "Nothing finished yet.", num(data.finished_total));
+    }
+
+    function section(title, runs, now, emptyText, serverTotal) {
+      const sec = el("section", "tva-sec");
+      const h = el("h3", "tva-h", title);
+      h.appendChild(el("span", "tva-count", runs.length));
+      sec.appendChild(h);
+      if (!runs.length) sec.appendChild(el("div", "muted tva-none", emptyText));
+      const ul = el("ul", "tva-runs");
+      for (const r of runs.slice(0, SHOW)) ul.appendChild(runRow(r, now));
+      if (runs.length) sec.appendChild(ul);
+      const more = runs.length - SHOW;
+      const hiddenOnServer = serverTotal && !selected.size && !needle ? serverTotal - runs.length : 0;
+      const extra = Math.max(0, more) + Math.max(0, hiddenOnServer);
+      if (extra > 0) sec.appendChild(el("div", "muted tva-more", `+${extra} more in the console`));
+      root.appendChild(sec);
+    }
+
+    function runRow(r, now) {
+      const st = STATUS[r.status] || { label: String(r.status || "Unknown"), tone: "muted" };
+      const li = el("li", `tva-run tva-st-${st.tone}`);
+      const top = el("div", "tva-top");
+      top.append(typeChip(r.type, r.type_label), el("span", "tva-title", r.title || "(untitled)"));
+      li.appendChild(top);
+      const meta = el("div", "tva-meta");
+      const s = el("span", "tva-status");
+      s.append(el("span", "tva-sdot"), el("span", "", st.label));
+      if (r.raw_status) s.title = `source status: ${r.raw_status}`;
+      const e = runEnd(r);
+      meta.append(s, el("span", "tva-dur", duration(r, now)), el("span", "muted", e === null ? "" : formatAgo(Math.max(0, (now - e) / 1000))));
+      li.appendChild(meta);
+      const detail = [r.subtype, r.detail].filter(Boolean).join(" · ");
+      if (detail) li.appendChild(el("div", "muted tva-detail", detail));
+      if (r.stale_reason) li.appendChild(el("div", "tva-stale", r.stale_reason));
+      return li;
+    }
+
+    function visible() { return typeof document === "undefined" || !document.hidden; }
+    function schedule() {
+      if (!alive) return;
+      clearTimeout(timer);
+      timer = setTimeout(tick, pollMs());
+    }
+    function tick() {
+      timer = null;
+      if (!alive) return;
+      if (!visible()) return;                  // resumes on visibilitychange; no request while hidden
+      load();
+    }
+    function load() {
+      read(env).then((d) => { if (!alive) return; data = d; failure = null; draw(); }, (e) => { if (!alive) return; failure = errMsg(e); draw(); })
+        .then(() => schedule());
+    }
+    const onVisible = () => { if (alive && visible() && timer === null) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+
+    draw();
+    if (visible()) load();
+    return {
+      dispose() {
+        alive = false;
+        clearTimeout(timer);
+        timer = null;
+        document.removeEventListener("visibilitychange", onVisible);
+      },
+    };
+  });
 })();
 </script>
-<script nonce="{{NONCE}}">// The board view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+<script nonce="{{NONCE}}">// The board view of the task switcher (plugin ADR-0007): one column per status, read-only. Moving a task is the knowledge base's job
+// (`kb task ...`), so a card only opens (env.open) and there is no drag and drop. Ported from the console's BoardView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  window.CorvinTV.register("board", (host) => { host.appendChild(window.CorvinTV.empty("The board view is not built yet.")); });
+  const TV = window.CorvinTV;
+  const { el } = TV;
+
+  function approvalText(state) {
+    return ({ pending: "Decision pending", suggested: "Suggested", approved: "Go", rejected: "No-go" })[state] || null;
+  }
+  function evidenceText(ev, conflict) {
+    if (!ev) return null;
+    if (conflict) return "Evidence disagrees";
+    if (ev.state === "ok") return "Verified";
+    if (ev.state === "unverified") return "Unverified";
+    return `Evidence ${ev.score_pct != null ? ev.score_pct : 0}%`;
+  }
+  /** The topmost ancestor of an item (guarded against a cycle). */
+  function topOf(it, byId) {
+    let cur = it.parent_id ? byId.get(it.parent_id) : undefined;
+    for (let i = 0; cur && cur.parent_id && i < 64; i++) cur = byId.get(cur.parent_id);
+    return cur;
+  }
+  const closed = (it) => it.status === "complete" || it.status === "archived";
+
+    function priorityChip(p) {
+    const m = TV.priorityMeta(p);
+    const chip = el("span", "tvb-prio" + (p === "critical" ? " crit" : ""));
+    const sw = el("span", "tvb-swatch");
+    sw.setAttribute("aria-hidden", "true");
+    if (m.stripe) sw.style.background = m.stripe;
+    chip.append(sw, document.createTextNode(m.short));
+    chip.title = `${m.label} priority`;
+    return chip;
+  }
+
+  function card(it, env) {
+    const { id, title } = env.shortId(it.title);
+    const m = TV.priorityMeta(it.priority);
+    const c = el("div", "tvb-card");
+    c.tabIndex = 0;
+    c.setAttribute("role", "button");
+    c.dataset.itemId = String(it.id);
+    c.setAttribute("aria-label", `${id ? id + " " : ""}${title}, ${TV.statusMeta(it.status).label}, ${m.label} priority`);
+    if (m.stripe) c.style.borderLeftColor = m.stripe;
+    const head = el("div", "tvb-head");
+    const t = el("div", "tvb-title");
+    if (id) t.append(el("span", "tvb-id", id), document.createTextNode(" "));
+    t.append(document.createTextNode(title));
+    head.append(t, priorityChip(it.priority));
+    c.appendChild(head);
+    const root = topOf(it, env.byId);
+    if (root) c.appendChild(el("div", "tvb-root", env.shortId(root.title).title));
+    const meta = el("div", "tvb-meta");
+    meta.appendChild(el("span", "tvb-kind", TV.kindMeta(it.kind).label));
+    const left = it.deadline && !closed(it) ? TV.formatCountdown(it.deadline, env.now) : "—";
+    if (left !== "—") {
+      const d = el("span", "tvb-deadline" + (it.overdue ? " overdue" : ""), (it.overdue ? "⚠ " : "due in ") + left);
+      d.title = String(it.deadline);
+      meta.appendChild(d);
+    }
+    if (it.assignee) meta.appendChild(el("span", "tvb-assignee", "@" + it.assignee));
+    const ap = approvalText(it.approval_state);
+    if (ap) meta.appendChild(el("span", "tvb-tag", ap));
+    const ev = evidenceText(it.evidence, it.claim_conflict);
+    if (ev) meta.appendChild(el("span", "tvb-tag" + (it.claim_conflict ? " bad" : it.evidence && it.evidence.state === "ok" ? " good" : ""), ev));
+    if (Array.isArray(it.labels) && it.labels.includes("ready")) {
+      const r = el("span", "tvb-tag good", "Ready");
+      r.title = "implementation_ready: the decision(s) this epic implements are ready to build";
+      meta.appendChild(r);
+    }
+    c.appendChild(meta);
+    if (it.status === "in_progress" && it.progress != null) {
+      const row = el("div", "tvb-prog");
+      row.append(TV.progressBar(it.progress, it.status), el("span", "tvb-pct", `${Math.round(Number(it.progress) || 0)}%`));
+      c.appendChild(row);
+    }
+    const go = () => env.open(it);
+    c.addEventListener("click", go);
+    c.addEventListener("keydown", (e) => {
+      if (e.target !== c) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
+    });
+    return c;
+  }
+
+  TV.register("board", (host, env) => {
+    const dl = (i) => (i.deadline && !Number.isNaN(Date.parse(i.deadline)) ? Date.parse(i.deadline) : Infinity);
+    const cols = {};
+    for (const s of TV.BOARD_COLUMNS) cols[s] = [];
+    let other = 0, shown = 0;
+    for (const it of env.items) {
+      if (TV.kindMeta(it.kind).container || !env.visible(it)) continue;
+      if (cols[it.status]) { cols[it.status].push(it); shown++; } else other++;     // a status outside the four has no lane (the table shows it)
+    }
+    if (shown === 0 && other === 0) { host.appendChild(TV.empty("No items match these filters.")); return { dispose() {} }; }
+    for (const s of TV.BOARD_COLUMNS) {
+      cols[s].sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue) || TV.priorityMeta(a.priority).rank - TV.priorityMeta(b.priority).rank || dl(a) - dl(b));
+    }
+    const wrap = el("div", "tvb-board");
+    const wide = window.matchMedia("(min-width: 720px)");
+    const sections = [];
+    for (const s of TV.BOARD_COLUMNS) {
+      const m = TV.statusMeta(s);
+      const sec = el("details", "tvb-col");
+      sec.dataset.status = s;
+      const sum = el("summary", "tvb-col-head");
+      sum.append(TV.statusDot(s), el("span", "tvb-col-name", m.label), el("span", "tvb-count", String(cols[s].length)));
+      sec.appendChild(sum);
+      const body = el("div", "tvb-col-body");
+      if (!cols[s].length) body.appendChild(el("p", "tvb-none muted", "Nothing here"));
+      for (const it of cols[s]) body.appendChild(card(it, env));
+      sec.appendChild(body);
+      sec.open = cols[s].length > 0 && !(s === "complete" && !wide.matches);
+      sections.push(sec);
+      wrap.appendChild(sec);
+    }
+    // side by side every column is always open (the summary is then not a control); stacked, each one collapses
+    const sync = () => { if (wide.matches) for (const sec of sections) sec.open = true; };
+    sync();
+    if (wide.addEventListener) wide.addEventListener("change", sync);
+    host.appendChild(wrap);
+    if (other) host.appendChild(el("p", "tvb-note muted", `${other} item${other === 1 ? "" : "s"} with another status ${other === 1 ? "is" : "are"} not on the board; the table lists everything.`));
+    return { dispose() { if (wide.removeEventListener) wide.removeEventListener("change", sync); } };
+  });
 })();
 </script>
-<script nonce="{{NONCE}}">// The graph view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+<script nonce="{{NONCE}}">// The graph view of the task switcher (plugin ADR-0007): how one initiative was broken down, as a tidy top-down tree. Ported from the console's
+// graph-view.tsx / graph-layout.ts (ADR-2060): the initiative on top, every level of its breakdown below, same-type leaf parts grouped in
+// labelled frames, dependencies drawn across, prerequisites from outside the initiative in a column on the left. Read-only: it shows and opens.
+//
+// window.CorvinTV.graphModel is the pure part (no DOM): choices, scope, layout, state counts, fit. The drawing is SVG with our own pan and zoom.
+(function (root) {
+  "use strict";
+  const TV = root.CorvinTV;
+  if (!TV) return;
+
+  // ---- the model --------------------------------------------------------------------------------------------------------------------
+  // Smaller than the console's 240x76 nodes: this view lives in a 360-520 px side bar.
+  const NODE_W = 168, NODE_H = 44;
+  const GAP_X = 12;           // between sibling subtrees
+  const GAP_LEVEL = 40;       // between a parent and its children
+  const GRID_GAP_Y = 8;       // between grid rows
+  const GROUP_AT = 3;         // this many parts or more -> same-type leaf parts are grouped in a frame
+  const MAX_GRID_COLS = 12;
+  const FRAME_PAD = 10, FRAME_LABEL = 16;
+  const CLOSED = ["complete", "archived"];
+  const CONTAINER_KINDS = new Set(["initiative", "epic", "story"]);
+  const LOOSE_SCOPE = "__loose";
+  const CATEGORY_LABEL = { gate: "Gate", checkpoint: "Checkpoint", precondition: "Precondition", criterion: "Criterion", adr: "Decision record" };
+
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const ids = (it) => String(it.id);
+  const sortKey = (it) => (Number.isFinite(Number(it.sort_key)) ? Number(it.sort_key) : 0);
+  const byOrder = (a, b) => sortKey(a) - sortKey(b) || ids(a).localeCompare(ids(b));
+  const isContainer = (it) => TV.kindMeta(it.kind).container;
+
+  /** Where an item stands right now: derived from status + dependencies + runs. An unknown status is "idle" and keeps its own label. */
+  function nodeState(it) {
+    if (Number(it.running_runs) > 0) return "running";
+    if (CLOSED.includes(it.status)) return "done";
+    if (it.status === "blocked") return "blocked";
+    if (!(it.status in TV.STATUS_META)) return "idle";
+    if (arr(it.waiting_on).length > 0) return "waiting";
+    if (it.status === "in_progress") return "active";
+    return "ready";
+  }
+  const STATE_META = {
+    running: { label: "Running now", order: 0 }, active: { label: "In progress", order: 1 }, ready: { label: "Ready to start", order: 2 },
+    waiting: { label: "Waiting on a dependency", order: 3 }, blocked: { label: "Blocked", order: 4 }, done: { label: "Done", order: 5 },
+    idle: { label: "Other status", order: 6 },
+  };
+  /** The mark colour of a state, from the shared status colours; null = a hollow mark. */
+  const STATE_FILL = { running: TV.COLORS.in_progress, active: TV.COLORS.in_progress, ready: null, waiting: null, blocked: TV.COLORS.blocked, done: TV.COLORS.complete, idle: null };
+
+  function typeKey(it) { return it.category || it.kind; }
+  function typeLabel(it) { return (it.category && CATEGORY_LABEL[it.category]) || TV.kindMeta(it.kind).label; }
+  function typeName(key) { return CATEGORY_LABEL[key] || TV.kindMeta(key).label; }
+  const IRREGULAR = { criterion: "criteria", dependency: "dependencies", story: "stories" };
+  function plural(n, word) { const w = word.toLowerCase(); return `${n} ${n === 1 ? w : IRREGULAR[w] || (w.endsWith("s") ? w : `${w}s`)}`; }
+
+  /** The top-level work items: parent missing or outside the list. */
+  function topLevel(items) {
+    const have = new Set(items.map(ids));
+    return items.filter((i) => !i.parent_id || !have.has(String(i.parent_id)));
+  }
+  /** The graphs to choose from: every top-level container, plus the loose top-level work items as one more graph. */
+  function graphChoices(items) {
+    const tops = topLevel(items);
+    const out = tops.filter((i) => CONTAINER_KINDS.has(i.kind)).map((i) => ({ id: ids(i), roots: [i] }));
+    const loose = tops.filter((i) => !CONTAINER_KINDS.has(i.kind));
+    if (loose.length) out.push({ id: LOOSE_SCOPE, roots: loose });
+    return out;
+  }
+  function childrenMap(items) {
+    const have = new Set(items.map(ids));
+    const m = new Map();
+    for (const it of items) if (it.parent_id && have.has(String(it.parent_id))) { const p = String(it.parent_id); (m.get(p) || m.set(p, []).get(p)).push(it); }
+    return m;
+  }
+  function subtree(roots, kids) {
+    const out = [], seen = new Set(), stack = [...roots];
+    while (stack.length) {
+      const it = stack.pop();
+      if (seen.has(ids(it))) continue;
+      seen.add(ids(it));
+      out.push(it);
+      for (const k of kids.get(ids(it)) || []) stack.push(k);
+    }
+    return out;
+  }
+  function scopeRoots(items, scope) {
+    if (scope === LOOSE_SCOPE) return topLevel(items).filter((i) => !CONTAINER_KINDS.has(i.kind));
+    return items.filter((i) => ids(i) === scope);
+  }
+  /** One graph's items (its subtree, optionally without closed work) plus one hop of outside prerequisites. */
+  function scopeItems(items, scope, hideDone) {
+    const kids = childrenMap(items);
+    let picked = subtree(scopeRoots(items, scope), kids);
+    if (hideDone) {
+      const openBelow = (id, depth) => depth < 64 && (kids.get(id) || []).some((c) => !CLOSED.includes(c.status) || openBelow(ids(c), depth + 1));
+      picked = picked.filter((i) => !CLOSED.includes(i.status) || openBelow(ids(i), 0));
+    }
+    const inside = new Set(picked.map(ids));
+    const byId = new Map(items.map((i) => [ids(i), i]));
+    const outside = [];
+    for (const it of picked) for (const d of arr(it.depends_on)) {
+      const dep = byId.get(String(d));
+      if (dep && !inside.has(ids(dep))) { inside.add(ids(dep)); outside.push(dep); }
+    }
+    return [...picked, ...outside];
+  }
+  /** Ids a scope pulled in only as outside prerequisites. */
+  function externalIds(items, scope) {
+    const own = new Set(subtree(scopeRoots(items, scope), childrenMap(items)).map(ids));
+    return new Set(scopeItems(items, scope, false).map(ids).filter((id) => !own.has(id)));
+  }
+
+  /**
+   * Columns of a group of n parts so that the group is about `aspect` (width / height). The whole drawing should be about 1.3 wide, so a
+   * parent that spreads its parts over several units hands each of them a share of that: five epics of 49 tasks become five narrow blocks,
+   * one epic of 250 tasks one wide block.
+   */
+  const ASPECT = 1.3, MIN_ASPECT = 0.3;
+  function gridCols(n, aspect) {
+    const ratio = (NODE_H + GRID_GAP_Y) / (NODE_W + GAP_X);
+    return Math.min(MAX_GRID_COLS, n, Math.max(1, Math.ceil(Math.sqrt(aspect * n * ratio))));
+  }
+
+  /**
+   * Tidy top-down tree of `items` (one scope). Roots are the items whose parent is not in `items`; `external` ids go in a column left of them.
+   * Positions depend on STRUCTURE only (ids, parents, dependencies, order), never on status, so a poll recolours without moving anything.
+   * Returns { nodes:[{id,depth,x,y}], frames:[{id,parentId,groupKey,count,x,y,w,h}], edges:[{id,source,target,kind}], bounds, key }.
+   */
+  function treeLayout(items, external) {
+    external = external || new Set();
+    const sorted = [...items].sort(byOrder);
+    const byId = new Map(sorted.map((i) => [ids(i), i]));
+    const kids = new Map();
+    const roots = [];
+    for (const it of sorted) {
+      const id = ids(it);
+      if (external.has(id)) continue;
+      const p = it.parent_id != null ? String(it.parent_id) : "";
+      if (p && p !== id && byId.has(p) && !external.has(p)) (kids.get(p) || kids.set(p, []).get(p)).push(id);
+      else roots.push(id);
+    }
+    const isLeaf = (id) => !(kids.get(id) || []).length;
+    const blocks = new Map();
+    const onPath = new Set();
+    const measure = (id, aspect) => {
+      const hit = blocks.get(id);
+      if (hit) return hit;
+      onPath.add(id);
+      const ks = (kids.get(id) || []).filter((k) => !onPath.has(k));   // never recurse into a cycle
+      // 1. which units: a framed group of same-type leaf parts, or a part with its own subtree
+      const specs = [];
+      if (ks.length >= GROUP_AT) {
+        const groups = new Map();
+        for (const k of ks) if (isLeaf(k)) { const key = typeKey(byId.get(k)); (groups.get(key) || groups.set(key, []).get(key)).push(k); }
+        const emitted = new Set();
+        for (const k of ks) {      // units in the order of their first part
+          const g = isLeaf(k) ? groups.get(typeKey(byId.get(k))) : null;
+          if (g && g.length >= 2) {
+            const key = typeKey(byId.get(k));
+            if (emitted.has(key)) continue;
+            emitted.add(key);
+            specs.push({ kind: "grid", key, ids: g });
+          } else specs.push({ kind: "node", id: k });
+        }
+      } else for (const k of ks) specs.push({ kind: "node", id: k });
+      // 2. their sizes, each with its share of the target aspect
+      const share = Math.max(MIN_ASPECT, aspect / Math.max(1, specs.length));
+      const units = specs.map((u) => {
+        if (u.kind === "node") { const b = measure(u.id, share); return { kind: "node", id: u.id, w: b.w, h: b.h }; }
+        const cols = gridCols(u.ids.length, share), rows = Math.ceil(u.ids.length / cols);
+        return {
+          kind: "grid", key: u.key, ids: u.ids, cols,
+          w: cols * NODE_W + (cols - 1) * GAP_X + 2 * FRAME_PAD,
+          h: rows * NODE_H + (rows - 1) * GRID_GAP_Y + 2 * FRAME_PAD + FRAME_LABEL,
+        };
+      });
+      const unitsW = units.reduce((s, u) => s + u.w, 0) + Math.max(0, units.length - 1) * GAP_X;
+      const b = { w: Math.max(NODE_W, unitsW), h: units.length ? NODE_H + GAP_LEVEL + Math.max(...units.map((u) => u.h)) : NODE_H, units, unitsW };
+      onPath.delete(id);
+      blocks.set(id, b);
+      return b;
+    };
+
+    const nodes = [], frames = [], placed = new Set(), placedParent = new Map();
+    const place = (id, x0, y0, depth) => {
+      if (placed.has(id)) return;
+      placed.add(id);
+      const b = blocks.get(id) || measure(id, ASPECT);
+      nodes.push({ id, depth, x: x0 + (b.w - NODE_W) / 2, y: y0 });
+      const top = y0 + NODE_H + GAP_LEVEL;
+      let x = x0 + (b.w - b.unitsW) / 2;
+      for (const u of b.units) {
+        if (u.kind === "node") { if (!placed.has(u.id)) placedParent.set(u.id, id); place(u.id, x, top, depth + 1); }
+        else {
+          const fid = `grid:${id}:${u.key}`;
+          frames.push({ id: fid, parentId: id, groupKey: u.key, count: u.ids.length, partIds: u.ids, x, y: top, w: u.w, h: u.h });
+          u.ids.forEach((k, i) => {
+            placed.add(k);
+            nodes.push({ id: k, depth: depth + 1, x: x + FRAME_PAD + (i % u.cols) * (NODE_W + GAP_X), y: top + FRAME_PAD + FRAME_LABEL + Math.floor(i / u.cols) * (NODE_H + GRID_GAP_Y) });
+          });
+        }
+        x += u.w + GAP_X;
+      }
+    };
+    let x = 0;
+    const startRoot = (r) => { if (placed.has(r)) return; place(r, x, 0, 0); x += measure(r, ASPECT).w + GAP_X * 3; };
+    for (const r of roots) startRoot(r);
+    for (const it of sorted) if (!external.has(ids(it))) startRoot(ids(it));   // members of a parent cycle have no root: they start a tree of their own
+    const ext = sorted.filter((i) => external.has(ids(i)));
+    ext.forEach((it, i) => nodes.push({ id: ids(it), depth: -1, x: -(NODE_W + GAP_X * 4), y: i * (NODE_H + GRID_GAP_Y) }));
+
+    // breakdown edges: parent -> part, or parent -> the frame around a grouped part
+    const edges = [];
+    const gridded = new Set();
+    for (const f of frames) for (const k of f.partIds) gridded.add(k);
+    for (const n of nodes) {
+      if (gridded.has(n.id) || !placedParent.has(n.id)) continue;
+      edges.push({ id: `h:${placedParent.get(n.id)}>${n.id}`, source: placedParent.get(n.id), target: n.id, kind: "hierarchy" });
+    }
+    for (const f of frames) edges.push({ id: `h:${f.parentId}>${f.id}`, source: f.parentId, target: f.id, kind: "hierarchy" });
+    const have = new Set(sorted.map(ids));
+    for (const it of sorted) for (const d of arr(it.depends_on)) {
+      const dep = String(d);
+      if (have.has(dep) && dep !== ids(it)) edges.push({ id: `d:${dep}>${ids(it)}`, source: dep, target: ids(it), kind: "dependency" });
+    }
+
+    // extent of everything drawn, dependency curves included
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const grow = (ax, ay, bx, by) => { x0 = Math.min(x0, ax); y0 = Math.min(y0, ay); x1 = Math.max(x1, bx); y1 = Math.max(y1, by); };
+    for (const n of nodes) grow(n.x, n.y, n.x + NODE_W, n.y + NODE_H);
+    for (const f of frames) grow(f.x, f.y, f.x + f.w, f.y + f.h);
+    const pos = new Map(nodes.map((n) => [n.id, n]));
+    for (const e of edges) {
+      if (e.kind !== "dependency") continue;
+      const c = depCurve(pos.get(e.source), pos.get(e.target));
+      if (!c) continue;
+      for (let t = 0; t <= 1.0001; t += 0.1) { const p = bezier(c, t); grow(p[0], p[1], p[0], p[1]); }
+    }
+    if (!nodes.length) { x0 = y0 = 0; x1 = y1 = 1; }
+    const key = [sorted.map((i) => `${ids(i)}<${i.parent_id == null ? "" : i.parent_id}<${arr(i.depends_on).join("+")}<${sortKey(i)}`).join(","), [...external].sort().join(",")].join("|");
+    return { nodes, frames, edges, bounds: { x0, y0, x1, y1 }, key };
+  }
+  /** Bezier control points of a dependency: right side of the prerequisite -> left side of the dependent item. */
+  function depCurve(s, t) {
+    if (!s || !t) return null;
+    const sx = s.x + NODE_W, sy = s.y + NODE_H / 2, tx = t.x, ty = t.y + NODE_H / 2;
+    const off = Math.min(60, Math.max(24, Math.abs(tx - sx) / 2));
+    return [[sx, sy], [sx + off, sy], [tx - off, ty], [tx, ty]];
+  }
+  function bezier(c, t) {
+    const u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+    return [a * c[0][0] + b * c[1][0] + d * c[2][0] + e * c[3][0], a * c[0][1] + b * c[1][1] + d * c[2][1] + e * c[3][1]];
+  }
+
+  /** Counts per state over WORK items (containers summarise, they do not count). */
+  function stateCounts(items) {
+    const c = { running: 0, active: 0, ready: 0, waiting: 0, blocked: 0, done: 0, idle: 0 };
+    for (const it of items) if (!isContainer(it)) c[nodeState(it)] += 1;
+    return c;
+  }
+  /** Shape of one breakdown, for the header line. */
+  function breakdownStats(layout, byId) {
+    const inside = layout.nodes.filter((n) => n.depth >= 0);
+    const per = new Map();
+    for (const n of inside) { const it = byId.get(n.id); if (it && n.depth !== 0) per.set(typeKey(it), (per.get(typeKey(it)) || 0) + 1); }
+    return {
+      levels: inside.length ? Math.max(...inside.map((n) => n.depth)) + 1 : 0, items: inside.length,
+      perKind: [...per.entries()].sort((a, b) => b[1] - a[1]), dependencies: layout.edges.filter((e) => e.kind === "dependency").length,
+    };
+  }
+  /** The transform that puts `bounds` inside W x H with `pad` free on every side (never magnified above maxK); the box is centred. */
+  function fitTransform(b, W, H, pad, maxK) {
+    const w = Math.max(1, b.x1 - b.x0), h = Math.max(1, b.y1 - b.y0);
+    const k = Math.max(0.01, Math.min((W - 2 * pad) / w, (H - 2 * pad) / h, maxK));
+    return { k, tx: (W - w * k) / 2 - b.x0 * k, ty: (H - h * k) / 2 - b.y0 * k };
+  }
+  /** The graph to show first: where something runs, else the biggest. */
+  function defaultScope(choices) {
+    let best = null;
+    for (const c of choices) if (!best || c.running > best.running || (c.running === best.running && c.items > best.items)) best = c;
+    return best ? best.id : null;
+  }
+  function describeChoices(items) {
+    const kids = childrenMap(items);
+    return graphChoices(items).map((c) => {
+      const all = subtree(c.roots, kids);
+      const work = all.filter((i) => !isContainer(i));
+      const root = c.roots.length === 1 ? c.roots[0] : null;
+      return {
+        id: c.id, root, title: root ? String(root.title || "Untitled") : "Items without an initiative",
+        items: all.length, work: work.length, done: work.filter((i) => CLOSED.includes(i.status)).length,
+        running: all.filter((i) => Number(i.running_runs) > 0).length,
+      };
+    });
+  }
+
+  TV.graphModel = {
+    NODE_W, NODE_H, GAP_X, GAP_LEVEL, FRAME_PAD, FRAME_LABEL, LOOSE_SCOPE, STATE_META, STATE_FILL,
+    nodeState, graphChoices, describeChoices, defaultScope, scopeItems, externalIds, treeLayout, stateCounts, breakdownStats, fitTransform, depCurve, typeLabel,
+  };
+
+  // ---- the drawing ------------------------------------------------------------------------------------------------------------------
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const PAD = 20;                  // free space around the whole graph, in screen px (>= 16)
+  const K_MIN = 0.02, K_MAX = 3, K_FIT_MAX = 1;
+  const LABEL_K = 0.5;             // labels are drawn from this zoom on; below it a node is its mark and its colour
+  const remembered = new Map();    // project id -> { scope, hideDone }: a redraw (typing in the filter, a poll) keeps the graph that was open
+
+  const svgEl = (tag, attrs, text) => {
+    const n = document.createElementNS(SVGNS, tag);
+    if (attrs) for (const k of Object.keys(attrs)) n.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const f1 = (n) => Math.round(n * 10) / 10;
+
+  TV.register("graph", (host, env) => {
+    const items = env.items.filter((i) => i && i.id != null);
+    const choices = describeChoices(items);
+    if (!choices.length) { host.appendChild(TV.empty("No initiative to draw. Ask the chat to plan some, or open the list view.")); return { dispose() {} }; }
+
+    const mem = remembered.get(env.pid) || {};
+    let scope = choices.some((c) => c.id === mem.scope) ? mem.scope : defaultScope(choices);
+    let hideDone = !!mem.hideDone;
+    const filtering = !!(env.q || env.status);
+
+    const wrap = TV.el("div", "tv-g");
+    const bar = TV.el("div", "tv-g-bar");
+    const select = TV.el("select", "tv-g-select");
+    select.setAttribute("aria-label", "Initiative");
+    for (const c of choices) {
+      const o = TV.el("option", "", `${c.title} (${c.done}/${c.work} done${c.running ? `, ${c.running} running` : ""})`);
+      o.value = c.id;
+      o.title = c.title;
+      select.appendChild(o);
+    }
+    select.value = scope;
+    const btn = (text, label, cls) => { const b = TV.el("button", `tv-g-btn ${cls || ""}`, text); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); return b; };
+    const bOut = btn("−", "Zoom out", "tv-g-zoom"), bIn = btn("+", "Zoom in", "tv-g-zoom"), bFit = btn("Fit", "Fit the whole graph", "tv-g-fit");
+    const bDone = btn("Hide done", "Hide finished work", "tv-g-done");
+    bDone.setAttribute("aria-pressed", String(hideDone));
+    bar.append(select, bOut, bIn, bFit, bDone);
+    const info = TV.el("p", "tv-g-info muted");
+    info.setAttribute("data-testid", "graph-breakdown");
+    const surface = TV.el("div", "tv-g-surface");
+    surface.setAttribute("role", "figure");
+    const legend = TV.el("div", "tv-g-legend");
+    legend.setAttribute("aria-label", "Legend");
+    const hint = TV.el("p", "tv-g-hint muted", "Drag to move, wheel or +/− to zoom, double-click to fit. Click a box to read it.");
+    wrap.append(bar, info, surface, legend, hint);
+    host.appendChild(wrap);
+
+    let svg = null, world = null, W = 0, H = 0, view = { k: 1, tx: 0, ty: 0 }, current = null, drag = null, swallow = false;
+    let mctx = null, fontFam = "";
+    const win = host.ownerDocument.defaultView || window;
+
+    function fitText(text, maxPx, size, weight) {
+      if (!mctx) return text.length * size * 0.56 <= maxPx ? text : text.slice(0, Math.max(1, Math.floor(maxPx / (size * 0.56)) - 1)) + "…";
+      mctx.font = `${weight} ${size}px ${fontFam}`;
+      if (mctx.measureText(text).width <= maxPx) return text;
+      let lo = 0, hi = text.length;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (mctx.measureText(text.slice(0, mid).trimEnd() + "…").width <= maxPx) lo = mid; else hi = mid - 1; }
+      return text.slice(0, lo).trimEnd() + "…";
+    }
+    function applyView() {
+      if (!world) return;
+      world.setAttribute("transform", `translate(${f1(view.tx)} ${f1(view.ty)}) scale(${view.k})`);
+      svg.classList.toggle("tv-g-lo", view.k < LABEL_K);
+    }
+    function fit() {
+      if (!current || W < 40 || H < 40) return;
+      view = fitTransform(current.layout.bounds, W, H, PAD, K_FIT_MAX);
+            applyView();
+    }
+    function zoomAt(px, py, factor) {
+      const k = Math.max(K_MIN, Math.min(K_MAX, view.k * factor));
+      if (k === view.k) return;
+      const r = k / view.k;
+      view = { k, tx: px - (px - view.tx) * r, ty: py - (py - view.ty) * r };
+      applyView();
+    }
+
+    function drawScope() {
+      const choice = choices.find((c) => c.id === scope);
+      const inScope = scopeItems(items, scope, hideDone);
+      const external = externalIds(items, scope);
+      const byId = new Map(inScope.map((i) => [ids(i), i]));
+      const layout = treeLayout(inScope, external);
+      const counts = stateCounts(inScope.filter((i) => !external.has(ids(i))));
+      current = { layout, byId, external };
+
+      surface.textContent = "";
+      svg = svgEl("svg", { class: "tv-g-svg", width: "100%", height: "100%", role: "img", "aria-label": `Breakdown graph of ${choice.title}: ${layout.nodes.length} items` });
+      svg.style.touchAction = "none";
+      svg.style.setProperty("--tvg-blocked", TV.COLORS.blocked);
+      svg.style.setProperty("--tvg-complete", TV.COLORS.complete);
+      const defs = svgEl("defs");
+      const marker = (id, color) => {
+        const m = svgEl("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
+        m.appendChild(svgEl("path", { d: "M0 1 L10 5 L0 9 z", fill: color }));
+        return m;
+      };
+      const uid = `tvg${Math.floor(Math.random() * 1e9)}`;
+      defs.append(marker(`${uid}o`, TV.COLORS.blocked), marker(`${uid}m`, TV.COLORS.complete));
+      world = svgEl("g", { class: "tv-g-world" });
+      const gFrames = svgEl("g"), gHier = svgEl("g"), gDep = svgEl("g"), gNodes = svgEl("g");
+      world.append(gFrames, gHier, gDep, gNodes);
+      svg.append(defs, world);
+      surface.appendChild(svg);
+
+      const cs = win.getComputedStyle(svg);
+      fontFam = cs.fontFamily || "sans-serif";
+      try { mctx = mctx || document.createElement("canvas").getContext("2d"); } catch { mctx = null; }
+
+      const pos = new Map(layout.nodes.map((n) => [n.id, n]));
+      const frameById = new Map(layout.frames.map((f) => [f.id, f]));
+      const dimmed = (it) => filtering && !env.visible(it);
+      const dim = new Set();
+      for (const n of layout.nodes) { const it = byId.get(n.id); if (it && dimmed(it)) dim.add(n.id); }
+
+      for (const f of layout.frames) {
+        const g = svgEl("g", { class: `tv-g-frame${f.partIds.every((k) => dim.has(k)) && dim.size ? " tv-g-dim" : ""}` });
+        g.appendChild(svgEl("rect", { x: f.x, y: f.y, width: f.w, height: f.h, rx: 8, ry: 8 }));
+        const label = fitText(plural(f.count, typeName(f.groupKey)), f.w - 16, 9.5, 600);
+        g.appendChild(svgEl("text", { class: "tv-g-txt tv-g-flabel", x: f.x + 8, y: f.y + 12 }, label));
+        gFrames.appendChild(g);
+      }
+      for (const e of layout.edges) {
+        const s = pos.get(e.source) || frameById.get(e.source), t = pos.get(e.target) || frameById.get(e.target);
+        if (!s || !t) continue;
+        const dimEdge = dim.has(e.source) || dim.has(e.target);
+        if (e.kind === "hierarchy") {
+          const sx = s.x + NODE_W / 2, sy = s.y + NODE_H, tx = t.x + (t.w !== undefined ? t.w : NODE_W) / 2, ty = t.y, d = (ty - sy) / 2;
+          gHier.appendChild(svgEl("path", { class: `tv-g-edge${dimEdge ? " tv-g-dim" : ""}`, d: `M${f1(sx)} ${f1(sy)}C${f1(sx)} ${f1(sy + d)} ${f1(tx)} ${f1(ty - d)} ${f1(tx)} ${f1(ty)}` }));
+        } else {
+          const c = depCurve(s, t);
+          const src = byId.get(e.source);
+          const open = !!src && !CLOSED.includes(src.status);
+          const p = svgEl("path", {
+            class: `tv-g-dep ${open ? "tv-g-dep-open" : "tv-g-dep-met"}${dimEdge ? " tv-g-dim" : ""}`,
+            d: `M${f1(c[0][0])} ${f1(c[0][1])}C${f1(c[1][0])} ${f1(c[1][1])} ${f1(c[2][0])} ${f1(c[2][1])} ${f1(c[3][0])} ${f1(c[3][1])}`,
+            "marker-end": `url(#${uid}${open ? "o" : "m"})`,
+          });
+          p.appendChild(svgEl("title", null, open ? "Waits for this" : "Dependency met"));
+          gDep.appendChild(p);
+        }
+      }
+      const tabbable = layout.nodes.length <= 80;
+      for (const n of layout.nodes) {
+        const it = byId.get(n.id);
+        if (!it) continue;
+        const state = nodeState(it), st = TV.statusMeta(it.status), ext = current.external.has(n.id);
+        const full = String(it.title == null ? "" : it.title);
+        const container = isContainer(it);
+        const stateText = Number(it.running_runs) > 0 ? `${it.running_runs} running` : container || state === "idle" ? st.label : STATE_META[state].label;
+        const g = svgEl("g", { class: `tv-g-node tv-g-st-${CSS_SAFE(it.status)}${container ? " tv-g-container" : ""}${n.depth === 0 ? " tv-g-root" : ""}${ext ? " tv-g-ext" : ""}${state === "done" ? " tv-g-done-node" : ""}${dim.has(n.id) ? " tv-g-dim" : ""}`, transform: `translate(${f1(n.x)} ${f1(n.y)})`, "data-id": ids(it), "data-state": state, "data-status": String(it.status) });
+        if (st.fill) g.style.setProperty("--st", st.fill);
+        if (tabbable) { g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); }
+        g.setAttribute("aria-label", `${full}. ${typeLabel(it)}, ${stateText}`);
+        g.appendChild(svgEl("title", null, [full, `${typeLabel(it)} · ${st.label}`, state !== "done" && state !== "idle" ? STATE_META[state].label : "", ext ? "Outside this initiative: something here waits for it" : "", ...arr(it.live_run_titles).map(String)].filter(Boolean).join("\n")));
+        g.appendChild(svgEl("rect", { class: "tv-g-box", x: 0, y: 0, width: NODE_W, height: NODE_H, rx: 7, ry: 7 }));
+        g.appendChild(svgEl("rect", { class: "tv-g-stripe", x: 0, y: 6, width: 3.5, height: NODE_H - 12, rx: 1.75 }));
+        const mark = svgEl("g", { class: "tv-g-mark", transform: "translate(14 17)" });
+        mark.appendChild(svgEl("circle", { r: 5.5 }));
+        if (it.status === "complete") mark.appendChild(svgEl("path", { d: "M-2.6 0.2L-0.8 2.2L2.8 -2", class: "tv-g-glyph" }));
+        else if (it.status === "blocked") mark.appendChild(svgEl("path", { d: "M-2.6 0H2.6", class: "tv-g-glyph" }));
+        g.appendChild(mark);
+        g.appendChild(svgEl("text", { class: "tv-g-txt tv-g-title", x: 26, y: 20 }, fitText(full || "Untitled", NODE_W - 26 - 8, 11.5, container ? 650 : 500)));
+        g.appendChild(svgEl("text", { class: "tv-g-txt tv-g-sub", x: 26, y: 34 }, fitText(`${ext ? "External" : typeLabel(it)} · ${stateText}`, NODE_W - 26 - 8, 9.5, 400)));
+        gNodes.appendChild(g);
+      }
+
+      // legend: the same counts as the console's "Where we are", each with its mark (never colour alone: the label and the count)
+      legend.textContent = "";
+      for (const s of Object.keys(STATE_META).sort((a, b) => STATE_META[a].order - STATE_META[b].order)) {
+        if (!counts[s] && s === "idle") continue;
+        const chip = TV.el("span", `tv-g-chip${counts[s] ? "" : " zero"}`);
+        chip.setAttribute("data-state", s);
+        chip.setAttribute("data-count", String(counts[s]));
+        const sw = TV.el("span", `tv-g-sw tv-g-sw-${s}`);
+        if (STATE_FILL[s]) sw.style.background = STATE_FILL[s];
+        chip.append(sw, TV.el("span", "", STATE_META[s].label), TV.el("b", "", counts[s]));
+        legend.appendChild(chip);
+      }
+      const stats = breakdownStats(layout, byId);
+      const deps = stats.dependencies;
+      info.textContent = `${choice.title} — ${plural(Math.max(0, stats.items - 1), "item")} over ${plural(Math.max(0, stats.levels - 1), "level")}${deps ? ` · ${plural(deps, "dependency")}` : ""}`;
+      info.title = info.textContent;
+      if (!layout.nodes.length) { surface.appendChild(TV.el("p", "tv-g-none muted", hideDone ? "Nothing open here. Turn off “Hide done” to see the finished breakdown." : "No items to draw.")); }
+      applyView();
+      fit();
+    }
+
+    // ---- interaction
+    function open(g) {
+      const it = current && current.byId.get(g.getAttribute("data-id"));
+      if (it) env.open(it);
+    }
+    const onClick = (e) => {
+      if (swallow) return;
+      const g = e.target.closest && e.target.closest(".tv-g-node");
+      if (g) open(g);
+    };
+    const onKey = (e) => {
+      const g = e.target.closest && e.target.closest(".tv-g-node");
+      if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(g); }
+    };
+    const onDown = (e) => {
+      if (e.button !== 0 || !e.target.closest || !surface.contains(e.target)) return;
+      drag = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, moved: false };
+    };
+    const onMove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      view = { k: view.k, tx: drag.tx + dx, ty: drag.ty + dy };
+      applyView();
+    };
+    const onUp = () => {
+      if (!drag) return;
+      swallow = drag.moved;
+      drag = null;
+      if (swallow) setTimeout(() => { swallow = false; }, 0);
+    };
+    const onWheel = (e) => {
+      e.preventDefault();
+      const r = surface.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0015));
+    };
+    const onDbl = (e) => { if (!(e.target.closest && e.target.closest(".tv-g-node"))) fit(); };
+    surface.addEventListener("click", onClick);
+    surface.addEventListener("keydown", onKey);
+    surface.addEventListener("pointerdown", onDown);
+    surface.addEventListener("wheel", onWheel, { passive: false });
+    surface.addEventListener("dblclick", onDbl);
+    win.addEventListener("pointermove", onMove);
+    win.addEventListener("pointerup", onUp);
+    win.addEventListener("pointercancel", onUp);
+    const centre = () => ({ x: W / 2, y: H / 2 });
+    bIn.addEventListener("click", () => { const c = centre(); zoomAt(c.x, c.y, 1.25); });
+    bOut.addEventListener("click", () => { const c = centre(); zoomAt(c.x, c.y, 0.8); });
+    bFit.addEventListener("click", fit);
+    bDone.addEventListener("click", () => {
+      hideDone = !hideDone;
+      bDone.setAttribute("aria-pressed", String(hideDone));
+      remembered.set(env.pid, { scope, hideDone });
+      drawScope();
+    });
+    select.addEventListener("change", () => {
+      scope = select.value;
+      remembered.set(env.pid, { scope, hideDone });
+      drawScope();
+    });
+
+    // the whole graph stays in view whenever the area changes size
+    let ro = null;
+    const measureArea = () => { const r = surface.getBoundingClientRect(); W = r.width; H = r.height; };
+    measureArea();
+    drawScope();
+    if (typeof win.ResizeObserver === "function") {
+      ro = new win.ResizeObserver(() => {
+        const r = surface.getBoundingClientRect();
+        if (Math.abs(r.width - W) < 0.5 && Math.abs(r.height - H) < 0.5) return;
+        W = r.width; H = r.height;
+        fit();
+      });
+      ro.observe(surface);
+    }
+
+    return {
+      dispose() {
+        if (ro) { ro.disconnect(); ro = null; }
+        win.removeEventListener("pointermove", onMove);
+        win.removeEventListener("pointerup", onUp);
+        win.removeEventListener("pointercancel", onUp);
+      },
+    };
+  });
+
+  function CSS_SAFE(v) { return String(v == null ? "unknown" : v).replace(/[^a-z0-9_-]/gi, "_"); }
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The table view of the task switcher (plugin ADR-0007): every visible item as a sortable row, read-only. A row opens through env.open.
+// Ported from the console's TableView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  window.CorvinTV.register("graph", (host) => { host.appendChild(window.CorvinTV.empty("The graph view is not built yet.")); });
+  const TV = window.CorvinTV;
+  const { el } = TV;
+  const COLS = [
+    ["title", "Title"], ["kind", "Kind"], ["status", "Status"], ["priority", "Priority"],
+    ["assignee", "Assignee"], ["deadline", "Deadline"], ["progress", "Progress"], ["updated_at", "Updated"],
+  ];
+  const STATUS_RANK = ["blocked", "in_progress", "open", "complete", "archived"];
+  const time = (s) => { const t = Date.parse(s); return Number.isNaN(t) ? null : t; };
+
+  function priorityChip(p) {
+    const m = TV.priorityMeta(p);
+    const chip = el("span", "tvtb-prio");
+    const sw = el("span", "tvtb-swatch");
+    sw.setAttribute("aria-hidden", "true");
+    if (m.stripe) sw.style.background = m.stripe;
+    chip.append(sw, document.createTextNode(m.short));
+    chip.title = `${m.label} priority`;
+    return chip;
+  }
+  function sortValue(it, key) {
+    switch (key) {
+      case "priority": return TV.priorityMeta(it.priority).rank;
+      case "status": { const i = STATUS_RANK.indexOf(it.status); return i < 0 ? STATUS_RANK.length : i; }
+      case "progress": return TV.displayProgress(it);
+      case "deadline": { const t = time(it.deadline); return t === null ? Infinity : t; }
+      case "updated_at": { const t = time(it.updated_at); return t === null ? -Infinity : t; }
+      case "title": return String(it.title || "").toLowerCase();
+      default: return String(it[key] == null ? "" : it[key]).toLowerCase();
+    }
+  }
+
+  TV.register("table", (host, env) => {
+    const rows = env.items.filter((i) => env.visible(i));
+    if (!rows.length) { host.appendChild(TV.empty("No items match these filters.")); return { dispose() {} }; }
+    let sort = { key: "deadline", dir: 1 };
+    const scroller = el("div", "tvtb-scroll");
+    host.appendChild(scroller);
+
+    function draw() {
+      const sorted = rows.map((it, n) => ({ it, n })).sort((a, b) => {
+        const x = sortValue(a.it, sort.key), y = sortValue(b.it, sort.key);
+        return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || a.n - b.n;
+      }).map((r) => r.it);
+      scroller.textContent = "";
+      const table = el("table", "tvtb");
+      const tr = el("tr");
+      for (const [key, label] of COLS) {
+        const th = el("th");
+        th.setAttribute("aria-sort", sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none");
+        const b = el("button", "tvtb-sort");
+        b.type = "button";
+        b.dataset.key = key;
+        b.append(document.createTextNode(label), el("span", "tvtb-arrow", sort.key === key ? (sort.dir === 1 ? "▲" : "▼") : ""));
+        b.addEventListener("click", () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; draw(); const nb = scroller.querySelector(`button[data-key="${key}"]`); if (nb) nb.focus(); });
+        th.appendChild(b);
+        tr.appendChild(th);
+      }
+      const thead = el("thead");
+      thead.appendChild(tr);
+      table.appendChild(thead);
+      const tbody = el("tbody");
+      for (const it of sorted) tbody.appendChild(row(it));
+      table.appendChild(tbody);
+      scroller.appendChild(table);
+    }
+
+    function row(it) {
+      const { id, title } = env.shortId(it.title);
+      const r = el("tr", "tvtb-row");
+      r.tabIndex = 0;
+      r.dataset.itemId = String(it.id);
+      r.setAttribute("aria-label", `${id ? id + " " : ""}${title}`);
+      const t = el("td", "tvtb-title");
+      const inner = el("div", "tvtb-title-in");
+      if (id) inner.append(el("span", "tvtb-id", id), document.createTextNode(" "));
+      inner.appendChild(document.createTextNode(title));
+      inner.title = String(it.title || "");
+      t.appendChild(inner);
+      const st = el("td");
+      const stIn = el("div", "tvtb-status");
+      stIn.append(TV.statusDot(it.status), el("span", null, TV.statusMeta(it.status).label));
+      st.appendChild(stIn);
+      const dl = el("td", "tvtb-deadline" + (it.overdue ? " overdue" : ""));
+      if (it.deadline) {
+        const isClosed = it.status === "complete" || it.status === "archived";
+        dl.textContent = isClosed ? TV.formatUtc(it.deadline) : (it.overdue ? "⚠ " : "") + TV.formatCountdown(it.deadline, env.now);
+        dl.title = String(it.deadline);
+      } else dl.textContent = "—";
+      const pr = el("td");
+      pr.appendChild(priorityChip(it.priority));
+      const pg = el("td");
+      const pgIn = el("div", "tvtb-prog");
+      const pv = TV.displayProgress(it);
+      pgIn.append(TV.progressBar(pv, it.status), el("span", "tvtb-pct", `${Math.round(Number(pv) || 0)}%`));
+      pg.appendChild(pgIn);
+      r.append(t, el("td", "tvtb-kind", TV.kindMeta(it.kind).label), st, pr, el("td", "tvtb-assignee", it.assignee || "—"), dl, pg,
+        el("td", "tvtb-updated", TV.formatUtc(it.updated_at)));
+      const go = () => env.open(it);
+      r.addEventListener("click", go);
+      r.addEventListener("keydown", (e) => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } });
+      return r;
+    }
+    draw();
+    return { dispose() {} };
+  });
 })();
 </script>
-<script nonce="{{NONCE}}">// The table view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+<script nonce="{{NONCE}}">// The team view of the task switcher (plugin ADR-0007), read-only: the member register of the project's knowledge base, who worked on what
+// in an ISO week, and the history of one work item. It mirrors the console's Team view (team-parts.tsx / team-logic.ts) without any write:
+// adding, verifying or assigning a member stays with the console and `kb`. Everything from the server is data and goes in via textContent.
 (function () {
   "use strict";
-  window.CorvinTV.register("table", (host) => { host.appendChild(window.CorvinTV.empty("The table view is not built yet.")); });
+  const TV = window.CorvinTV;
+  const { el, formatUtc } = TV;
+  const FORMER = "former member";
+  const WEEK_RE = /^(\d{4})-W(\d{2})$/;
+
+  // ---- pure helpers, ported from team-logic.ts -------------------------------------------------------------------------------
+  /** Monday 00:00 UTC of an ISO week, or null for a label that is not a real week. */
+  function isoWeekStart(week) {
+    const m = WEEK_RE.exec(week);
+    if (!m) return null;
+    const jan4 = new Date(Date.UTC(Number(m[1]), 0, 4));
+    const day = (jan4.getUTCDay() + 6) % 7;
+    const start = new Date(jan4.getTime() - day * 86400000 + (Number(m[2]) - 1) * 7 * 86400000);
+    return isoWeek(start) === week ? start : null;
+  }
+  function isoWeek(d) {
+    const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7) + 3);
+    const firstThu = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+    const w = 1 + Math.round(((t.getTime() - firstThu.getTime()) / 86400000 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
+    return `${t.getUTCFullYear()}-W${String(w).padStart(2, "0")}`;
+  }
+  function shiftWeek(week, delta) {
+    const s = isoWeekStart(week);
+    return s ? isoWeek(new Date(s.getTime() + delta * 7 * 86400000)) : week;
+  }
+  /** The person an entry is attributed to: the member it was recorded for, else the raw actor. */
+  function whoDid(h) {
+    const s = (v) => (typeof v === "string" && v ? v : null);
+    return s(h.member_login) || s(h.member) || s(h.actor) || "unknown";
+  }
+  const one = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "?");
+  const list = (v) => (Array.isArray(v) ? (v.length ? v.map(one).join(", ") : "none") : v === null || v === undefined || v === "" ? "none" : one(v));
+  /** One line per history entry, e.g. "status: open → in_progress". */
+  function historyText(h) {
+    if (!h || typeof h.op !== "string" || !h.op) return "unknown change";
+    switch (h.op) {
+      case "new": return "created";
+      case "transition": return `status: ${list(h.from)} → ${list(h.to)}`;
+      case "assign": return `${h.field || "assignee"}: ${list(h.from_login != null ? h.from_login : h.from)} → ${list(h.to_login != null ? h.to_login : h.to)}`;
+      default: return h.field ? `${h.field} changed` : h.op.replace(/_/g, " ");
+    }
+  }
+  const errMsg = (e) => (e && (e.message || (e.detail && e.detail.message))) || String(e || "failed");
+  const isUnavailable = (e) => /\b404\b|not found|not available|no such|unavailable/i.test(errMsg(e));
+  const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+
+  TV.team = { isoWeek, isoWeekStart, shiftWeek, whoDid, historyText };
+
+  TV.register("team", (host, env) => {
+    let alive = true;
+    const pid = env.pid;
+    const scope = `scope=project:${pid}`;
+    const needle = String(env.q || "").trim().toLowerCase();
+    const has = (...parts) => !needle || parts.some((p) => String(p || "").toLowerCase().includes(needle));
+    const root = el("div", "tvm");
+    host.appendChild(root);
+    const membersBox = el("section", "tvm-sec");
+    const weekBox = el("section", "tvm-sec");
+    const assignedBox = el("section", "tvm-sec");
+    root.append(membersBox, weekBox, assignedBox);
+
+    let members = [];
+    let me = null;
+    const byMemberId = new Map();
+    const currentWeek = isoWeek(new Date(env.now));
+    let week = currentWeek;
+    let weekSeq = 0;
+
+    const memberOf = (ref) => (ref ? members.find((m) => m.member_id === ref || (m.github_login && m.github_login === ref)) : null);
+    /** The name shown for a login/id: an erased member is never named. */
+    function shownName(ref) {
+      const m = memberOf(ref);
+      if (m && m.erased) return FORMER;
+      if (ref === FORMER) return FORMER;
+      return ref ? String(ref) : "unassigned";
+    }
+    function shownWho(h) {
+      for (const k of ["member", "member_login"]) { const m = memberOf(h[k]); if (m && m.erased) return FORMER; }
+      return whoDid(h);
+    }
+
+    // ---- history of one work item, inline under the row that was clicked ---------------------------------------------------
+    function attachHistory(row, item) {
+      if (!item || !ITEM_ID.test(String(item.id))) return;
+      row.classList.add("tvm-click");
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-expanded", "false");
+      let panel = null;
+      const toggle = () => {
+        if (panel) { panel.remove(); panel = null; row.setAttribute("aria-expanded", "false"); return; }
+        panel = el("div", "tvm-hist");
+        panel.appendChild(el("div", "muted", "Reading the history..."));
+        row.after(panel);
+        row.setAttribute("aria-expanded", "true");
+        const mine = panel;
+        env.api("GET", `/v1/console/task-tracking/items/${encodeURIComponent(item.id)}/kb-history`).then((d) => {
+          if (!alive || panel !== mine) return;
+          mine.textContent = "";
+          const rows = (Array.isArray(d && d.history) ? d.history : []).filter((h) => h && typeof h === "object").slice().reverse();
+          if (!rows.length) { mine.appendChild(el("div", "muted", "No changes recorded in the knowledge base.")); return; }
+          const ol = el("ol", "tvm-hlist");
+          for (const h of rows) {
+            const li = el("li", "tvm-hrow");
+            const head = el("div", "tvm-hhead");
+            head.append(el("span", "tvm-who", shownWho(h)), el("span", "muted", `${formatUtc(h.ts)}${h.via ? ` · via ${h.via}` : ""}`));
+            li.append(head, el("div", "muted", historyText(h)));
+            ol.appendChild(li);
+          }
+          mine.appendChild(ol);
+        }, (e) => {
+          if (!alive || panel !== mine) return;
+          mine.textContent = "";
+          mine.appendChild(el("div", "tvm-err", `Could not read the history: ${errMsg(e)}`));
+        });
+      };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); } });
+    }
+
+    /** The work item behind a knowledge-base id such as T-0001, found by the "T-0001 · Title" the board shows. */
+    function itemByKbId(kbId) {
+      for (const it of env.items) if (env.shortId(it.title).id === kbId) return it;
+      return null;
+    }
+
+    // ---- members -----------------------------------------------------------------------------------------------------------
+    function drawMembers(state) {
+      membersBox.textContent = "";
+      const h = el("h3", "tvm-h", "Team");
+      membersBox.appendChild(h);
+      if (state.error) { membersBox.appendChild(el("div", "tvm-err", `Could not read the team: ${state.error}`)); return; }
+      if (state.loading) { membersBox.appendChild(el("div", "muted", "Reading the team...")); return; }
+      if (!members.length) { membersBox.appendChild(TV.empty("This project has no team yet. Add members in the console under Tasks > Team.")); return; }
+      h.appendChild(el("span", "tvm-count", String(members.length)));
+      const shown = members.filter((m) => m.erased ? !needle : has(m.github_login, m.display_name, m.member_id));
+      const ul = el("ul", "tvm-members");
+      for (const m of shown) {
+        const li = el("li", `tvm-member${m.erased || !m.active ? " tvm-dim" : ""}`);
+        const name = el("span", "tvm-name");
+        if (m.erased) name.textContent = FORMER;
+        else {
+          name.textContent = m.github_login || m.member_id;
+          if (m.display_name) name.appendChild(el("span", "muted", ` · ${m.display_name}`));
+        }
+        const tags = el("span", "tvm-tags");
+        tags.appendChild(el("span", "tvm-tag", m.kind === "agent" ? "agent" : "human"));
+        if (m.erased) tags.appendChild(el("span", "tvm-tag", "erased"));
+        else if (!m.active) tags.appendChild(el("span", "tvm-tag", "inactive"));
+        else if (m.verified) { const v = el("span", "tvm-tag tvm-ok", "✓ verified"); v.title = "Verified in a console or marked verified in the knowledge base"; tags.appendChild(v); }
+        if (me && m.member_id === me && !m.erased) tags.appendChild(el("span", "tvm-tag tvm-you", "you"));
+        li.append(name, tags);
+        ul.appendChild(li);
+      }
+      if (!shown.length) membersBox.appendChild(el("div", "muted", "No member matches the filter."));
+      else membersBox.appendChild(ul);
+    }
+
+    // ---- who worked on what in a week --------------------------------------------------------------------------------------
+    function drawWeekFrame() {
+      weekBox.textContent = "";
+      const head = el("div", "tvm-weekhead");
+      head.appendChild(el("h3", "tvm-h", "Who works on what"));
+      const nav = el("span", "tvm-nav");
+      const prev = el("button", "tvm-navbtn", "‹");
+      prev.type = "button"; prev.title = "Previous week"; prev.setAttribute("aria-label", "Previous week");
+      const label = el("span", "tvm-weeklabel", week);
+      label.id = "tvm-week-label";
+      const next = el("button", "tvm-navbtn", "›");
+      next.type = "button"; next.title = "Next week"; next.setAttribute("aria-label", "Next week");
+      next.disabled = week >= currentWeek;                  // ISO labels sort as text; the future is not offered
+      prev.addEventListener("click", () => go(shiftWeek(week, -1)));
+      next.addEventListener("click", () => { if (week < currentWeek) go(shiftWeek(week, 1)); });
+      nav.append(prev, label, next);
+      head.appendChild(nav);
+      weekBox.appendChild(head);
+      const body = el("div", "tvm-weekbody");
+      weekBox.appendChild(body);
+      return body;
+    }
+    function go(w) {
+      if (!isoWeekStart(w) || w > currentWeek) return;
+      week = w;
+      loadWeek();
+    }
+    function loadWeek() {
+      const mySeq = ++weekSeq;
+      const body = drawWeekFrame();
+      body.appendChild(el("div", "muted", "Reading the knowledge base..."));
+      env.api("GET", `/v1/console/task-tracking/kb/week?${scope}&week=${encodeURIComponent(week)}`).then((d) => {
+        if (!alive || mySeq !== weekSeq) return;
+        body.textContent = "";
+        const people = (Array.isArray(d && d.people) ? d.people : []).filter((p) => p && typeof p === "object");
+        body.appendChild(el("div", "muted tvm-range", `${formatUtc(d && d.start)} to ${formatUtc(d && d.end)} (UTC)`));
+        const wk = String((d && d.week) || week);
+        const shown = people.filter((p) => has(p.login, ...(p.in_progress || []).map((t) => `${t.id} ${t.title}`), ...(p.done || []).map((t) => `${t.id} ${t.title}`)));
+        if (!people.length) { body.appendChild(el("div", "muted tvm-weekempty", `Nothing was in progress or finished in ${wk}.`)); return; }
+        if (!shown.length) { body.appendChild(el("div", "muted", "Nothing matches the filter.")); return; }
+        for (const p of shown) {
+          const card = el("div", "tvm-person");
+          const ip = Array.isArray(p.in_progress) ? p.in_progress : [];
+          const dn = Array.isArray(p.done) ? p.done : [];
+          const who = memberOf(p.member_id) && memberOf(p.member_id).erased ? FORMER : shownName(p.login);
+          const ph = el("div", "tvm-phead");
+          ph.append(el("span", "tvm-who", who), el("span", "muted", `${ip.length} in progress · ${dn.length} finished`));
+          card.appendChild(ph);
+          const ul = el("ul", "tvm-tasks");
+          const line = (t, finished, onlyFinished) => {
+            const li = el("li", `tvm-task${onlyFinished ? " muted" : ""}`);
+            li.append(el("span", "tvm-tid", String(t.id)), el("span", "tvm-ttl", t.title));
+            if (finished) li.appendChild(el("span", "muted", "(finished)"));
+            return li;
+          };
+          const doneIds = new Set(dn.map((t) => t.id));
+          const seen = new Set(ip.map((t) => t.id));
+          for (const t of ip) { const li = line(t, doneIds.has(t.id), false); ul.appendChild(li); attachHistory(li, itemByKbId(t.id)); }
+          for (const t of dn) { if (seen.has(t.id)) continue; const li = line(t, true, true); ul.appendChild(li); attachHistory(li, itemByKbId(t.id)); }
+          card.appendChild(ul);
+          body.appendChild(card);
+        }
+      }, (e) => {
+        if (!alive || mySeq !== weekSeq) return;
+        body.textContent = "";
+        body.appendChild(isUnavailable(e) ? el("div", "muted", "The weekly overview is not available for this project.") : el("div", "tvm-err", `Could not read the week: ${errMsg(e)}`));
+      });
+    }
+
+    // ---- work items that have an assignee, with their history on click ----------------------------------------------------
+    function drawAssigned() {
+      assignedBox.textContent = "";
+      const rows = env.items.filter((i) => i.assignee && (i.kind === "task" || i.kind === "subtask") && has(i.title, shownName(i.assignee)));
+      if (!rows.length) return;
+      assignedBox.appendChild(el("h3", "tvm-h", "Assigned work"));
+      assignedBox.appendChild(el("div", "muted tvm-hint", "Click a task to see who changed what."));
+      const ul = el("ul", "tvm-tasks");
+      for (const it of rows.slice(0, 50)) {
+        const { id, title } = env.shortId(it.title);
+        const li = el("li", "tvm-task");
+        li.append(TV.statusDot(it.status), el("span", "tvm-tid", id || ""), el("span", "tvm-ttl", title), el("span", "tvm-asg muted", shownName(it.assignee)));
+        ul.appendChild(li);
+        attachHistory(li, it);
+      }
+      assignedBox.appendChild(ul);
+      if (rows.length > 50) assignedBox.appendChild(el("div", "muted", `+${rows.length - 50} more in the console`));
+    }
+
+    // ---- start -------------------------------------------------------------------------------------------------------------
+    drawMembers({ loading: true });
+    env.api("GET", `/v1/console/task-tracking/team/members?${scope}`).then((d) => {
+      if (!alive) return;
+      members = (Array.isArray(d && d.members) ? d.members : []).filter((m) => m && typeof m === "object");
+      for (const m of members) byMemberId.set(m.member_id, m);
+      me = d && typeof d.me === "string" ? d.me : null;
+      if (d && d.error) { drawMembers({ error: String(d.error) }); return; }
+      drawMembers({});
+      if (!members.length) return;
+      loadWeek();
+      drawAssigned();
+    }, (e) => {
+      if (!alive) return;
+      if (isUnavailable(e)) { members = []; drawMembers({}); return; }
+      drawMembers({ error: errMsg(e) });
+    });
+
+    return { dispose() { alive = false; } };
+  });
 })();
 </script>
-<script nonce="{{NONCE}}">// The team view of the task switcher (plugin ADR-0007). Placeholder until it is built.
-(function () {
+<script nonce="{{NONCE}}">// The timeline view of the task switcher (plugin ADR-0007): the console's TimelineView (tasks/views.tsx, encodings.ts buildTimeline / itemSpan /
+// timeTicks) as plain DOM. Read-only: a click or Enter on a row or a bar reads the item (env.open); nothing is written.
+// The model (rows in tree order, one shared domain, positions 0..1, ticks) has no DOM and is exported as CorvinTV.timelineModel so it can be tested.
+(function (root) {
   "use strict";
-  window.CorvinTV.register("team", (host) => { host.appendChild(window.CorvinTV.empty("The team view is not built yet.")); });
-})();
-</script>
-<script nonce="{{NONCE}}">// The timeline view of the task switcher (plugin ADR-0007). Placeholder until it is built.
-(function () {
-  "use strict";
-  window.CorvinTV.register("timeline", (host) => { host.appendChild(window.CorvinTV.empty("The timeline view is not built yet.")); });
-})();
+  const TV = root.CorvinTV;
+  const DAY = 86400000;
+
+  // ---- model ------------------------------------------------------------------------------------------------------------------
+  /** ISO string -> ms; a bare date is the start of that day, or its last second when it is a deadline. Anything unparseable is null. */
+  function ts(iso, endOfDay) {
+    if (!iso || typeof iso !== "string") return null;
+    const t = Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+    if (Number.isNaN(t)) return null;
+    return iso.length === 10 && endOfDay ? t + DAY - 1000 : t;
+  }
+  /** The span an item occupies: start (or created) -> deadline (or completion). */
+  function itemSpan(it) {
+    const end = ts(it.deadline, true) ?? (it.status === "complete" ? ts(it.completed_at) : null);
+    const start = ts(it.start_at) ?? (end !== null ? ts(it.created_at) : null);
+    return { start, end };
+  }
+  const isPointItem = (it) => it.category === "gate" || it.category === "checkpoint";
+
+  /** Day/week/month ticks for the domain: at most about 8, labels en-US UTC. */
+  function timeTicks(lo, hi) {
+    const span = hi - lo;
+    const steps = [DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 91 * DAY, 182 * DAY];
+    let step = steps.find((s) => span / s <= 8) ?? 365 * DAY;
+    while (span / step > 8) step *= 2;
+    const out = [];
+    for (let t = Math.ceil(lo / DAY) * DAY; t <= hi; t += step) {
+      out.push({ at: t, label: new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) });
+    }
+    return out;
+  }
+
+  /** Tree rows with depth: roots (and items whose parent is unknown) by sort_key then natural title, children below them, indented. */
+  function treeRows(items, visible) {
+    const byId = new Map();
+    for (const i of items) byId.set(i.id, i);
+    const kids = new Map();
+    for (const i of items) {
+      const p = i.parent_id && byId.has(i.parent_id) && i.parent_id !== i.id ? i.parent_id : null;
+      if (!kids.has(p)) kids.set(p, []);
+      kids.get(p).push(i);
+    }
+    const order = (a, b) => (a.sort_key ?? 0) - (b.sort_key ?? 0) || String(a.title).localeCompare(String(b.title), undefined, { numeric: true });
+    const rows = [];
+    const seen = new Set();
+    const walk = (it, depth) => {
+      if (seen.has(it.id) || depth > 64) return;       // a parent cycle in the data must not loop
+      seen.add(it.id);
+      if (!visible || visible(it)) rows.push({ item: it, depth });
+      for (const c of (kids.get(it.id) || []).slice().sort(order)) walk(c, depth + 1);
+    };
+    for (const r of (kids.get(null) || []).slice().sort(order)) walk(r, 0);
+    return rows;
+  }
+
+  /** Rows in tree order with positions on one shared domain. Below two dated items there is no axis: domain stays null. */
+  function build(items, nowMs, visible) {
+    const base = treeRows(items || [], visible);
+    const spans = base.map((r) => ({ r, ...itemSpan(r.item) }));
+    const blank = (r) => ({ item: r.item, depth: r.depth, x0: null, x1: null, point: null, pointKind: null });
+    const pts = [];
+    for (const s of spans) {
+      if (s.end !== null) pts.push(s.end);
+      if (s.start !== null && !isPointItem(s.r.item)) pts.push(s.start);
+    }
+    const datable = spans.filter((s) => s.end !== null).length;
+    if (datable < 2 || pts.length < 2) return { domain: null, now: null, rows: base.map(blank), ticks: [], datable };
+    let lo = Math.min(...pts, nowMs), hi = Math.max(...pts, nowMs);
+    const pad = Math.max((hi - lo) * 0.03, DAY / 2);
+    lo -= pad; hi += pad;
+    const x = (t) => (t - lo) / (hi - lo);
+    const rows = spans.map(({ r, start, end }) => {
+      if (end === null) return blank(r);
+      if (isPointItem(r.item)) return { ...blank(r), point: x(end), pointKind: "milestone" };
+      if (start === null || start >= end) return { ...blank(r), point: x(end), pointKind: "deadline" };
+      return { ...blank(r), x0: x(start), x1: x(end) };
+    });
+    return { domain: [lo, hi], now: x(nowMs), rows, ticks: timeTicks(lo, hi).map((t) => ({ ...t, x: x(t.at) })), datable };
+  }
+
+  // ---- view -------------------------------------------------------------------------------------------------------------------
+  const pct = (v) => `${(v * 100).toFixed(3)}%`;
+
+  function legend() {
+    const { el } = TV;
+    const lg = el("div", "tvt-legend muted");
+    lg.setAttribute("aria-label", "Legend");
+    const entry = (swatchCls, label, fill) => {
+      const e = el("span", "tvt-leg");
+      const s = el("span", `tvt-sw ${swatchCls}`);
+      if (fill) s.style.background = fill;
+      e.append(s, document.createTextNode(label));
+      return e;
+    };
+    lg.appendChild(entry("tvt-sw-open", "Open"));
+    for (const s of ["in_progress", "blocked", "complete"]) lg.appendChild(entry("tvt-sw-bar", TV.statusMeta(s).label, TV.statusMeta(s).fill));
+    lg.append(entry("tvt-sw-gate", "Gate"), entry("tvt-sw-due", "Deadline, no start"), entry("tvt-sw-now", "Now"));
+    return lg;
+  }
+
+  function tipLines(it) {
+    const lines = [TV.statusMeta(it.status).label];
+    if (it.start_at) lines.push(`Start ${TV.formatUtc(it.start_at)}`);
+    if (it.deadline) lines.push(`Due ${TV.formatUtc(it.deadline)}`);
+    else if (it.completed_at) lines.push(`Completed ${TV.formatUtc(it.completed_at)}`);
+    lines.push(`Progress ${Math.round(TV.displayProgress(it))}%`);
+    return lines;
+  }
+
+  function draw(host, env) {
+    const { el } = TV;
+    const visible = (i) => (typeof env.visible === "function" ? env.visible(i) : true);
+    const tl = build(env.items, env.now, visible);
+    if (tl.rows.length === 0) { host.appendChild(TV.empty("No items match these filters.")); return { dispose() {} }; }
+    if (!tl.domain) {
+      host.appendChild(TV.empty("Not enough dated items for a timeline - give at least two items a deadline. The list view shows everything."));
+      return { dispose() {} };
+    }
+
+    const wrap = el("div", "tvt");
+    wrap.dataset.testid = "timeline-view";
+    wrap.appendChild(legend());
+    const scroller = el("div", "tvt-scroll");
+    const grid = el("div", "tvt-grid");
+    grid.setAttribute("role", "list");
+
+    // the header: a label cell and the axis with its ticks (edge ticks are aligned inward so no label is cut off)
+    const head = el("div", "tvt-row tvt-head");
+    head.appendChild(el("div", "tvt-title tvt-title-head", "Item"));
+    const axis = el("div", "tvt-axis");
+    for (const t of tl.ticks) {
+      const lab = el("span", `tvt-tick${t.x < 0.07 ? " tvt-tick-l" : t.x > 0.93 ? " tvt-tick-r" : ""}`, t.label);
+      lab.style.left = pct(t.x);
+      axis.appendChild(lab);
+    }
+    head.appendChild(axis);
+    grid.appendChild(head);
+
+    // one tooltip overlay for every mark: fixed, clamped to the viewport
+    let tip = null;
+    const hideTip = () => { if (tip) { tip.remove(); tip = null; } };
+    const showTip = (it, cx, cy) => {
+      hideTip();
+      tip = el("div", "tvt-tip");
+      tip.setAttribute("role", "tooltip");
+      tip.appendChild(el("div", "tvt-tip-title", it.title));
+      for (const l of tipLines(it)) tip.appendChild(el("div", "tvt-tip-line", l));
+      host.appendChild(tip);
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+      let left = cx + 12, top = cy + 14;
+      if (left + w > vw - 4) left = cx - w - 12;           // flip to the other side of the pointer first
+      if (top + h > vh - 4) top = cy - h - 14;
+      tip.style.left = `${Math.max(4, Math.min(left, vw - w - 4))}px`;
+      tip.style.top = `${Math.max(4, Math.min(top, vh - h - 4))}px`;
+    };
+    const tipAtElement = (it, node) => { const r = node.getBoundingClientRect(); showTip(it, r.left + r.width / 2, r.bottom); };
+
+    for (const r of tl.rows) {
+      const it = r.item;
+      const container = TV.kindMeta(it.kind).container;
+      const fill = TV.statusMeta(it.status).fill;
+      const row = el("div", "tvt-row tvt-item");
+      row.setAttribute("role", "listitem");
+      row.tabIndex = 0;
+      row.dataset.id = it.id;
+      const openIt = () => env.open(it);
+      row.addEventListener("click", openIt);
+      row.addEventListener("keydown", (e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === row) { e.preventDefault(); openIt(); }
+      });
+      row.addEventListener("focus", () => tipAtElement(it, row));
+      row.addEventListener("blur", hideTip);
+
+      const title = el("div", `tvt-title${container ? " tvt-container" : ""}`);
+      title.style.paddingLeft = `${6 + Math.min(r.depth, 6) * 10}px`;
+      title.title = String(it.title || "");
+      title.append(TV.statusDot(it.status), el("span", "tvt-name", it.title));
+      row.appendChild(title);
+
+      const lane = el("div", "tvt-lane");
+      for (const t of tl.ticks) { const g = el("span", "tvt-grid-line"); g.style.left = pct(t.x); lane.appendChild(g); }
+      const bind = (m) => {
+        m.addEventListener("mouseenter", (e) => showTip(it, e.clientX, e.clientY));
+        m.addEventListener("mousemove", (e) => showTip(it, e.clientX, e.clientY));
+        m.addEventListener("mouseleave", hideTip);
+      };
+      const label = `${it.title}: ${TV.statusMeta(it.status).label}`;
+      if (r.x0 !== null && r.x1 !== null) {
+        const bar = el("span", `tvt-mark tvt-span${container ? " tvt-span-container" : ""}${fill ? "" : " tvt-hollow"}${it.overdue ? " tvt-overdue" : ""}`);
+        bar.setAttribute("role", "img");
+        bar.setAttribute("aria-label", label);
+        bar.dataset.bar = it.id;
+        bar.style.left = pct(r.x0);
+        bar.style.width = `max(4px, ${pct(r.x1 - r.x0)})`;
+        if (fill) bar.style.background = fill;
+        bind(bar);
+        lane.appendChild(bar);
+      }
+      if (r.point !== null) {
+        const pt = el("span", `tvt-mark tvt-point ${r.pointKind === "milestone" ? "tvt-gate" : "tvt-due"}${fill ? "" : " tvt-hollow"}${it.overdue ? " tvt-overdue" : ""}`);
+        pt.setAttribute("role", "img");
+        pt.setAttribute("aria-label", label);
+        pt.dataset.point = it.id;
+        pt.style.left = pct(r.point);
+        if (fill) pt.style.background = fill;
+        bind(pt);
+        lane.appendChild(pt);
+      }
+      if (tl.now !== null) { const n = el("span", "tvt-now"); n.setAttribute("aria-hidden", "true"); n.style.left = pct(tl.now); lane.appendChild(n); }
+      row.appendChild(lane);
+      grid.appendChild(row);
+    }
+
+    scroller.appendChild(grid);
+    wrap.appendChild(scroller);
+    wrap.appendChild(el("p", "tvt-foot muted", `${tl.datable} of ${tl.rows.length} items are dated; undated items are listed without a bar.`));
+    host.appendChild(wrap);
+    return { dispose() { hideTip(); } };
+  }
+
+  TV.timelineModel = { build, itemSpan, timeTicks, treeRows, ts };
+  TV.register("timeline", draw);
+})(window);
 </script>
 <script nonce="{{NONCE}}">// The IDE workbench (plugin ADR-0006): Tasks, Knowledge and Projects next to the chat, and a reader for any knowledge entity.
 // Everything is READ through the host's `api` relay (an allowlist of GET routes, scoped to one project); every item leads into the

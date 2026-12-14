@@ -238,7 +238,13 @@ public final class CorvinClient {
             // the workbench views (plugin ADR-0006): one project's board, knowledge graph and one entity, read-only
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/items\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/graph\\?project=" + PID + "$")},
-            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=" + PID + "$")});
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=" + PID + "$")},
+            // the task views (plugin ADR-0007), all read-only: team, one week of work, one card's history, the console's runs
+            new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/team/members\\?scope=project:" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:" + PID + "(?:&week=\\d{4}-W\\d{2})?$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/items/[A-Za-z0-9][A-Za-z0-9._:-]{0,79}/kb-history$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/initiatives/tasks(?:\\?(?:types=[a-z_,]{0,200}|finished_limit=\\d{1,4}|finished_since=\\d{1,12}(?:\\.\\d+)?)"
+                    + "(?:&(?:types=[a-z_,]{0,200}|finished_limit=\\d{1,4}|finished_since=\\d{1,12}(?:\\.\\d+)?)){0,2})?$")});
 
     /**
      * The only console calls the chat view may make through the host: reading templates, projects and

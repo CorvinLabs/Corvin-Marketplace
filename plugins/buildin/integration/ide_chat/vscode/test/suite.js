@@ -166,6 +166,27 @@ async function run() {
   const graph = await relay("w-e2e-2", `/v1/console/plugins/corvin-knowledge/graph?project=${kbPid}`);
   assert.ok(graph && graph.ok && Array.isArray(graph.data.entities), JSON.stringify(graph && graph.error));
   assert.equal((await relay("w-e2e-3", "/v1/console/task-tracking/items?scope=personal")).ok, false, "the personal scope is refused by the host");
+  // the Team and Activity views of the task switcher: real read-only calls through the host relay against the real console
+  {
+    const runs = await relay("w-e2e-t1", "/v1/console/initiatives/tasks?finished_limit=20");
+    assert.ok(runs && runs.ok && runs.data && runs.data.totals && Array.isArray(runs.data.active) && Array.isArray(runs.data.finished), JSON.stringify(runs && runs.error));
+    const team = await relay("w-e2e-t2", `/v1/console/task-tracking/team/members?scope=project:${kbPid}`);
+    assert.ok(team && team.ok && team.data && Array.isArray(team.data.members), JSON.stringify(team && team.error));
+    const week = await relay("w-e2e-t3", `/v1/console/task-tracking/kb/week?scope=project:${kbPid}`);
+    assert.ok(week && week.ok, JSON.stringify(week && week.error));
+    const some = items.data.items.find((i) => typeof i.external_ref === "string" && i.external_ref.startsWith("kb:"));
+    if (some) {
+      const hist = await relay("w-e2e-t4", `/v1/console/task-tracking/items/${some.id}/kb-history`);
+      assert.ok(hist && hist.ok && Array.isArray(hist.data.history), JSON.stringify(hist && hist.error));
+    }
+    for (const [id, method, apiPath] of [["w-e2e-t5", "POST", `/v1/console/task-tracking/team/members?scope=project:${kbPid}`], ["w-e2e-t6", "POST", "/v1/console/task-tracking/items/x/kb-assign"], ["w-e2e-t7", "POST", "/v1/console/task-tracking/items/x/kb-transition"]]) {
+      const from = posts.length;
+      await ctl.onMessage({ type: "api", id, method, path: apiPath, body: {} });
+      const r = posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
+      assert.ok(r && r.ok === false, `${method} ${apiPath} is refused by the host`);
+    }
+    console.log(`[e2e] task views: runs (${runs.data.totals.all}), team (${team.data.members.length} members), week and history read through the relay; writes refused`);
+  }
   const ent = graph.data.entities.find((e) => e.type === "decision") || graph.data.entities[0];
   if (ent) {
     const docR = await relay("w-e2e-4", `/v1/console/plugins/corvin-knowledge/doc/${ent.id}?project=${kbPid}`);
