@@ -151,9 +151,51 @@ public final class ConsoleTarget {
         return web(s) && (s.equals("mailto") || validUri(url)) ? Nav.EXTERNAL : Nav.CANCEL;
     }
 
-    /** Whether the last click or key press in the console (epoch ms, 0 = none yet) is recent enough to count as the person's gesture. */
+    /** Whether the last click in the console (epoch ms, 0 = none yet) is recent enough to count as the person's gesture. */
     public static boolean recentGesture(long lastInputMs, long nowMs) {
         return lastInputMs > 0 && nowMs >= lastInputMs && nowMs - lastInputMs <= GESTURE_MS;
+    }
+
+    /**
+     * The person's own click in the console, as the plugin saw it. Only a mouse press counts (a key press does not), and one click lets at
+     * most one outside page open: CEF's userGesture alone is a transient activation the page may reuse for up to 5 s.
+     */
+    public static final class Gesture {
+        private long last;
+
+        /** An AWT input event inside the console (its id and time, epoch ms). */
+        public synchronized void input(int awtEventId, long nowMs) {
+            if (awtEventId == java.awt.event.MouseEvent.MOUSE_PRESSED) {
+                last = nowMs;
+            }
+        }
+
+        synchronized boolean recent(long nowMs) {
+            return recentGesture(last, nowMs);
+        }
+
+        synchronized boolean consume(long nowMs) {
+            boolean ok = recentGesture(last, nowMs);
+            if (ok) {
+                last = 0;
+            }
+            return ok;
+        }
+    }
+
+    /** A navigation as {@link #navigation(boolean, boolean, String, String)}; an outside page also needs (and uses up) the person's click. */
+    public static Nav navigation(boolean mainFrame, boolean userGesture, String url, String consoleBase, Gesture gesture, long nowMs) {
+        Nav nav = navigation(mainFrame, userGesture, url, consoleBase);
+        return nav == Nav.EXTERNAL && !gesture.consume(nowMs) ? Nav.CANCEL : nav;
+    }
+
+    /** A new window as {@link #popup(boolean, boolean, String, String)}, gated by the person's own click, which an outside page uses up. */
+    public static Nav popup(boolean mainFrame, String url, String consoleBase, Gesture gesture, long nowMs) {
+        Nav nav = popup(mainFrame, gesture.recent(nowMs), url, consoleBase);
+        if (nav == Nav.EXTERNAL) {
+            gesture.consume(nowMs);
+        }
+        return nav;
     }
 
     private static boolean validUri(String url) {

@@ -48,7 +48,6 @@ import java.awt.Component;
 import java.awt.GridBagLayout;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.io.InputStream;
@@ -74,11 +73,21 @@ import java.util.concurrent.TimeUnit;
 public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAware {
     public static final String ID = "CorvinOS Console";
     private static final Logger LOG = Logger.getInstance(ConsoleToolWindowFactory.class);
+    /** The console tool windows that exist now (one per project window), told when the settings are applied. */
+    private static final java.util.Set<View> VIEWS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** The settings were applied (Settings | Tools | CorvinOS Chat): every open console window takes the address and "open in" at once. */
+    public static void settingsChanged() {
+        for (View v : VIEWS) {
+            ApplicationManager.getApplication().invokeLater(v::refresh, ModalityState.any());
+        }
+    }
 
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
         View view = new View(toolWindow);
         Disposer.register(toolWindow.getDisposable(), view);
+        VIEWS.add(view);
         Content content = ContentFactory.getInstance().createContent(view.holder, "", false);
         toolWindow.getContentManager().addContent(content);
         // the setting "open the console in: browser" and the address can change while the window exists: checked each time it is shown
@@ -116,8 +125,8 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         final JPanel holder = new JPanel(new BorderLayout());
         private final ToolWindow toolWindow;
         private JBCefBrowser browser;
-        private String loaded;              // the console address the browser was pointed at
-        private volatile long lastInput;    // the person's last click or key press inside the console (epoch ms)
+        private volatile String loaded;     // the console address the browser was pointed at (read by the 5-s probe)
+        private final ConsoleTarget.Gesture gesture = new ConsoleTarget.Gesture();    // the person's last click inside the console
         private ScheduledFuture<?> probe;
         private AWTEventListener inputListener;
         private boolean disposed;
@@ -160,10 +169,12 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             }
         }
 
+        /** Reload, Retry and the 5-s probe: the address is taken from the settings first, so a changed address is loaded, never the old one. */
         void reload() {
-            if (browser == null || loaded == null) {
-                refresh();
-                return;
+            String before = loaded;
+            refresh();
+            if (disposed || browser == null || loaded == null || !loaded.equals(before)) {
+                return;             // a sentence is shown, or refresh() just pointed the browser at the new address
             }
             stopProbe();
             show(browser.getComponent());
@@ -213,15 +224,14 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             Disposer.register(this, b);
             // No flash of the console's own colours: the page behind it already has the IDE's background.
             b.setPageBackgroundColor(ChatPanel.hex(UIUtil.getPanelBackground()));
-            // A new window needs the person's click. Clicks reach the off-screen console as AWT events; they are only timed here.
+            // An outside page needs the person's click. Clicks reach the off-screen console as AWT events; they are only timed here (a mouse
+            // press only: a key press is not a click).
             inputListener = ev -> {
-                int id = ev.getID();
-                if ((id == MouseEvent.MOUSE_PRESSED || id == KeyEvent.KEY_PRESSED) && ev.getSource() instanceof Component c
-                        && SwingUtilities.isDescendingFrom(c, b.getComponent())) {
-                    lastInput = System.currentTimeMillis();
+                if (ev.getID() == MouseEvent.MOUSE_PRESSED && ev.getSource() instanceof Component c && SwingUtilities.isDescendingFrom(c, b.getComponent())) {
+                    gesture.input(ev.getID(), System.currentTimeMillis());
                 }
             };
-            Toolkit.getDefaultToolkit().addAWTEventListener(inputListener, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+            Toolkit.getDefaultToolkit().addAWTEventListener(inputListener, AWTEvent.MOUSE_EVENT_MASK);
             b.getJBCefClient().addLoadHandler(new CefLoadHandlerAdapter() {
                 @Override
                 public void onLoadEnd(CefBrowser cb, CefFrame frame, int httpStatusCode) {
@@ -243,7 +253,8 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                 @Override
                 public boolean onBeforeBrowse(CefBrowser cb, CefFrame frame, CefRequest request, boolean userGesture, boolean isRedirect) {
                     String url = request.getURL();
-                    ConsoleTarget.Nav nav = ConsoleTarget.navigation(frame == null || frame.isMain(), userGesture, url, currentBase());
+                    // an outside page needs CEF's gesture AND the person's own click in the console, which it uses up (one click, one page)
+                    ConsoleTarget.Nav nav = ConsoleTarget.navigation(frame == null || frame.isMain(), userGesture, url, currentBase(), gesture, System.currentTimeMillis());
                     if (nav == ConsoleTarget.Nav.EXTERNAL) {
                         LOG.info("CorvinOS console: a clicked link to " + ConsoleTarget.forLog(url) + " opens in the system browser");
                         BrowserUtil.browse(url);
@@ -258,17 +269,15 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                 @Override
                 public boolean onBeforePopup(CefBrowser cb, CefFrame frame, String targetUrl, String targetFrameName) {
                     // a new window is never opened inside the IDE: a clicked outside link goes to the browser, a console page loads here
-                    boolean gesture = ConsoleTarget.recentGesture(lastInput, System.currentTimeMillis());
-                    ConsoleTarget.Nav nav = ConsoleTarget.popup(frame == null || frame.isMain(), gesture, targetUrl, currentBase());
-                    if (nav == ConsoleTarget.Nav.EXTERNAL) {
-                        lastInput = 0;          // one click, one window
+                    ConsoleTarget.Nav nav = ConsoleTarget.popup(frame == null || frame.isMain(), targetUrl, currentBase(), gesture, System.currentTimeMillis());
+                    if (nav == ConsoleTarget.Nav.EXTERNAL) {   // the click is used up: one click, one window
                         LOG.info("CorvinOS console: a new window for " + ConsoleTarget.forLog(targetUrl) + " opens in the system browser");
                         BrowserUtil.browse(targetUrl);
                     } else if (nav == ConsoleTarget.Nav.LOAD) {
                         b.loadURL(targetUrl);
                     } else {
                         LOG.info("CorvinOS console: a new window for " + ConsoleTarget.forLog(targetUrl) + " was refused ("
-                                + (frame == null || frame.isMain() ? "main frame" : "sub frame") + ", gesture=" + gesture + ")");
+                                + (frame == null || frame.isMain() ? "main frame" : "sub frame") + ")");
                     }
                     return true;
                 }
@@ -289,13 +298,21 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             if (probe != null) {
                 return;
             }
-            String health = loaded.replaceFirst("/console/$", "") + "/v1/console/healthz";
+            String startedOn = loaded;
             HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
                     .proxy(HttpClient.Builder.NO_PROXY).build();
             probe = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
                 if (disposed || !toolWindow.isVisible()) {
                     return;             // nobody looks at it: no request
                 }
+                // the address the settings hold now: changed since the console went down, the window follows it instead of waiting for the old one
+                String base = currentBase();
+                String now = ConsoleTarget.notEmbeddedReason(base) == null ? ConsoleTarget.consoleUrl(base) : null;
+                if (now == null || !now.equals(startedOn)) {
+                    ApplicationManager.getApplication().invokeLater(this::reload, ModalityState.any());
+                    return;
+                }
+                String health = now.replaceFirst("/console/$", "") + "/v1/console/healthz";
                 try {
                     HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(health)).timeout(Duration.ofSeconds(3)).GET().build(),
                             HttpResponse.BodyHandlers.discarding());
@@ -334,6 +351,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         @Override
         public void dispose() {
             disposed = true;
+            VIEWS.remove(this);
             dropBrowser();
         }
     }

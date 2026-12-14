@@ -49,6 +49,7 @@ public final class ReviewFixesE2E {
 
     public static void main(String[] args) throws Exception {
         offlineConsoleNavigation();
+        externalOpenNeedsOwnClick();
         claudeEnvironment();
         secretsAndDrops();
         dragAndBtw();
@@ -59,6 +60,34 @@ public final class ReviewFixesE2E {
         System.exit(failures == 0 ? 0 : 1);
     }
 
+
+    /**
+     * B6 (review 2026-12-14): an outside page opened from the console must follow the person's own mouse click in the console, once. CEF's
+     * userGesture (a transient activation reusable for up to 5 s) alone is not enough, and a key press is not a click.
+     */
+    private static void externalOpenNeedsOwnClick() {
+        String base = "http://127.0.0.1:8765";
+        String out = "https://example.invalid/";
+        ConsoleTarget.Nav ext = ConsoleTarget.Nav.EXTERNAL;
+        ConsoleTarget.Nav cancel = ConsoleTarget.Nav.CANCEL;
+        ConsoleTarget.Gesture g = new ConsoleTarget.Gesture();
+        check(ConsoleTarget.navigation(true, true, out, base, g, 1000) == cancel, "CEF's userGesture without a click of the person: no outside page");
+        g.input(java.awt.event.KeyEvent.KEY_PRESSED, 1000);
+        check(ConsoleTarget.navigation(true, true, out, base, g, 1200) == cancel
+                && ConsoleTarget.popup(true, out, base, g, 1200) == cancel, "a key press is not a click: neither a link nor a new window goes out");
+        g.input(java.awt.event.MouseEvent.MOUSE_PRESSED, 2000);
+        check(ConsoleTarget.navigation(true, false, out, base, g, 2100) == cancel, "a click, but CEF saw no gesture: no outside page");
+        check(ConsoleTarget.navigation(true, true, out, base, g, 2200) == ext, "a click and CEF's gesture: the outside page opens");
+        check(ConsoleTarget.navigation(true, true, out, base, g, 2300) == cancel
+                && ConsoleTarget.popup(true, out, base, g, 2300) == cancel, "one click opens one outside page: the next one needs a new click");
+        g.input(java.awt.event.MouseEvent.MOUSE_PRESSED, 3000);
+        check(ConsoleTarget.popup(true, out, base, g, 3100) == ext && ConsoleTarget.popup(true, out, base, g, 3200) == cancel,
+                "a new window: one per click");
+        g.input(java.awt.event.MouseEvent.MOUSE_PRESSED, 4000);
+        check(ConsoleTarget.popup(true, "http://127.0.0.1:8765/console/#/x", base, g, 4100) == ConsoleTarget.Nav.LOAD
+                && ConsoleTarget.navigation(true, true, out, base, g, 4200) == ext, "a console page loading in place does not use up the click");
+        check(ConsoleTarget.navigation(true, true, out, base, g, 7000 + ConsoleTarget.GESTURE_MS) == cancel, "an old click does not count");
+    }
 
     /** Review finding 1: a sub frame (HTML artifact, plugin panel) must never reach the system browser, and nothing opens without a click. */
     private static void offlineConsoleNavigation() {
