@@ -2,6 +2,8 @@
 
 The full CorvinOS chat in your editor, with a **spoken voice summary of every answer**, a task board and a knowledge graph.
 
+**Links:** [corvin-labs.com](https://corvin-labs.com/) · [CorvinOS on GitHub](https://github.com/CorvinLabs/CorvinOS)
+
 ## Voice summary
 
 > Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. You save up to 60 percent of costs because the right model is always chosen. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.
@@ -15,6 +17,11 @@ The full CorvinOS chat in your editor, with a **spoken voice summary of every an
 - **Task board and knowledge graph.** Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) and the knowledge graph with search and a reader, right next to the chat.
 - **Voice from the first start.** Speak with the microphone button and hear every answer as a short summary.
 - **The whole console in your IDE.** The real CorvinOS console as a tab or tool window, in your IDE's colours and theme.
+
+## Links
+
+- Website: [corvin-labs.com](https://corvin-labs.com/)
+- CorvinOS, the open-source platform behind this extension: [github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)
 
 ## Screenshots
 

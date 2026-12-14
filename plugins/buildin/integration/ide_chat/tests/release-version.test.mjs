@@ -48,3 +48,15 @@ test("nothing public names Jira, and no UI text carries an ADR id", () => {
   const texts = JSON.stringify([pkg.description, pkg.displayName, pkg.contributes]);
   assert.doesNotMatch(texts, /\bADR-\d{4}\b/, "no ADR id in commands, settings or views");
 });
+
+test("both store descriptions link the website and the CorvinOS repository", () => {
+  const readme = read("vscode/README.md");
+  const xml = read("jetbrains/src/main/resources/META-INF/plugin.xml");
+  const description = /<description><!\[CDATA\[([\s\S]*?)\]\]><\/description>/.exec(xml)[1];
+  for (const url of ["https://corvin-labs.com/", "https://github.com/CorvinLabs/CorvinOS"]) {
+    assert.ok(readme.includes(`](${url})`), `vscode/README.md links ${url}`);
+    assert.ok(description.includes(`href="${url}"`), `the JetBrains description links ${url}`);
+  }
+  // the JetBrains rules want a description that starts with Latin characters: the voice summary must stay first
+  assert.match(description.replace(/<[^>]+>/g, "").trim().slice(0, 40), /^[\x20-\x7e]+$/);
+});

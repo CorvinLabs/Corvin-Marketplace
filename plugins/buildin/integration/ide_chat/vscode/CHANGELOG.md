@@ -7,6 +7,7 @@ What the chat does is unchanged from 0.4.0; this release tidies the message box 
 - **A tidier message box.** The Files and Folder buttons moved from the right to the left end of the row above the message box. They form one small group, followed by the editor-context switch and the active-file chip. What the buttons do is unchanged.
 - **A new, fully English description.** A 60-word voice summary leads the text, followed by what sets CorvinOS apart: up to 60 % lower costs, the Infinite Session, graph engineering and context engineering, the task board and the knowledge graph, and the whole console in your IDE.
 - **Six screenshots** of the task list, the board, the graph and the knowledge graph in VS Code and PyCharm (`docs/screenshots/`).
+- **Links to the website and the repository.** The description points to [corvin-labs.com](https://corvin-labs.com/) and [CorvinOS on GitHub](https://github.com/CorvinLabs/CorvinOS).
 
 ## 0.4.0 (2026-12-14)
 
