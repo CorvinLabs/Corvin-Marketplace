@@ -1,5 +1,51 @@
 # CorvinOS for VS Code
 
+The full CorvinOS chat in your editor, with a **spoken voice summary of every answer**, a task board and a knowledge graph.
+
+## Voice summary
+
+> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. You save up to 60 percent of costs because the right model is always chosen. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.
+
+## What you get
+
+- **Save up to 60 % of costs.** Automatic model routing sends simple questions to cheaper models and brings in the strongest one only when needed. Savings depend on how you use it.
+- **Infinite Session.** The chat never loses the thread: every round is saved in full and restored after a reset or a compaction, so a conversation can run for days and weeks.
+- **Graph engineering.** Tasks, decisions (ADRs), concepts and plans are linked as a knowledge graph: see how things connect, the neighbourhood of every entry and the code a decision governs.
+- **Context engineering.** The assistant gets the right context per request instead of everything: your active file, the selection, open editors and your project's knowledge.
+- **Task board and knowledge graph.** Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) and the knowledge graph with search and a reader, right next to the chat.
+- **Voice from the first start.** Speak with the microphone button and hear every answer as a short summary.
+- **The whole console in your IDE.** The real CorvinOS console as a tab or tool window, in your IDE's colours and theme.
+
+## Screenshots
+
+![Tasks of the project next to the editor (PyCharm)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-01-hero-tasks-dark.png)
+
+*Tasks of the project next to the editor (PyCharm)*
+
+![Board with Open, In progress, Blocked and Complete, full screen (PyCharm)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-03-board-dark-fullscreen.png)
+
+*Board with Open, In progress, Blocked and Complete, full screen (PyCharm)*
+
+![Graph of an initiative with epics and tasks, full screen (PyCharm)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-04-graph-dark-fullscreen.png)
+
+*Graph of an initiative with epics and tasks, full screen (PyCharm)*
+
+![Knowledge graph: the neighbourhood of a decision (PyCharm)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-06-knowledge-neighbourhood-dark-fullscreen.png)
+
+*Knowledge graph: the neighbourhood of a decision (PyCharm)*
+
+![Task graph, full screen (VS Code)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png)
+
+*Task graph, full screen (VS Code)*
+
+![Knowledge graph: the neighbourhood of a decision (VS Code)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png)
+
+*Knowledge graph: the neighbourhood of a decision (VS Code)*
+
+---
+
+## Details
+
 The full CorvinOS chat inside VS Code, with a **spoken voice summary of every answer**.
 
 - **Voice summary, on from the first start.** Every answer is read to you as a short, condensed summary. Speak to the chat with the
@@ -37,7 +83,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
 - **Works right after the install.** The view checks Claude Code, signs you in, checks voice, and offers to install CorvinOS itself
   when it is missing.
 
-## Get started
+### Get started
 
 1. Install the extension.
 2. Open the **CorvinOS** view (the `>_` prompt icon in the activity bar).
@@ -50,7 +96,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
    with a sentence; run your fork's own installer yourself.
 4. Open a folder and press **Set up project**.
 
-## Requirements
+### Requirements
 
 - VS Code 1.106 or newer.
 - Windows, macOS or Linux, with `git`. CorvinOS runs on your computer; this extension only talks to it (127.0.0.1).
@@ -58,7 +104,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
 - Voice input needs a microphone and `arecord` (Linux) or `ffmpeg` (Linux, macOS, Windows). Remote windows are fine: the extension
   runs on your local side, where the microphone and CorvinOS are.
 
-## Privacy
+### Privacy
 
 The extension only talks to the CorvinOS console on this computer. It sends what you type, your selection and the names of your open
 files (switchable), and the audio you record to that console. It has no telemetry and reads no account data: from Claude Code it reads
@@ -72,7 +118,7 @@ When you attach a folder, files that may hold secrets (`.env`, `.envrc`, private
 `.ssh`, `.aws`, `.config/gh` and the like) and hard links are left out, and you are told which. A folder inside one of those secret folders is
 not attached at all.
 
-## Settings and commands
+### Settings and commands
 
 | Setting | Default | Meaning |
 |---|---|---|

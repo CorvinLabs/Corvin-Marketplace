@@ -1,43 +1,35 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
   <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
-    <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS
-    console running on your computer.</p>
+    <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. You save up to 60 percent of costs because the right model is always chosen. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
+    <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS console running on your computer.</p>
     <ul>
-      <li><b>Voice summary, on from the first start:</b> every answer is read to you as a short summary; switch it off with the
-      Voice summary button. Speak to the chat with the microphone button.</li>
-      <li><b>All slash commands:</b> type <code>/</code> for the list (<code>/help</code>, <code>/btw</code>, <code>/new</code>,
-      <code>/stop</code> and the rest of the console's commands).</li>
-      <li><b>A full chat:</b> streaming answers with Markdown and code blocks you can copy or insert at the cursor, tool calls with
-      their file diffs, notes to a running answer, and stop.</li>
-      <li><b>Attach files and folders:</b> the Files and Folder buttons, a drop, a pasted image, or <i>Attach to CorvinOS Chat</i> in the
-      Project view and editor tab menus. A folder is flattened like in the console (<code>src/app.ts</code> becomes <code>src__app.ts</code>);
-      up to 200 files, 50 MB each. The assistant sees them exactly as in the console chat.</li>
-      <li><b>Media in the chat:</b> images, audio, video and text files the assistant creates are shown under its answer, with Save... for
-      every file; recorded voice summaries get a play button.</li>
-      <li><b>Background work and tasks of every chat:</b> what runs in the background of the current answer and the tasks of the open chat
-      (with Cancel); every chat in the list shows its own running, queued and failed tasks.</li>
-      <li><b>The same chats as in the console:</b> open, switch, start and delete them.</li>
-      <li><b>Editor context:</b> the active file, your selection and open editors are sent along (switchable).</li>
-      <li><b>Your project, set up in one click:</b> Set up project gives the open folder a knowledge base, tasks and rules for the
-      assistant without touching your files, and connects the chat to it. Everything Corvin writes into the project is committed for
-      you; your own edits never are.</li>
-      <li><b>The whole console in your IDE:</b> the <i>CorvinOS Console</i> tool window shows every page of the CorvinOS console, logged in,
-      in your IDE's colours and theme.</li>
-      <li><b>Tasks, knowledge and projects next to the chat:</b> the project's tasks in seven views (List, Board, Table, Timeline, Graph, Team,
-      Activity), the knowledge base with search, a graph and a reader, and every project of the console.</li>
-      <li><b>Works right after the install:</b> a setup card checks Claude Code (install, sign in), voice and the project, with one
-      button per open item.</li>
+      <li><b>Save up to 60 % of costs:</b> Automatic model routing sends simple questions to cheaper models and brings in the strongest one only when needed. Savings depend on how you use it.</li>
+      <li><b>Infinite Session:</b> The chat never loses the thread: every round is saved in full and restored after a reset or a compaction, so a conversation can run for days and weeks.</li>
+      <li><b>Graph engineering:</b> Tasks, decisions (ADRs), concepts and plans are linked as a knowledge graph: see how things connect, the neighbourhood of every entry and the code a decision governs.</li>
+      <li><b>Context engineering:</b> The assistant gets the right context per request instead of everything: your active file, the selection, open editors and your project's knowledge.</li>
+      <li><b>Task board and knowledge graph:</b> Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) and the knowledge graph with search and a reader, right next to the chat.</li>
+      <li><b>Voice from the first start:</b> Speak with the microphone button and hear every answer as a short summary.</li>
+      <li><b>The whole console in your IDE:</b> The real CorvinOS console as a tab or tool window, in your IDE's colours and theme.</li>
     </ul>
-    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm;
-    on Linux and macOS you choose whether Claude Code is installed too, on Windows the setup card offers it afterwards), and connects
-    as soon as the console runs.</p>
+    <h3>Screenshots</h3>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-01-hero-tasks-dark.png" alt="Tasks of the project next to the editor (PyCharm)" width="800"><br/><i>Tasks of the project next to the editor (PyCharm)</i></p>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-03-board-dark-fullscreen.png" alt="Board with Open, In progress, Blocked and Complete, full screen (PyCharm)" width="800"><br/><i>Board with Open, In progress, Blocked and Complete, full screen (PyCharm)</i></p>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-04-graph-dark-fullscreen.png" alt="Graph of an initiative with epics and tasks, full screen (PyCharm)" width="800"><br/><i>Graph of an initiative with epics and tasks, full screen (PyCharm)</i></p>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (PyCharm)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (PyCharm)</i></p>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.4.0 (0.2.0 and 0.3.0 were never published; their changes ship here):</p>
+  <change-notes><![CDATA[<p>0.5.0 (the chat is unchanged from 0.4.0; this release is the new store listing):</p>
+  <ul>
+    <li><b>A new, fully English description</b> with a 60-word voice summary, up to 60 % lower costs, the Infinite Session, graph engineering, context engineering, the task board and the knowledge graph.</li>
+    <li><b>Six screenshots</b> of the tasks, the board, the graph and the knowledge graph in VS Code and PyCharm.</li>
+  </ul>
+  <p>0.4.0 (0.2.0 and 0.3.0 were never published; their changes ship here):</p>
   <ul>
     <li><b>The whole console in your IDE:</b> the <i>CorvinOS Console</i> tool window shows the real CorvinOS console, logged in, every page of it, in your IDE's colours and theme (it follows a theme change while it is open). Outside addresses open in your browser only after your click.</li>
     <li><b>Seven views of the tasks:</b> List, Board, Table, Timeline, Graph, Team and Activity in the Tasks tab, all read-only.</li>

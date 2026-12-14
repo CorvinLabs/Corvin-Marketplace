@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (2026-12-14)
+
+The chat itself is unchanged from 0.4.0; this release is the new store listing.
+
+- **A new, fully English description.** A 60-word voice summary leads the text, followed by what sets CorvinOS apart: up to 60 % lower costs, the Infinite Session, graph engineering and context engineering, the task board and the knowledge graph, and the whole console in your IDE.
+- **Six screenshots** of the task list, the board, the graph and the knowledge graph in VS Code and PyCharm (`docs/screenshots/`).
+
 ## 0.4.0 (2026-12-14)
 
 0.3.0 was never published; everything below ships first in 0.4.0.
