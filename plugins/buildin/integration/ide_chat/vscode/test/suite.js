@@ -211,7 +211,7 @@ async function run() {
     const token1 = ctl._proxy.p.token;
     const bare = await fetch(`http://127.0.0.1:${port1}/console/`);
     assert.equal(bare.status, 403, "the proxy's port without the capability is refused (another page in a browser gets nothing)");
-    const shellCsp = (await fetch(`http://127.0.0.1:${port1}/console/`, { headers: { cookie: `corvin_ide_cap=${token1}` } })).headers.get("content-security-policy");
+    const shellCsp = (await fetch(`http://127.0.0.1:${port1}/console/`, { headers: { cookie: `corvin_ide_cap_${port1}=${token1}` } })).headers.get("content-security-policy");
     assert.match(String(shellCsp), /frame-ancestors vscode-webview: vscode-file: https:\/\/\*\.vscode-cdn\.net/, String(shellCsp));
     // the address changed (here: to the same console again, so the tab must reload through a NEW proxy and load fully once more)
     await ctl.consoleUrlChanged();

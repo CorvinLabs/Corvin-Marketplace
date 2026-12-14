@@ -23,7 +23,8 @@ framing itself is allowed. A JetBrains tool window with a JCEF browser loads the
    adds the cookie itself, so any website open in the person's browser could frame `http://127.0.0.1:<proxy port>/console/` and got the logged-in console
    (measured: an attacker page on another site saw "OPERATOR CONSOLE" and the proxy logged in for it). The rule now:
    - **Capability.** The proxy makes a random token at start (`crypto.randomBytes(24)`, base64url). Only the editor tab knows it: its iframe starts at
-     `/__ide/enter?t=<token>&to=/console/`. That page sets the proxy's own cookie `corvin_ide_cap` (`HttpOnly; Secure; SameSite=None; Partitioned; Path=/` - Chromium
+     `/__ide/enter?t=<token>&to=/console/`. That page sets the proxy's own cookie `corvin_ide_cap_<port>` (named after the proxy's port: a browser sends a cookie to every port of
+     127.0.0.1, so the proxy accepts only its own name and ignores a capability under any other; `HttpOnly; Secure; SameSite=None; Partitioned; Path=/` - Chromium
      accepts `Secure` on `http://127.0.0.1`, a potentially trustworthy origin, and sends `SameSite=None` in the webview's cross-site iframe; `Partitioned` keeps it under the
      webview's top-level site only) and goes on with `location.replace`, so the next request is made by the proxy's own origin (a redirect would carry the webview's
      cross-site initiator). Every other request, WebSocket upgrades and the proxy's own `/__ide/*` paths included, needs that cookie; without it: 403, nothing reaches the

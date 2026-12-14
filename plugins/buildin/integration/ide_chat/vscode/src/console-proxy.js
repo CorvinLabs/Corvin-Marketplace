@@ -20,6 +20,8 @@ const net = require("net");
 const crypto = require("crypto");
 
 const CAP_COOKIE = "corvin_ide_cap";
+/** The capability cookie's name for the proxy on `port`: a browser sends a cookie to every port of 127.0.0.1, so the name binds it to one. */
+const capCookieName = (port) => `${CAP_COOKIE}_${port}`;
 // Where the editor tab's iframe lives: VS Code desktop nests it in vscode-webview:// frames inside the vscode-file:// workbench (frame-ancestors
 // checks EVERY ancestor, so both are needed); VS Code for the web serves webviews from *.vscode-cdn.net.
 const DEFAULT_FRAME_ANCESTORS = ["vscode-webview:", "vscode-file:", "https://*.vscode-cdn.net"];
@@ -104,7 +106,7 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
   /** The capability cookie the browser sent (the page's other cookies are never read or forwarded). */
   const hasCapability = (req) => String(req.headers.cookie || "").split(";").some((c) => {
     const i = c.indexOf("=");
-    return i > 0 && c.slice(0, i).trim() === CAP_COOKIE && sameToken(c.slice(i + 1).trim());
+    return i > 0 && c.slice(0, i).trim() === capCookieName(port) && sameToken(c.slice(i + 1).trim());
   });
   // A request made by another site (even another port on 127.0.0.1, which is "same-site") is never the console's own page.
   const fromOtherSite = (req) => ["cross-site", "same-site"].includes(String(req.headers["sec-fetch-site"] || "").toLowerCase());
@@ -133,7 +135,7 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
       "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; ${ANCESTORS}`,
-      "set-cookie": `${CAP_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`,
+      "set-cookie": `${capCookieName(port)}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`,
     });
     res.end(`<!doctype html><meta charset="utf-8"><title>CorvinOS Console</title><script>${js}</script>`);
   };
@@ -223,4 +225,4 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
   };
 }
 
-module.exports = { createConsoleProxy, parseSetCookie, CAP_COOKIE, DEFAULT_FRAME_ANCESTORS };
+module.exports = { createConsoleProxy, parseSetCookie, CAP_COOKIE, capCookieName, DEFAULT_FRAME_ANCESTORS };

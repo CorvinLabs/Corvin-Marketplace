@@ -41,7 +41,7 @@ async function setup(t) {
   return { fake, proxy, port, cap: cap(proxy) };
 }
 /** The capability cookie the webview's iframe holds after /__ide/enter (tests that are not about it send it directly). */
-const cap = (proxy) => `corvin_ide_cap=${proxy.token}`;
+const cap = (proxy) => `corvin_ide_cap_${proxy.port}=${proxy.token}`;
 
 test("cookies are kept by the proxy, never given to the page, and added to every later request", async (t) => {
   const { fake, proxy, port, cap: c } = await setup(t);
@@ -188,7 +188,7 @@ test("without the capability every request is refused (page, API, bridge, beacon
   const enter = await get(port, `/__ide/enter?t=${proxy.token}&to=/console/app/chat`, { "sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe" });
   assert.equal(enter.status, 200, "the webview's own first navigation is cross-site and carries the token");
   const sc = String(enter.headers["set-cookie"]);
-  assert.match(sc, new RegExp(`^corvin_ide_cap=${proxy.token};`));
+  assert.match(sc, new RegExp(`^corvin_ide_cap_${port}=${proxy.token};`));
   for (const a of ["HttpOnly", "Secure", "SameSite=None", "Partitioned", "Path=/"]) assert.ok(sc.split("; ").includes(a), `${a} in ${sc}`);
   assert.match(enter.body, /location\.replace\("\/console\/app\/chat"\)/, "the page goes on from the proxy's own origin (so the next request is same-origin)");
   assert.match(String(enter.headers["content-security-policy"]), /frame-ancestors /);
@@ -309,4 +309,18 @@ test("an attacker page cannot frame the logged-in console; the webview's iframe 
     const tx = await f.evaluate(() => document.body ? document.body.innerText : "").catch(() => "");
     assert.doesNotMatch(tx, /OPERATOR CONSOLE/, `attacker frame after the webview logged in (${f.url()}): ${tx}`);
   }
+});
+
+// B5 (review 2026-12-14): the capability cookie had one name for every proxy, and a browser sends a cookie to every port of 127.0.0.1.
+// It is now bound to the proxy's port by its name; a capability under any other name (the old one, another proxy's port) is ignored.
+test("the capability cookie is bound to the proxy's port: its name carries the port, any other name is ignored", async (t) => {
+  const fake = await fakeConsole();
+  const proxy = createConsoleProxy({ target: `http://127.0.0.1:${fake.port}` });
+  const port = await proxy.listen();
+  t.after(async () => { await proxy.close(); fake.server.close(); });
+  const enter = await get(port, `/__ide/enter?t=${proxy.token}`, { "sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe" });
+  assert.match(String(enter.headers["set-cookie"]), new RegExp(`^corvin_ide_cap_${port}=${proxy.token};`));
+  assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap=${proxy.token}` })).status, 403, "the port-less name is not a capability");
+  assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port + 1}=${proxy.token}` })).status, 403, "another port's name is not either");
+  assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port}=${proxy.token}` })).status, 200);
 });
