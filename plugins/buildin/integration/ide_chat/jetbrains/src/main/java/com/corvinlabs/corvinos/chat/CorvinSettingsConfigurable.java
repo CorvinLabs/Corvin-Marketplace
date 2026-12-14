@@ -19,6 +19,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
     private JBCheckBox autoSend;
     private JSpinner maxSeconds;
     private JBTextField installDir;
+    private JBCheckBox consoleInBrowser;
 
     @Nls
     @Override
@@ -33,11 +34,13 @@ public final class CorvinSettingsConfigurable implements Configurable {
         autoSend = new JBCheckBox("Send the transcript as soon as a recording ends");
         maxSeconds = new JSpinner(new SpinnerNumberModel(120, 5, 600, 5));
         installDir = new JBTextField();
+        consoleInBrowser = new JBCheckBox("Open the console in the system browser instead of the IDE");
         JPanel panel = FormBuilder.createFormBuilder()
                 .addLabeledComponent("Console address (this machine only):", url)
                 .addLabeledComponent("Speech language (empty = IDE language):", language)
                 .addComponent(autoSend)
                 .addLabeledComponent("Longest recording (seconds):", maxSeconds)
+                .addComponent(consoleInBrowser)
                 .addLabeledComponent("Install directory (empty = ~/CorvinOS):", installDir)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
@@ -52,7 +55,8 @@ public final class CorvinSettingsConfigurable implements Configurable {
                 || !language.getText().trim().equals(d.voiceLanguage)
                 || autoSend.isSelected() != d.voiceAutoSend
                 || ((Number) maxSeconds.getValue()).intValue() != d.voiceMaxSeconds
-                || !installDir.getText().trim().equals(d.installDirectory);
+                || !installDir.getText().trim().equals(d.installDirectory)
+                || consoleInBrowser.isSelected() != "browser".equals(d.consoleOpenIn);
     }
 
     @Override
@@ -78,6 +82,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
         d.voiceAutoSend = autoSend.isSelected();
         d.voiceMaxSeconds = ((Number) maxSeconds.getValue()).intValue();
         d.installDirectory = dir;
+        d.consoleOpenIn = consoleInBrowser.isSelected() ? "browser" : "ide";
         if (urlChanged) {
             ChatPanel.reconnectAll();
         }
@@ -91,5 +96,6 @@ public final class CorvinSettingsConfigurable implements Configurable {
         autoSend.setSelected(d.voiceAutoSend);
         maxSeconds.setValue(Math.max(5, Math.min(600, d.voiceMaxSeconds)));
         installDir.setText(d.installDirectory);
+        consoleInBrowser.setSelected("browser".equals(d.consoleOpenIn));
     }
 }

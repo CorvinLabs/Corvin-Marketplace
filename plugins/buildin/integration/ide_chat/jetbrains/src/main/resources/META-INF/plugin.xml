@@ -57,6 +57,8 @@
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="CorvinOS" anchor="right" icon="/icons/toolWindow.svg"
                 factoryClass="com.corvinlabs.corvinos.chat.ChatToolWindowFactory"/>
+    <toolWindow id="CorvinOS Console" anchor="right" secondary="true" icon="/icons/toolWindow.svg"
+                factoryClass="com.corvinlabs.corvinos.chat.ConsoleToolWindowFactory"/>
     <applicationService serviceImplementation="com.corvinlabs.corvinos.chat.CorvinSettings"/>
     <applicationConfigurable parentId="tools" id="com.corvinlabs.corvinos.chat.settings" displayName="CorvinOS Chat"
                              instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>

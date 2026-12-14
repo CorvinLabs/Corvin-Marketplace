@@ -1090,6 +1090,16 @@
       case "settings":
         renderSettings(m);
         break;
+      case "themeVars": {
+        // The IDE changed its theme while this view was open (PyCharm: the host recomputes the colours; VS Code changes its own variables):
+        // set them on <html>, where inline custom properties beat the stylesheet's :root rule, and re-read light or dark.
+        const vars = m.vars && typeof m.vars === "object" ? m.vars : {};
+        for (const [k, v] of Object.entries(vars)) {
+          if (/^--vscode-[A-Za-z0-9-]{1,60}$/.test(k) && typeof v === "string" && v.length <= 200 && !/[;{}<>]/.test(v)) document.documentElement.style.setProperty(k, v);
+        }
+        applyColorScheme();
+        break;
+      }
       case "moved":
         document.body.classList.add("moved");
         $("moved").hidden = false;

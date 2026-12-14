@@ -45,6 +45,8 @@ write("jetbrains/src/main/resources/webview/chat.html", html);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/diffmodel.mjs", "vscode/lib/diffmodel.mjs");
+copy("shared/client/console-theme.cjs", "vscode/media/console-theme.js");
+copy("shared/client/console-theme.cjs", "jetbrains/src/main/resources/webview/console-theme.js");
 copy("shared/icon/corvinos-chat-mono.svg", "vscode/media/activity.svg");
 
 const color = read("shared/icon/corvinos-chat.svg");

@@ -215,6 +215,52 @@ public final class ClientE2E {
         }
     }
 
+    private static void offlineConsoleTarget() {
+        check("http://127.0.0.1:8765/console/".equals(ConsoleTarget.consoleUrl("http://127.0.0.1:8765")), "console address: http on 127.0.0.1");
+        check("http://localhost:8765/console/".equals(ConsoleTarget.consoleUrl("http://localhost:8765/")), "console address: localhost, a trailing slash is dropped");
+        check("http://[::1]:8765/console/".equals(ConsoleTarget.consoleUrl("  http://[::1]:8765  ")), "console address: ::1 and surrounding blanks");
+        check(ConsoleTarget.consoleUrl("https://127.0.0.1") == null, "https on loopback is not embedded (the console serves http)");
+        check(ConsoleTarget.consoleUrl("http://example.com") == null && ConsoleTarget.consoleUrl("http://127.0.0.1.evil.com") == null
+                && ConsoleTarget.consoleUrl("http://10.0.0.5:8765") == null, "console address: a host that is not this machine is not embedded");
+        check(ConsoleTarget.consoleUrl("") == null && ConsoleTarget.consoleUrl(null) == null && ConsoleTarget.consoleUrl("not a url") == null
+                && ConsoleTarget.consoleUrl("http://") == null && ConsoleTarget.consoleUrl("http://u:p@127.0.0.1:8765") == null
+                && ConsoleTarget.consoleUrl("ftp://127.0.0.1") == null && ConsoleTarget.consoleUrl("http://127.0.0.1:99 99") == null,
+                "console address: empty, bad, credential and other-scheme values are not embedded");
+        check("https://example.com/console/".equals(ConsoleTarget.browserUrl("https://example.com/")) && "/console/".equals(ConsoleTarget.browserUrl("")),
+                "the browser address is built from any base");
+        check(!ConsoleTarget.opensExternally("http://127.0.0.1:8765/console/#/chat") && !ConsoleTarget.opensExternally("http://localhost:8765/x")
+                && !ConsoleTarget.opensExternally(null), "a link to the console stays inside");
+        check(ConsoleTarget.opensExternally("https://example.com/a") && ConsoleTarget.opensExternally("http://127.0.0.1.evil.com/")
+                && ConsoleTarget.opensExternally("mailto:a@b.c"), "a link to another host goes to the system browser");
+        check("#1e1f22".equals(ConsoleTarget.hex(30, 31, 34)) && "#000000".equals(ConsoleTarget.hex(-5, 0, 0)) && "#ffffff".equals(ConsoleTarget.hex(300, 255, 999)),
+                "colour to #rrggbb, parts clamped");
+        check("#ffffff".equals(ConsoleTarget.readableOn(30, 31, 34)) && "#000000".equals(ConsoleTarget.readableOn(240, 240, 240))
+                && "#ffffff".equals(ConsoleTarget.readableOn(53, 116, 240)), "text colour on a dark, a light and the blue default-button background");
+        java.util.Map<String, String> ide = new java.util.LinkedHashMap<>();
+        ide.put("background", "#1e1f22");
+        ide.put("foreground", "#dfe1e5");
+        ide.put("evil", "x\"});alert(1);//");
+        ide.put("bad key!", "#fff");
+        String script = ConsoleTarget.themeScript("window.CorvinConsoleTheme={apply:function(){}};", ide);
+        check(script.contains("apply(document,{background:\"#1e1f22\",evil:\"x\\\"});alert(1);//\",foreground:\"#dfe1e5\"})") && !script.contains("bad key"),
+                "the theme script carries the colours as escaped string literals and drops bad keys: " + script.substring(script.indexOf("apply(document")));
+        java.util.Map<String, String> tv = new java.util.LinkedHashMap<>();
+        tv.put("--vscode-foreground", "#dfe1e5");
+        tv.put("--vscode-font-family", "'Inter', system-ui, sans-serif");
+        tv.put("--vscode-font-size", "13px");
+        String tcss = ThemeCss.css(tv);
+        check(tcss.equals(":root {--vscode-foreground:#dfe1e5;--vscode-font-family:'Inter', system-ui, sans-serif;--vscode-font-size:13px;}"),
+                "the theme block is exactly the pairs of the map, in order: " + tcss);
+        boolean allIn = true;
+        for (var e : tv.entrySet()) {
+            allIn &= tcss.contains(e.getKey() + ":" + e.getValue() + ";");
+        }
+        check(allIn && tcss.split(";", -1).length - 1 == tv.size() && ThemeCss.css(java.util.Map.of()).equals(":root {}"),
+                "every pair of themeVars is in the theme block and nothing else");
+        check(!ConsoleTarget.opensExternally("javascript:alert(1)") && !ConsoleTarget.opensExternally("file:///etc/passwd")
+                && !ConsoleTarget.opensExternally("about:blank"), "javascript:, file: and about: links are neither loaded nor handed to the browser");
+    }
+
     private static void offlineAttachments() throws Exception {
         Path root = Files.createTempDirectory("corvin-e2e-folder");
         try {
@@ -525,6 +571,7 @@ public final class ClientE2E {
         offlineAttachments();
         offlineOpenPaths();
         offlineDocsMove();
+        offlineConsoleTarget();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.

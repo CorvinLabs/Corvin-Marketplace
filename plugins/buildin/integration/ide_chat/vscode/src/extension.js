@@ -10,6 +10,7 @@ const { Recorder, detect } = require("./recorder");
 const { claudeStatus, installCommand: claudeInstallCommand } = require("./claude");
 const { uploadPaths, mimeFor, flatten, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { TaskWatcher } = require("./tasks");
+const { createConsoleProxy } = require("./console-proxy");
 
 let clientModule;
 let setupModule;
@@ -685,7 +686,7 @@ class ChatController {
         await this.startCorvin();
         break;
       case "openConsole":
-        await vscode.env.openExternal(vscode.Uri.parse(`${this.client?.baseUrl ?? "http://127.0.0.1:8765"}/console/`));
+        await this.openConsole();
         break;
       default:
         break;
@@ -770,6 +771,53 @@ class ChatController {
     const corvin = list.find((p) => p.builtin === true || p.id === "corvin");
     if (!corvin) { this.post({ type: "info", message: "The console has no built-in Corvin project." }); return; }
     await this.chooseProject(corvin.id);
+  }
+
+  // ---- the console itself, inside the IDE --------------------------------------------------------------------------------------
+
+  consoleBase() { return this.client?.baseUrl ?? "http://127.0.0.1:8765"; }
+
+  /**
+   * The whole CorvinOS console in an editor tab: every page of it, with its real behaviour. A webview cannot hold the console's SameSite=Strict
+   * session cookie, so the page is served through console-proxy.js (loopback only, it keeps the cookies itself). `corvinos.console.openIn`
+   * = "browser" opens the system browser instead; a console that is not reachable, or not on this computer, always does.
+   */
+  async openConsole() {
+    const base = this.consoleBase();
+    if (cfg().get("console.openIn") === "browser") { await vscode.env.openExternal(vscode.Uri.parse(`${base}/console/`)); return; }
+    let proxy;
+    try {
+      proxy = await this.ensureConsoleProxy(base);
+    } catch (e) {
+      this.post({ type: "info", message: `The console cannot be shown in the editor (${e.message}); it is opened in the browser.` });
+      await vscode.env.openExternal(vscode.Uri.parse(`${base}/console/`));
+      return;
+    }
+    if (this._consolePanel) { this._consolePanel.reveal(this._consolePanel.viewColumn ?? vscode.ViewColumn.Active); return; }
+    const ext = await vscode.env.asExternalUri(vscode.Uri.parse(`http://127.0.0.1:${proxy.port}/console/`));   // a remote window forwards the port
+    const frame = `${ext.scheme}://${ext.authority}`;
+    const panel = vscode.window.createWebviewPanel("corvinos.console", "CorvinOS Console", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+    this._consolePanel = panel;
+    const nonce = crypto.randomBytes(16).toString("base64");
+    panel.webview.html = consoleHtml(nonce, frame, ext.toString(true));
+    panel.onDidDispose(() => { this._consolePanel = null; });
+    panel.webview.onDidReceiveMessage(async (m) => {
+      if (m && m.type === "external") await vscode.env.openExternal(vscode.Uri.parse(`${this.consoleBase()}/console/`));
+    });
+  }
+
+  /** What the proxy has seen (requests by status, WebSocket upgrades): the evidence a test reads, never shown to a person. */
+  consoleStats() { return this._proxy ? { ...this._proxy.p.stats, port: this._proxy.p.port, cookies: [...this._proxy.p.jar.keys()] } : null; }
+
+  async ensureConsoleProxy(base) {
+    if (this._proxy && this._proxy.target === base) return this._proxy.p;
+    if (this._proxy) { await this._proxy.p.close(); this._proxy = null; }
+    let themeScript = "";
+    try { themeScript = fs.readFileSync(path.join(__dirname, "..", "media", "console-theme.js"), "utf8"); } catch { /* the console keeps its own colours */ }
+    const p = createConsoleProxy({ target: base, themeScript });          // refuses a console that is not on this computer
+    await p.listen();
+    this._proxy = { target: base, p };
+    return p;
   }
 
   // ---- navigation: the IDE's own editor, diff view and symbol search ------------------------------------------------
@@ -1567,7 +1615,34 @@ class ChatController {
     this.conn?.close();
     this.recorder.dispose();
     clearTimeout(this._ctxTimer);
+    this._consolePanel?.dispose();
+    this._proxy?.p.close().catch(() => {});
   }
+}
+
+/** The page of the console tab: a thin bar (reload, open in the browser) over the console in an iframe. */
+function consoleHtml(nonce, frameOrigin, src) {
+  const csp = `default-src 'none'; frame-src ${frameOrigin}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
+  const svg = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">
+<style nonce="${nonce}">html,body{height:100%;margin:0;padding:0;overflow:hidden;background:var(--vscode-editor-background)}body{display:flex;flex-direction:column}
+.bar{display:flex;gap:4px;align-items:center;padding:3px 8px;border-bottom:1px solid var(--vscode-panel-border);font:12px var(--vscode-font-family);color:var(--vscode-descriptionForeground)}
+.bar span{flex:1}.bar button{background:transparent;color:var(--vscode-foreground);border:1px solid transparent;border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.bar button:hover{background:var(--vscode-toolbar-hoverBackground)}iframe{flex:1;border:0;width:100%;background:#0b0f19}</style></head>
+<body><div class="bar"><span>CorvinOS Console</span>
+<button id="reload" title="Reload the console" aria-label="Reload the console">${svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>')}</button>
+<button id="browser" title="Open the console in the browser" aria-label="Open the console in the browser">${svg('<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>')}</button></div>
+<iframe id="c" src="${src}" title="CorvinOS Console"></iframe>
+<script nonce="${nonce}">const api=acquireVsCodeApi();const f=document.getElementById("c");const ORIGIN=${JSON.stringify(frameOrigin)};
+document.getElementById("reload").onclick=()=>{f.src=f.src;};document.getElementById("browser").onclick=()=>api.postMessage({type:"external"});
+// The console takes the IDE's colours: the webview's own theme variables are sent to it (console-theme.js maps them to the console's tokens), at the start and on every theme change.
+const NAMES={background:"--vscode-editor-background",foreground:"--vscode-editor-foreground",muted:"--vscode-descriptionForeground",border:"--vscode-panel-border",accent:"--vscode-button-background",accentForeground:"--vscode-button-foreground",error:"--vscode-errorForeground",input:"--vscode-input-background"};
+const colors=()=>{const cs=getComputedStyle(document.documentElement);const o={};for(const k in NAMES)o[k]=cs.getPropertyValue(NAMES[k]).trim();return o;};
+const send=()=>{if(f.contentWindow)f.contentWindow.postMessage({type:"corvin-ide-colors",colors:colors()},ORIGIN);};
+window.addEventListener("message",(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.type==="corvin-ide-colors-request")send();});
+f.addEventListener("load",send);
+const mo=new MutationObserver(send);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});mo.observe(document.body,{attributes:true,attributeFilter:["class"]});</script>
+</body></html>`;
 }
 
 function activate(context) {

@@ -31,6 +31,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
+import com.intellij.ide.ui.LafManagerListener;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
@@ -245,6 +246,9 @@ public final class ChatPanel implements Disposable {
         browser.loadHTML(pageHtml());
         listenToEditors();
         PANELS.add(this);
+        // A change of the IDE theme while the chat is open: the page follows at once. Tied to this panel's disposal, so nothing is left behind.
+        ApplicationManager.getApplication().getMessageBus().connect(this).subscribe(LafManagerListener.TOPIC,
+                (LafManagerListener) source -> ApplicationManager.getApplication().invokeLater(this::postThemeVars, ModalityState.any()));
     }
 
     private void runSerial(Runnable r) {
@@ -279,44 +283,58 @@ public final class ChatPanel implements Disposable {
 
     // ---- page ---------------------------------------------------------------
 
-    private static String hex(Color c) {
-        return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+    static String hex(Color c) {
+        return ConsoleTarget.hex(c.getRed(), c.getGreen(), c.getBlue());
     }
 
     /** "#ffffff" or "#000000", whichever is easier to read on {@code bg} (relative luminance, WCAG weights). */
-    private static String readableOn(Color bg) {
-        double r = bg.getRed() / 255.0, g = bg.getGreen() / 255.0, b = bg.getBlue() / 255.0;
-        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        return lum > 0.5 ? "#000000" : "#ffffff";
+    static String readableOn(Color bg) {
+        return ConsoleTarget.readableOn(bg.getRed(), bg.getGreen(), bg.getBlue());
     }
 
-    private static String themeCss() {
+    /** The theme variables the page reads (names as in the VS Code host), from the IDE's current colours and fonts. */
+    static java.util.Map<String, String> themeVars() {
+        java.util.Map<String, String> v = new java.util.LinkedHashMap<>();
         String font = UIUtil.getLabelFont().getFamily().replaceAll("[^A-Za-z0-9 _-]", "");
         int size = UIUtil.getLabelFont().getSize();
-        StringBuilder css = new StringBuilder(":root {");
-        css.append("--vscode-sideBar-background:").append(hex(UIUtil.getPanelBackground())).append(';');
-        css.append("--vscode-foreground:").append(hex(UIUtil.getLabelForeground())).append(';');
-        css.append("--vscode-descriptionForeground:").append(hex(NamedColorUtil.getInactiveTextColor())).append(';');
-        css.append("--vscode-panel-border:").append(hex(JBColor.border())).append(';');
-        css.append("--vscode-input-background:").append(hex(UIUtil.getTextFieldBackground())).append(';');
-        css.append("--vscode-input-foreground:").append(hex(UIUtil.getTextFieldForeground())).append(';');
-        css.append("--vscode-textCodeBlock-background:").append(hex(UIUtil.getTextFieldBackground())).append(';');
-        css.append("--vscode-textLink-foreground:").append(hex(JBUI.CurrentTheme.Link.Foreground.ENABLED)).append(';');
-        css.append("--vscode-errorForeground:").append(hex(NamedColorUtil.getErrorForeground())).append(';');
+        v.put("--vscode-sideBar-background", hex(UIUtil.getPanelBackground()));
+        v.put("--vscode-foreground", hex(UIUtil.getLabelForeground()));
+        v.put("--vscode-descriptionForeground", hex(NamedColorUtil.getInactiveTextColor()));
+        v.put("--vscode-panel-border", hex(JBColor.border()));
+        v.put("--vscode-input-background", hex(UIUtil.getTextFieldBackground()));
+        v.put("--vscode-input-foreground", hex(UIUtil.getTextFieldForeground()));
+        v.put("--vscode-textCodeBlock-background", hex(UIUtil.getTextFieldBackground()));
+        v.put("--vscode-textLink-foreground", hex(JBUI.CurrentTheme.Link.Foreground.ENABLED));
+        v.put("--vscode-errorForeground", hex(NamedColorUtil.getErrorForeground()));
         // The IDE's own action colour (the default button) becomes the chat's accent; the text on it is whichever of white and black reads better.
         Color action = JBUI.CurrentTheme.Button.defaultButtonColorStart();
-        css.append("--vscode-button-background:").append(hex(action)).append(';');
-        css.append("--vscode-button-foreground:").append(readableOn(action)).append(';');
-        css.append("--vscode-focusBorder:").append(hex(JBUI.CurrentTheme.Focus.focusColor())).append(';');
+        v.put("--vscode-button-background", hex(action));
+        v.put("--vscode-button-foreground", readableOn(action));
+        v.put("--vscode-focusBorder", hex(JBUI.CurrentTheme.Focus.focusColor()));
         // Code is shown in the editor's font, not the UI font.
         String mono = EditorColorsManager.getInstance().getGlobalScheme().getEditorFontName().replaceAll("[^A-Za-z0-9 _-]", "");
         if (!mono.isBlank()) {
-            css.append("--vscode-editor-font-family:'").append(mono).append("', monospace;");
+            v.put("--vscode-editor-font-family", "'" + mono + "', monospace");
         }
-        css.append("--vscode-font-family:'").append(font).append("', system-ui, sans-serif;");
-        css.append("--vscode-font-size:").append(size).append("px;");
-        css.append('}');
-        return css.toString();
+        v.put("--vscode-font-family", "'" + font + "', system-ui, sans-serif");
+        v.put("--vscode-font-size", size + "px");
+        return v;
+    }
+
+    private static String themeCss() {
+        return ThemeCss.css(themeVars());
+    }
+
+    /** After a theme change: the page gets the same variables at once, without a reload. */
+    private void postThemeVars() {
+        if (disposed) {
+            return;
+        }
+        JsonObject vars = new JsonObject();
+        themeVars().forEach(vars::addProperty);
+        JsonObject m = msg("themeVars");
+        m.add("vars", vars);
+        post(m);
     }
 
     private static String pageHtml() {
@@ -911,7 +929,7 @@ public final class ChatPanel implements Disposable {
                     BrowserUtil.browse(url);
                 }
             }
-            case "openConsole" -> BrowserUtil.browse((client != null ? client.baseUrl() : "http://127.0.0.1:8765") + "/console/");
+            case "openConsole" -> openConsole();
             case "checkSetup" -> refreshReadiness();
             case "fix" -> fix(str(m, "id", 40));
             case "projectDone" -> {
@@ -2214,6 +2232,26 @@ public final class ChatPanel implements Disposable {
         } catch (CorvinClient.CorvinException e) {
             info("info", "The chat could not be connected to the project: " + e.getMessage());
         }
+    }
+
+    /** The console: its own tool window by default, the system browser when the person chose that (or the address is not on this machine). */
+    private void openConsole() {
+        CorvinSettings.Data d = CorvinSettings.get().data();
+        String base = client != null ? client.baseUrl() : d.consoleUrl;
+        if ("browser".equals(d.consoleOpenIn) || ConsoleTarget.consoleUrl(base) == null) {
+            LOG.info("CorvinOS chat: opening the console in the system browser: " + ConsoleTarget.browserUrl(base));
+            BrowserUtil.browse(ConsoleTarget.browserUrl(base));
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            ToolWindow tw = ToolWindowManager.getInstance(project).getToolWindow(ConsoleToolWindowFactory.ID);
+            if (tw != null) {
+                tw.activate(null);
+            }
+        }, ModalityState.any());
     }
 
     private void relayApi(JsonObject m) {

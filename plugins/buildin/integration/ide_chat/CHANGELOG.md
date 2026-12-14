@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab (VS Code) or a tool window (PyCharm): every page of it,
+  logged in, with its real behaviour. VS Code serves it through a small loopback pass-through that keeps the console's session (the console's cookie cannot live in a
+  webview); the setting `corvinos.console.openIn` = `browser` opens the system browser instead. The views you use most stay native next to it.
+  The console wears **your IDE's colours and theme** (dark, light, high contrast, and a theme change while it is open); the chat view follows a live theme change in PyCharm too.
 - **Seven views of the tasks, like the console.** A row of symbols in the Tasks tab switches between **List**, **Board**, **Table**, **Timeline**,
   **Graph**, **Team** and **Activity**. All read-only: they show, open and link; a task still moves with `kb task` or in the console.
   The choice is remembered. (There is no Jira here; the Board is the console's own.)

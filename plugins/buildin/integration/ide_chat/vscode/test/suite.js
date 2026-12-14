@@ -185,6 +185,26 @@ async function run() {
       const r = posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
       assert.ok(r && r.ok === false, `${method} ${apiPath} is refused by the host`);
     }
+    // the console itself in an editor tab: the real webview loads it through the loopback pass-through; the proxy's own counters are the evidence
+    await ctl.onMessage({ type: "openConsole" });
+    assert.ok(ctl._consolePanel, "an editor tab with the console was created");
+    await waitFor(() => { const st = ctl.consoleStats(); return st && st.byStatus && (st.byStatus[200] || 0) >= 20 && st.upgrades >= 1; }, 60000, "the console to load in the tab (20+ answered requests and a live WebSocket)");
+    const st = ctl.consoleStats();
+    assert.ok(st.cookies.includes("corvin_console_sid"), "the proxy logged in and holds the session cookie");
+    assert.equal(st.refused, 0, "the proxy refused nothing the page asked for");
+    // the colours: the console took the IDE's theme (its light/dark follows the active VS Code theme, and the proxy was told by the page)
+    await waitFor(() => { const x = ctl.consoleStats(); return x && x.themed && x.themed.count >= 1; }, 30000, "the console to take the IDE's colours");
+    const kind = vscode.window.activeColorTheme.kind;
+    const wantTheme = kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight ? "light" : "dark";
+    const themed = ctl.consoleStats().themed;
+    assert.equal(themed.theme, wantTheme, `the console is ${wantTheme} like the IDE (kind ${kind}): ${JSON.stringify(themed)}`);
+    assert.match(themed.bg, /^\d{1,3}(\.\d)? \d{1,3}(\.\d)?% \d{1,3}(\.\d)?%$/, "an HSL token came from the IDE's background colour");
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === "CorvinOS Console");
+    assert.equal(tabs.length, 1, "one console tab");
+    await ctl.onMessage({ type: "openConsole" });
+    assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === "CorvinOS Console").length, 1, "a second click shows the same tab");
+    console.log(`[e2e] console tab: ${st.byStatus[200]} answered requests, ${st.upgrades} WebSocket, session held by the proxy, nothing refused; IDE colours taken: ${wantTheme} (${themed.bg})`);
+    ctl._consolePanel.dispose();
     console.log(`[e2e] task views: runs (${runs.data.totals.all}), team (${team.data.members.length} members), week and history read through the relay; writes refused`);
   }
   const ent = graph.data.entities.find((e) => e.type === "decision") || graph.data.entities[0];

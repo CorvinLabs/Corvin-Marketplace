@@ -15,6 +15,8 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
         public boolean voiceAutoSend = true;
         public int voiceMaxSeconds = 120;
         public String installDirectory = "";
+        /** Where the console opens: "ide" (a tool window, the default) or "browser" (the system browser). */
+        public String consoleOpenIn = "ide";
         public String lastSid = "";
         // The voice summary is the product's signature: on from the first start.
         public boolean voiceOut = true;

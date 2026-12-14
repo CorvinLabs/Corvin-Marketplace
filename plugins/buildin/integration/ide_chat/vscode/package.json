@@ -295,6 +295,15 @@
           "default": true,
           "scope": "machine",
           "description": "Show a CorvinOS item in the status bar that opens the chat."
+        },
+        "corvinos.console.openIn": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "browser"
+          ],
+          "default": "editor",
+          "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
         }
       }
     }

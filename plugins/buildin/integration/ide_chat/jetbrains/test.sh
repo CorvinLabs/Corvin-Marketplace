@@ -15,6 +15,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/DiffModel.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ProjectPaths.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/DocsMove.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/ConsoleTarget.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/ThemeCss.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/TaskWatcher.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/VoiceRecorder.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \

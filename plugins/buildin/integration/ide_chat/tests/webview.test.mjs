@@ -475,3 +475,16 @@ test("moving the highlight and then typing a complete command sends that command
   await page.keyboard.press("Enter");
   assert.deepEqual((await posted()).at(-1), { type: "send", text: "/engine", includeContext: true, attachments: [] });
 });
+
+test("a theme change while the view is open: the host's new colours replace the old, light or dark is read again, bad names and values are ignored", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.evaluate(() => document.documentElement.style.setProperty("--vscode-sideBar-background", "#2b2d30"));
+  assert.equal(await bg(), "rgb(43, 45, 48)");
+  await send({ type: "themeVars", vars: { "--vscode-sideBar-background": "#f7f8fa", "--vscode-foreground": "#000000", "not-a-var": "red", "--vscode-evil": "red;} body{display:none}" } });
+  assert.equal(await bg(), "rgb(247, 248, 250)", "the new background is in use");
+  assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), "light", "the audio player and scroll bars follow");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("not-a-var")), "");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--vscode-evil")), "", "a value that could break out of a rule is ignored");
+  assert.equal(await page.isVisible("#log"), true);
+});
