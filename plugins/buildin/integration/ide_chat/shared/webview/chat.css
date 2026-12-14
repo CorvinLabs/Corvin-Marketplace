@@ -164,11 +164,14 @@ code.sym-ref:hover { text-decoration: underline dotted; text-underline-offset: 2
 .ctx { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 11px; color: var(--muted); }
 #ctx-toggle { border-color: var(--border); background: transparent; opacity: .6; }
 #ctx-toggle.on { opacity: 1; color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
-.ctx-chip { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
+.ctx-chip { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
 .ctx-chip:hover { color: var(--fg); border-color: var(--accent-line); }
 .ctx-chip[hidden] { display: none; }
-.ctx-actions { margin-left: auto; display: flex; gap: 4px; flex: none; }
-.ctx-actions button { font-size: 11px; padding: 1px 9px; border-radius: 999px; background: transparent; border-color: var(--border); }
+.ctx-actions { display: inline-flex; flex: none; align-items: stretch; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.ctx .ctx-actions button.icon { width: 28px; height: 24px; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0; }
+.ctx .ctx-actions button.icon + button.icon { border-left: 1px solid var(--border); }
+.ctx-actions button.icon:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+.ctx-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
 footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; align-items: flex-end; }
 textarea { flex: 1; resize: none; min-height: 38px; max-height: 200px; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font: inherit; line-height: 1.45; }
 textarea:focus { border-color: var(--accent-line); }
@@ -257,7 +260,6 @@ button.icon.xs .svg { width: 11px; height: 11px; }
 button.icon.round { width: 38px; height: 38px; padding: 0; }
 button.icon.round .svg { width: 18px; height: 18px; }
 footer button.icon.round { padding: 0; }
-.ctx-actions button.icon { border: 1px solid var(--border); background: transparent; padding: 0; }
 .chip-x.icon { width: 16px; height: 16px; background: transparent; }
 .seg button.icon { width: 32px; height: 26px; border-radius: 0; }
 .set-actions button.icon { border: 1px solid var(--border); background: transparent; }

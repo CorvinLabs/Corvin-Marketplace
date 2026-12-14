@@ -24,8 +24,9 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.0 (the chat is unchanged from 0.4.0; this release is the new store listing):</p>
+  <change-notes><![CDATA[<p>0.5.0 (what the chat does is unchanged from 0.4.0; this release tidies the message box and brings the new store listing):</p>
   <ul>
+    <li><b>A tidier message box:</b> the Files and Folder buttons moved from the right to the left end of the row above the message box and form one small group, followed by the editor-context switch and the active-file chip.</li>
     <li><b>A new, fully English description</b> with a 60-word voice summary, up to 60 % lower costs, the Infinite Session, graph engineering, context engineering, the task board and the knowledge graph.</li>
     <li><b>Six screenshots</b> of the tasks, the board, the graph and the knowledge graph in VS Code and PyCharm.</li>
   </ul>
