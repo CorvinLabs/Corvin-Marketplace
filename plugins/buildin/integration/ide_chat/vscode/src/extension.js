@@ -289,14 +289,21 @@ class ChatController {
     });
   }
 
-  /** One init at a time: a second call while one runs (a surface's `ready` and its visibility event) shares it. */
+  /**
+   * One init at a time: a second call while one runs (a surface's `ready` and its visibility event) shares it. An init whose connection was
+   * dropped meanwhile (the surface that owned the chat closed: full screen switched off, a tab closed) is stale - it returns without connecting -
+   * so it is never shared: the next caller gets a fresh one. Sharing it left the chat at "Connecting..." for good.
+   */
   init() {
-    if (!this._initP) this._initP = this._init().finally(() => { this._initP = null; });
-    return this._initP;
+    if (this._initP && this._initGen === this._gen) return this._initP;
+    const p = this._init().finally(() => { if (this._initP === p) this._initP = null; });
+    this._initP = p;
+    return p;
   }
 
   async _init() {
     const gen = this.dropConnection();
+    this._initGen = gen;
     this.connState = "connecting";
     this.postState();
     const { CorvinClient } = await loadClient();

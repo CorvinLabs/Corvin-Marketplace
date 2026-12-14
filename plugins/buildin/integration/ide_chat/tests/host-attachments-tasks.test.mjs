@@ -783,3 +783,30 @@ test("Start CorvinOS passes the address's port to corvinos-serve and names it wh
   assert.equal(readFileSync(argsFile, "utf8").trim(), "--no-browser --port 8799");
   assert.equal(h.ctl.setup.hint, "CorvinOS stopped right away (exit code 3). Is port 8799 in use?");
 });
+
+test("an init that a dropped connection made stale is not shared: the next init starts a fresh one (no chat stuck at Connecting...)", async () => {
+  const ext = loadExtension();
+  const ctl = Object.create(ext.ChatController.prototype);
+  Object.assign(ctl, { _gen: 0, conn: null });
+  let started = 0;
+  const releases = [];
+  ctl._init = async function () {          // the real _init's shape: drop the connection first (bumps the generation), then wait for the console
+    started++;
+    const gen = this.dropConnection();
+    this._initGen = gen;
+    await new Promise((r) => releases.push(r));
+    return gen === this._gen ? "connected" : "stale";
+  };
+  const first = ctl.init();
+  ctl.dropConnection();                    // the surface that owned the chat closes while its init is still waiting (full screen switched off)
+  const second = ctl.init();               // the left view becomes visible and asks for an init
+  assert.equal(started, 2, "a fresh init is started instead of sharing the stale one");
+  for (const r of releases) r();
+  assert.equal(await first, "stale");
+  assert.equal(await second, "connected");
+  const third = ctl.init();
+  const fourth = ctl.init();
+  assert.equal(third, fourth, "two calls while one current init runs still share it");
+  for (const r of releases) r();
+  await third;
+});

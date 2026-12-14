@@ -140,6 +140,8 @@ async function run() {
   ctl.client.attachProject = realAttach;
   ctl.project = null;
   assert.strictEqual(called, 0, "the folder's project is not attached over the person's choice");
+  // the later product flow is a person who never chose: forget this test's "no project", as a fresh chat would have nothing stored
+  await ctl.context.globalState.update(`corvinos.project.${sid}`, undefined);
   console.log("[e2e] settings: place, project choice (none) and the rule that a choice is never overridden work against the real console");
 
   // ---- the workbench (plugin ADR-0006): commands, capabilities, project context, the read relay, full screen, a KB file ----
@@ -256,7 +258,11 @@ async function run() {
     await waitFor(() => !ctl.panel, 10000, "the editor tab to close again");
     await waitFor(() => ctl.view && ctl.view.viewType === "corvinos.chat", 10000, "the chat back in the left side bar");
     assert.strictEqual(ctl.view, leftView, "the same left view as before full screen");
-    await waitFor(() => ctl.connState === "connected", 30000, "the chat connected again after full screen");
+    const fsFrom = posts.length;
+    const fsTick = setInterval(() => console.log(`[e2e-diag] after full screen: conn=${ctl.connState} sid=${ctl.sid} view=${ctl.view && ctl.view.viewType} conn.connected=${!!(ctl.conn && ctl.conn.connected)} states=${JSON.stringify(posts.slice(fsFrom).filter((m) => m.type === "state").map((m) => m.conn)).slice(-200)}`), 3000);
+    try {
+      await waitFor(() => ctl.connState === "connected", 30000, "the chat connected again after full screen");
+    } finally { clearInterval(fsTick); }
     console.log("[e2e] workbench: full screen on and off, the chat returned to the left side bar and reconnected");
   }
 
