@@ -40,7 +40,9 @@ framing itself is allowed. A JetBrains tool window with a JCEF browser loads the
      the old address and reloads the open tab through a new one (or closes the tab, with a message, when the new address does not answer).
    - Unchanged: 127.0.0.1 only, a loopback `Host` only (DNS rebinding: 421), no absolute-form or `//` request targets, a WebSocket only from the page it served, and
      only an `http` console on this computer is fronted.
-3. **PyCharm: a tool window with a `JBCefBrowser`.** No proxy is needed. Links to other hosts open in the system browser; nothing stays in the window but loopback pages.
+3. **PyCharm: a tool window with a `JBCefBrowser`.** No proxy is needed. Links to other hosts open in the system browser; nothing stays in the window but loopback pages. A link or a new window goes
+   out only after the person's own mouse click in the console (a key press does not count, and CEF's own gesture flag alone is not enough), and one
+   click opens at most one outside page (`ConsoleTarget.Gesture`).
 4. **The Console button opens it** (VS Code: an editor tab, one at a time; PyCharm: the tool window). The setting `corvinos.console.openIn` = `browser` (PyCharm: the same choice in its settings) opens the
    system browser instead. VS Code: the address is always the setting `corvinos.consoleUrl` (checked: on this machine), also while no chat is connected; before anything opens,
    the console's `/v1/console/healthz` is asked. A console that does not answer, or cannot be put through the proxy, is reported in a notification (visible without the chat view)
