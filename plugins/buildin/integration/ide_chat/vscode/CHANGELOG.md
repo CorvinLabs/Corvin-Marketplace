@@ -10,6 +10,15 @@
   hold secrets (`.env`, keys, `.ssh` and the like) are left out when you attach a folder, and you are told. The install dialog lets you choose whether
   Claude Code is installed too (on Windows the setup card offers it once CorvinOS runs), the port of your console address is used when starting, and
   signing in to Claude Code runs it by its full path. Many smaller fixes: keyboard access, narrow side bars, the voice button, the task views.
+- **More secrets stay out of folder attachments.** `.envrc`, `.git-credentials`, Terraform variables and state, `.vault-token`, PuTTY and KeePass
+  files, `kubeconfig`, `secrets.yaml`, `.config/gh` and the like are left out; a folder inside a secret folder (such as `~/.aws/sso`) is not attached
+  at all, and hard links are left out too.
+- **Install continues an unfinished download only when it is a plain one.** A folder whose git settings would run or redirect something (hooks,
+  fsmonitor, proxies, includes) or whose own files the download would overwrite is refused with a sentence, and the download comes from the
+  CorvinOS address itself; a CorvinOS folder without `.git` (a ZIP download) is refused before you are asked; on Windows the installer always gets
+  your console's port. Forks are not installed from the IDE.
+- **Files stay inside your folders.** A file found by its name, or in a remote folder, is never opened through a link that leads out of the
+  folder; *Sign in* and the installers no longer start in the workspace folder.
 - **Needs VS Code 1.106 or newer** (the chat in the right side bar).
 - **The console follows a changed address.** Editing `corvinos.consoleUrl` no longer closes the console tab for good or leaves it on the old address:
   the address is applied once you stop typing, and a tab an unusable value had closed opens again. Offline, *Install* and *Start* show on every tab,
