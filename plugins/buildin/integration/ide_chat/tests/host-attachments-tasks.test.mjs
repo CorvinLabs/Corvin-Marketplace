@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -714,12 +714,14 @@ test("Sign in starts claude auth login by its ABSOLUTE path with fixed arguments
   h.ctl.watchClaude = () => {};
   await h.ctl.fix("claude_login");
   assert.equal(h.terminals.length, 1);
-  assert.deepEqual(h.terminals[0].options, { name: "Claude sign-in", shellPath: join(h.bin, "claude"), shellArgs: ["auth", "login"] });
+  assert.deepEqual(h.terminals[0].options, { name: "Claude sign-in", shellPath: join(h.bin, "claude"), shellArgs: ["auth", "login"], cwd: h.bin, env: { NoDefaultCurrentDirectoryInExePath: "1" } });
   assert.equal(h.terminals[0].sent, undefined, "no sendText: a shell would look `claude` up again (cmd: in the workspace first)");
   // Windows: a .cmd shim goes through cmd.exe by absolute path, quoted as one command line
   assert.deepEqual(C.loginTerminal("C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd", "win32", { ComSpec: "C:\\Windows\\system32\\cmd.exe" }),
-    { name: "Claude sign-in", shellPath: "C:\\Windows\\system32\\cmd.exe", shellArgs: '/d /s /c ""C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd" auth login"' });
-  assert.deepEqual(C.loginTerminal("C:\\Users\\me\\.local\\bin\\claude.exe", "win32", {}), { name: "Claude sign-in", shellPath: "C:\\Users\\me\\.local\\bin\\claude.exe", shellArgs: ["auth", "login"] });
+    { name: "Claude sign-in", shellPath: "C:\\Windows\\system32\\cmd.exe", shellArgs: '/d /s /c ""C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd" auth login"',
+      cwd: "C:\\Users\\John Doe\\AppData\\Roaming\\npm", env: { NoDefaultCurrentDirectoryInExePath: "1" } });
+  assert.deepEqual(C.loginTerminal("C:\\Users\\me\\.local\\bin\\claude.exe", "win32", {}), { name: "Claude sign-in", shellPath: "C:\\Users\\me\\.local\\bin\\claude.exe", shellArgs: ["auth", "login"],
+    cwd: "C:\\Users\\me\\.local\\bin", env: { NoDefaultCurrentDirectoryInExePath: "1" } });
 });
 
 test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' offers Start", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
@@ -736,6 +738,9 @@ test("Install: the person chooses Install / Install without Claude Code; the add
   assert.equal(h.terminals.length, 1);
   const script = h.terminals[0].options.shellArgs.at(-1);
   assert.match(script, /sh \.\/install\.sh; echo;/, "the chosen plan: without --with-claude-code");
+  // B2: the installer terminal starts in the home folder, not in the workspace (cmd and the shell search their current folder)
+  assert.equal(h.terminals[0].options.cwd, homedir());
+  assert.deepEqual(h.terminals[0].options.env, { NoDefaultCurrentDirectoryInExePath: "1" });
   assert.equal(h.ctl.setupBusy, "installing");
   assert.equal(h.waits.at(-1), 45);
   // install.sh exits 2: installed, but the console is not up. corvinos-serve exists now: the card offers Start, and keeps looking.
@@ -809,4 +814,34 @@ test("an init that a dropped connection made stale is not shared: the next init 
   assert.equal(third, fourth, "two calls while one current init runs still share it");
   for (const r of releases) r();
   await third;
+});
+
+// B2 (review 2026-12-14): the sign-in terminal and the status checks had no working directory of their own. On Windows an npm
+// `claude.cmd` shim looks `node` up in the CURRENT folder first, and the IDE's current folder is the workspace: a `node.exe` in a cloned
+// repository would run. Both now start in the folder of the claude binary, with NoDefaultCurrentDirectoryInExePath set.
+test("Sign in and the status check start in claude's own folder, never the workspace, with NoDefaultCurrentDirectoryInExePath", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, { claude: "exit 0" }, {});
+  h.ctl.watchClaude = () => {};
+  await h.ctl.fix("claude_login");
+  assert.equal(h.terminals.length, 1);
+  assert.equal(h.terminals[0].options.cwd, h.bin, "the login terminal starts in the binary's folder");
+  assert.deepEqual(h.terminals[0].options.env, { NoDefaultCurrentDirectoryInExePath: "1" });
+  const win = C.loginTerminal("C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd", "win32", { ComSpec: "C:\\Windows\\system32\\cmd.exe" });
+  assert.equal(win.cwd, "C:\\Users\\John Doe\\AppData\\Roaming\\npm");
+  assert.equal(win.env.NoDefaultCurrentDirectoryInExePath, "1");
+  // the status check (claude --version, claude auth status) runs for real: the fake claude reports its folder and the variable
+  const d = mkdtempSync(join(tmpdir(), "ide-claude-cwd-"));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  const bindir = join(d, "bin");
+  mkdirSync(bindir);
+  const out = join(d, "seen.txt");
+  writeFileSync(join(bindir, "claude"), `#!/bin/sh\necho "$(pwd)|$NoDefaultCurrentDirectoryInExePath" >> '${out}'\necho '{"loggedIn":true}'\n`, { mode: 0o755 });
+  const work = join(d, "workspace");
+  mkdirSync(work);
+  const saved = process.cwd();
+  process.chdir(work);
+  try { await C.claudeStatus(() => join(bindir, "claude")); } finally { process.chdir(saved); }
+  const seen = readFileSync(out, "utf8").trim().split("\n");
+  assert.equal(seen.length, 2);
+  for (const line of seen) assert.equal(line, `${bindir}|1`);
 });

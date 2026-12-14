@@ -6,6 +6,12 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
+
+/** An installer terminal starts in the home folder, never in the workspace VS Code would pick: cmd.exe and a shell look commands up in
+ *  their current folder (cmd before PATH), and NoDefaultCurrentDirectoryInExePath turns that off for cmd. */
+function installerWhere() {
+  return { cwd: os.homedir(), env: { NoDefaultCurrentDirectoryInExePath: "1" } };
+}
 const { Recorder, detect } = require("./recorder");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
 const { uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
@@ -1369,7 +1375,7 @@ class ChatController {
         { modal: true, detail: `The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in a terminal:\n\n${c.display}` },
         "Install");
       if (ok !== "Install") { this._claudeInstalling = false; this.refreshReadiness(); return; }
-      const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args });
+      const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args, ...installerWhere() });
       term.show();
       this.watchClaude();
       // its terminal stays open on a failure: say so instead of polling for a Claude Code that will not appear
@@ -1491,7 +1497,7 @@ class ChatController {
       this.postState();
       return;
     }
-    const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args });
+    const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args, ...installerWhere() });
     term.show();
     this.setupBusy = "installing";
     this.postState();

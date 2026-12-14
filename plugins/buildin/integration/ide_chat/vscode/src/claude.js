@@ -4,6 +4,17 @@
 // read, stored or sent anywhere.
 "use strict";
 const { execFile } = require("child_process");
+const path = require("path");
+
+/**
+ * Where claude starts: the folder of its own binary, never the IDE's current folder (the workspace). On Windows an npm `claude.cmd`
+ * shim looks `node` up in the current folder before PATH, so a `node.exe` in a cloned repository would run; the folder of the shim is
+ * the npm bin folder, and NoDefaultCurrentDirectoryInExePath stops cmd.exe searching the current folder at all.
+ */
+function startDir(bin, platform = process.platform) {
+  return (platform === "win32" ? path.win32 : path.posix).dirname(bin);
+}
+const NO_CWD_LOOKUP = Object.freeze({ NoDefaultCurrentDirectoryInExePath: "1" });
 
 function run(bin, args, ms) {
   // Node refuses to start a .cmd/.bat directly (EINVAL since the 2024 hardening): go through cmd.exe, with a fixed argument list.
@@ -11,7 +22,8 @@ function run(bin, args, ms) {
   // cmd's /s strips the FIRST and LAST quote of the command string: one extra outer pair keeps "C:\Users\John Doe\...\claude.cmd" whole.
   const [file, argv] = viaCmd ? [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${[`"${bin}"`, ...args].join(" ")}"`]] : [bin, args];
   return new Promise((resolve) => {
-    execFile(file, argv, { timeout: ms, windowsHide: true, maxBuffer: 1 << 20, windowsVerbatimArguments: viaCmd, killSignal: "SIGKILL" },
+    execFile(file, argv, { timeout: ms, windowsHide: true, maxBuffer: 1 << 20, windowsVerbatimArguments: viaCmd, killSignal: "SIGKILL",
+      cwd: startDir(bin), env: { ...process.env, ...NO_CWD_LOOKUP } },
       (err, stdout) => resolve({ err, stdout: String(stdout || ""), timedOut: !!(err && err.killed) }));
   });
 }
@@ -60,14 +72,16 @@ function installCommand(platform = process.platform) {
  * shell. A typed `claude` is looked up anew by that shell: Windows cmd tries the current folder (the workspace) first, so a
  * `claude.cmd` in a cloned repository would run, and a shell whose PATH predates the install finds nothing. Claude Code's sign-in is
  * an interactive (Ink) program: the terminal gives it the TTY it needs. A .cmd/.bat shim goes through cmd.exe by absolute path; the
- * one-string form is handed to Windows as the command line as it is (VS Code's shellArgs string form).
+ * one-string form is handed to Windows as the command line as it is (VS Code's shellArgs string form). It starts in the binary's own
+ * folder (startDir), not in the workspace VS Code would otherwise pick.
  */
 function loginTerminal(bin, platform = process.platform, env = process.env) {
+  const where = { cwd: startDir(bin, platform), env: { ...NO_CWD_LOOKUP } };
   if (platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
     const cmd = env.ComSpec || `${env.SystemRoot || "C:\\Windows"}\\System32\\cmd.exe`;
-    return { name: "Claude sign-in", shellPath: cmd, shellArgs: `/d /s /c ""${bin}" auth login"` };
+    return { name: "Claude sign-in", shellPath: cmd, shellArgs: `/d /s /c ""${bin}" auth login"`, ...where };
   }
-  return { name: "Claude sign-in", shellPath: bin, shellArgs: ["auth", "login"] };
+  return { name: "Claude sign-in", shellPath: bin, shellArgs: ["auth", "login"], ...where };
 }
 
 module.exports = { claudeStatus, installCommand, loginTerminal };
