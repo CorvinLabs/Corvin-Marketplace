@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CorvinOS Chat</title>
 <style nonce="{{NONCE}}">{{THEME_CSS}}
-{{CHAT_CSS}}</style>
+{{CHAT_CSS}}
+{{TV_CSS}}</style>
 </head>
 <body data-view="chat">
 <header>
@@ -20,9 +21,9 @@
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" data-view="chat" aria-selected="true" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
+  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
   <button type="button" role="tab" data-view="tasks" aria-selected="false" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" data-view="kb" aria-selected="false" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
-  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
 </nav>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
@@ -107,8 +108,20 @@
       <button type="button" data-st="done">Done</button>
     </span>
   </div>
+  <div class="wb-bar tv-switchbar">
+    <span class="seg tv-switch" id="tasks-views" role="group" aria-label="Task views">
+      <button type="button" class="icon" data-tv="list" title="List: initiatives, epics and tasks as a tree" aria-label="List"><span data-icon="list"></span></button>
+      <button type="button" class="icon" data-tv="board" title="Board: one column per status" aria-label="Board"><span data-icon="columns"></span></button>
+      <button type="button" class="icon" data-tv="table" title="Table: sortable, with status, priority, assignee and deadline" aria-label="Table"><span data-icon="table"></span></button>
+      <button type="button" class="icon" data-tv="timeline" title="Timeline: bars from start to deadline" aria-label="Timeline"><span data-icon="timeline"></span></button>
+      <button type="button" class="icon" data-tv="graph" title="Graph: how each initiative breaks down" aria-label="Graph"><span data-icon="graph"></span></button>
+      <button type="button" class="icon" data-tv="team" title="Team: members and who worked on what this week" aria-label="Team"><span data-icon="users"></span></button>
+      <button type="button" class="icon" data-tv="activity" title="Activity: runs of the console (chats, background work, workflows)" aria-label="Activity"><span data-icon="activity"></span></button>
+    </span>
+  </div>
   <div id="tasks-summary" class="wb-summary"></div>
   <div id="tasks-list" class="wb-list"></div>
+  <div id="tasks-host" class="tv-host" hidden></div>
 </section>
 <section id="view-kb" class="wb-view" role="tabpanel" hidden>
   <div class="wb-bar">
@@ -180,6 +193,7 @@
 <script nonce="{{NONCE}}">{{RICH_JS}}</script>
 <script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
 <script nonce="{{NONCE}}">{{GRAPH_LAYOUT_JS}}</script>
+{{TV_SCRIPTS}}
 <script nonce="{{NONCE}}">{{WORKBENCH_JS}}</script>
 </body>
 </html>

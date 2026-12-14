@@ -401,6 +401,24 @@ button.icon.sm { width: 24px; height: 24px; }
 .kb-legend:empty { display: none; }
 .kb-key { display: inline-flex; align-items: center; gap: 4px; }
 .kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* ---- task views: the switcher and what every view shares ---- */
+.tv-switchbar { justify-content: center; }
+.tv-switch button.icon { width: 34px; }
+.tv-host { padding: 2px 0 10px; }
+.tv-host[hidden] { display: none; }
+.tv-empty { text-align: center; padding: 18px 10px; border: 1px dashed var(--border); border-radius: 10px; margin: 6px 0; }
+.tv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; box-sizing: border-box; }
+.tv-dot.tv-st-in_progress, .tv-dot.tv-st-blocked, .tv-dot.tv-st-complete { border-color: transparent; }
+.tv-bar { display: inline-block; width: 100%; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; vertical-align: middle; }
+.tv-bar-fill { display: block; height: 100%; background: var(--muted); }
+.wb-list[hidden] { display: none; }
+
+
+
+
+
+
 </style>
 </head>
 <body data-view="chat">
@@ -415,9 +433,9 @@ button.icon.sm { width: 24px; height: 24px; }
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" data-view="chat" aria-selected="true" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
+  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
   <button type="button" role="tab" data-view="tasks" aria-selected="false" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" data-view="kb" aria-selected="false" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
-  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
 </nav>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
@@ -502,8 +520,20 @@ button.icon.sm { width: 24px; height: 24px; }
       <button type="button" data-st="done">Done</button>
     </span>
   </div>
+  <div class="wb-bar tv-switchbar">
+    <span class="seg tv-switch" id="tasks-views" role="group" aria-label="Task views">
+      <button type="button" class="icon" data-tv="list" title="List: initiatives, epics and tasks as a tree" aria-label="List"><span data-icon="list"></span></button>
+      <button type="button" class="icon" data-tv="board" title="Board: one column per status" aria-label="Board"><span data-icon="columns"></span></button>
+      <button type="button" class="icon" data-tv="table" title="Table: sortable, with status, priority, assignee and deadline" aria-label="Table"><span data-icon="table"></span></button>
+      <button type="button" class="icon" data-tv="timeline" title="Timeline: bars from start to deadline" aria-label="Timeline"><span data-icon="timeline"></span></button>
+      <button type="button" class="icon" data-tv="graph" title="Graph: how each initiative breaks down" aria-label="Graph"><span data-icon="graph"></span></button>
+      <button type="button" class="icon" data-tv="team" title="Team: members and who worked on what this week" aria-label="Team"><span data-icon="users"></span></button>
+      <button type="button" class="icon" data-tv="activity" title="Activity: runs of the console (chats, background work, workflows)" aria-label="Activity"><span data-icon="activity"></span></button>
+    </span>
+  </div>
   <div id="tasks-summary" class="wb-summary"></div>
   <div id="tasks-list" class="wb-list"></div>
+  <div id="tasks-host" class="tv-host" hidden></div>
 </section>
 <section id="view-kb" class="wb-view" role="tabpanel" hidden>
   <div class="wb-bar">
@@ -891,6 +921,12 @@ button.icon.sm { width: 24px; height: 24px; }
   // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    list: '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+    columns: '<rect x="4" y="5" width="4.6" height="14" rx="1"/><rect x="9.7" y="5" width="4.6" height="9" rx="1"/><rect x="15.4" y="5" width="4.6" height="12" rx="1"/>',
+    table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
+    timeline: '<path d="M4 7h9M8 12h10M6 17h7"/><path d="M4 4v16" opacity=".5"/>',
+    users: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="8" r="2.4"/><path d="M16 13.4a4.6 4.6 0 0 1 4.5 4.1"/>',
+    activity: '<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>',
     minus: '<path d="M5 12h14"/>',
     fit: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
     speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
@@ -2953,6 +2989,170 @@ button.icon.sm { width: 24px; height: 24px; }
   root.CorvinGraphLayout = { islandLayout, worldBox, fitTransform, NODE_PITCH, ISLAND_GAP, RING_MARGIN };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
+<script nonce="{{NONCE}}">// The task views of the IDE chat (plugin ADR-0007): Board, Table, Timeline, Graph, Team and Activity next to the existing List. This file is the
+// registry and the mappings they share; each view is its own file (tv-<name>.js) that calls CorvinTV.register(name, draw).
+//
+//   CorvinTV.register("board", (host, env) => { ...draw into host...; return { dispose() {} }; });
+//
+// env (given by workbench.js, rebuilt on every draw):
+//   items      every item of the project, as the console returns them (kind, status, title, parent_id, priority, deadline, start_at,
+//              completed_at, updated_at, progress, assignee, labels, overdue, rollup, external_ref, sort_key, child_ids, waiting_on ...)
+//   byId       Map id -> item
+//   now        ms since epoch
+//   pid        the project id; projectTitle() its title
+//   q, status  the text and status filter of the view bar; visible(item) applies both (an item is visible when it matches OR a descendant does)
+//   open(item) read the item (the reader); ask(text) puts text into the chat input; api(method, path) the allowlisted, read-only console relay
+//   shortId(title) -> {id, title} for "T-0001 · Title"; uidOf(item) -> the knowledge-base uid or null
+//   refresh()  read everything again
+// A view is read-only: moving a task is the knowledge base's job (`kb task ...`), the IDE only shows and opens.
+(function (root) {
+  "use strict";
+
+  const views = new Map();
+  function register(name, draw) { views.set(name, draw); }
+
+  // Status is the only data colour (the console's hues); "open" is a hollow mark, never a fill. Status never appears as colour alone:
+  // every mark also has a label or an icon (accessibility, as in the console).
+  const COLORS = {
+    open: null, in_progress: "#c08a1e", blocked: "#b0306a", complete: "#2a78c6", archived: null,
+    tier1: "#d6b171", tier2: "#ca9b49", tier3: "#775822", baseline: "#8a8a8a",
+  };
+  const STATUS_ORDER = ["open", "in_progress", "blocked", "complete", "archived"];
+  const BOARD_COLUMNS = ["open", "in_progress", "blocked", "complete"];
+  const STATUS_META = {
+    open: { label: "Open", fill: null },
+    in_progress: { label: "In progress", fill: COLORS.in_progress },
+    blocked: { label: "Blocked", fill: COLORS.blocked },
+    complete: { label: "Complete", fill: COLORS.complete },
+    archived: { label: "Archived", fill: null },
+  };
+  // priority is ordinal: an amber ramp keyed on the tier, never on a measured value
+  const PRIORITY_META = {
+    critical: { label: "Critical", short: "P0", rank: 0, stripe: COLORS.tier3 },
+    high: { label: "High", short: "P1", rank: 1, stripe: COLORS.tier2 },
+    medium: { label: "Medium", short: "P2", rank: 2, stripe: COLORS.tier1 },
+    low: { label: "Low", short: "P3", rank: 3, stripe: null },
+  };
+  const KIND_META = {
+    initiative: { label: "Initiative", container: true }, epic: { label: "Epic", container: true }, story: { label: "Story", container: true },
+    task: { label: "Task", container: false }, subtask: { label: "Subtask", container: false },
+    issue: { label: "Issue", container: false }, proposal: { label: "Proposal", container: false },
+  };
+  // values come FROM THE STORE and may be anything: an unknown one renders as itself, neutrally (a bare lookup once took the console panel down)
+  const statusMeta = (s) => STATUS_META[s] || { label: String(s || "Unknown"), fill: null };
+  const priorityMeta = (p) => PRIORITY_META[p] || { label: String(p || "Unknown"), short: "P?", rank: 4, stripe: null };
+  const kindMeta = (k) => KIND_META[k] || { label: String(k || "Unknown"), container: false };
+
+  /** Progress shown for an item: the rollup for a parent, its own value for a leaf. */
+  function displayProgress(it) {
+    const kids = Array.isArray(it.child_ids) ? it.child_ids : [];
+    if (kids.length > 0 && it.rollup && it.rollup.progress != null) return it.rollup.progress;
+    if (it.status === "complete") return 100;
+    return it.progress != null ? it.progress : 0;
+  }
+
+  /** Fixed en-US UTC date formatting (the console pins it so a screenshot reads the same everywhere). */
+  function formatUtc(iso) {
+    if (!iso) return "—";
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return "—";
+    return `${new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
+  }
+  function formatDuration(seconds) {
+    if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
+    const s = Math.abs(Math.round(seconds));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m` : `${s}s`;
+  }
+  function formatAgo(seconds) {
+    if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "never";
+    return seconds < 60 ? "just now" : `${formatDuration(seconds)} ago`;
+  }
+  /** Countdown text for a deadline; past ones read "overdue by ...". */
+  function formatCountdown(iso, nowMs) {
+    if (!iso) return "—";
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return "—";
+    const diff = t - nowMs;
+    const s = Math.floor(Math.abs(diff) / 1000);
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    const body = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+    return diff >= 0 ? body : `overdue by ${body}`;
+  }
+
+  /** DOM helper used by every view: text only (never innerHTML from data). */
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  /** A small round status mark: a hollow ring for open/archived, a filled dot for the rest, with the label as its tooltip. */
+  function statusDot(status) {
+    const m = statusMeta(status);
+    const d = el("span", `tv-dot tv-st-${status}`);
+    d.title = m.label;
+    if (m.fill) d.style.background = m.fill;
+    return d;
+  }
+  /** A thin progress bar (0-100). */
+  function progressBar(value, status) {
+    const bar = el("span", "tv-bar");
+    const fill = el("span", "tv-bar-fill");
+    fill.style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`;
+    const m = statusMeta(status);
+    if (m.fill) fill.style.background = m.fill;
+    bar.appendChild(fill);
+    bar.title = `${Math.round(Number(value) || 0)}%`;
+    return bar;
+  }
+  const empty = (text) => el("p", "tv-empty muted", text);
+
+  root.CorvinTV = {
+    register, views,
+    COLORS, STATUS_ORDER, BOARD_COLUMNS, STATUS_META, PRIORITY_META, KIND_META,
+    statusMeta, priorityMeta, kindMeta, displayProgress,
+    formatUtc, formatDuration, formatAgo, formatCountdown,
+    el, statusDot, progressBar, empty,
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The activity view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("activity", (host) => { host.appendChild(window.CorvinTV.empty("The activity view is not built yet.")); });
+})();
+</script>
+<script nonce="{{NONCE}}">// The board view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("board", (host) => { host.appendChild(window.CorvinTV.empty("The board view is not built yet.")); });
+})();
+</script>
+<script nonce="{{NONCE}}">// The graph view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("graph", (host) => { host.appendChild(window.CorvinTV.empty("The graph view is not built yet.")); });
+})();
+</script>
+<script nonce="{{NONCE}}">// The table view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("table", (host) => { host.appendChild(window.CorvinTV.empty("The table view is not built yet.")); });
+})();
+</script>
+<script nonce="{{NONCE}}">// The team view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("team", (host) => { host.appendChild(window.CorvinTV.empty("The team view is not built yet.")); });
+})();
+</script>
+<script nonce="{{NONCE}}">// The timeline view of the task switcher (plugin ADR-0007). Placeholder until it is built.
+(function () {
+  "use strict";
+  window.CorvinTV.register("timeline", (host) => { host.appendChild(window.CorvinTV.empty("The timeline view is not built yet.")); });
+})();
+</script>
 <script nonce="{{NONCE}}">// The IDE workbench (plugin ADR-0006): Tasks, Knowledge and Projects next to the chat, and a reader for any knowledge entity.
 // Everything is READ through the host's `api` relay (an allowlist of GET routes, scoped to one project); every item leads into the
 // code through the host's own navigation (`openAt`, `openKbFile`). This file builds DOM with textContent only, never markup from data.
@@ -3098,17 +3298,81 @@ button.icon.sm { width: 24px; height: 24px; }
   const taskCache = new Map();
   let taskFilter = "";
   let taskStatus = "";
+  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
+  const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
+  let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
+  let tvHandle = null;
+
+  function drawTaskView() {
+    const items = taskCache.get(ctx.pid) || [];
+    const host = $("tasks-host");
+    const list = $("tasks-list");
+    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
+    tvHandle = null;
+    host.textContent = "";
+    for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
+      const on = b.dataset.tv === taskView;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    if (taskView === "list") { host.hidden = true; list.hidden = false; renderTasks(items); return; }
+    list.hidden = true;
+    host.hidden = false;
+    const draw = window.CorvinTV && window.CorvinTV.views.get(taskView);
+    if (!draw) { host.appendChild(el("div", "wb-err", `The ${taskView} view is not available in this build.`)); return; }
+    renderTaskSummary(items);                                   // the counts stay above every view
+    const q = taskFilter.toLowerCase();
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const kids = new Map();
+    for (const i of items) if (i.parent_id && byId.has(i.parent_id)) (kids.get(i.parent_id) || kids.set(i.parent_id, []).get(i.parent_id)).push(i);
+    const hit = (i) => (!q || String(i.title || "").toLowerCase().includes(q)) && (!taskStatus || norm(i.status) === taskStatus);
+    const memo = new Map();
+    const visible = (i) => {
+      if (memo.has(i.id)) return memo.get(i.id);
+      memo.set(i.id, false);
+      const v = hit(i) || (kids.get(i.id) || []).some(visible);
+      memo.set(i.id, v);
+      return v;
+    };
+    const env = {
+      items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
+      q: taskFilter, status: taskStatus, visible,
+      open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf,
+    };
+    try {
+      tvHandle = draw(host, env) || null;
+    } catch (e) {
+      host.textContent = "";
+      host.appendChild(el("div", "wb-err", `The ${taskView} view failed: ${errText(e)}`));
+    }
+  }
+  for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
+    b.addEventListener("click", () => {
+      if (!TASK_VIEWS.includes(b.dataset.tv)) return;
+      taskView = b.dataset.tv;
+      try { localStorage.setItem("corvinos.tasks.view", taskView); } catch { /* remembered for this view only */ }
+      drawTaskView();
+    });
+  }
 
   async function loadTasks(force) {
     const pid = ctx.pid;
     const list = $("tasks-list");
-    if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; $("tasks-summary").textContent = ""; return; }
+    if (!pid) {
+      const none = "No CorvinOS project yet. Create one in Projects.";
+      list.textContent = none;
+      $("tasks-host").textContent = taskView === "list" ? "" : none;
+      $("tasks-summary").textContent = "";
+      return;
+    }
     if (force || !taskCache.has(pid)) {
       list.textContent = "Reading the tasks...";
+      if (taskView !== "list") { $("tasks-host").textContent = "Reading the tasks..."; }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
     }
-    if (pid === ctx.pid) renderTasks(taskCache.get(pid) || []);
+    if (pid === ctx.pid) drawTaskView();
   }
 
   function shortId(title) {
@@ -3120,10 +3384,8 @@ button.icon.sm { width: 24px; height: 24px; }
     return m ? m[1] : null;
   }
 
-  function renderTasks(items) {
-    const list = $("tasks-list");
+  function renderTaskSummary(items) {
     const sum = $("tasks-summary");
-    list.textContent = "";
     sum.textContent = "";
     const tasks = items.filter((i) => i.kind === "task" || i.kind === "subtask");
     const counts = { open: 0, in_progress: 0, blocked: 0, done: 0 };
@@ -3140,6 +3402,12 @@ button.icon.sm { width: 24px; height: 24px; }
       el("span", "pill st-open", `${counts.open} open`), el("span", "pill st-in_progress", `${counts.in_progress} doing`),
       el("span", "pill st-blocked", `${counts.blocked} blocked`), el("span", "pill st-done", `${counts.done} done`),
       el("span", "muted", `${pct}% of ${total} in ${projectTitle(ctx.pid)}`), bar);
+  }
+
+  function renderTasks(items) {
+    const list = $("tasks-list");
+    list.textContent = "";
+    renderTaskSummary(items);
     if (!items.length) { list.appendChild(el("div", "muted wb-empty", "This project has no tasks yet. Ask the chat to plan some, e.g. \"plan the next steps as tasks\".")); return; }
 
     const byId = new Map(items.map((i) => [i.id, i]));
@@ -3200,12 +3468,12 @@ button.icon.sm { width: 24px; height: 24px; }
     for (const r of roots.slice().sort(order)) walk(r, 0, list);
     if (!shown) list.appendChild(el("div", "muted wb-empty", "No task matches the filter."));
   }
-  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid)); });
+  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) drawTaskView(); });
   for (const b of document.querySelectorAll("#tasks-status [data-st]")) {
     b.addEventListener("click", () => {
       taskStatus = b.dataset.st;
       for (const x of document.querySelectorAll("#tasks-status [data-st]")) x.classList.toggle("on", x === b);
-      if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid));
+      if (taskCache.has(ctx.pid)) drawTaskView();
     });
   }
 

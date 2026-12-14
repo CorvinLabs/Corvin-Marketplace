@@ -1,6 +1,6 @@
 // Assembles the shared webview and client into both IDE packages.
 // Run from the plugin root: node scripts/build.mjs
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,18 @@ for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);
   if (v.includes("{{")) throw new Error(`${k} must not contain a template placeholder`);
 }
+// The task views (Board, Table, Timeline, Graph, Team, Activity) are one file each: tv-<name>.js registers itself with CorvinTV (tv-0-common.js
+// comes first) and tv-<name>.css holds its styles. Each is its own <script>, so a mistake in one view cannot stop another from loading.
+const tvFiles = readdirSync(join(root, "shared/webview")).filter((f) => /^tv-.+\.(js|css)$/.test(f)).sort();
+const tvJs = tvFiles.filter((f) => f.endsWith(".js"));
+const tvCss = tvFiles.filter((f) => f.endsWith(".css"));
+for (const f of tvFiles) {
+  const v = read(`shared/webview/${f}`);
+  if (/<\/(script|style)/i.test(v)) throw new Error(`${f} must not contain a closing script/style tag`);
+  if (v.includes("{{")) throw new Error(`${f} must not contain a template placeholder`);
+}
+parts.TV_CSS = tvCss.map((f) => read(`shared/webview/${f}`)).join("\n");
+parts.TV_SCRIPTS = tvJs.map((f) => `<script nonce="{{NONCE}}">${read(`shared/webview/${f}`)}</script>`).join("\n");
 let html = read("shared/webview/chat.html");
 for (const [k, v] of Object.entries(parts)) html = html.split(`{{${k}}}`).join(v);
 const left = [...html.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE" && k !== "THEME_CSS");

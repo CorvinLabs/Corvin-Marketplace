@@ -96,6 +96,12 @@
   // ---- symbols instead of words on buttons (each button keeps a tooltip and an aria-label) --------------------------------------
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    list: '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+    columns: '<rect x="4" y="5" width="4.6" height="14" rx="1"/><rect x="9.7" y="5" width="4.6" height="9" rx="1"/><rect x="15.4" y="5" width="4.6" height="12" rx="1"/>',
+    table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
+    timeline: '<path d="M4 7h9M8 12h10M6 17h7"/><path d="M4 4v16" opacity=".5"/>',
+    users: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="8" r="2.4"/><path d="M16 13.4a4.6 4.6 0 0 1 4.5 4.1"/>',
+    activity: '<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>',
     minus: '<path d="M5 12h14"/>',
     fit: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
     speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',

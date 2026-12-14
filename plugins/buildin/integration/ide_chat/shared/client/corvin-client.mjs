@@ -80,6 +80,11 @@ const API_ALLOW = [
   ["GET", new RegExp(`^/v1/console/task-tracking/items\\?scope=project:${PID}$`)],
   ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/graph\\?project=${PID}$`)],
   ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=${PID}$`)],
+  // the task views (plugin ADR-0007), all read-only: who is on the project's team and who worked on what in a week, one card's history, the console's runs
+  ["GET", new RegExp(`^/v1/console/task-tracking/team/members\\?scope=project:${PID}$`)],
+  ["GET", new RegExp(`^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:${PID}(?:&week=\\d{4}-W\\d{2})?$`)],
+  ["GET", /^\/v1\/console\/task-tracking\/items\/[A-Za-z0-9][A-Za-z0-9._:-]{0,79}\/kb-history$/],
+  ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
 ];
 
 /**

@@ -143,17 +143,81 @@
   const taskCache = new Map();
   let taskFilter = "";
   let taskStatus = "";
+  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
+  const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
+  let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
+  let tvHandle = null;
+
+  function drawTaskView() {
+    const items = taskCache.get(ctx.pid) || [];
+    const host = $("tasks-host");
+    const list = $("tasks-list");
+    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
+    tvHandle = null;
+    host.textContent = "";
+    for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
+      const on = b.dataset.tv === taskView;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    if (taskView === "list") { host.hidden = true; list.hidden = false; renderTasks(items); return; }
+    list.hidden = true;
+    host.hidden = false;
+    const draw = window.CorvinTV && window.CorvinTV.views.get(taskView);
+    if (!draw) { host.appendChild(el("div", "wb-err", `The ${taskView} view is not available in this build.`)); return; }
+    renderTaskSummary(items);                                   // the counts stay above every view
+    const q = taskFilter.toLowerCase();
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const kids = new Map();
+    for (const i of items) if (i.parent_id && byId.has(i.parent_id)) (kids.get(i.parent_id) || kids.set(i.parent_id, []).get(i.parent_id)).push(i);
+    const hit = (i) => (!q || String(i.title || "").toLowerCase().includes(q)) && (!taskStatus || norm(i.status) === taskStatus);
+    const memo = new Map();
+    const visible = (i) => {
+      if (memo.has(i.id)) return memo.get(i.id);
+      memo.set(i.id, false);
+      const v = hit(i) || (kids.get(i.id) || []).some(visible);
+      memo.set(i.id, v);
+      return v;
+    };
+    const env = {
+      items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
+      q: taskFilter, status: taskStatus, visible,
+      open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf,
+    };
+    try {
+      tvHandle = draw(host, env) || null;
+    } catch (e) {
+      host.textContent = "";
+      host.appendChild(el("div", "wb-err", `The ${taskView} view failed: ${errText(e)}`));
+    }
+  }
+  for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
+    b.addEventListener("click", () => {
+      if (!TASK_VIEWS.includes(b.dataset.tv)) return;
+      taskView = b.dataset.tv;
+      try { localStorage.setItem("corvinos.tasks.view", taskView); } catch { /* remembered for this view only */ }
+      drawTaskView();
+    });
+  }
 
   async function loadTasks(force) {
     const pid = ctx.pid;
     const list = $("tasks-list");
-    if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; $("tasks-summary").textContent = ""; return; }
+    if (!pid) {
+      const none = "No CorvinOS project yet. Create one in Projects.";
+      list.textContent = none;
+      $("tasks-host").textContent = taskView === "list" ? "" : none;
+      $("tasks-summary").textContent = "";
+      return;
+    }
     if (force || !taskCache.has(pid)) {
       list.textContent = "Reading the tasks...";
+      if (taskView !== "list") { $("tasks-host").textContent = "Reading the tasks..."; }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
     }
-    if (pid === ctx.pid) renderTasks(taskCache.get(pid) || []);
+    if (pid === ctx.pid) drawTaskView();
   }
 
   function shortId(title) {
@@ -165,10 +229,8 @@
     return m ? m[1] : null;
   }
 
-  function renderTasks(items) {
-    const list = $("tasks-list");
+  function renderTaskSummary(items) {
     const sum = $("tasks-summary");
-    list.textContent = "";
     sum.textContent = "";
     const tasks = items.filter((i) => i.kind === "task" || i.kind === "subtask");
     const counts = { open: 0, in_progress: 0, blocked: 0, done: 0 };
@@ -185,6 +247,12 @@
       el("span", "pill st-open", `${counts.open} open`), el("span", "pill st-in_progress", `${counts.in_progress} doing`),
       el("span", "pill st-blocked", `${counts.blocked} blocked`), el("span", "pill st-done", `${counts.done} done`),
       el("span", "muted", `${pct}% of ${total} in ${projectTitle(ctx.pid)}`), bar);
+  }
+
+  function renderTasks(items) {
+    const list = $("tasks-list");
+    list.textContent = "";
+    renderTaskSummary(items);
     if (!items.length) { list.appendChild(el("div", "muted wb-empty", "This project has no tasks yet. Ask the chat to plan some, e.g. \"plan the next steps as tasks\".")); return; }
 
     const byId = new Map(items.map((i) => [i.id, i]));
@@ -245,12 +313,12 @@
     for (const r of roots.slice().sort(order)) walk(r, 0, list);
     if (!shown) list.appendChild(el("div", "muted wb-empty", "No task matches the filter."));
   }
-  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid)); });
+  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) drawTaskView(); });
   for (const b of document.querySelectorAll("#tasks-status [data-st]")) {
     b.addEventListener("click", () => {
       taskStatus = b.dataset.st;
       for (const x of document.querySelectorAll("#tasks-status [data-st]")) x.classList.toggle("on", x === b);
-      if (taskCache.has(ctx.pid)) renderTasks(taskCache.get(ctx.pid));
+      if (taskCache.has(ctx.pid)) drawTaskView();
     });
   }
 

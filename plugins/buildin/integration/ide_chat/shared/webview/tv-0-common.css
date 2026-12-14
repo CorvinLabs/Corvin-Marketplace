@@ -1,0 +1,11 @@
+/* ---- task views: the switcher and what every view shares ---- */
+.tv-switchbar { justify-content: center; }
+.tv-switch button.icon { width: 34px; }
+.tv-host { padding: 2px 0 10px; }
+.tv-host[hidden] { display: none; }
+.tv-empty { text-align: center; padding: 18px 10px; border: 1px dashed var(--border); border-radius: 10px; margin: 6px 0; }
+.tv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; box-sizing: border-box; }
+.tv-dot.tv-st-in_progress, .tv-dot.tv-st-blocked, .tv-dot.tv-st-complete { border-color: transparent; }
+.tv-bar { display: inline-block; width: 100%; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; vertical-align: middle; }
+.tv-bar-fill { display: block; height: 100%; background: var(--muted); }
+.wb-list[hidden] { display: none; }
