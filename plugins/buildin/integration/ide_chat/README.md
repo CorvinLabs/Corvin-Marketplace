@@ -25,9 +25,9 @@ CorvinOS; the plugins relay, render and record.
 | Setup card: Claude Code installed and signed in, voice ready | yes | yes |
 | One click: make the open folder a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
 | New project from a template, opened afterwards | yes | project is created; open it with File > Open |
-| Tasks, Knowledge (search, graph, reader with `paths:` into the code) and Projects tabs (ADR-0006) | yes | read views yes (not yet run in a JetBrains IDE); follows the first project, not the chat's |
+| Tasks, Knowledge (search, graph, reader with `paths:` into the code) and Projects tabs (ADR-0006) | yes | yes |
 | Ids in answers (`ADR-0042`, `T-0007`) open the reader | yes | yes (same webview) |
-| Full-screen chat, "Open file" of a knowledge entry, choose the folder of a new project | yes | not yet (the host does not offer it; the buttons are hidden) |
+| Full-screen chat, "Open file" of a knowledge entry, choose the folder of a new project, a folder in `paths:` shown in the tree | yes | yes (Maximize Tool Window; the new project opens in a new window) |
 | The chat follows the newest message; a button back down when scrolled up | yes | yes (same webview) |
 
 Tool calls run with the permissions the console chat has (`spec.web_chat.permission_mode`); the IDE
@@ -35,9 +35,9 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.2.0.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.2.0.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.2.0.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.3.0.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.3.0.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.3.0.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`.
 
 When no CorvinOS console answers, the chat view offers **Install CorvinOS** (clones the public
@@ -61,8 +61,8 @@ Neither store lets a plugin install other software by itself, so this is one cli
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.2.0.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.2.0.zip ../dist/corvinos-chat-jetbrains-0.2.0.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.3.0.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.3.0.zip ../dist/corvinos-chat-jetbrains-0.3.0.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -73,7 +73,7 @@ npm install && npm test                                  # client unit + live-co
 PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium, fake host
 VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
 (cd jetbrains && ./test.sh)                              # Java client against the live console
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.2.0.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.3.0.zip <IDE dir>
 ```
 
 The live tests need a running console on `127.0.0.1:8765` and create and delete their own chats.

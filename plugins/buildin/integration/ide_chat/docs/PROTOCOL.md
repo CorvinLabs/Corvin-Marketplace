@@ -140,7 +140,11 @@ string literals and parsed once in the page). Both hosts validate every field.
 | view -> host | `{type:"fullscreen"}` | Toggle: editor tab + side bars closed + group maximized, and back |
 | host -> view | `{type:"fullscreen", on}` | The state, to every view |
 | view -> host | `{type:"openKbFile", project, uid}` | Open an entity's Markdown file; the host finds it via the graph under `repo_path`/`<type dir>`/`file` and opens it only inside that knowledge base and the registered project folder |
+| view -> host | `{type:"revealPath", path}` | A folder named in an ADR's `paths:`: shown in the explorer / Project view (inside the open folders only) |
 | view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt` |
 | view -> host | `{type:"pickParentFolder"}` / host -> view `{type:"pickedParentFolder", path}` | The parent folder of a new project; the view sends `location = <parent><sep><slug>` to `projects/plan` |
 | view -> host | `{type:"attachProjectId", pid}` | Use a listed project in this chat (the host checks it is registered) |
 | host -> view | `{type:"showView", view:"tasks"\|"kb"\|"projects"\|"newProject"}` | From the commands `CorvinOS: Show the project's tasks` etc. |
+
+**Bare file names.** The console shortens the `file_path` of `Read`/`Edit`/`Write` cards to the file name (`_sanitize_tool_input`). `openAt` and `openDiff`
+therefore may carry `limits.py`; a host looks it up in the open folders (see ADR-0006 decision 10). For `openDiff` the hunks decide between files of the same name.

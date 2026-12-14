@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -32,7 +32,14 @@
     <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm),
     together with Claude Code if that is missing, and connects as soon as the console runs.</p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.2.0:</p>
+  <change-notes><![CDATA[<p>0.3.0:</p>
+  <ul>
+    <li>Tabs next to the chat: <b>Tasks</b> (the project's initiatives, epics and tasks with progress and filters), <b>Knowledge</b> (ADRs, concepts and plans with search, a graph and a reader; each path an ADR governs opens in the editor, a folder is shown in the Project view; <i>Open file</i> opens the entry's Markdown) and <b>Projects</b> (switch, open, create one from a template in a folder you choose; the new project opens in a new window).</li>
+    <li>Ids such as <code>ADR-0042</code> or <code>T-0007</code> in answers open the reader. The maximize symbol gives the chat the whole IDE window (the IDE's own <i>Maximize Tool Window</i>).</li>
+    <li>A file the chat names only by its name (the console shortens tool cards to the name) opens from any sub folder; with several files of that name the change decides, otherwise the most recently changed one is taken.</li>
+    <li>The chat follows the newest message, also after a long answer or diff; scrolled up on purpose it stays put and a button brings you back down.</li>
+  </ul>
+  <p>0.2.0:</p>
   <ul>
     <li>Attach files and folders (Files and Folder buttons, drop, paste, and <i>Attach to CorvinOS Chat</i> in the Project view and editor tab menus). A folder is flattened like in the console; <code>.git</code>, <code>node_modules</code> and the like are skipped; up to 200 files, 50 MB each. Names in any language (umlauts, CJK) are kept.</li>
     <li>Media in the chat: images, audio, video and text files the assistant creates are shown under its answer, with Save... for every file; recorded voice summaries get a play button.</li>

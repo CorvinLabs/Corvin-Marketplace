@@ -82,6 +82,9 @@ public final class ClientE2E {
             check(ProjectPaths.resolve(roots, "leak/secret.txt").file() == null, "a link that leads out of the folder is not followed");
             check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");
             check(ProjectPaths.resolve(roots, "src").file() == null, "a folder is not a file");
+            check(ProjectPaths.resolveEntry(roots, "src/sub").file() != null && ProjectPaths.resolveEntry(roots, "src/sub/b.py").file() != null, "resolveEntry accepts a folder and a file inside the folder");
+            check(ProjectPaths.resolveEntry(roots, "../elsewhere").file() == null && ProjectPaths.resolveEntry(roots, "leak").file() == null
+                    && ProjectPaths.resolveEntry(roots, outside.toString()).file() == null, "resolveEntry keeps the rules: no .., no link out, no absolute path outside");
             check(ProjectPaths.resolve(roots, "").info().equals("That path is not a file.") && ProjectPaths.resolve(roots, "a\0b").file() == null, "an empty path or a NUL is refused");
             check(ProjectPaths.resolve(List.of(), "a.py").info().startsWith("Open a folder first"), "no open folder: say so");
             check("bar".equals(ProjectPaths.symbolQuery("Foo.bar()")) && "bar".equals(ProjectPaths.symbolQuery("bar")) && "$x".equals(ProjectPaths.symbolQuery("a.$x")),

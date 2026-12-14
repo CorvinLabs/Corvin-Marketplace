@@ -147,6 +147,9 @@ test("knowledge: search, graph, reader with paths, relations, the file and ids i
   // the ADR's paths open in the editor; a file mentioned in the text too
   await page.click("#reader .rd-box .file-ref:has-text('src/auth/session.py')");
   assert.deepEqual((await posted()).filter((m) => m.type === "openAt").at(-1), { type: "openAt", path: "src/auth/session.py", line: 1, kbProject: "demo" });
+  // a folder in paths: has no line to jump to; the host shows it in the project tree
+  await page.click("#reader .rd-box .file-ref:text-is('src/auth/')");
+  assert.deepEqual((await posted()).at(-1), { type: "revealPath", path: "src/auth" });
   await page.click("#reader .rd-md .file-ref");
   assert.deepEqual((await posted()).filter((m) => m.type === "openAt").at(-1), { type: "openAt", path: "src/auth/session.py", line: 12 });
   // without the host capability there is no "open file"; with it, the host gets project + uid only

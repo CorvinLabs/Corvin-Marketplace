@@ -42,6 +42,15 @@ public final class ProjectPaths {
     }
 
     public static Resolved resolve(List<Path> roots, String p) {
+        return resolve(roots, p, false);
+    }
+
+    /** Same rules as {@link #resolve(List, String)} (inside the open folders, never ".."), but a folder is accepted too: it is shown, not opened. */
+    public static Resolved resolveEntry(List<Path> roots, String p) {
+        return resolve(roots, p, true);
+    }
+
+    private static Resolved resolve(List<Path> roots, String p, boolean allowDirectory) {
         if (p == null || p.isEmpty() || p.indexOf('\0') >= 0 || p.length() > 1000 || roots == null || roots.isEmpty()) {
             return new Resolved(null, roots == null || roots.isEmpty() ? "Open a folder first: there is no project folder to look in." : "That path is not a file.");
         }
@@ -85,7 +94,7 @@ public final class ProjectPaths {
         }
         for (Path c : candidates) {
             for (Path root : roots) {
-                if (Files.isRegularFile(c) && inside(root, c)) {
+                if ((Files.isRegularFile(c) || (allowDirectory && Files.isDirectory(c))) && inside(root, c)) {
                     return new Resolved(c, null);
                 }
             }

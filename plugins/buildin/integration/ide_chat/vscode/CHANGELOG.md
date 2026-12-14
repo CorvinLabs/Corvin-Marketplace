@@ -14,6 +14,9 @@
   at any time, in a folder you choose.
 - **Full screen.** The maximize symbol moves the chat into an editor tab, closes the side bars and maximizes it; pressed again, it goes back.
   Also `CorvinOS: Toggle full-screen chat`, `Show the project's tasks`, `Show the knowledge base`, `Show the projects`, `New project from a template`.
+- **Files in tool cards open in sub folders.** The console names only the file (`limits.py`) in a tool card; the IDE now finds it in the open folder
+  (a diff decides between files of the same name, otherwise the most recently changed one is taken and you are told). A folder in an ADR's `paths:` is
+  shown in the explorer.
 - **The chat always shows the newest message.** It used to stop following after a long answer or diff; now it stays at the end unless you scroll
   up on purpose, and a button brings you back down.
 

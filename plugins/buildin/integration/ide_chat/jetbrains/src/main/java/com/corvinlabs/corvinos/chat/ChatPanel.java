@@ -704,7 +704,28 @@ public final class ChatPanel implements Disposable {
     private void dispatch(String type, JsonObject m) throws CorvinClient.CorvinException {
         CorvinSettings.Data d = CorvinSettings.get().data();
         switch (type) {
-            case "ready", "retry" -> init();
+            case "ready", "retry" -> {
+                if ("ready".equals(type)) {
+                    postCaps();
+                }
+                init();
+            }
+            case "wbContext" -> AppExecutorUtil.getAppExecutorService().execute(this::postWorkbenchContext);
+            case "fullscreen" -> toggleFullscreen();
+            case "openKbFile" -> {
+                String pid = str(m, "project", 28);
+                String uid = str(m, "uid", 64);
+                AppExecutorUtil.getAppExecutorService().execute(() -> openKbFile(pid, uid));
+            }
+            case "revealPath" -> {
+                String path = str(m, "path", 1000);
+                AppExecutorUtil.getAppExecutorService().execute(() -> revealPath(path));
+            }
+            case "pickParentFolder" -> pickParentFolder();
+            case "attachProjectId" -> {
+                String pid = str(m, "pid", 28);
+                AppExecutorUtil.getAppExecutorService().execute(() -> attachProjectId(pid));
+            }
             case "send" -> {
                 String text = str(m, "text", CorvinClient.PROMPT_CHARS);
                 int[] given = {0};
@@ -896,7 +917,7 @@ public final class ChatPanel implements Disposable {
                 refreshReadiness();
             }
             case "api" -> relayApi(m);
-            case "openFolder" -> info("info", "Created at " + str(m, "path", 1000) + ". Open it with File > Open.");
+            case "openFolder" -> openFolder(str(m, "path", 1000));
             case "installCorvin" -> installCorvin();
             case "startCorvin" -> startCorvin();
             default -> {
@@ -1184,7 +1205,103 @@ public final class ChatPanel implements Disposable {
     }
 
     private VirtualFile resolveFile(String path) {
+        return resolveFile(path, null);
+    }
+
+    private static final java.util.Set<String> SKIP_DIRS = java.util.Set.of(
+            "node_modules", ".git", "dist", "build", "out", ".venv", "venv", "__pycache__", ".idea", ".corvin");
+
+    /**
+     * A bare file name looked up in the open folders. The console shortens the file of a tool card to its NAME (its own privacy rule), so
+     * {@code limits.py} may live in any sub folder. Several files with that name: when the change is known only those that still contain it
+     * at the reported place are kept; of what is left the most recently changed one wins, and the person is told.
+     */
+    private java.nio.file.Path findByName(String name, String diffText) {
+        if (!name.matches("[\\w.@+ -]{1,200}")) {
+            return null;
+        }
+        List<java.nio.file.Path> all = new ArrayList<>();
+        int[] seen = {0};
+        for (java.nio.file.Path root : projectRoots()) {
+            try {
+                java.nio.file.Files.walkFileTree(root, new java.nio.file.SimpleFileVisitor<>() {
+                    @Override
+                    public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path dir, java.nio.file.attribute.BasicFileAttributes a) {
+                        java.nio.file.Path n = dir.getFileName();
+                        boolean skip = !dir.equals(root) && (a.isSymbolicLink() || (n != null && SKIP_DIRS.contains(n.toString())));
+                        return skip ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public java.nio.file.FileVisitResult visitFile(java.nio.file.Path f, java.nio.file.attribute.BasicFileAttributes a) {
+                        if (++seen[0] > 100_000 || all.size() >= 40) {
+                            return java.nio.file.FileVisitResult.TERMINATE;
+                        }
+                        if (a.isRegularFile() && name.equals(String.valueOf(f.getFileName()))) {
+                            all.add(f);
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path f, IOException e) {
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                });
+            } catch (IOException | RuntimeException ignored) {
+                // an unreadable root: the others are still searched
+            }
+        }
+        if (all.isEmpty()) {
+            return null;
+        }
+        List<java.nio.file.Path> hits = all;
+        if (diffText != null && hits.size() > 1) {
+            List<DiffModel.Hunk> hunks = DiffModel.parseUnified(diffText);
+            List<java.nio.file.Path> fits = new ArrayList<>();
+            for (java.nio.file.Path h : hits) {
+                try {
+                    if (!hunks.isEmpty() && DiffModel.reverseApply(new String(java.nio.file.Files.readAllBytes(h), StandardCharsets.UTF_8), hunks).ok()) {
+                        fits.add(h);
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // unreadable: not a candidate
+                }
+            }
+            if (!fits.isEmpty()) {
+                hits = fits;
+            }
+        }
+        if (hits.size() == 1) {
+            return hits.get(0);
+        }
+        java.nio.file.Path newest = null;
+        long best = Long.MIN_VALUE;
+        for (java.nio.file.Path h : hits) {
+            try {
+                long t = java.nio.file.Files.getLastModifiedTime(h).toMillis();
+                if (t > best) {
+                    best = t;
+                    newest = h;
+                }
+            } catch (IOException ignored) {
+                // gone meanwhile
+            }
+        }
+        if (newest != null) {
+            info("info", hits.size() + " files are called " + name + "; opened the most recently changed one (" + newest + ").");
+        }
+        return newest;
+    }
+
+    private VirtualFile resolveFile(String path, String diffText) {
         ProjectPaths.Resolved r = ProjectPaths.resolve(projectRoots(), path);
+        if (r.file() == null && path != null && !path.isEmpty() && !path.contains("/") && !path.contains("\\")) {
+            java.nio.file.Path found = findByName(path, diffText);
+            if (found != null) {
+                r = new ProjectPaths.Resolved(found, null);
+            }
+        }
         if (r.file() == null) {
             info("info", r.info());
             return null;
@@ -1243,7 +1360,7 @@ public final class ChatPanel implements Disposable {
 
     /** The change as the IDE's side-by-side diff: before (rebuilt from the console's hunks) on the left, the file as it is now on the right. */
     private void openDiff(String path, String diffText, boolean truncated, int line) {
-        VirtualFile vf = resolveFile(path);
+        VirtualFile vf = resolveFile(path, truncated ? null : diffText);
         if (vf == null) {
             return;
         }
@@ -1720,6 +1837,251 @@ public final class ChatPanel implements Disposable {
         o.addProperty("folderIsProject", projectInfo != null);
         o.addProperty("hasFolder", workspacePath() != null);
         post(o);
+    }
+
+    // ---- workbench (plugin ADR-0006): project context, full screen, knowledge files, folders ----------------------------------
+
+    /** What this host can do; the view hides the rest. */
+    private void postCaps() {
+        JsonObject caps = new JsonObject();
+        caps.addProperty("fullscreen", true);
+        caps.addProperty("openKbFile", true);
+        caps.addProperty("pickFolder", true);
+        JsonObject o = msg("caps");
+        o.add("caps", caps);
+        post(o);
+        JsonObject f = msg("fullscreen");
+        f.addProperty("on", maximized);
+        post(f);
+    }
+
+    private static String idOf(JsonObject o) {
+        return o != null && o.has("id") && o.get("id").isJsonPrimitive() && o.get("id").getAsJsonPrimitive().isString() ? o.get("id").getAsString() : null;
+    }
+
+    /** The project of this chat, the project of the open folder and the path separator, for the Tasks, Knowledge and Projects views. */
+    private void postWorkbenchContext() {
+        CorvinClient cl = client;
+        String s = sid;
+        JsonElement attached = JsonNull.INSTANCE;
+        if (cl != null && s != null) {
+            try {
+                JsonObject a = cl.chatAttachment(s);
+                if (a.has("project_id") && a.get("project_id").isJsonPrimitive() && a.get("project_id").getAsJsonPrimitive().isString()) {
+                    String id = a.get("project_id").getAsString();
+                    JsonObject p = new JsonObject();
+                    p.addProperty("id", id);
+                    p.addProperty("title", a.has("title") && a.get("title").isJsonPrimitive() && !a.get("title").getAsString().isEmpty()
+                            ? a.get("title").getAsString() : id);
+                    attached = p;
+                }
+            } catch (CorvinClient.CorvinException ignored) {
+                // shown as none
+            }
+        }
+        JsonObject o = msg("wbContext");
+        o.add("attached", attached);
+        String folderId = idOf(projectInfo);
+        if (folderId != null) {
+            JsonObject f = new JsonObject();
+            f.addProperty("id", folderId);
+            o.add("folder", f);
+        } else {
+            o.add("folder", JsonNull.INSTANCE);
+        }
+        o.addProperty("sep", java.io.File.separator);
+        post(o);
+    }
+
+    private void attachProjectId(String pid) {
+        CorvinClient cl = client;
+        if (cl == null || !pid.matches("[a-z0-9][a-z0-9-]{0,27}")) {
+            return;
+        }
+        try {
+            boolean known = false;
+            for (JsonObject p : cl.listProjects()) {
+                known |= pid.equals(idOf(p));
+            }
+            if (!known) {
+                return;
+            }
+        } catch (CorvinClient.CorvinException e) {
+            info("error", "The projects could not be listed: " + e.getMessage());
+            return;
+        }
+        chooseProject(pid);
+        postWorkbenchContext();
+    }
+
+    private volatile boolean maximized;
+
+    /** Full screen: the chat tool window fills the IDE window (the IDE's own "Maximize Tool Window"); pressed again, it is restored. */
+    private void toggleFullscreen() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            try {
+                ToolWindow tw = ToolWindowManager.getInstance(project).getToolWindow("CorvinOS");
+                com.intellij.openapi.actionSystem.AnAction action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("MaximizeToolWindow");
+                if (tw == null || action == null) {
+                    info("info", "Full screen is not available in this IDE.");
+                    return;
+                }
+                tw.activate(() -> {
+                    com.intellij.openapi.actionSystem.DataContext dc = com.intellij.openapi.actionSystem.impl.SimpleDataContext.builder()
+                            .add(com.intellij.openapi.actionSystem.CommonDataKeys.PROJECT, project)
+                            .add(com.intellij.openapi.actionSystem.PlatformDataKeys.TOOL_WINDOW, tw)
+                            .build();
+                    com.intellij.openapi.actionSystem.AnActionEvent e = com.intellij.openapi.actionSystem.AnActionEvent.createEvent(
+                            dc, null, "CorvinOS", com.intellij.openapi.actionSystem.ActionUiKind.NONE, null);
+                    com.intellij.openapi.actionSystem.ex.ActionUtil.performAction(action, e);
+                    maximized = !maximized;
+                    JsonObject f = msg("fullscreen");
+                    f.addProperty("on", maximized);
+                    post(f);
+                });
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS full screen failed", e);
+                info("info", "Full screen did not work here (" + e.getClass().getSimpleName() + ").");
+            }
+        }, ModalityState.any());
+    }
+
+    private static final java.util.Map<String, String[]> KB_DIRS = java.util.Map.of(
+            "decision", new String[]{"decisions"}, "concept", new String[]{"concepts"}, "idea", new String[]{"ideas"},
+            "plan", new String[]{"implementation-plans", "implementation"}, "review", new String[]{"adversarial-reviews", "reviews"},
+            "note", new String[]{"notes"}, "initiative", new String[]{"kb/initiatives"}, "epic", new String[]{"kb/epics"}, "task", new String[]{"kb/tasks"});
+
+    private static boolean insidePath(java.nio.file.Path base, java.nio.file.Path p) {
+        java.nio.file.Path r = base.relativize(p);
+        return !r.toString().isEmpty() && !r.startsWith("..") && !r.isAbsolute();
+    }
+
+    /**
+     * Opens a knowledge entity's own Markdown file. The folder is the console's knowledge base of that project (its repo_path), the file name
+     * comes from the graph; the result must lie inside that knowledge base AND inside the registered project folder.
+     */
+    private void openKbFile(String pid, String uid) {
+        CorvinClient cl = client;
+        if (cl == null || !pid.matches("[a-z0-9][a-z0-9-]{0,27}") || !uid.matches("[0-9A-Z]{26}")) {
+            return;
+        }
+        try {
+            String home = null;
+            for (JsonObject p : cl.listProjects()) {
+                if (pid.equals(idOf(p)) && p.has("path") && p.get("path").isJsonPrimitive()) {
+                    home = p.get("path").getAsString();
+                }
+            }
+            if (home == null) {
+                throw new CorvinClient.CorvinException("the project is not registered");
+            }
+            JsonObject g = cl.api("GET", "/v1/console/plugins/corvin-knowledge/graph?project=" + pid, null).getAsJsonObject();
+            JsonObject ent = null;
+            if (g.has("entities") && g.get("entities").isJsonArray()) {
+                for (JsonElement e : g.getAsJsonArray("entities")) {
+                    if (e.isJsonObject() && uid.equals(idOf(e.getAsJsonObject()))) {
+                        ent = e.getAsJsonObject();
+                    }
+                }
+            }
+            String file = ent == null ? "" : str(ent, "file", 200);
+            if (ent == null || !file.matches("[\\w.-]{1,200}\\.md")) {
+                throw new CorvinClient.CorvinException("the entry has no file");
+            }
+            String repo = str(g, "repo_path", 1000);
+            java.nio.file.Path repoPath = java.nio.file.Path.of(repo);
+            if (repo.isEmpty() || !repoPath.isAbsolute()) {
+                throw new CorvinClient.CorvinException("the knowledge base has no folder");
+            }
+            java.nio.file.Path root = repoPath.toRealPath();
+            java.nio.file.Path homeReal = java.nio.file.Path.of(home).toRealPath();
+            String[] dirs = KB_DIRS.getOrDefault(str(ent, "type", 20), new String[0]);
+            for (String d : dirs) {
+                java.nio.file.Path cand = repoPath.resolve(d).resolve(file);
+                if (!java.nio.file.Files.isRegularFile(cand)) {
+                    continue;
+                }
+                java.nio.file.Path real = cand.toRealPath();
+                if (!insidePath(root, real) || !(insidePath(homeReal, real) || real.equals(homeReal))) {
+                    continue;
+                }
+                VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(real);
+                if (vf != null && !vf.isDirectory()) {
+                    openEditorAt(vf, 1, 1);
+                    return;
+                }
+            }
+            throw new CorvinClient.CorvinException(file + " was not found in the knowledge base");
+        } catch (CorvinClient.CorvinException | IOException | RuntimeException e) {
+            info("info", "The file could not be opened: " + e.getMessage());
+        }
+    }
+
+    /** A folder named in an ADR's paths: it is shown in the Project view, since there is no line to jump to. */
+    private void revealPath(String path) {
+        ProjectPaths.Resolved r = ProjectPaths.resolveEntry(projectRoots(), path);
+        if (r.file() == null) {
+            info("info", r.info());
+            return;
+        }
+        VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(r.file());
+        if (vf == null) {
+            info("info", path + " does not exist (any more) in the open folders.");
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            if (!vf.isDirectory()) {
+                openEditorAt(vf, 1, 1);
+                return;
+            }
+            com.intellij.ide.projectView.ProjectView.getInstance(project).select(null, vf, true);
+            ToolWindow pv = ToolWindowManager.getInstance(project).getToolWindow("Project");
+            if (pv != null) {
+                pv.activate(null);
+            }
+        }, ModalityState.any());
+    }
+
+    /** The parent folder of a new project, chosen with the IDE's folder chooser. */
+    private void pickParentFolder() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            FileChooserDescriptor d = new FileChooserDescriptor(false, true, false, false, false, false)
+                    .withTitle("Create the project in this folder");
+            VirtualFile start = projectDir();
+            VirtualFile[] picked = FileChooserFactory.getInstance().createFileChooser(d, project, null).choose(project, start);
+            if (picked.length > 0 && picked[0].isInLocalFileSystem()) {
+                JsonObject o = msg("pickedParentFolder");
+                o.addProperty("path", picked[0].getPath());
+                post(o);
+            }
+        }, ModalityState.any());
+    }
+
+    /** The new project opens in the IDE (a new window, so the open one is not closed). */
+    private void openFolder(String path) {
+        if (path.isEmpty() || !java.nio.file.Path.of(path).isAbsolute()) {
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            try {
+                com.intellij.ide.impl.ProjectUtil.openOrImport(java.nio.file.Path.of(path), null, true);
+            } catch (RuntimeException e) {
+                LOG.warn("CorvinOS open project failed", e);
+                info("info", "Created at " + path + ". Open it with File > Open.");
+            }
+        }, ModalityState.any());
     }
 
     private record Choice(String pid, String label) {

@@ -444,6 +444,11 @@ class ChatController {
       case "fullscreen":
         await this.toggleFullscreen();
         break;
+      case "revealPath": {
+        const uri = await this.resolveFolderOrFile(str(m.path, 1000));
+        if (uri) await vscode.commands.executeCommand("revealInExplorer", uri);
+        break;
+      }
       case "openKbFile":
         await this.openKbFile(str(m.project, 28), str(m.uid, 64));
         break;
@@ -707,7 +712,7 @@ class ChatController {
   // ---- navigation: the IDE's own editor, diff view and symbol search ------------------------------------------------
 
   /** A path from the chat (relative to an open folder, or absolute) as a file inside an open folder; null (and a word to the person) otherwise. */
-  async resolveFile(p) {
+  async resolveFile(p, hint) {
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (!p || p.includes("\0") || !folders.length) {
       this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
@@ -740,7 +745,65 @@ class ChatController {
         if (st.type & vscode.FileType.File) return u;
       } catch { /* try the next folder */ }
     }
+    // The console shortens the file of a tool card to its NAME (its own privacy rule), so `limits.py` may live in any sub folder.
+    if (!absolute && !/[\\/]/.test(p)) {
+      const found = await this.findByName(p, hint);
+      if (found) return found;
+    }
     this.post({ type: "info", message: absolute && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
+    return null;
+  }
+
+  /**
+   * A bare file name looked up in the open folders (build and tool folders skipped). Several files with that name: when the change is
+   * known, only those that still contain it at the reported place are kept; of what is left the most recently changed one wins, and
+   * the person is told. Returns null when nothing matches.
+   */
+  async findByName(name, hint) {
+    if (!/^[\w.@+ -]{1,200}$/.test(name)) return null;
+    let hits = [];
+    try {
+      hits = await vscode.workspace.findFiles(`**/${name}`, "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.corvin}/**", 40);
+    } catch { return null; }
+    if (!hits.length) return null;
+    if (hint && hint.diff && !hint.truncated && hits.length > 1) {
+      const { parseUnified, reverseApply } = await loadDiff();
+      const hunks = parseUnified(hint.diff);
+      const fits = [];
+      for (const u of hits) {
+        try {
+          if (reverseApply(Buffer.from(await vscode.workspace.fs.readFile(u)).toString("utf8"), hunks).ok) fits.push(u);
+        } catch { /* unreadable: not a candidate */ }
+      }
+      if (fits.length) hits = fits;
+    }
+    if (hits.length === 1) return hits[0];
+    const dated = [];
+    for (const u of hits) {
+      try { dated.push({ u, t: (await vscode.workspace.fs.stat(u)).mtime }); } catch { /* gone meanwhile */ }
+    }
+    dated.sort((a, b) => b.t - a.t);
+    if (!dated.length) return null;
+    this.post({ type: "info", message: `${hits.length} files are called ${name}; opened the most recently changed one (${vscode.workspace.asRelativePath(dated[0].u)}).` });
+    return dated[0].u;
+  }
+
+  /** Like resolveFile, but a folder is fine too (for "show in the explorer"). Same rules: inside the open folders only, never "..". */
+  async resolveFolderOrFile(p) {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    const rel = String(p || "").replace(/\\/g, "/").split("/").filter(Boolean);
+    if (!rel.length || rel.includes("..") || String(p).includes("\0") || path.isAbsolute(p) || !folders.length) {
+      this.post({ type: "info", message: "That path is not inside the open folders." });
+      return null;
+    }
+    for (const f of folders) {
+      for (const parts of [rel, rel[0] === f.name ? rel.slice(1) : null]) {
+        if (!parts || !parts.length) continue;
+        const u = vscode.Uri.joinPath(f.uri, ...parts);
+        try { await vscode.workspace.fs.stat(u); return u; } catch { /* try the next */ }
+      }
+    }
+    this.post({ type: "info", message: `${p} does not exist (any more) in the open folders.` });
     return null;
   }
 
@@ -768,7 +831,7 @@ class ChatController {
 
   /** The change as the IDE's side-by-side diff: before (rebuilt from the console's hunks) on the left, the file as it is now on the right. */
   async openDiff(p, diffText, truncated, line) {
-    const uri = await this.resolveFile(p);
+    const uri = await this.resolveFile(p, { diff: diffText, truncated });
     if (!uri) return;
     const { parseUnified, reverseApply, firstChangedLine } = await loadDiff();
     const hunks = truncated ? [] : parseUnified(diffText);

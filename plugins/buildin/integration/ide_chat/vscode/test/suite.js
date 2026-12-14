@@ -217,6 +217,34 @@ async function run() {
     assert.match(userText, /<ide-context>[\s\S]*return a \+ b/, "the selection reached the console");
   }
 
+  // ---- a bare file name (the console shortens a tool card's file to its name) is found in the open folders ----
+  if (process.env.CORVIN_E2E_FOLDER) {
+    const base = path.join(process.env.CORVIN_E2E_FOLDER, "namelookup");
+    fs.mkdirSync(path.join(base, "deep", "er"), { recursive: true });
+    fs.mkdirSync(path.join(base, "other"), { recursive: true });
+    fs.writeFileSync(path.join(base, "deep", "er", "zz_unique_name.py"), "x = 1\n");
+    fs.writeFileSync(path.join(base, "other", "zz_dup.py"), "a = 1\nb = 2\n");
+    fs.writeFileSync(path.join(base, "deep", "zz_dup.py"), "a = 1\nb = 3\n");
+    try {
+      const one = await ctl.resolveFile("zz_unique_name.py");
+      assert.ok(one && one.fsPath.endsWith(path.join("deep", "er", "zz_unique_name.py")), `a bare name resolves in a sub folder: ${one && one.fsPath}`);
+      const diff = "@@ -1,2 +1,2 @@\n a = 1\n-b = 0\n+b = 3\n";
+      const byDiff = await ctl.resolveFile("zz_dup.py", { diff, truncated: false });
+      assert.ok(byDiff && byDiff.fsPath.endsWith(path.join("deep", "zz_dup.py")), `two files, one name: the diff picks the file that holds the change: ${byDiff && byDiff.fsPath}`);
+      const from = posts.length;
+      fs.utimesSync(path.join(base, "other", "zz_dup.py"), new Date(), new Date(Date.now() + 60_000));
+      const newest = await ctl.resolveFile("zz_dup.py");
+      assert.ok(newest && newest.fsPath.endsWith(path.join("other", "zz_dup.py")), `without a diff the most recently changed one wins: ${newest && newest.fsPath}`);
+      assert.ok(posts.slice(from).some((m) => m.type === "info" && /2 files are called zz_dup\.py/.test(m.message)), "and the person is told");
+      assert.strictEqual(await ctl.resolveFile("no_such_file_zz.py"), null, "a name that is nowhere is reported, not invented");
+      const outside = await ctl.resolveFile("../../etc/passwd");
+      assert.strictEqual(outside, null, "a .. path is still refused");
+      console.log("[e2e] a bare file name resolves in the open folders: unique, by diff, newest, missing, and .. refused");
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  }
+
   // ---- the product flow: set up the open folder as a project, attach the chat, let the assistant write, find it committed ----
   const folder = process.env.CORVIN_E2E_FOLDER;
   if (folder && process.env.CORVIN_E2E_TURN !== "0") {

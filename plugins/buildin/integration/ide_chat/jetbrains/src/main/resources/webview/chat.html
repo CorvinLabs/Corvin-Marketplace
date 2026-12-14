@@ -3335,7 +3335,9 @@ button.icon.sm { width: 24px; height: 24px; }
       const box = el("div", "rd-box");
       box.appendChild(el("div", "rd-h", "In the code"));
       for (const p of paths) {
-        const b = btn("file-ref", p, `Open ${p} in the editor`, () => post({ type: "openAt", path: p.replace(/\/$/, ""), line: 1, kbProject: pid }));
+        const dir = /[\\/]$/.test(p);
+        const b = btn("file-ref", p, dir ? `Show ${p} in the project tree` : `Open ${p} in the editor`,
+          () => post(dir ? { type: "revealPath", path: p.replace(/[\\/]+$/, "") } : { type: "openAt", path: p, line: 1, kbProject: pid }));
         box.appendChild(b);
       }
       body.appendChild(box);

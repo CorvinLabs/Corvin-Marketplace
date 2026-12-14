@@ -41,9 +41,21 @@ Project templates, plan and create already exist (ADR-0003). No server change is
 9. **New project from a template** is reachable from the Projects view at any time (not only when no folder is open): name, template, and an
    optional parent folder chosen with the IDE's folder picker (`location`); the console plans, creates and the IDE opens it.
 
+10. **A file named only by its name is found in the open folders.** The console shortens the file of every tool card (`Read`, `Edit`, `Write`)
+    to its NAME (`_sanitize_tool_input`, a privacy rule of the core that stays as it is), so `limits.py` may be `src/auth/limits.py`. Both hosts
+    look a bare name up in the open folders (build, VCS and tool folders skipped, at most 40 hits). When several files share the name and the change
+    is known (a diff), only those that still hold it at the reported place are kept (the same check as the side-by-side view, `reverseApply`); of what
+    is left the most recently changed file wins and the person is told. Nothing is invented: a name found nowhere is said, `..` is still refused.
+11. **A folder in `paths:` is shown, not opened.** The view sends `revealPath`; the host resolves it by the same rules as `openAt` (inside the open
+    folders, never `..`, never through a link) and selects it in the explorer / Project view.
+12. **JetBrains has the same workbench.** The host answers `wbContext`, advertises `fullscreen`, `openKbFile` and `pickFolder`, maximizes the tool
+    window with the IDE's own *Maximize Tool Window* action, opens a created project in a new window, and applies the same checks to a knowledge
+    file as VS Code does (knowledge base and registered project folder, real paths).
+
 ## Consequences
 
-- The host advertises what it can do in a `caps` message (`fullscreen`, `openKbFile`); JetBrains keeps every read view (they use the generic
-  relay) and hides the two actions until its host implements them.
+- The host advertises what it can do in a `caps` message (`fullscreen`, `openKbFile`, `pickFolder`); a host that cannot do one leaves it out and the
+  view hides that button.
+- A change the console withholds because the file looks like a credential (`diff_withheld: "credential"`) has no diff to open; the card says why.
 - A large graph costs one 1-2 MB read per refresh; the views read on open and on an explicit refresh, never on a timer.
 - Not done here: moving tasks from the IDE, editing entities, the personal knowledge space (it needs the console's unlock).
