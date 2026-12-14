@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: Chat with Voice Summary",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, up to 60 % lower costs, Infinite Session, graph and context engineering, task board and knowledge graph.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -15,7 +15,7 @@
     "url": "https://github.com/CorvinLabs/Corvin-Marketplace.git",
     "directory": "plugins/buildin/integration/ide_chat/vscode"
   },
-  "homepage": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/ide_chat",
+  "homepage": "https://corvin-labs.com/",
   "bugs": {
     "url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues"
   },
