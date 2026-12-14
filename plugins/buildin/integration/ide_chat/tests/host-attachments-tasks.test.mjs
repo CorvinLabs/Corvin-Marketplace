@@ -871,3 +871,48 @@ test("a finished Claude Code install's 30-minute timer never unlocks a later ins
   intervals[0]();                                   // the first watcher, run once more, does not touch it either
   assert.equal(h.ctl._claudeInstalling, true);
 });
+
+// B3a (review 2026-12-14): a bare file name went to workspace.findFiles, which follows symbolic links, and its hits were not checked
+// against the folder after following links: `id_rsa` found as `repo/l/id_rsa` with `l -> ~/.ssh` was opened (and read by openDiff).
+test("B3a: a bare file name found through a link out of the folder is neither opened nor read (resolveFile, openDiff)", async (t) => {
+  if (process.platform === "win32") return t.skip("symbolic links");
+  const ext = loadExtension();
+  const d = mkdtempSync(join(tmpdir(), "ide-link-"));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  mkdirSync(join(d, "repo", "src"), { recursive: true });
+  mkdirSync(join(d, "secret"));
+  writeFileSync(join(d, "secret", "id_rsa"), "PRIVATE");
+  writeFileSync(join(d, "repo", "src", "limits.py"), "x = 1\n");
+  symlinkSync(join(d, "secret"), join(d, "repo", "l"));
+  const folder = { name: "repo", uri: UriStub.file(join(d, "repo")) };
+  const ctl = resolveHost(ext, [folder], async (u) => { const st = statSync(u.fsPath); return { type: st.isFile() ? 1 : 2, mtime: st.mtimeMs }; });
+  const reads = [];
+  vscodeStub.workspace.fs.readFile = async (u) => { reads.push(u.fsPath); return readFileSync(u.fsPath); };
+  // what findFiles answers for "**/<name>": it follows the link
+  vscodeStub.workspace.findFiles = async (glob) => glob === "**/id_rsa" ? [UriStub.file(join(d, "repo", "l", "id_rsa"))]
+    : glob === "**/limits.py" ? [UriStub.file(join(d, "repo", "src", "limits.py"))] : [];
+  assert.equal(await ctl.resolveFile("id_rsa"), null, "the hit behind the link is not taken");
+  const ok = await ctl.resolveFile("limits.py");
+  assert.equal(ok && ok.fsPath, join(d, "repo", "src", "limits.py"), "a file inside the folder is still found by its name");
+  const opened = [];
+  vscodeStub.commands = { executeCommand: async (...a) => { opened.push(a); } };
+  vscodeStub.workspace.openTextDocument = async (u) => { opened.push(["open", u]); throw new Error("no editor here"); };
+  await ctl.openDiff("id_rsa", "@@ -1 +1 @@\n-OLD\n+PRIVATE\n", false, 1);
+  assert.deepEqual(reads, [], "openDiff read nothing behind the link");
+  assert.deepEqual(opened, [], "and opened nothing");
+});
+
+// B3b: a remote folder has no local realpath; a relative path that runs through a symbolic link is refused there (workspace.fs.stat
+// reports the link bit for each part of the path), a plain one still opens.
+test("B3b: in a remote folder a relative path through a symbolic link is refused, also when found by its name", async () => {
+  const ext = loadExtension();
+  const remote = { name: "proj", uri: mkUri("vscode-remote", "/home/me/proj", "ssh-remote+box") };
+  const types = { "/home/me/proj/src": 2, "/home/me/proj/src/a.py": 1, "/home/me/proj/l": 2 | 64, "/home/me/proj/l/id_rsa": 1 };
+  const ctl = resolveHost(ext, [remote], async (u) => { if (u.path in types) return { type: types[u.path], mtime: 1 }; throw new Error("ENOENT"); });
+  const ok = await ctl.resolveFile("src/a.py");
+  assert.ok(ok && ok.path === "/home/me/proj/src/a.py", JSON.stringify(ok));
+  assert.equal(await ctl.resolveFile("l/id_rsa"), null, "through the link: refused");
+  assert.equal(await ctl.resolveFile("/home/me/proj/l/id_rsa"), null, "absolute through the link: refused");
+  vscodeStub.workspace.findFiles = async (glob) => glob === "**/id_rsa" ? [remote.uri.with({ path: "/home/me/proj/l/id_rsa" })] : [];
+  assert.equal(await ctl.resolveFile("id_rsa"), null, "found by its name through the link: refused");
+});

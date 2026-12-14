@@ -11,6 +11,9 @@ project: one obvious action, the console decides everything else.
 
 **Structural.** The webview still holds no credentials and reads no files. It sends intents (`openAt`, `openDiff`, `gotoSymbol`); the host validates
 every field, resolves paths only inside the open folders (relative, or absolute that lies inside; never `..`, never outside) and uses the IDE API.
+"Inside" is decided after following symbolic links: locally by the real path, also for a bare file name found by the IDE's file search
+(which follows links); in a remote folder, where no local real path exists, a path that runs through a symbolic link below the folder is
+refused (each part is checked with `workspace.fs.stat`).
 The console already sends the change as unified-diff hunks with file line numbers (`tool_diff`); no server change.
 
 **Implementation.** Decisions below.

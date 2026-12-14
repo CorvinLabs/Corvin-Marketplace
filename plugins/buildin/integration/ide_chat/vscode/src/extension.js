@@ -1001,28 +1001,19 @@ class ChatController {
       this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
       return null;
     }
-    // Inside the folder AFTER following links (a relative `l/id_rsa` with `l -> ~/.ssh` in the repository leaves it); a remote folder has no
-    // local realpath, so there its URI path is compared (a Windows path `C:\\x` as `/C:/x`, the drive letter without case).
-    const inside = (folder, u) => {
-      if (folder.uri.scheme === "file") {
-        const rel = path.relative(this.realpath(folder.uri.fsPath), this.realpath(u.fsPath));
-        return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
-      }
-      return uriPathInside(folder.uri.path, u.path);
-    };
     const candidates = [];
     let leaves = false;                     // a relative path that resolves (through a link) outside the folder
     const absolute = path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p);
     for (const f of folders) {
       if (absolute) {
         const u = f.uri.scheme === "file" ? vscode.Uri.file(p) : f.uri.with({ path: toUriPath(p) });
-        if (inside(f, u)) candidates.push(u);
+        if (await this.insideFolder(f, u)) candidates.push(u);
       } else {
         const parts = p.replace(/\\/g, "/").split("/");
         for (const rel of [parts, parts[0] === f.name ? parts.slice(1) : null]) {      // a multi-root relative path starts with the folder's name
           if (!rel || rel.includes("..")) continue;
           const u = vscode.Uri.joinPath(f.uri, ...rel);
-          if (inside(f, u)) candidates.push(u); else leaves = true;
+          if (await this.insideFolder(f, u)) candidates.push(u); else leaves = true;
         }
       }
     }
@@ -1042,6 +1033,28 @@ class ChatController {
   }
 
   /**
+   * Inside the folder AFTER following links (a relative `l/id_rsa` with `l -> ~/.ssh` in the repository leaves it). A remote folder has no
+   * local realpath: there its URI path is compared (a Windows path `C:\\x` as `/C:/x`, the drive letter without case), and a path that
+   * runs through a symbolic link below the folder (workspace.fs.stat reports the link bit of each part) is refused.
+   */
+  async insideFolder(folder, u) {
+    if (folder.uri.scheme === "file") {
+      const rel = path.relative(this.realpath(folder.uri.fsPath), this.realpath(u.fsPath));
+      return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+    }
+    if (!uriPathInside(folder.uri.path, u.path)) return false;
+    const base = String(folder.uri.path).replace(/\/$/, "");
+    let cur = base;
+    for (const part of String(u.path).slice(base.length + 1).split("/").filter(Boolean)) {
+      cur = `${cur}/${part}`;
+      let st;
+      try { st = await vscode.workspace.fs.stat(u.with({ path: cur })); } catch { return true; }   // missing: nothing to follow, the open fails
+      if (st.type & vscode.FileType.SymbolicLink) return false;
+    }
+    return true;
+  }
+
+  /**
    * A bare file name looked up in the open folders (build and tool folders skipped). Several files with that name: when the change is
    * known, only those that still contain it at the reported place are kept; of what is left the most recently changed one wins, and
    * the person is told. Returns null when nothing matches.
@@ -1052,6 +1065,15 @@ class ChatController {
     try {
       hits = await vscode.workspace.findFiles(`**/${name}`, "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.corvin}/**", 40);
     } catch { return null; }
+    // findFiles follows symbolic links: every hit must lie inside an open folder after following them, like a typed path.
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    const kept = [];
+    for (const u of hits) {
+      for (const f of folders) {
+        if (await this.insideFolder(f, u)) { kept.push(u); break; }
+      }
+    }
+    hits = kept;
     if (!hits.length) return null;
     if (hint && hint.diff && !hint.truncated && hits.length > 1) {
       const { parseUnified, reverseApply } = await loadDiff();
