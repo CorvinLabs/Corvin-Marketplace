@@ -11,6 +11,11 @@
   Claude Code is installed too (on Windows the setup card offers it once CorvinOS runs), the port of your console address is used when starting, and
   signing in to Claude Code runs it by its full path. Many smaller fixes: keyboard access, narrow side bars, the voice button, the task views.
 - **Needs VS Code 1.106 or newer** (the chat in the right side bar).
+- **The console follows a changed address.** Editing the console address no longer closes the console for good or leaves it on the old address:
+  VS Code applies the address once you stop typing and reopens a console tab an unusable value had closed; PyCharm's console window follows it as soon
+  as you apply the settings. Offline, *Install* and *Start* show on every tab, not only in Chat. The voice button keeps showing a summary that is still
+  being prepared; *Team* reads the team again after a refresh in another view. PyCharm: *Stop* ends a save at once, the full screen button follows
+  the IDE's own restore, and moving `docs/` refreshes only the moved folders.
 - **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab (VS Code) or a tool window (PyCharm): every page of it,
   logged in, with its real behaviour. VS Code serves it through a small loopback pass-through that keeps the console's session (the console's cookie cannot live in a
   webview); the setting `corvinos.console.openIn` = `browser` opens the system browser instead. The views you use most stay native next to it.
