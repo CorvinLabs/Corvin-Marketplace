@@ -36,9 +36,9 @@ public final class Attachments {
     private static final List<String> KEY_PREFIXES = List.of("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519");
     /** What the person reads for a file or folder that was left out of a folder attachment. */
     public static final String SECRET_SKIPPED = "skipped: it may hold secrets (keys, tokens, credentials)";
-    /** A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent. */
     /** A file with more than one name on disk (a hard link) may be a secret under an innocent name: left out of a folder as well. */
     public static final String HARDLINK_SKIPPED = "skipped: a hard link (the same file may be a secret under another name; attach it on its own if you mean to send it)";
+    /** A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent. */
     public static final String SECRET_FOLDER_SKIPPED = "skipped: a folder that holds secrets is never sent as a whole (attach single files from it if you mean to send them)";
     /** What the person reads for dropped data that could not be used. */
     public static final String DROP_TOO_LARGE = "is too large to attach this way (use Files... to attach it)";
