@@ -68,7 +68,9 @@ The console tab is served through a small pass-through on 127.0.0.1 that the ext
 the console's session itself, answers only requests that carry the tab's own secret, and cannot be framed by another web page. It stops when
 you close the tab.
 
-When you attach a folder, files that may hold secrets (`.env`, private keys, `.ssh`, `.aws` and the like) are left out, and you are told which.
+When you attach a folder, files that may hold secrets (`.env`, `.envrc`, private keys, `.git-credentials`, Terraform state and variables,
+`.ssh`, `.aws`, `.config/gh` and the like) and hard links are left out, and you are told which. A folder inside one of those secret folders is
+not attached at all.
 
 ## Settings and commands
 

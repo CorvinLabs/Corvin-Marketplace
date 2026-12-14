@@ -52,6 +52,7 @@ public final class ReviewFixesE2E {
         externalOpenNeedsOwnClick();
         claudeEnvironment();
         secretsAndDrops();
+        secretRuleSharedList();
         dragAndBtw();
         saveName();
         speakQueue();
@@ -272,6 +273,75 @@ public final class ReviewFixesE2E {
         Attachments.Dropped dm = Attachments.fromData(many);
         check(dm.items().size() == 10 && dm.failed().size() == 2 && dm.failed().get(0).getAsJsonObject().get("error").getAsString().contains("at most 10"),
                 "files beyond ten in one drop are reported, not dropped");
+    }
+
+    /** The secret rule's shared case list (tests/secret-rule.json), found from the folder the tests run in or one of its parents. */
+    private static Path secretCases() {
+        for (Path d = Path.of("").toAbsolutePath(); d != null; d = d.getParent()) {
+            for (String rel : new String[]{"tests/secret-rule.json", "plugins/buildin/integration/ide_chat/tests/secret-rule.json", "../tests/secret-rule.json"}) {
+                Path f = d.resolve(rel).normalize();
+                if (Files.isRegularFile(f)) {
+                    return f;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<String> strings(JsonArray a) {
+        List<String> out = new ArrayList<>();
+        a.forEach(x -> out.add(x.getAsString()));
+        return out;
+    }
+
+    /**
+     * B4 (review 2026-12-14): the JetBrains rule is the same as the VS Code host's and the webview's (one case list for all three), plus
+     * .config/gh inside a folder, a folder picked INSIDE a secret folder (every part of its path counts) and hard links.
+     */
+    private static void secretRuleSharedList() throws Exception {
+        Path f = secretCases();
+        check(f != null, "the shared secret case list is found (tests/secret-rule.json)");
+        if (f == null) {
+            return;
+        }
+        JsonObject c = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+        List<String> wrong = new ArrayList<>();
+        strings(c.getAsJsonArray("secretFiles")).forEach(n -> { if (!Attachments.isSecretFile(n)) wrong.add("missed " + n); });
+        strings(c.getAsJsonArray("keptFiles")).forEach(n -> { if (Attachments.isSecretFile(n)) wrong.add("caught " + n); });
+        c.getAsJsonArray("secretPaths").forEach(p -> { if (!Attachments.isSecretPath(strings(p.getAsJsonArray()))) wrong.add("missed path " + p); });
+        c.getAsJsonArray("keptPaths").forEach(p -> { if (Attachments.isSecretPath(strings(p.getAsJsonArray()))) wrong.add("caught path " + p); });
+        check(wrong.isEmpty(), "every secret name, folder and path of the shared list is caught, the ordinary ones are not " + wrong);
+        Path root = Files.createTempDirectory("ide-sec2-");
+        try {
+            Path p = root.resolve("proj");
+            Files.createDirectories(p.resolve(".config").resolve("gh"));
+            Files.createDirectories(p.resolve("src"));
+            Files.writeString(p.resolve(".config").resolve("gh").resolve("hosts.yml"), "oauth_token: s");
+            Files.writeString(p.resolve(".config").resolve("other.txt"), "k");
+            Files.writeString(p.resolve("src").resolve("a.txt"), "k");
+            Files.createDirectories(root.resolve(".ssh"));
+            Files.writeString(root.resolve(".ssh").resolve("id_rsa"), "PRIVATE");
+            boolean linked = true;
+            try {
+                Files.createLink(p.resolve("src").resolve("notes.txt"), root.resolve(".ssh").resolve("id_rsa"));
+            } catch (UnsupportedOperationException | java.io.IOException e) {
+                linked = false;
+            }
+            Attachments.Collected col = Attachments.collect(List.of(p));
+            List<String> names = col.items().stream().map(Attachments.Item::name).sorted().toList();
+            List<String> skipped = col.skipped().stream().map(x -> x.name() + "=" + x.error()).sorted().toList();
+            check(names.equals(List.of("proj__.config__other.txt", "proj__src__a.txt")), ".config/gh and a hard link are not sent: " + names);
+            check(skipped.contains("proj/.config/gh/=" + Attachments.SECRET_SKIPPED)
+                    && (!linked || skipped.contains("proj/src/notes.txt=" + Attachments.HARDLINK_SKIPPED)), "and both are named: " + skipped);
+            Files.createDirectories(root.resolve(".aws").resolve("sso").resolve("cache"));
+            Files.writeString(root.resolve(".aws").resolve("sso").resolve("cache").resolve("token.json"), "s");
+            Attachments.Collected inside = Attachments.collect(List.of(root.resolve(".aws").resolve("sso")));
+            check(inside.items().isEmpty() && inside.skipped().size() == 1
+                    && inside.skipped().get(0).error().equals(Attachments.SECRET_FOLDER_SKIPPED), "a folder picked inside .aws is refused as a whole");
+            check(Attachments.collect(List.of(root.resolve(".ssh").resolve("id_rsa"))).items().size() == 1, "a single file picked on its own still goes");
+        } finally {
+            deleteTree(root);
+        }
     }
 
     private static JsonObject drop(String name, String b64) {

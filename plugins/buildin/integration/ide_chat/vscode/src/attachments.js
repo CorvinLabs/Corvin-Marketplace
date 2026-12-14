@@ -7,11 +7,13 @@ const fs = require("fs");
 const path = require("path");
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle"]); // same list as the webview
-// Secrets a folder attachment never uploads (the JetBrains host applies the same rule). Names are compared case-insensitively.
+// Secrets a folder attachment never uploads (the JetBrains host and the webview's folder drop apply the same rule; tests/secret-rule.json
+// checks all three). Names are compared case-insensitively.
 const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]);
-const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json"]);
+const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json", ".envrc", ".git-credentials", ".vault-token",
+  "application_default_credentials.json", ".htpasswd", ".dev.vars", "kubeconfig", "secrets.yaml", "secrets.yml"]);
 const ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"]);
-const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".tfvars", ".tfvars.json", ".tfstate", ".tfstate.backup", ".ppk", ".kdbx"];
 const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
 // A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent.
 const SECRET_FOLDER_LEFT_OUT = "left out: a folder that holds secrets is never sent as a whole (attach single files from it if you mean to send them)";
@@ -26,6 +28,13 @@ function isSecretName(name) {
 }
 /** True for a folder (below the picked one) that holds credentials: its contents are never walked. */
 function isSecretDir(name) { return SECRET_DIRS.has(String(name).toLowerCase()); }
+/** True when a path (its folder names from the top) runs through a secret folder: one of SECRET_DIRS, or `gh` right below `.config`. */
+function isSecretPath(parts) {
+  const p = [...parts].map((x) => String(x).toLowerCase());
+  return p.some((n, i) => isSecretDir(n) || (n === "gh" && p[i - 1] === ".config"));
+}
+// A file with more than one name on disk (a hard link) may be a secret under an innocent name: left out of a folder as well.
+const HARDLINK_LEFT_OUT = "left out: a hard link (the same file may be a secret under another name; attach it on its own if you mean to send it)";
 const MAX_FILES = 200;
 const MAX_BYTES = 50 * 1024 * 1024;
 const BATCH = 10;
@@ -67,15 +76,19 @@ function walkFolder(root, { maxFiles = MAX_FILES } = {}) {
       if (files.length >= maxFiles) { truncated = true; return; }
       if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) {
-        if (isSecretDir(e.name)) skipped.push({ name: flatten([top, ...rel, e.name]), error: SECRET_LEFT_OUT });
+        if (isSecretPath([top, ...rel, e.name])) skipped.push({ name: flatten([top, ...rel, e.name]), error: SECRET_LEFT_OUT });
         else if (!SKIP_DIRS.has(e.name)) visit(path.join(dir, e.name), [...rel, e.name]);
       } else if (e.isFile()) {
         if (isSecretName(e.name)) { skipped.push({ name: flatten([top, ...rel, e.name]), error: SECRET_LEFT_OUT }); continue; }
+        let links = 1;
+        try { links = fs.lstatSync(path.join(dir, e.name)).nlink; } catch { /* gone meanwhile: the read reports it */ }
+        if (links > 1) { skipped.push({ name: flatten([top, ...rel, e.name]), error: HARDLINK_LEFT_OUT }); continue; }
         files.push({ abs: path.join(dir, e.name), name: flatten([top, ...rel, e.name]) });
       }
     }
   };
-  if (isSecretDir(top)) {
+  // every folder on the way to the picked one counts (~/.aws/sso lies inside .aws), not only its own name
+  if (isSecretPath(path.resolve(root).split(/[\\/]+/).filter(Boolean))) {
     skipped.push({ name: top, error: SECRET_FOLDER_LEFT_OUT });
     return { files, skipped, truncated };
   }
@@ -140,4 +153,4 @@ async function uploadPaths(client, sid, paths) {
   return { files: stored, failed };
 }
 
-module.exports = { walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS };
+module.exports = { walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, isSecretPath, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, HARDLINK_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS };

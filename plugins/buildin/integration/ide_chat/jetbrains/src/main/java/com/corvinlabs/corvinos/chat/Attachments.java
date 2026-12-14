@@ -28,13 +28,17 @@ public final class Attachments {
     public static final int MAX_FILES = 200;
     /** Folders that hold keys and cloud credentials: never uploaded as part of a folder attachment (the same rule as the VS Code host). */
     public static final Set<String> SECRET_DIRS = Set.of(".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker");
-    private static final Set<String> SECRET_NAMES = Set.of(".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json");
+    private static final Set<String> SECRET_NAMES = Set.of(".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json", ".envrc", ".git-credentials",
+            ".vault-token", "application_default_credentials.json", ".htpasswd", ".dev.vars", "kubeconfig", "secrets.yaml", "secrets.yml");
     private static final Set<String> ENV_EXAMPLES = Set.of(".env.example", ".env.sample", ".env.template");
-    private static final List<String> SECRET_EXTENSIONS = List.of(".pem", ".key", ".p12", ".pfx", ".keystore", ".jks");
+    private static final List<String> SECRET_EXTENSIONS = List.of(".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".tfvars", ".tfvars.json", ".tfstate",
+            ".tfstate.backup", ".ppk", ".kdbx");
     private static final List<String> KEY_PREFIXES = List.of("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519");
     /** What the person reads for a file or folder that was left out of a folder attachment. */
     public static final String SECRET_SKIPPED = "skipped: it may hold secrets (keys, tokens, credentials)";
     /** A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent. */
+    /** A file with more than one name on disk (a hard link) may be a secret under an innocent name: left out of a folder as well. */
+    public static final String HARDLINK_SKIPPED = "skipped: a hard link (the same file may be a secret under another name; attach it on its own if you mean to send it)";
     public static final String SECRET_FOLDER_SKIPPED = "skipped: a folder that holds secrets is never sent as a whole (attach single files from it if you mean to send them)";
     /** What the person reads for dropped data that could not be used. */
     public static final String DROP_TOO_LARGE = "is too large to attach this way (use Files... to attach it)";
@@ -105,7 +109,9 @@ public final class Attachments {
     /**
      * A file inside an attached FOLDER that is left out because it typically holds secrets. Case-insensitive: {@code .env},
      * {@code .env.*} (not .env.example/.sample/.template), .npmrc, .pypirc, .netrc, .pgpass, SSH private keys (id_rsa*, id_dsa*,
-     * id_ecdsa*, id_ed25519*, but not *.pub), *.pem, *.key, *.p12, *.pfx, *.keystore, *.jks, credentials.json, service-account*.json.
+     * id_ecdsa*, id_ed25519*, but not *.pub), *.pem, *.key, *.p12, *.pfx, *.keystore, *.jks, credentials.json, service-account*.json,
+     * .envrc, .git-credentials, .vault-token, application_default_credentials.json, .htpasswd, .dev.vars, kubeconfig, secrets.yaml/.yml,
+     * *.tfvars(.json), *.tfstate(.backup), *.ppk, *.kdbx. The same list as vscode/src/attachments.js and the webview (tests/secret-rule.json).
      * A file the person picked one by one is theirs to send and is never checked.
      */
     public static boolean isSecretFile(String name) {
@@ -135,6 +141,37 @@ public final class Attachments {
     /** A folder inside an attached FOLDER that is left out whole (.ssh, .gnupg, .aws, .azure, .kube, .docker; case-insensitive). */
     public static boolean isSecretDir(String name) {
         return name != null && SECRET_DIRS.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** Whether a path (its folder names from the top) runs through a secret folder: one of SECRET_DIRS, or {@code gh} right below {@code .config}. */
+    public static boolean isSecretPath(List<String> parts) {
+        String prev = "";
+        for (String part : parts) {
+            String n = part == null ? "" : part.toLowerCase(Locale.ROOT);
+            if (isSecretDir(n) || (n.equals("gh") && prev.equals(".config"))) {
+                return true;
+            }
+            prev = n;
+        }
+        return false;
+    }
+
+    private static List<String> segments(Path p) {
+        List<String> out = new ArrayList<>();
+        for (Path part : p.toAbsolutePath().normalize()) {
+            out.add(part.toString());
+        }
+        return out;
+    }
+
+    /** The number of names a file has on disk where the platform reports it (unix:nlink); 1 where it does not. */
+    private static int links(Path p) {
+        try {
+            Object n = Files.getAttribute(p, "unix:nlink", LinkOption.NOFOLLOW_LINKS);
+            return n instanceof Number x ? x.intValue() : 1;
+        } catch (UnsupportedOperationException | IllegalArgumentException | IOException | SecurityException e) {
+            return 1;
+        }
     }
 
     /**
@@ -195,7 +232,7 @@ public final class Attachments {
             parts.addAll(rel);
             parts.add(name);
             if (at.isDirectory()) {
-                if (isSecretDir(name)) {
+                if (isSecretPath(parts)) {
                     w.skipped.add(new Failure(String.join("/", parts) + "/", SECRET_SKIPPED));
                 } else if (!SKIP_DIRS.contains(name)) {
                     List<String> next = new ArrayList<>(rel);
@@ -205,6 +242,8 @@ public final class Attachments {
             } else if (at.isRegularFile()) {
                 if (isSecretFile(name)) {
                     w.skipped.add(new Failure(String.join("/", parts), SECRET_SKIPPED));
+                } else if (links(e) > 1) {
+                    w.skipped.add(new Failure(String.join("/", parts), HARDLINK_SKIPPED));
                 } else {
                     w.files.add(new Item(e, flatten(parts)));
                 }
@@ -233,7 +272,8 @@ public final class Attachments {
                 skipped.add(new Failure(base, "is a link"));
                 continue;
             }
-            if (at.isDirectory() && isSecretDir(top(p))) {
+            // every folder on the way to the picked one counts (~/.aws/sso lies inside .aws), not only its own name
+            if (at.isDirectory() && isSecretPath(segments(p))) {
                 skipped.add(new Failure(top(p) + "/", SECRET_FOLDER_SKIPPED));
             } else if (at.isDirectory()) {
                 Walk w = new Walk(MAX_FILES - items.size());

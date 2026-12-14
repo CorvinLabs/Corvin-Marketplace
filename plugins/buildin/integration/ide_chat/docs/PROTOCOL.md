@@ -156,7 +156,13 @@ When a whole folder is attached (picker, Explorer/Project view, a dragged folder
 secrets are left out and reported in `attached.failed` with the reason "left out: may hold a secret": folders `.ssh`, `.gnupg`, `.aws`, `.azure`,
 `.kube`, `.docker`; files `.env` and `.env.*` (not `.env.example`, `.env.sample`, `.env.template`), `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`,
 `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*` (not `*.pub`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `credentials.json`,
-`service-account*.json` (names compared without case). A single file the person picks is sent: it was chosen on purpose. In PyCharm a file
+`service-account*.json`, `.envrc`, `.git-credentials`, `.vault-token`, `application_default_credentials.json`, `.htpasswd`, `.dev.vars`,
+`kubeconfig`, `secrets.yaml`, `secrets.yml`, `*.tfvars`, `*.tfvars.json`, `*.tfstate`, `*.tfstate.backup`, `*.ppk`, `*.kdbx`, and the folder `gh`
+right below `.config` (names compared without case). A folder that lies INSIDE one of these folders (`~/.aws/sso`) is refused as a whole: every
+part of its path counts, not only its own name. The hosts also leave out a file with more than one name on disk (a hard link, where the
+platform reports the link count), reported as "left out: a hard link"; a dropped folder in the webview has neither the path above it nor link
+counts, so those two checks are the hosts'. The three implementations (VS Code host, JetBrains host, webview) share one case list,
+`tests/secret-rule.json`. A single file the person picks is sent: it was chosen on purpose. In PyCharm a file
 dragged from the Project view is attached by the host (the embedded browser does not receive such a drop).
 
 `speakDone {id?}` releases the voice summary button; the hosts send it after a speech failure and for a waiting summary that was dropped.

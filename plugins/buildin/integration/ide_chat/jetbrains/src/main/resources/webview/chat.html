@@ -2339,12 +2339,14 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const RECENT_S = 120;
   const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle"]); // same list as the host
   // Files that typically hold credentials or a private key are left out of a dropped FOLDER (a file dropped on its own is the person's
-  // choice). Same rule as the hosts' own folder attachments (vscode/src/attachments.js isSecretName/isSecretDir, and the JetBrains host).
+  // choice). Same rule as the hosts' own folder attachments (vscode/src/attachments.js, the JetBrains host; tests/secret-rule.json checks all
+  // three). A browser drop has no path above the dropped folder and no link count, so those two checks are the hosts' only.
+  // ---- secret rule (begin)
   const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]);
-  const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json"]);
+  const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json", ".envrc", ".git-credentials", ".vault-token",
+    "application_default_credentials.json", ".htpasswd", ".dev.vars", "kubeconfig", "secrets.yaml", "secrets.yml"]);
   const ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"]);
-  const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
-  const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
+  const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".tfvars", ".tfvars.json", ".tfstate", ".tfstate.backup", ".ppk", ".kdbx"];
   function isSecretName(name) {
     const n = String(name).toLowerCase();
     if (SECRET_FILES.has(n)) return true;
@@ -2354,6 +2356,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return /^service-account.*\.json$/.test(n);
   }
   const isSecretDir = (name) => SECRET_DIRS.has(String(name).toLowerCase());
+  /** A path (folder names from the top) that runs through a secret folder: one of SECRET_DIRS, or `gh` right below `.config`. */
+  function isSecretPath(parts) {
+    const p = [...parts].map((x) => String(x).toLowerCase());
+    return p.some((n, i) => isSecretDir(n) || (n === "gh" && p[i - 1] === ".config"));
+  }
+  // ---- secret rule (end)
+  const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
 
   // ---- small helpers -----------------------------------------------------
   function el(tag, cls, text) {
@@ -2625,7 +2634,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       out.push({ file, name: flat });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
-      if (isSecretDir(entry.name)) { secrets.push(flat); return; }                    // also a dropped .ssh itself, not only one inside a folder
+      if (isSecretPath([...prefix.split("/").filter(Boolean), entry.name])) { secrets.push(flat); return; }   // also a dropped .ssh itself
       const reader = entry.createReader();
       for (;;) {
         const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
