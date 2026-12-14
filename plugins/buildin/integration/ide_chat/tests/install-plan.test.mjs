@@ -120,6 +120,7 @@ for (const shell of SHELLS) {
       chmodSync(join(dir, "install.sh"), 0o644);
       writeFileSync(join(dir, "pyproject.toml"), "");
       writeFileSync(join(dir, ".corvin_repo"), "");
+      mkdirSync(join(dir, ".git"), { recursive: true });
       const plan = installPlan({ dir, platform: "linux" });
       assert.equal(plan.hasCheckout, true);
       const r = run(plan, sb, shell, { STUB_NET_DOWN: "1" });
@@ -186,6 +187,7 @@ for (const shell of SHELLS) {
       chmodSync(join(dir, "install.sh"), 0o755);
       writeFileSync(join(dir, "pyproject.toml"), "");
       writeFileSync(join(dir, ".corvin_repo"), "");
+      mkdirSync(join(dir, ".git"), { recursive: true });
       const r = run(installPlan({ dir, platform: "linux" }), sb, shell);
       assert.equal(r.code, 7, r.out);
       assert.doesNotMatch(r.out, /CorvinOS is installed/);
@@ -222,6 +224,7 @@ for (const shell of SHELLS) {
       writeFileSync(join(dir, "install.sh"), 'echo INSTALLER RAN "$@"\n');
       writeFileSync(join(dir, "pyproject.toml"), "");
       writeFileSync(join(dir, ".corvin_repo"), "");
+      mkdirSync(join(dir, ".git"), { recursive: true });
       const plan = installPlan({ dir, platform: "linux" });
       for (const origin of ["https://github.com/CorvinLabs/CorvinOS.git", "https://github.com/corvinlabs/corvinos", "git@github.com:CorvinLabs/CorvinOS.git",
         "ssh://git@github.com/CorvinLabs/CorvinOS", "https://github.com/CorvinLabs/CorvinOS/"]) {
@@ -310,7 +313,7 @@ test("a real PowerShell parses every Windows script without a single error, for 
   assert.equal(partial.resumes, true);
   assert.match(partial.args.at(-1), /reset --hard FETCH_HEAD/);
   scripts.push(["partial", partial.args.at(-1)]);
-  const co = installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo"]) });
+  const co = installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo", "C:\\co\\.git"]) });
   assert.equal(co.hasCheckout, true);
   scripts.push(["checkout", co.args.at(-1)]);
   const d = mkdtempSync(join(tmpdir(), "ps-parse-"));
@@ -360,6 +363,7 @@ test("a folder with an installer but without .corvin_repo (the marker both Corvi
     for (const f of ["install.sh", "install.ps1", "pyproject.toml"]) writeFileSync(join(dir, f), "x");
     assert.throws(() => installPlan({ dir, platform: "linux" }), /not a CorvinOS checkout \(no \.corvin_repo\), so it is not run/);
     writeFileSync(join(dir, ".corvin_repo"), "");
+    mkdirSync(join(dir, ".git"), { recursive: true });
     assert.equal(installPlan({ dir, platform: "linux" }).hasCheckout, true);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
@@ -383,7 +387,7 @@ test("the port of the console address goes to install.ps1 -Port and corvinos-ser
   const win = installPlan({ dir: "C:\\CorvinOS", platform: "win32", port: 8799, probe: table([]) });
   assert.match(win.args.at(-1), /& \.\\install\.ps1 -NoBrowser -Port 8799 -NoClaudeCode; exit \$LASTEXITCODE$/);
   assert.match(win.display, /-Port 8799/);
-  assert.doesNotMatch(installPlan({ dir: "C:\\CorvinOS", platform: "win32", probe: table([]) }).args.at(-1), /-Port/, "the default port is not spelled out");
+  assert.match(installPlan({ dir: "C:\\CorvinOS", platform: "win32", probe: table([]) }).args.at(-1), /-NoBrowser -Port 8765 /, "the default port is spelled out too (install.ps1 would move to a free one)");
   assert.doesNotMatch(installPlan({ dir: "/x/CorvinOS", platform: "linux", port: 8799, probe: table([]) }).args.at(-1), /8799/, "install.sh has no port option");
   assert.deepEqual(startArgs(8799), ["--no-browser", "--port", "8799"]);
   assert.equal(startFailedHint(1, 8799), "CorvinOS stopped right away (exit code 1). Is port 8799 in use?");
@@ -415,7 +419,7 @@ test("Claude Code: Linux and macOS offer Install / Install without Claude Code; 
     assert.match(dl.message, /The Run window shows every step/);
     assert.doesNotMatch(dl.message, /at login|autostart/, "nothing is promised that install.sh does not do");
   }
-  const co = installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: { exists: (p) => /(install\.sh|pyproject\.toml|\.corvin_repo)$/.test(p), isEmptyDir: () => false } });
+  const co = installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: { exists: (p) => /(install\.sh|pyproject\.toml|\.corvin_repo|\.git)$/.test(p), isEmptyDir: () => false } });
   assert.match(co.message, /runs again on the code that is there \(nothing is downloaded or updated/);
   assert.doesNotMatch(co.message, /this also updates/);
 });
@@ -504,7 +508,7 @@ test("a real PowerShell RUNS the Windows checkout and resume branches with a stu
     // the stub's reset writes install.sh; the PowerShell side needs the .ps1 the resumed download brings
     const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
     const sep = "\\";
-    const coPlan = installPlan({ dir, platform: "win32", port: 8799, probe: table([dir + sep + "install.ps1", dir + sep + "pyproject.toml", dir + sep + ".corvin_repo"]) });
+    const coPlan = installPlan({ dir, platform: "win32", port: 8799, probe: table([dir + sep + "install.ps1", dir + sep + "pyproject.toml", dir + sep + ".corvin_repo", dir + sep + ".git"]) });
     const runPs = (plan, env) => {
       writeFileSync(sb.log, "");
       const r = spawnSync(PWSH_RUN, ["-NoProfile", "-Command", plan.args.at(-1)], { env: { HOME: join(sb.d, "home"), STUB_LOG: sb.log, PATH: `${sb.bin}:/usr/bin:/bin`, ...env }, encoding: "utf8", timeout: 60_000 });
@@ -598,18 +602,153 @@ test("every git command that runs in an existing folder carries the hardening; t
   const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
   const plans = [
     installPlan({ dir: "/v/part", platform: "linux", probe: table(["/v/part/.git"]) }),
-    installPlan({ dir: "/v/co", platform: "linux", probe: table(["/v/co/install.sh", "/v/co/pyproject.toml", "/v/co/.corvin_repo"]) }),
+    installPlan({ dir: "/v/co", platform: "linux", probe: table(["/v/co/install.sh", "/v/co/pyproject.toml", "/v/co/.corvin_repo", "/v/co/.git"]) }),
     installPlan({ dir: "C:\\part", platform: "win32", probe: table(["C:\\part\\.git"]) }),
-    installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo"]) }),
+    installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo", "C:\\co\\.git"]) }),
   ];
   for (const plan of plans) {
     const script = plan.args.at(-1);
     const nul = plan.shell === "/bin/sh" ? "/dev/null" : "NUL";
     const inDir = script.match(/git(?: -c [^ ]+)* -C /g) || [];
     assert.ok(inDir.length > 0);
-    for (const m of inDir) assert.equal(m, `git -c core.fsmonitor= -c core.hooksPath=${nul} -c core.sshCommand=ssh -c credential.helper= -C `, script);
+    for (const m of inDir) assert.equal(m, `git -c core.fsmonitor= -c core.hooksPath=${nul} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false -C `, script);
     assert.doesNotMatch(script, /fetch[^;]* origin/);
   }
   assert.match(plans[0].args.at(-1), /fetch --depth 1 'https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git' HEAD/);
   assert.match(plans[2].args.at(-1), /fetch --depth 1 'https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git' HEAD/);
+});
+
+// I1 (review 2026-12-14): `status --untracked-files=no` + `reset --hard FETCH_HEAD` overwrote the person's untracked work. A REAL git and a
+// local "upstream" stand in for GitHub (the wrapper hands the fetch the local repository instead of the address; ls-remote is stubbed).
+function realGitSandbox() {
+  const sb = sandbox();
+  const up = join(sb.d, "upstream");
+  const g = (...a) => { const r = spawnSync("/usr/bin/git", ["-c", "init.defaultBranch=main", "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  g("init", "-q", up);
+  writeFileSync(join(up, "README.md"), "upstream\n");
+  writeFileSync(join(up, "install.sh"), 'echo INSTALLER RAN "$@"\n');
+  writeFileSync(join(up, "install.ps1"), "param([switch]$NoBrowser,[int]$Port=8765,[switch]$NoClaudeCode)\nWrite-Host \"PSINSTALLER RAN Port=$Port\"\nexit 0\n");
+  writeFileSync(join(up, "pyproject.toml"), "");
+  writeFileSync(join(up, ".corvin_repo"), "");
+  g("-C", up, "add", "-A");
+  g("-C", up, "commit", "-q", "-m", "init");
+  writeFileSync(join(sb.bin, "git"), `#!/bin/sh
+echo "git $*" >> "$STUB_LOG"
+case " $* " in *" ls-remote "*) exit 0;; esac
+n=$#; i=0
+while [ $i -lt $n ]; do a=$1; shift; [ "$a" = "${REPO_URL}" ] && a='${up}'; set -- "$@" "$a"; i=$((i+1)); done
+exec /usr/bin/git "$@"
+`);
+  chmodSync(join(sb.bin, "git"), 0o755);
+  const dir = join(sb.d, "CorvinOS");
+  /** A clone of upstream whose origin names the real address, cut off before its last file (.corvin_repo) was written. */
+  const clone = () => { g("clone", "-q", up, dir); g("-C", dir, "remote", "set-url", "origin", REPO_URL); rmSync(join(dir, ".corvin_repo")); };
+  return { sb, up, dir, g, clone, env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } };
+}
+const hasRealGit = existsSync("/usr/bin/git");
+for (const shell of SHELLS) {
+  test(`[${shell}] resuming never overwrites the person's untracked work; a cut-off download is still completed`, { skip: (skipPosix || !hasRealGit) && "needs a POSIX shell and /usr/bin/git" }, () => {
+    const s = realGitSandbox();
+    try {
+      // (a) a file taken out of the index (`git rm --cached`) and then edited: status shows only "D  README.md"
+      s.clone();
+      s.g("-C", s.dir, "rm", "-q", "--cached", "README.md");
+      writeFileSync(join(s.dir, "README.md"), "my own notes\n");
+      const a = run(installPlan({ dir: s.dir, platform: "linux" }), s.sb, shell, s.env);
+      assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "my own notes\n", `overwritten:\n${a.out}`);
+      assert.equal(a.code, 1, a.out);
+      assert.match(a.out, /its own commits, changes or an unfinished state/);
+      assert.doesNotMatch(a.out, /INSTALLER RAN/);
+      // (b) a `git init` folder with the CorvinOS origin and a README of its own (no commit at all)
+      rmSync(s.dir, { recursive: true, force: true });
+      s.g("init", "-q", s.dir);
+      s.g("-C", s.dir, "remote", "add", "origin", REPO_URL);
+      writeFileSync(join(s.dir, "README.md"), "mine\n");
+      const b = run(installPlan({ dir: s.dir, platform: "linux" }), s.sb, shell, s.env);
+      assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "mine\n", `overwritten:\n${b.out}`);
+      assert.equal(b.code, 1, b.out);
+      // a modified tracked file stays refused, as before
+      rmSync(s.dir, { recursive: true, force: true });
+      s.clone();
+      writeFileSync(join(s.dir, "README.md"), "changed\n");
+      const m = run(installPlan({ dir: s.dir, platform: "linux" }), s.sb, shell, s.env);
+      assert.equal(m.code, 1, m.out);
+      assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "changed\n");
+      // a cut-off checkout (a file missing) is completed
+      rmSync(s.dir, { recursive: true, force: true });
+      s.clone();
+      rmSync(join(s.dir, "README.md"));
+      const cut = run(installPlan({ dir: s.dir, platform: "linux" }), s.sb, shell, s.env);
+      assert.equal(cut.code, 0, cut.out);
+      assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "upstream\n");
+      assert.match(cut.out, /INSTALLER RAN/);
+      // a checkout cut off before its index was written: the files on disk are the download's own, so it is completed too
+      rmSync(s.dir, { recursive: true, force: true });
+      s.clone();
+      rmSync(join(s.dir, ".git", "index"));
+      const noIndex = run(installPlan({ dir: s.dir, platform: "linux" }), s.sb, shell, s.env);
+      assert.equal(noIndex.code, 0, noIndex.out);
+      assert.match(noIndex.out, /INSTALLER RAN/);
+    } finally { rmSync(s.sb.d, { recursive: true, force: true }); }
+  });
+}
+
+test("I2: a CorvinOS folder without .git (a ZIP download) is refused BEFORE the confirmation, which would promise a re-run", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  for (const [platform, base, sep, inst] of [["linux", "/v/zip", "/", "install.sh"], ["win32", "C:\\zip", "\\", "install.ps1"]]) {
+    const probe = table([base + sep + inst, base + sep + "pyproject.toml", base + sep + ".corvin_repo"]);
+    assert.throws(() => installPlan({ dir: base, platform, probe }), /is not a git checkout \(no \.git/);
+    assert.throws(() => installDialog({ dir: base, platform, probe }), /is not a git checkout \(no \.git/);
+    const withGit = table([base + sep + inst, base + sep + "pyproject.toml", base + sep + ".corvin_repo", base + sep + ".git"]);
+    assert.equal(installPlan({ dir: base, platform, probe: withGit }).hasCheckout, true);
+  }
+});
+
+test("I3: Windows always passes -Port, also the default one (install.ps1 silently moves to 8766 when 8765 is busy)", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  for (const port of [undefined, 8765, 8799]) {
+    const plan = installPlan({ dir: "C:\\fresh", platform: "win32", port, probe: table([]) });
+    assert.match(plan.args.at(-1), new RegExp(`& \\.\\\\install\\.ps1 -NoBrowser -Port ${port || 8765} -NoClaudeCode`));
+    assert.match(plan.display, new RegExp(`-Port ${port || 8765}`));
+  }
+});
+
+test("I6: portOf reads the same port as the JetBrains host for every address (trimmed; outside 1-65535 = the default)", () => {
+  const cases = { " http://127.0.0.1:8799 ": 8799, "\thttp://localhost:8799/console/": 8799, "http://h_x:8799": 8799, "http://h:0": 8765, "http://h:99999": 8765,
+    "http://h:-5": 8765, "http://h:65535": 65535, "http://h:1": 1, "HTTPS://h": 443, "http://[::1]:8800/": 8800, "http://u:p@h:8801": 8801, "ftp://h": 8765,
+    "not a url": 8765, "": 8765, "http://h:080": 80, "http://h:8799x": 8765 };
+  for (const [url, port] of Object.entries(cases)) assert.equal(portOf(url), port, JSON.stringify(url));
+});
+
+test("I1 on Windows: a real PowerShell with a real git never overwrites untracked work and still completes a cut-off download", { skip: (isWin || !PWSH_RUN || !hasRealGit) && "needs pwsh and /usr/bin/git on a POSIX host" }, () => {
+  const s = realGitSandbox();
+  try {
+    mkdirSync(join(s.sb.d, "home"), { recursive: true });
+    const plan = () => installPlan({ dir: s.dir, platform: "win32", probe: { exists: (p) => p === s.dir + "\\.git", isEmptyDir: () => false } });
+    const runPs = () => {
+      writeFileSync(s.sb.log, "");
+      const r = spawnSync(PWSH_RUN, ["-NoProfile", "-Command", plan().args.at(-1)], { cwd: s.sb.d, env: { HOME: join(s.sb.d, "home"), STUB_LOG: s.sb.log, PATH: `${s.sb.bin}:/usr/bin:/bin`, ...s.env }, encoding: "utf8", timeout: 60_000 });
+      return { code: r.status, out: (r.stdout || "") + (r.stderr || "") };
+    };
+    s.clone();
+    s.g("-C", s.dir, "rm", "-q", "--cached", "README.md");
+    writeFileSync(join(s.dir, "README.md"), "my own notes\n");
+    const a = runPs();
+    assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "my own notes\n", a.out);
+    assert.equal(a.code, 1, a.out);
+    assert.match(a.out, /its own commits, changes or an unfinished state/);
+    rmSync(s.dir, { recursive: true, force: true });
+    s.g("init", "-q", s.dir);
+    s.g("-C", s.dir, "remote", "add", "origin", REPO_URL);
+    writeFileSync(join(s.dir, "README.md"), "mine\n");
+    const b = runPs();
+    assert.equal(b.code, 1, b.out);
+    assert.equal(readFileSync(join(s.dir, "README.md"), "utf8"), "mine\n");
+    rmSync(s.dir, { recursive: true, force: true });
+    s.clone();
+    rmSync(join(s.dir, ".git", "index"));
+    const noIndex = runPs();
+    assert.equal(noIndex.code, 0, noIndex.out);
+    assert.match(noIndex.out, /PSINSTALLER RAN Port=8765/);
+  } finally { rmSync(s.sb.d, { recursive: true, force: true }); }
 });

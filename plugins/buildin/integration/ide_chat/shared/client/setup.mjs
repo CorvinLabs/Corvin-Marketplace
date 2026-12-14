@@ -60,13 +60,24 @@ export function psQuote(s) {
   return `'${String(s).replace(/'/g, "''")}'`;
 }
 
-/** The port of a console address ("http://127.0.0.1:8799" -> 8799); the scheme's default without one; DEFAULT_PORT when unreadable. */
+// scheme://[userinfo@]host[:port][/?#...]; read by one pattern in both hosts (a URL library answers differently in Node and Java for
+// "h_x", ":0", ":99999" or a leading space).
+const ADDRESS = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/(?:[^\/?#@]*@)?(\[[^\]\/?#]*\]|[^:\/?#\[\]]*)(?::([0-9]*))?(?:[\/?#][\s\S]*)?$/;
+
+/**
+ * The port of a console address ("http://127.0.0.1:8799" -> 8799); the scheme's default without one; DEFAULT_PORT when unreadable or
+ * outside 1-65535. Surrounding blanks are ignored. Mirrored by CorvinSetup.portOf (tests/print-plans.mjs compares them).
+ */
 export function portOf(baseUrl) {
-  try {
-    const u = new URL(String(baseUrl));
-    if (u.port) return Number(u.port);
-    return u.protocol === "https:" ? 443 : u.protocol === "http:" ? 80 : DEFAULT_PORT;
-  } catch { return DEFAULT_PORT; }
+  const m = ADDRESS.exec(String(baseUrl ?? "").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""));
+  if (!m) return DEFAULT_PORT;
+  if (m[3]) {
+    if (m[3].length > 5) return DEFAULT_PORT;
+    const n = Number(m[3]);
+    return n >= 1 && n <= 65535 ? n : DEFAULT_PORT;
+  }
+  const scheme = m[1].toLowerCase();
+  return scheme === "https" ? 443 : scheme === "http" ? 80 : DEFAULT_PORT;
 }
 
 /** corvinos-serve's arguments: no browser tab of its own, and the port of the console address the IDE talks to. */
@@ -98,7 +109,7 @@ const SAFE_CONFIG = "^(core\\.(repositoryformatversion|filemode|bare|logallrefup
  * no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
  */
 function hardenedGit(win) {
-  return `git -c core.fsmonitor= -c core.hooksPath=${win ? "NUL" : "/dev/null"} -c core.sshCommand=ssh -c credential.helper=`;
+  return `git -c core.fsmonitor= -c core.hooksPath=${win ? "NUL" : "/dev/null"} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false`;
 }
 
 function isEmptyDir(p) {
@@ -136,6 +147,10 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
   if (marked && !hasCheckout && !partialClone) {
     throw new Error(`${target} holds an ${installer} but is not a CorvinOS checkout (no .corvin_repo), so it is not run. ${DIR_SETTING}`);
   }
+  // Its origin cannot be checked without .git (a ZIP download): said here, before the confirmation would promise a re-run.
+  if (hasCheckout && !probe.exists(at(".git"))) {
+    throw new Error(`${target} holds CorvinOS but is not a git checkout (no .git, for example a ZIP download), so its installer is not run from here. Clone CorvinOS with git, or ${DIR_SETTING.charAt(0).toLowerCase()}${DIR_SETTING.slice(1)}`);
+  }
   const occupied = !hasCheckout && !partialClone && probe.exists(target) && !probe.isEmptyDir(target);
   if (occupied) throw new Error(`${target} exists and is not a CorvinOS checkout. ${DIR_SETTING}`);
   const resumes = partialClone;
@@ -160,15 +175,18 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
       steps.push(`if ($LASTEXITCODE -ne 0) { ${say(NET_HINT)}; exit 1 }`);
       if (partialClone) {
         // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it.
-        steps.push(`$g = Get-Item -LiteralPath ${psQuote(at(".git"))} -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath ${psQuote(at(".git\\commondir"))})) { ${say(UNSAFE_GIT)}; exit 1 }`);
-        steps.push(`$c = @(git config --file ${psQuote(at(".git\\config"))} --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '${SAFE_CONFIG}') }).Count -gt 0)) { ${say(UNSAFE_GIT)}; exit 1 }`);
+        steps.push(`$g = Get-Item -LiteralPath ${psQuote(at(".git"))} -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath (Join-Path $g.FullName 'commondir'))) { ${say(UNSAFE_GIT)}; exit 1 }`);
+        steps.push(`$c = @(git config --file (Join-Path $g.FullName 'config') --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '${SAFE_CONFIG}') }).Count -gt 0)) { ${say(UNSAFE_GIT)}; exit 1 }`);
         steps.push(originCheck);
-        steps.push(`$h = ${git} -C ${q} rev-parse -q --verify HEAD 2>$null; $o = ${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { ${say(NOT_PLAIN)}; exit 1 }`);
+        steps.push(`$h = ${git} -C ${q} rev-parse -q --verify HEAD 2>$null; $o = ${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { ${say(NOT_PLAIN)}; exit 1 }; if ((-not $h) -and (@(Get-ChildItem -LiteralPath ${q} -Force | Where-Object { $_.Name -ne '.git' }).Count -gt 0)) { ${say(NOT_PLAIN)}; exit 1 }`);
         // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
         steps.push(`$s = @(${git} -C ${q} status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { ${say(NOT_PLAIN)}; exit 1 }`);
         // From the address itself, not from "origin": the folder's remote settings are not trusted.
         steps.push(`${git} -C ${q} fetch --depth 1 ${url} HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
+        // reset --hard overwrites untracked files in its way: each one the download brings must hold exactly the download's own content
+        // (what a cut-off checkout left on disk), at HEAD or at the fetched tip. Anything else is the person's work.
+        steps.push(`$enc = New-Object System.Text.UTF8Encoding $false; $OutputEncoding = $enc; [Console]::OutputEncoding = $enc; $u = @(${git} -C ${q} ls-files -o); if ($LASTEXITCODE -ne 0) { ${say(NOT_PLAIN)}; exit 1 }; $t = @{}; foreach ($x in @(${git} -C ${q} ls-tree -r -t --name-only FETCH_HEAD)) { $t[$x] = 1 }; $c = @($u | Where-Object { $_ -and $t.ContainsKey($_) }); if ($c.Count -gt 0) { $a = @{}; foreach ($x in @(${git} -C ${q} ls-tree -r HEAD 2>$null) + @(${git} -C ${q} ls-tree -r FETCH_HEAD)) { $a[($x -replace '^\\S+ \\S+ ', '')] = 1 }; $hs = @($c | ${git} -C ${q} hash-object --stdin-paths); for ($i = 0; $i -lt $c.Count; $i++) { if (($i -ge $hs.Count) -or (-not $a.ContainsKey("$($hs[$i])\`t$($c[$i])"))) { ${say(NOT_PLAIN)}; exit 1 } } }`);
         steps.push(`${git} -C ${q} reset --hard FETCH_HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
       } else {
@@ -176,7 +194,8 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("git clone failed. See the lines above.")}; exit $LASTEXITCODE }`);
       }
     }
-    const run = `& .\\install.ps1 -NoBrowser${p !== DEFAULT_PORT ? ` -Port ${p}` : ""}${withClaudeCode ? "" : " -NoClaudeCode"}`;
+    // -Port always: without it install.ps1 moves to the next free port when 8765 is busy, and the IDE would wait on 8765.
+    const run = `& .\\install.ps1 -NoBrowser -Port ${p}${withClaudeCode ? "" : " -NoClaudeCode"}`;
     // Stop only from here on: a native command's stderr must not end the script before its exit code was read (Windows PowerShell 5.1).
     steps.push("$ErrorActionPreference = 'Stop'");
     steps.push(`Set-Location -LiteralPath ${q}`);
@@ -219,11 +238,14 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
       steps.push(originCheck);
       // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its own
       // (or any other state) is left alone: `reset --hard` would throw their work away.
-      steps.push(`h=$(${git} -C ${q} rev-parse -q --verify HEAD 2>/dev/null || true); o=$(${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n "$h" ] && [ "$h" != "$o" ]; then ${say(NOT_PLAIN)}; exit 1; fi`);
+      steps.push(`h=$(${git} -C ${q} rev-parse -q --verify HEAD 2>/dev/null || true); o=$(${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n "$h" ] && [ "$h" != "$o" ]; then ${say(NOT_PLAIN)}; exit 1; fi; if [ -z "$h" ] && ls -A ${q} | grep -v -x -F .git >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
       // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
       steps.push(`s=$(${git} -C ${q} status --porcelain --untracked-files=no 2>/dev/null) || { ${say(NOT_PLAIN)}; exit 1; }; if printf '%s\\n' "$s" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
       // From the address itself, not from "origin": the folder's remote settings are not trusted.
       steps.push(`${git} -C ${q} fetch --depth 1 ${url} HEAD`);
+      // reset --hard overwrites untracked files in its way: each one the download brings must hold exactly the download's own content
+      // (what a cut-off checkout left on disk), at HEAD or at the fetched tip. Anything else is the person's work.
+      steps.push(`f=$(mktemp "\${TMPDIR:-/tmp}/corvin-resume.XXXXXX"); trap 'rm -f "$f" "$f.c" "$f.a"' EXIT; ${git} -C ${q} ls-files -o > "$f" || { ${say(NOT_PLAIN)}; exit 1; }; { ${git} -C ${q} ls-tree -r -t --name-only FETCH_HEAD | grep -F -x -f "$f" || true; } > "$f.c"; { ${git} -C ${q} ls-tree -r HEAD 2>/dev/null || true; ${git} -C ${q} ls-tree -r FETCH_HEAD; } | sed 's/^[^ ]* [^ ]* //' > "$f.a"; if [ -s "$f.c" ] && ${git} -C ${q} hash-object --stdin-paths < "$f.c" | paste - "$f.c" | grep -v -F -x -f "$f.a" >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
       steps.push(`${git} -C ${q} reset --hard FETCH_HEAD`);
     } else {
       steps.push(`git clone --depth 1 ${url} ${q}`);

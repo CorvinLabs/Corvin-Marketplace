@@ -19,7 +19,8 @@ const make = (name, files = [], dirs = []) => {
   for (const f of files) writeFileSync(join(d(name), f), "x");
   for (const x of dirs) mkdirSync(join(d(name), x), { recursive: true });
 };
-make("checkout", ["install.sh", "install.ps1", "pyproject.toml", ".corvin_repo"]);
+make("checkout", ["install.sh", "install.ps1", "pyproject.toml", ".corvin_repo"], [".git"]);
+make("zip", ["install.sh", "install.ps1", "pyproject.toml", ".corvin_repo"]);
 make("nomarker", ["install.sh", "install.ps1", "pyproject.toml"]);
 make("partial", [], [".git"]);
 make("empty");
@@ -32,6 +33,7 @@ const dirs = [
   ["umlaut", "Übersicht äöü"],
   ["apostrophe", "apos'trophe"],
   ["checkout", "checkout"],
+  ["zip", "zip"],
   ["nomarker", "nomarker"],
   ["partial", "partial"],
   ["empty", "empty"],
@@ -46,13 +48,14 @@ const virtualProbe = (base, sep) => {
   const add = (name, entries) => { files.add(base + sep + name); for (const e of entries) files.add(base + sep + name + sep + e); };
   add("checkout", ["install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"]);
   add("nomarker", ["install.ps1", "install.sh", "pyproject.toml"]);
+  add("zip", ["install.ps1", "install.sh", "pyproject.toml", ".corvin_repo"]);
   add("foreign", ["install.ps1", "install.sh", "pyproject.toml", ".git"]);
   add("partial", [".git"]);
   add("empty", []);
   add("occupied", ["notes.txt"]);
   return { exists: (p) => files.has(p), isEmptyDir: (p) => p === base + sep + "empty" };
 };
-const VCASES = ["fresh", "checkout", "nomarker", "foreign", "partial", "empty", "occupied"];
+const VCASES = ["fresh", "checkout", "zip", "nomarker", "foreign", "partial", "empty", "occupied"];
 
 const lines = [];
 const out = (name, o) => lines.push(`${name}\t${JSON.stringify(o)}`);
@@ -86,7 +89,7 @@ for (const [platform, base, sep] of VIRTUAL) {
   for (const claudeMissing of [false, true]) {
     for (const port of [8765, 8799]) {
       for (const place of ["terminal", "Run window"]) {
-        for (const c of ["fresh", "checkout", "partial", "occupied"]) {
+        for (const c of ["fresh", "checkout", "zip", "partial", "occupied"]) {
           const name = `dialog/${platform}/${claudeMissing ? "noclaude" : "claude"}/${port}/${place}/${c}`;
           try {
             out(name, installDialog({ dir: base + sep + c, platform, port, claudeMissing, place, probe }));
@@ -103,7 +106,9 @@ for (const platform of ["linux", "win32"]) {
     for (const place of ["terminal", "Run window"]) out(`ended/${platform}/${code}/${place}`, installEnded({ code, platform, place }));
   }
 }
-for (const url of ["http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url"]) {
+for (const url of ["http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url", " http://127.0.0.1:8799 ",
+  "\thttp://localhost:8799/console/", "http://h_x:8799", "http://h:0", "http://h:99999", "http://h:-5", "http://h:65535", "http://h:1", "HTTPS://h",
+  "http://[::1]:8800/", "http://u:p@h:8801", "ftp://h", "", "http://h:080", "http://h:8799x"]) {
   const port = portOf(url);
   out(`start/${url}`, { port, args: startArgs(port), failed: startFailedHint(1, port) });
 }

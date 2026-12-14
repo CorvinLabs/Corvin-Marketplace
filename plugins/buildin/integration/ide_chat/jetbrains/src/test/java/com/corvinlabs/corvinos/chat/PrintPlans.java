@@ -56,6 +56,7 @@ public final class PrintPlans {
         String[][] table = {
                 {"checkout", "install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"},
                 {"nomarker", "install.ps1", "install.sh", "pyproject.toml"},
+                {"zip", "install.ps1", "install.sh", "pyproject.toml", ".corvin_repo"},
                 {"foreign", "install.ps1", "install.sh", "pyproject.toml", ".git"},
                 {"partial", ".git"},
                 {"empty"},
@@ -83,7 +84,7 @@ public final class PrintPlans {
         String root = args.length > 0 ? args[0] : "/tmp/corvin-plan-parity";
         String[][] dirs = {
                 {"fresh", "fresh"}, {"space", "with space"}, {"umlaut", "Übersicht äöü"}, {"apostrophe", "apos'trophe"},
-                {"checkout", "checkout"}, {"nomarker", "nomarker"}, {"partial", "partial"}, {"empty", "empty"}, {"occupied", "occupied"},
+                {"checkout", "checkout"}, {"zip", "zip"}, {"nomarker", "nomarker"}, {"partial", "partial"}, {"empty", "empty"}, {"occupied", "occupied"},
                 {"typographic", "‘quoted’"}};
         for (String platform : new String[]{"linux", "win32"}) {
             boolean win = platform.equals("win32");
@@ -96,7 +97,7 @@ public final class PrintPlans {
             }
         }
         String[][] virtual = {{"win32", "C:\\Users\\Jörg O'Brien\\parity", "\\"}, {"linux", "/v/parity", "/"}};
-        List<String> vcases = List.of("fresh", "checkout", "nomarker", "foreign", "partial", "empty", "occupied");
+        List<String> vcases = List.of("fresh", "checkout", "zip", "nomarker", "foreign", "partial", "empty", "occupied");
         for (String[] v : virtual) {
             boolean win = v[0].equals("win32");
             CorvinSetup.Probe probe = virtualProbe(v[1], v[2]);
@@ -110,7 +111,7 @@ public final class PrintPlans {
             for (boolean claudeMissing : new boolean[]{false, true}) {
                 for (int port : new int[]{8765, 8799}) {
                     for (String place : new String[]{"terminal", "Run window"}) {
-                        for (String c : List.of("fresh", "checkout", "partial", "occupied")) {
+                        for (String c : List.of("fresh", "checkout", "zip", "partial", "occupied")) {
                             String name = "dialog/" + v[0] + "/" + (claudeMissing ? "noclaude" : "claude") + "/" + port + "/" + place + "/" + c;
                             try {
                                 CorvinSetup.Dialog dl = CorvinSetup.installDialog(v[1] + v[2] + c, win, port, claudeMissing, place, probe);
@@ -146,7 +147,9 @@ public final class PrintPlans {
                 }
             }
         }
-        for (String url : new String[]{"http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url"}) {
+        for (String url : new String[]{"http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url", " http://127.0.0.1:8799 ",
+                "\thttp://localhost:8799/console/", "http://h_x:8799", "http://h:0", "http://h:99999", "http://h:-5", "http://h:65535", "http://h:1", "HTTPS://h",
+                "http://[::1]:8800/", "http://u:p@h:8801", "ftp://h", "", "http://h:080", "http://h:8799x"}) {
             int port = CorvinSetup.portOf(url);
             JsonObject o = new JsonObject();
             o.addProperty("port", port);

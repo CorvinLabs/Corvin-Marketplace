@@ -99,17 +99,27 @@ public final class CorvinSetup {
 
     /** The port of a console address ("http://127.0.0.1:8799" -> 8799); the scheme's default without one; DEFAULT_PORT when unreadable. */
     public static int portOf(String baseUrl) {
-        try {
-            java.net.URI u = new java.net.URI(baseUrl);
-            if (u.getPort() > 0) {
-                return u.getPort();
-            }
-            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
-            return scheme.equals("https") ? 443 : scheme.equals("http") ? 80 : DEFAULT_PORT;
-        } catch (java.net.URISyntaxException | RuntimeException e) {
+        String s = (baseUrl == null ? "" : baseUrl).replaceAll("^[ \\t\\r\\n]+|[ \\t\\r\\n]+$", "");
+        java.util.regex.Matcher m = ADDRESS.matcher(s);
+        if (!m.matches()) {
             return DEFAULT_PORT;
         }
+        String port = m.group(3);
+        if (port != null && !port.isEmpty()) {
+            if (port.length() > 5) {
+                return DEFAULT_PORT;
+            }
+            int n = Integer.parseInt(port);
+            return n >= 1 && n <= 65535 ? n : DEFAULT_PORT;
+        }
+        String scheme = m.group(1).toLowerCase(java.util.Locale.ROOT);
+        return scheme.equals("https") ? 443 : scheme.equals("http") ? 80 : DEFAULT_PORT;
     }
+
+    // scheme://[userinfo@]host[:port][/?#...]; the same pattern as ADDRESS in setup.mjs (a URL library answers differently in Node and
+    // Java for "h_x", ":0", ":99999" or a leading space).
+    private static final java.util.regex.Pattern ADDRESS = java.util.regex.Pattern.compile(
+            "^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#@]*@)?(\\[[^\\]/?#]*\\]|[^:/?#\\[\\]]*)(?::([0-9]*))?(?:[/?#][\\s\\S]*)?$");
 
     /** corvinos-serve's arguments: no browser tab of its own, and the port of the console address the IDE talks to. */
     public static List<String> startArgs(int port) {
@@ -142,7 +152,7 @@ public final class CorvinSetup {
      * and no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
      */
     private static String hardenedGit(boolean win) {
-        return "git -c core.fsmonitor= -c core.hooksPath=" + (win ? "NUL" : "/dev/null") + " -c core.sshCommand=ssh -c credential.helper=";
+        return "git -c core.fsmonitor= -c core.hooksPath=" + (win ? "NUL" : "/dev/null") + " -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false";
     }
 
     /** What to run and what to tell the person first. {@code command} is the shell followed by its arguments. */
@@ -215,6 +225,11 @@ public final class CorvinSetup {
         if (marked && !hasCheckout && !partialClone) {
             throw new IllegalArgumentException(target + " holds an " + installer + " but is not a CorvinOS checkout (no .corvin_repo), so it is not run. " + DIR_SETTING);
         }
+        // Its origin cannot be checked without .git (a ZIP download): said here, before the confirmation would promise a re-run.
+        if (hasCheckout && !probe.exists(target + sep + ".git")) {
+            throw new IllegalArgumentException(target + " holds CorvinOS but is not a git checkout (no .git, for example a ZIP download), so its installer is not run from here. Clone CorvinOS with git, or "
+                    + Character.toLowerCase(DIR_SETTING.charAt(0)) + DIR_SETTING.substring(1));
+        }
         boolean occupied = !hasCheckout && !partialClone && probe.exists(target) && !probe.isEmptyDir(target);
         if (occupied) {
             throw new IllegalArgumentException(target + " exists and is not a CorvinOS checkout. " + DIR_SETTING);
@@ -239,15 +254,21 @@ public final class CorvinSetup {
                 steps.add("if ($LASTEXITCODE -ne 0) { " + say(NET_HINT, true) + "; exit 1 }");
                 if (partialClone) {
                     // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it.
-                    steps.add("$g = Get-Item -LiteralPath " + psQuote(target + sep + ".git") + " -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath " + psQuote(target + sep + ".git\\commondir") + ")) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
-                    steps.add("$c = @(git config --file " + psQuote(target + sep + ".git\\config") + " --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '" + SAFE_CONFIG + "') }).Count -gt 0)) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
+                    steps.add("$g = Get-Item -LiteralPath " + psQuote(target + sep + ".git") + " -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath (Join-Path $g.FullName 'commondir'))) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
+                    steps.add("$c = @(git config --file (Join-Path $g.FullName 'config') --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '" + SAFE_CONFIG + "') }).Count -gt 0)) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
                     steps.add(originCheck);
-                    steps.add("$h = " + git + " -C " + q + " rev-parse -q --verify HEAD 2>$null; $o = " + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
+                    steps.add("$h = " + git + " -C " + q + " rev-parse -q --verify HEAD 2>$null; $o = " + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { " + say(NOT_PLAIN, true) + "; exit 1 }; if ((-not $h) -and (@(Get-ChildItem -LiteralPath " + q + " -Force | Where-Object { $_.Name -ne '.git' }).Count -gt 0)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
                     // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
                     steps.add("$s = @(" + git + " -C " + q + " status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
                     // From the address itself, not from "origin": the folder's remote settings are not trusted.
                     steps.add(git + " -C " + q + " fetch --depth 1 " + url + " HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
+                    // reset --hard overwrites untracked files in its way: each one the download brings must hold exactly the download's own
+                    // content (what a cut-off checkout left on disk), at HEAD or at the fetched tip. Anything else is the person's work.
+                    steps.add("$enc = New-Object System.Text.UTF8Encoding $false; $OutputEncoding = $enc; [Console]::OutputEncoding = $enc; $u = @(" + git + " -C " + q + " ls-files -o); if ($LASTEXITCODE -ne 0) { " + say(NOT_PLAIN, true)
+                            + "; exit 1 }; $t = @{}; foreach ($x in @(" + git + " -C " + q + " ls-tree -r -t --name-only FETCH_HEAD)) { $t[$x] = 1 }; $c = @($u | Where-Object { $_ -and $t.ContainsKey($_) }); if ($c.Count -gt 0) { $a = @{}; foreach ($x in @("
+                            + git + " -C " + q + " ls-tree -r HEAD 2>$null) + @(" + git + " -C " + q + " ls-tree -r FETCH_HEAD)) { $a[($x -replace '^\\S+ \\S+ ', '')] = 1 }; $hs = @($c | " + git + " -C " + q
+                            + " hash-object --stdin-paths); for ($i = 0; $i -lt $c.Count; $i++) { if (($i -ge $hs.Count) -or (-not $a.ContainsKey(\"$($hs[$i])`t$($c[$i])\"))) { " + say(NOT_PLAIN, true) + "; exit 1 } } }");
                     steps.add(git + " -C " + q + " reset --hard FETCH_HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
                 } else {
@@ -255,7 +276,8 @@ public final class CorvinSetup {
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("git clone failed. See the lines above.", true) + "; exit $LASTEXITCODE }");
                 }
             }
-            String run = "& .\\install.ps1 -NoBrowser" + (p != DEFAULT_PORT ? " -Port " + p : "") + (withClaudeCode ? "" : " -NoClaudeCode");
+            // -Port always: without it install.ps1 moves to the next free port when 8765 is busy, and the IDE would wait on 8765.
+            String run = "& .\\install.ps1 -NoBrowser -Port " + p + (withClaudeCode ? "" : " -NoClaudeCode");
             // Stop only from here on: a native command's stderr must not end the script before its exit code was read (Windows PowerShell 5.1).
             steps.add("$ErrorActionPreference = 'Stop'");
             steps.add("Set-Location -LiteralPath " + q);
@@ -297,11 +319,17 @@ public final class CorvinSetup {
                 steps.add(originCheck);
                 // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its
                 // own (or any other state) is left alone: `reset --hard` would throw their work away.
-                steps.add("h=$(" + git + " -C " + q + " rev-parse -q --verify HEAD 2>/dev/null || true); o=$(" + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n \"$h\" ] && [ \"$h\" != \"$o\" ]; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
+                steps.add("h=$(" + git + " -C " + q + " rev-parse -q --verify HEAD 2>/dev/null || true); o=$(" + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n \"$h\" ] && [ \"$h\" != \"$o\" ]; then " + say(NOT_PLAIN, false) + "; exit 1; fi; if [ -z \"$h\" ] && ls -A " + q + " | grep -v -x -F .git >/dev/null; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
                 // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
                 steps.add("s=$(" + git + " -C " + q + " status --porcelain --untracked-files=no 2>/dev/null) || { " + say(NOT_PLAIN, false) + "; exit 1; }; if printf '%s\\n' \"$s\" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
                 // From the address itself, not from "origin": the folder's remote settings are not trusted.
                 steps.add(git + " -C " + q + " fetch --depth 1 " + url + " HEAD");
+                // reset --hard overwrites untracked files in its way: each one the download brings must hold exactly the download's own
+                // content (what a cut-off checkout left on disk), at HEAD or at the fetched tip. Anything else is the person's work.
+                steps.add("f=$(mktemp \"${TMPDIR:-/tmp}/corvin-resume.XXXXXX\"); trap 'rm -f \"$f\" \"$f.c\" \"$f.a\"' EXIT; " + git + " -C " + q + " ls-files -o > \"$f\" || { " + say(NOT_PLAIN, false)
+                        + "; exit 1; }; { " + git + " -C " + q + " ls-tree -r -t --name-only FETCH_HEAD | grep -F -x -f \"$f\" || true; } > \"$f.c\"; { " + git + " -C " + q + " ls-tree -r HEAD 2>/dev/null || true; "
+                        + git + " -C " + q + " ls-tree -r FETCH_HEAD; } | sed 's/^[^ ]* [^ ]* //' > \"$f.a\"; if [ -s \"$f.c\" ] && " + git + " -C " + q + " hash-object --stdin-paths < \"$f.c\" | paste - \"$f.c\" | grep -v -F -x -f \"$f.a\" >/dev/null; then "
+                        + say(NOT_PLAIN, false) + "; exit 1; fi");
                 steps.add(git + " -C " + q + " reset --hard FETCH_HEAD");
             } else {
                 steps.add("git clone --depth 1 " + url + " " + q);

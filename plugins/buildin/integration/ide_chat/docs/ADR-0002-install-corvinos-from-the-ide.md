@@ -31,19 +31,36 @@ Corvin-Knowledge): `git clone … && ./install.sh` (Linux/macOS) or `install.ps1
   confirmation) once CorvinOS runs. Chaining that installer after `install.ps1` was rejected: it would
   start a second download minutes after the person's click, while they may be away.
 - **Port.** The port of the console address (`corvinos.consoleUrl` / the JetBrains setting) goes to
-  `install.ps1 -Port` and to `corvinos-serve --port` (Start, both hosts). `install.sh` has no port
+  `install.ps1 -Port` (always, also 8765: without it `install.ps1` moves to the next free port when
+  8765 is busy, while the IDE waits on 8765) and to `corvinos-serve --port` (Start, both hosts). Both
+  hosts read the port with one pattern (`portOf`): blanks around the address are ignored, a port
+  outside 1-65535 counts as 8765, and the parity test pins odd addresses (`h_x`, `:0`, `:99999`). `install.sh` has no port
   option and always starts the console on 8765; with another port in the address the dialog warns
   ("set the address to 127.0.0.1:8765, or change the port after installing").
 - **Which folders are used.** A checkout needs the installer, `pyproject.toml` and `.corvin_repo` (the
   marker both installers demand), and before its installer runs the script checks that its `origin` is
   CorvinLabs/CorvinOS (https or ssh, with or without `.git`, any case). A folder with an installer
   but no marker, or with another origin, is refused with a sentence: a foreign project's `install.sh`
-  never runs. An existing checkout is installed from the code that is there: nothing is pulled (a pull
+  never runs. **Forks are refused too** (an `origin` such as `you/CorvinOS`): the plugin cannot tell a
+  fork's installer from a foreign one; install from CorvinLabs/CorvinOS or run your fork's installer
+  yourself. A checkout without `.git` (a ZIP download) is refused before the confirmation, because its
+  origin cannot be checked. An existing checkout is installed from the code that is there: nothing is pulled (a pull
   would change a developer's branch; CorvinOS's own update command does that), and the dialog says so.
 - **Interrupted download.** A git folder whose origin is CorvinLabs/CorvinOS is completed
-  (`fetch --depth 1` + `reset --hard FETCH_HEAD`) only when it has no commit of its own AND
-  `git status --porcelain --untracked-files=no` shows nothing but deletions (what a cut-off checkout
-  leaves; a reset only restores those). Any changed or staged file refuses it.
+  (`fetch --depth 1 https://github.com/CorvinLabs/CorvinOS.git HEAD` + `reset --hard FETCH_HEAD`) only
+  when it has no commit of its own AND `git status --porcelain --untracked-files=no` shows nothing but
+  deletions (what a cut-off checkout leaves; a reset only restores those). Any changed or staged file
+  refuses it, and so does a folder without a commit that holds anything besides `.git`, and any
+  untracked file the reset would overwrite unless it holds exactly the download's own content (at
+  HEAD or at the fetched tip; compared with `git hash-object`): that is the person's work.
+  The folder's own git settings are not trusted: `.git` must be a plain directory (no link, no
+  `commondir`), and `.git/config` (read with `git config --file`, which follows no includes) may hold
+  only what an interrupted clone writes (`core.*` basics, `remote.origin.url/fetch`,
+  `branch.*.remote/merge`); `core.fsmonitor`, hooks, `sshCommand`, `http.*`, includes, filters,
+  `insteadOf` or credential helpers refuse it. Every git command in an existing folder also runs with
+  `-c core.fsmonitor= -c core.hooksPath=<null device> -c core.sshCommand=ssh -c credential.helper=`,
+  and the fetch names the address instead of `origin`. The person's global `http.proxy` /
+  `http.sslVerify` stay in force (a fresh clone honours them too).
 - **End of the install** (`installEnded`, shared): exit 0 keeps polling `/v1/console/healthz` for 5
   minutes; "installed, but the console is not serving" (`install.sh` 2, `install.ps1` 3) keeps polling
   too, recomputes the card (it now offers **Start CorvinOS**) and says so; any other code, or a

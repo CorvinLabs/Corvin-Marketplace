@@ -45,7 +45,9 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
    confirm. When Claude Code is missing, Linux and macOS let you choose **Install** (Claude Code too) or **Install without Claude
    Code**; on Windows the setup card offers **Install Claude Code** once CorvinOS runs. **Sign in** then opens the Claude sign-in in
    its own terminal. The installer starts the console on port 8765; Windows uses the port of `corvinos.consoleUrl` instead, and
-   **Start CorvinOS** always does.
+   **Start CorvinOS** always does. Only a git checkout of CorvinLabs/CorvinOS is installed: a fork (another `origin`), a folder
+   without `.git` (a ZIP download) and an unfinished download whose git settings or files go beyond a plain download are refused
+   with a sentence; run your fork's own installer yourself.
 4. Open a folder and press **Set up project**.
 
 ## Requirements
