@@ -845,3 +845,29 @@ test("Sign in and the status check start in claude's own folder, never the works
   assert.equal(seen.length, 2);
   for (const line of seen) assert.equal(line, `${bindir}|1`);
 });
+
+// I5 (review 2026-12-14): the 30-minute safety timer of a FIRST Claude Code install cleared the lock of a SECOND one started later.
+test("a finished Claude Code install's 30-minute timer never unlocks a later install", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, {}, {});
+  h.ctl.watchClaude = () => {};
+  const timeouts = [];
+  const intervals = [];
+  const saved = { setTimeout: global.setTimeout, setInterval: global.setInterval, clearInterval: global.clearInterval };
+  global.setTimeout = (f, ms) => { timeouts.push({ f, ms }); return timeouts.length; };
+  global.setInterval = (f) => { intervals.push(f); return intervals.length; };
+  global.clearInterval = () => {};
+  t.after(() => Object.assign(global, saved));
+  h.answer("Install");
+  await h.ctl.fix("claude_install");
+  assert.equal(h.ctl._claudeInstalling, true);
+  h.terminals[0].exitStatus = { code: 0 };
+  intervals[0]();                                   // the first installer ended: unlocked
+  assert.equal(h.ctl._claudeInstalling, false);
+  await h.ctl.fix("claude_install");                // a second install starts
+  assert.equal(h.terminals.length, 2);
+  assert.equal(h.ctl._claudeInstalling, true);
+  timeouts.find((x) => x.ms === 30 * 60_000).f(); // the FIRST install's 30-minute timer fires
+  assert.equal(h.ctl._claudeInstalling, true, "the second install is still running: its lock stays");
+  intervals[0]();                                   // the first watcher, run once more, does not touch it either
+  assert.equal(h.ctl._claudeInstalling, true);
+});

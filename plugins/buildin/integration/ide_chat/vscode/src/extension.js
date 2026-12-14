@@ -1378,16 +1378,21 @@ class ChatController {
       const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args, ...installerWhere() });
       term.show();
       this.watchClaude();
+      // Each install owns its lock by a generation number: a finished install's watcher or 30-minute timer never unlocks a later one.
+      const gen = this._claudeInstallGen = (this._claudeInstallGen || 0) + 1;
+      const unlock = () => { if (this._claudeInstallGen === gen) this._claudeInstalling = false; };
       // its terminal stays open on a failure: say so instead of polling for a Claude Code that will not appear
+      let ended = false;
       const failWatch = setInterval(() => {
         const st = term.exitStatus;
-        if (!st) return;
+        if (!st || ended) return;
+        ended = true;
         clearInterval(failWatch);
-        this._claudeInstalling = false;
+        unlock();
         if (st.code) this.post({ type: "error", message: `Claude Code could not be installed (exit code ${st.code}). The terminal says why (network, proxy); fix that, then press Install again.` });
         this.refreshReadiness();
       }, 1500);
-      setTimeout(() => { clearInterval(failWatch); this._claudeInstalling = false; }, 30 * 60_000);
+      setTimeout(() => { clearInterval(failWatch); unlock(); }, 30 * 60_000);
       this.context.subscriptions.push({ dispose: () => clearInterval(failWatch) });
     } else if (id === "recheck") {
       await this.refreshReadiness();
