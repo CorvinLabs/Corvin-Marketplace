@@ -132,6 +132,18 @@ public final class CorvinSetup {
             "https://github.com/corvinlabs/corvinos/", "git@github.com:corvinlabs/corvinos", "git@github.com:corvinlabs/corvinos.git",
             "ssh://git@github.com/corvinlabs/corvinos", "ssh://git@github.com/corvinlabs/corvinos.git");
     private static final String ORIGIN_PS = "^(https://github\\.com/corvinlabs/corvinos(\\.git|/)?|(git@github\\.com:|ssh://git@github\\.com/)corvinlabs/corvinos(\\.git)?)$";
+    private static final String UNSAFE_GIT = "This folder's git settings go beyond a plain download of CorvinOS (hooks, helpers, proxies, filters or includes), so nothing in it is run or changed. Delete it or choose another directory in the install directory setting.";
+    // The only settings an interrupted `git clone` writes into .git/config. Anything else (core.fsmonitor, core.hooksPath, core.sshCommand,
+    // http.*, include/includeIf, filter.*, url.*.insteadOf, credential.*) would run or redirect something on the person's behalf: refused.
+    private static final String SAFE_CONFIG = "^(core\\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\\.origin\\.(url|fetch)|branch\\.[A-Za-z0-9_-]+\\.(remote|merge))$";
+
+    /**
+     * git as it is run on a folder that already exists: whatever its own .git/config says, no fsmonitor command, no hooks, no ssh command
+     * and no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
+     */
+    private static String hardenedGit(boolean win) {
+        return "git -c core.fsmonitor= -c core.hooksPath=" + (win ? "NUL" : "/dev/null") + " -c core.sshCommand=ssh -c credential.helper=";
+    }
 
     /** What to run and what to tell the person first. {@code command} is the shell followed by its arguments. */
     public record Plan(String target, boolean hasCheckout, boolean resumes, String shell, List<String> args, String display) {
@@ -212,7 +224,8 @@ public final class CorvinSetup {
         if (win) {
             String q = psQuote(target);
             String url = psQuote(REPO_URL);
-            String originCheck = "$u = git -C " + q + " remote get-url origin 2>$null; if (-not (\"$u\" -match '" + ORIGIN_PS + "')) { " + say(OTHER_REPO, true) + "; exit 1 }";
+            String git = hardenedGit(true);
+            String originCheck = "$u = " + git + " -C " + q + " remote get-url origin 2>$null; if (-not (\"$u\" -match '" + ORIGIN_PS + "')) { " + say(OTHER_REPO, true) + "; exit 1 }";
             List<String> steps = new ArrayList<>();
             // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
             steps.add("$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'");
@@ -225,13 +238,17 @@ public final class CorvinSetup {
                 steps.add("git ls-remote --exit-code " + url + " HEAD *> $null");
                 steps.add("if ($LASTEXITCODE -ne 0) { " + say(NET_HINT, true) + "; exit 1 }");
                 if (partialClone) {
+                    // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it.
+                    steps.add("$g = Get-Item -LiteralPath " + psQuote(target + sep + ".git") + " -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath " + psQuote(target + sep + ".git\\commondir") + ")) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
+                    steps.add("$c = @(git config --file " + psQuote(target + sep + ".git\\config") + " --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '" + SAFE_CONFIG + "') }).Count -gt 0)) { " + say(UNSAFE_GIT, true) + "; exit 1 }");
                     steps.add(originCheck);
-                    steps.add("$h = git -C " + q + " rev-parse -q --verify HEAD 2>$null; $o = git -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
+                    steps.add("$h = " + git + " -C " + q + " rev-parse -q --verify HEAD 2>$null; $o = " + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
                     // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
-                    steps.add("$s = @(git -C " + q + " status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
-                    steps.add("git -C " + q + " fetch --depth 1 origin HEAD");
+                    steps.add("$s = @(" + git + " -C " + q + " status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
+                    // From the address itself, not from "origin": the folder's remote settings are not trusted.
+                    steps.add(git + " -C " + q + " fetch --depth 1 " + url + " HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
-                    steps.add("git -C " + q + " reset --hard FETCH_HEAD");
+                    steps.add(git + " -C " + q + " reset --hard FETCH_HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
                 } else {
                     steps.add("git clone --depth 1 " + url + " " + q);
@@ -246,7 +263,7 @@ public final class CorvinSetup {
             steps.add("exit $LASTEXITCODE");
             List<String> shown = new ArrayList<>();
             if (!hasCheckout) {
-                shown.add(partialClone ? "git -C " + q + " fetch --depth 1 origin HEAD; git -C " + q + " reset --hard FETCH_HEAD"
+                shown.add(partialClone ? "git -C " + q + " fetch --depth 1 " + url + " HEAD; git -C " + q + " reset --hard FETCH_HEAD"
                         : "git clone --depth 1 " + url + " " + q);
             }
             shown.add("Set-Location -LiteralPath " + q);
@@ -256,7 +273,8 @@ public final class CorvinSetup {
         }
         String q = shQuote(target);
         String url = shQuote(REPO_URL);
-        String originCheck = "o=$(git -C " + q + " remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case \"$o\" in " + String.join("|", ORIGINS_SH)
+        String git = hardenedGit(false);
+        String originCheck = "o=$(" + git + " -C " + q + " remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case \"$o\" in " + String.join("|", ORIGINS_SH)
                 + ") ;; *) " + say(OTHER_REPO, false) + "; exit 1;; esac";
         List<String> steps = new ArrayList<>();
         // A GUI IDE's PATH is often shorter than the shell's (macOS Dock, snap, flatpak): the usual places are added AFTER it, so what
@@ -272,14 +290,19 @@ public final class CorvinSetup {
         } else {
             steps.add("git ls-remote --exit-code " + url + " HEAD >/dev/null 2>&1 || { " + say(NET_HINT, false) + "; exit 1; }");
             if (partialClone) {
+                // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it: a .git that is
+                // a link, a file or a worktree pointer, or a config with anything an interrupted clone does not write, is refused.
+                steps.add("if [ ! -d " + shQuote(target + sep + ".git") + " ] || [ -L " + shQuote(target + sep + ".git") + " ] || [ -e " + shQuote(target + sep + ".git/commondir") + " ]; then " + say(UNSAFE_GIT, false) + "; exit 1; fi");
+                steps.add("c=$(git config --file " + shQuote(target + sep + ".git/config") + " --name-only --list 2>/dev/null) || { " + say(UNSAFE_GIT, false) + "; exit 1; }; if printf '%s\\n' \"$c\" | grep -v -E -e '" + SAFE_CONFIG + "' -e '^$' >/dev/null; then " + say(UNSAFE_GIT, false) + "; exit 1; fi");
                 steps.add(originCheck);
                 // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its
                 // own (or any other state) is left alone: `reset --hard` would throw their work away.
-                steps.add("h=$(git -C " + q + " rev-parse -q --verify HEAD 2>/dev/null || true); o=$(git -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n \"$h\" ] && [ \"$h\" != \"$o\" ]; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
+                steps.add("h=$(" + git + " -C " + q + " rev-parse -q --verify HEAD 2>/dev/null || true); o=$(" + git + " -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n \"$h\" ] && [ \"$h\" != \"$o\" ]; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
                 // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
-                steps.add("s=$(git -C " + q + " status --porcelain --untracked-files=no 2>/dev/null) || { " + say(NOT_PLAIN, false) + "; exit 1; }; if printf '%s\\n' \"$s\" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
-                steps.add("git -C " + q + " fetch --depth 1 origin HEAD");
-                steps.add("git -C " + q + " reset --hard FETCH_HEAD");
+                steps.add("s=$(" + git + " -C " + q + " status --porcelain --untracked-files=no 2>/dev/null) || { " + say(NOT_PLAIN, false) + "; exit 1; }; if printf '%s\\n' \"$s\" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
+                // From the address itself, not from "origin": the folder's remote settings are not trusted.
+                steps.add(git + " -C " + q + " fetch --depth 1 " + url + " HEAD");
+                steps.add(git + " -C " + q + " reset --hard FETCH_HEAD");
             } else {
                 steps.add("git clone --depth 1 " + url + " " + q);
             }
@@ -290,7 +313,7 @@ public final class CorvinSetup {
         steps.add(run);
         List<String> shown = new ArrayList<>();
         if (!hasCheckout) {
-            shown.add(partialClone ? "git -C " + q + " fetch --depth 1 origin HEAD && git -C " + q + " reset --hard FETCH_HEAD"
+            shown.add(partialClone ? "git -C " + q + " fetch --depth 1 " + url + " HEAD && git -C " + q + " reset --hard FETCH_HEAD"
                     : "git clone --depth 1 " + url + " " + q);
         }
         shown.add("cd " + q);

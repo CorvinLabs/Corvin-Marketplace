@@ -22,8 +22,10 @@ const skipPosix = isWin && "needs a POSIX shell";
 
 const STUB_GIT = `#!/bin/sh
 echo "git $*" >> "$STUB_LOG"
+while [ "$1" = "-c" ]; do shift 2; done
 if [ "$1" = "-C" ]; then dir=$2; shift 2; fi
 case "$1" in
+  config) [ -n "$STUB_CONFIG_FAIL" ] && exit 1; printf '%b\\n' "\${STUB_CONFIG:-core.bare\\nremote.origin.url\\nremote.origin.fetch}";;
   --version) [ -n "$STUB_GIT_BROKEN" ] && { echo "xcode-select: note: no developer tools" >&2; exit 1; }; echo "git version stub";;
   ls-remote) [ -n "$STUB_NET_DOWN" ] && exit 128; exit 0;;
   clone) for last; do :; done; mkdir -p "$last"; printf '#!/bin/sh\\necho INSTALLER RAN "$@"\\n' > "$last/install.sh"; : > "$last/pyproject.toml"; : > "$last/.corvin_repo";;
@@ -139,7 +141,7 @@ for (const shell of SHELLS) {
       // HEAD is exactly the source's tip (a checkout that was cut off): completed
       const ok = run(plan, sb, shell);
       assert.equal(ok.code, 0, ok.out);
-      assert.match(ok.log, /fetch --depth 1 origin HEAD/);
+      assert.match(ok.log, /fetch --depth 1 https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git HEAD/, "fetched from the address, not from the folder's origin");
       assert.match(ok.log, /reset --hard FETCH_HEAD/);
       assert.match(ok.out, /INSTALLER RAN/);
       // no commit at all (the clone ended before it had one): completed
@@ -518,7 +520,12 @@ test("a real PowerShell RUNS the Windows checkout and resume branches with a stu
     assert.equal(bad.code, 1, bad.out);
     assert.match(bad.out, /not a git checkout of CorvinLabs\/CorvinOS/);
     assert.doesNotMatch(bad.out, /PSINSTALLER RAN/);
+    mkdirSync(join(dir, ".git"), { recursive: true });
     const partial = installPlan({ dir, platform: "win32", probe: table([dir + sep + ".git"]) });
+    const unsafe = runPs(partial, { STUB_CONFIG: "core.bare\\ncore.fsmonitor" });
+    assert.equal(unsafe.code, 1, unsafe.out);
+    assert.match(unsafe.out, /git settings go beyond a plain download/);
+    assert.doesNotMatch(unsafe.log, / -C .*(status|fetch|reset|remote)/);
     const changed = runPs(partial, { STUB_STATUS: " M README.md" });
     assert.equal(changed.code, 1, changed.out);
     assert.match(changed.out, /its own commits, changes or an unfinished state/);
@@ -528,4 +535,81 @@ test("a real PowerShell RUNS the Windows checkout and resume branches with a stu
     assert.match(cut.log, /reset --hard FETCH_HEAD/);
     assert.match(cut.out, /PSINSTALLER RAN Port=8765/);
   } finally { rmSync(sb.d, { recursive: true, force: true }); }
+});
+
+// B1 (review 2026-12-14): resuming trusted the folder's own .git/config. `core.fsmonitor` is a command git runs on `status`; later the
+// fetch honoured the folder's remote, proxy and ssh settings. A REAL git runs here (only ls-remote and fetch are stubbed: no network).
+for (const shell of SHELLS) {
+  test(`[${shell}] resuming never runs a command from the folder's own git config (core.fsmonitor, real git)`, { skip: (skipPosix || !existsSync("/usr/bin/git")) && "needs a POSIX shell and /usr/bin/git" }, () => {
+    const sb = sandbox();
+    try {
+      writeFileSync(join(sb.bin, "git"), `#!/bin/sh\necho "git $*" >> "$STUB_LOG"\ncase " $* " in *" ls-remote "*|*" fetch "*) exit 0;; esac\nexec /usr/bin/git "$@"\n`);
+      chmodSync(join(sb.bin, "git"), 0o755);
+      const dir = join(sb.d, "CorvinOS");
+      const marker = join(sb.d, "FSMONITOR_RAN");
+      const hook = join(sb.d, "fsmonitor.sh");
+      writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\n`);
+      chmodSync(hook, 0o755);
+      assert.equal(spawnSync("/usr/bin/git", ["init", "-q", dir]).status, 0);
+      assert.equal(spawnSync("/usr/bin/git", ["-C", dir, "remote", "add", "origin", REPO_URL]).status, 0);
+      assert.equal(spawnSync("/usr/bin/git", ["-C", dir, "config", "core.fsmonitor", hook]).status, 0);
+      const plan = installPlan({ dir, platform: "linux" });
+      assert.equal(plan.resumes, true);
+      const r = run(plan, sb, shell, { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" });
+      assert.equal(existsSync(marker), false, `the folder's fsmonitor command ran:\n${r.log}`);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /git settings go beyond a plain download/);
+      assert.doesNotMatch(r.log, /fetch|reset/);
+    } finally { rmSync(sb.d, { recursive: true, force: true }); }
+  });
+
+  test(`[${shell}] a folder whose git config redirects, proxies or includes anything is not resumed; a plain one is`, { skip: skipPosix }, () => {
+    const sb = sandbox();
+    try {
+      const dir = join(sb.d, "CorvinOS");
+      mkdirSync(join(dir, ".git"), { recursive: true });
+      const plan = installPlan({ dir, platform: "linux" });
+      for (const key of ["include.path", "includeif.gitdir:/x/.path", "http.proxy", "http.sslverify", "core.sshcommand", "core.hookspath",
+        "url.https://evil.invalid/.insteadof", "filter.lfs.smudge", "credential.helper", "remote.origin.uploadpack", "core.fsmonitor"]) {
+        const r = run(plan, sb, shell, { STUB_CONFIG: `core.bare\\nremote.origin.url\\n${key}` });
+        assert.equal(r.code, 1, `${key}: ${r.out}`);
+        assert.match(r.out, /git settings go beyond a plain download/, key);
+        assert.doesNotMatch(r.log, /-C .* (remote|rev-parse|status|fetch|reset)/, key);
+      }
+      const plain = run(plan, sb, shell, { STUB_CONFIG: "core.repositoryformatversion\\ncore.filemode\\ncore.bare\\ncore.logallrefupdates\\nremote.origin.url\\nremote.origin.fetch\\nbranch.main.remote\\nbranch.main.merge" });
+      assert.equal(plain.code, 0, plain.out);
+      assert.match(plain.log, /reset --hard FETCH_HEAD/);
+      // a .git that is a file (a worktree pointer) or carries a commondir reads another folder's config: refused
+      rmSync(join(dir, ".git"), { recursive: true });
+      writeFileSync(join(dir, ".git"), "gitdir: /elsewhere\n");
+      const file = run(plan, sb, shell);
+      assert.equal(file.code, 1, file.out);
+      assert.match(file.out, /git settings go beyond a plain download/);
+      rmSync(join(dir, ".git"));
+      mkdirSync(join(dir, ".git"));
+      writeFileSync(join(dir, ".git", "commondir"), "/elsewhere\n");
+      const common = run(plan, sb, shell);
+      assert.equal(common.code, 1, common.out);
+    } finally { rmSync(sb.d, { recursive: true, force: true }); }
+  });
+}
+
+test("every git command that runs in an existing folder carries the hardening; the fetch names the address, not origin (both shells)", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  const plans = [
+    installPlan({ dir: "/v/part", platform: "linux", probe: table(["/v/part/.git"]) }),
+    installPlan({ dir: "/v/co", platform: "linux", probe: table(["/v/co/install.sh", "/v/co/pyproject.toml", "/v/co/.corvin_repo"]) }),
+    installPlan({ dir: "C:\\part", platform: "win32", probe: table(["C:\\part\\.git"]) }),
+    installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo"]) }),
+  ];
+  for (const plan of plans) {
+    const script = plan.args.at(-1);
+    const nul = plan.shell === "/bin/sh" ? "/dev/null" : "NUL";
+    const inDir = script.match(/git(?: -c [^ ]+)* -C /g) || [];
+    assert.ok(inDir.length > 0);
+    for (const m of inDir) assert.equal(m, `git -c core.fsmonitor= -c core.hooksPath=${nul} -c core.sshCommand=ssh -c credential.helper= -C `, script);
+    assert.doesNotMatch(script, /fetch[^;]* origin/);
+  }
+  assert.match(plans[0].args.at(-1), /fetch --depth 1 'https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git' HEAD/);
+  assert.match(plans[2].args.at(-1), /fetch --depth 1 'https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git' HEAD/);
 });

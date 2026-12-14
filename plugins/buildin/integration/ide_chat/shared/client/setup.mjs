@@ -89,6 +89,17 @@ const OTHER_REPO = `This folder is not a git checkout of CorvinLabs/CorvinOS (it
 const ORIGINS_SH = ["https://github.com/corvinlabs/corvinos", "https://github.com/corvinlabs/corvinos.git", "https://github.com/corvinlabs/corvinos/",
   "git@github.com:corvinlabs/corvinos", "git@github.com:corvinlabs/corvinos.git", "ssh://git@github.com/corvinlabs/corvinos", "ssh://git@github.com/corvinlabs/corvinos.git"];
 const ORIGIN_PS = "^(https://github\\.com/corvinlabs/corvinos(\\.git|/)?|(git@github\\.com:|ssh://git@github\\.com/)corvinlabs/corvinos(\\.git)?)$";
+const UNSAFE_GIT = "This folder's git settings go beyond a plain download of CorvinOS (hooks, helpers, proxies, filters or includes), so nothing in it is run or changed. Delete it or choose another directory in the install directory setting.";
+// The only settings an interrupted `git clone` writes into .git/config. Anything else (core.fsmonitor, core.hooksPath, core.sshCommand,
+// http.*, include/includeIf, filter.*, url.*.insteadOf, credential.*) would run or redirect something on the person's behalf: refused.
+const SAFE_CONFIG = "^(core\\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\\.origin\\.(url|fetch)|branch\\.[A-Za-z0-9_-]+\\.(remote|merge))$";
+/**
+ * git as it is run on a folder that already exists: whatever its own .git/config says, no fsmonitor command, no hooks, no ssh command and
+ * no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
+ */
+function hardenedGit(win) {
+  return `git -c core.fsmonitor= -c core.hooksPath=${win ? "NUL" : "/dev/null"} -c core.sshCommand=ssh -c credential.helper=`;
+}
 
 function isEmptyDir(p) {
   try { return statSync(p).isDirectory() && readdirSync(p).length === 0; } catch { return false; }
@@ -133,7 +144,8 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     const q = psQuote(target);
     const url = psQuote(REPO_URL);
     const say = (t) => `Write-Host ${psQuote(t)}`;
-    const originCheck = `$u = git -C ${q} remote get-url origin 2>$null; if (-not ("$u" -match '${ORIGIN_PS}')) { ${say(OTHER_REPO)}; exit 1 }`;
+    const git = hardenedGit(true);
+    const originCheck = `$u = ${git} -C ${q} remote get-url origin 2>$null; if (-not ("$u" -match '${ORIGIN_PS}')) { ${say(OTHER_REPO)}; exit 1 }`;
     const steps = [
       // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
       "$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'",
@@ -147,13 +159,17 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
       steps.push(`git ls-remote --exit-code ${url} HEAD *> $null`);
       steps.push(`if ($LASTEXITCODE -ne 0) { ${say(NET_HINT)}; exit 1 }`);
       if (partialClone) {
+        // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it.
+        steps.push(`$g = Get-Item -LiteralPath ${psQuote(at(".git"))} -Force -ErrorAction SilentlyContinue; if ((-not $g) -or (-not $g.PSIsContainer) -or ($g.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath ${psQuote(at(".git\\commondir"))})) { ${say(UNSAFE_GIT)}; exit 1 }`);
+        steps.push(`$c = @(git config --file ${psQuote(at(".git\\config"))} --name-only --list 2>$null); if (($LASTEXITCODE -ne 0) -or (@($c | Where-Object { $_ -and ($_ -cnotmatch '${SAFE_CONFIG}') }).Count -gt 0)) { ${say(UNSAFE_GIT)}; exit 1 }`);
         steps.push(originCheck);
-        steps.push(`$h = git -C ${q} rev-parse -q --verify HEAD 2>$null; $o = git -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { ${say(NOT_PLAIN)}; exit 1 }`);
+        steps.push(`$h = ${git} -C ${q} rev-parse -q --verify HEAD 2>$null; $o = ${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { ${say(NOT_PLAIN)}; exit 1 }`);
         // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
-        steps.push(`$s = @(git -C ${q} status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { ${say(NOT_PLAIN)}; exit 1 }`);
-        steps.push(`git -C ${q} fetch --depth 1 origin HEAD`);
+        steps.push(`$s = @(${git} -C ${q} status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { ${say(NOT_PLAIN)}; exit 1 }`);
+        // From the address itself, not from "origin": the folder's remote settings are not trusted.
+        steps.push(`${git} -C ${q} fetch --depth 1 ${url} HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
-        steps.push(`git -C ${q} reset --hard FETCH_HEAD`);
+        steps.push(`${git} -C ${q} reset --hard FETCH_HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
       } else {
         steps.push(`git clone --depth 1 ${url} ${q}`);
@@ -167,7 +183,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     steps.push(run);
     steps.push("exit $LASTEXITCODE");
     const shown = [];
-    if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 origin HEAD; git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
+    if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 ${url} HEAD; git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
     shown.push(`Set-Location -LiteralPath ${q}`, run);
     return {
       target, hasCheckout, resumes,
@@ -179,7 +195,8 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
   const q = shQuote(target);
   const url = shQuote(REPO_URL);
   const say = (t) => `echo ${shQuote(t)}`;
-  const originCheck = `o=$(git -C ${q} remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case "$o" in ${ORIGINS_SH.join("|")}) ;; *) ${say(OTHER_REPO)}; exit 1;; esac`;
+  const git = hardenedGit(false);
+  const originCheck = `o=$(${git} -C ${q} remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case "$o" in ${ORIGINS_SH.join("|")}) ;; *) ${say(OTHER_REPO)}; exit 1;; esac`;
   const steps = [
     // A GUI IDE's PATH is often shorter than the shell's (macOS Dock, snap, flatpak): the usual places are added AFTER it, so what
     // the person has on their PATH still wins; ${PATH:+...} keeps an empty PATH from turning into "the current directory".
@@ -195,14 +212,19 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
   } else {
     steps.push(`git ls-remote --exit-code ${url} HEAD >/dev/null 2>&1 || { ${say(NET_HINT)}; exit 1; }`);
     if (partialClone) {
+      // The folder's own git settings are read as data (--file reads no includes) before any git command runs in it: a .git that is a
+      // link, a file or a worktree pointer, or a config with anything an interrupted clone does not write, is refused.
+      steps.push(`if [ ! -d ${shQuote(at(".git"))} ] || [ -L ${shQuote(at(".git"))} ] || [ -e ${shQuote(at(".git/commondir"))} ]; then ${say(UNSAFE_GIT)}; exit 1; fi`);
+      steps.push(`c=$(git config --file ${shQuote(at(".git/config"))} --name-only --list 2>/dev/null) || { ${say(UNSAFE_GIT)}; exit 1; }; if printf '%s\\n' "$c" | grep -v -E -e '${SAFE_CONFIG}' -e '^$' >/dev/null; then ${say(UNSAFE_GIT)}; exit 1; fi`);
       steps.push(originCheck);
       // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its own
       // (or any other state) is left alone: `reset --hard` would throw their work away.
-      steps.push(`h=$(git -C ${q} rev-parse -q --verify HEAD 2>/dev/null || true); o=$(git -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n "$h" ] && [ "$h" != "$o" ]; then ${say(NOT_PLAIN)}; exit 1; fi`);
+      steps.push(`h=$(${git} -C ${q} rev-parse -q --verify HEAD 2>/dev/null || true); o=$(${git} -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n "$h" ] && [ "$h" != "$o" ]; then ${say(NOT_PLAIN)}; exit 1; fi`);
       // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
-      steps.push(`s=$(git -C ${q} status --porcelain --untracked-files=no 2>/dev/null) || { ${say(NOT_PLAIN)}; exit 1; }; if printf '%s\\n' "$s" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
-      steps.push(`git -C ${q} fetch --depth 1 origin HEAD`);
-      steps.push(`git -C ${q} reset --hard FETCH_HEAD`);
+      steps.push(`s=$(${git} -C ${q} status --porcelain --untracked-files=no 2>/dev/null) || { ${say(NOT_PLAIN)}; exit 1; }; if printf '%s\\n' "$s" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
+      // From the address itself, not from "origin": the folder's remote settings are not trusted.
+      steps.push(`${git} -C ${q} fetch --depth 1 ${url} HEAD`);
+      steps.push(`${git} -C ${q} reset --hard FETCH_HEAD`);
     } else {
       steps.push(`git clone --depth 1 ${url} ${q}`);
     }
@@ -212,7 +234,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
   steps.push(`cd ${q}`);
   steps.push(run);
   const shown = [];
-  if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 origin HEAD && git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
+  if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 ${url} HEAD && git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
   shown.push(`cd ${q}`, run);
   return {
     target, hasCheckout, resumes,
