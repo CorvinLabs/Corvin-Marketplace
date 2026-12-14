@@ -266,6 +266,19 @@ public final class ChatPanel implements Disposable {
         // A change of the IDE theme while the chat is open: the page follows at once. Tied to this panel's disposal, so nothing is left behind.
         ApplicationManager.getApplication().getMessageBus().connect(this).subscribe(LafManagerListener.TOPIC,
                 (LafManagerListener) source -> ApplicationManager.getApplication().invokeLater(this::postThemeVars, ModalityState.any()));
+        // The full screen button follows the IDE: the person can restore (or maximize) the tool window with the IDE's own action or a
+        // double click on its header, which never goes through toggleFullscreen. Posted only when the state really changed.
+        project.getMessageBus().connect(this).subscribe(com.intellij.openapi.wm.ex.ToolWindowManagerListener.TOPIC,
+                new com.intellij.openapi.wm.ex.ToolWindowManagerListener() {
+                    @Override
+                    public void stateChanged(@NotNull ToolWindowManager m) {
+                        ApplicationManager.getApplication().invokeLater(() -> {
+                            if (!disposed && !project.isDisposed() && maximizedNow() != lastFullscreen) {
+                                postFullscreen();
+                            }
+                        }, ModalityState.any());
+                    }
+                });
     }
 
     /**
@@ -2060,6 +2073,9 @@ public final class ChatPanel implements Disposable {
         postWorkbenchContext();
     }
 
+    /** The full screen state last posted to the view (EDT only); the IDE's tool window listener posts again only when it differs. */
+    private boolean lastFullscreen;
+
     /** Whether the chat tool window fills the IDE window now; read from the IDE, never kept here. EDT only. */
     private boolean maximizedNow() {
         if (project.isDisposed()) {
@@ -2075,7 +2091,8 @@ public final class ChatPanel implements Disposable {
             return;
         }
         JsonObject f = msg("fullscreen");
-        f.addProperty("on", maximizedNow());
+        lastFullscreen = maximizedNow();
+        f.addProperty("on", lastFullscreen);
         post(f);
     }
 
@@ -2313,6 +2330,7 @@ public final class ChatPanel implements Disposable {
     /** Moves the person's own docs/ out of the way (after they confirm), so Corvin can keep its knowledge base there. */
     private void moveDocs() {
         String folder = workspacePath();
+        java.nio.file.Path[] movedTo = {null};
         boolean recheck = DocsMove.run(folder == null ? null : java.nio.file.Path.of(folder), (title, detail) -> {
             boolean[] ok = {false};
             ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showDialog(project, detail, title,
@@ -2328,12 +2346,23 @@ public final class ChatPanel implements Disposable {
             public void error(String message) {
                 ChatPanel.this.info("error", message);
             }
+
+            @Override
+            public void moved(java.nio.file.Path from, java.nio.file.Path to) {
+                movedTo[0] = to;
+            }
         });
-        if (folder != null) {
-            // the IDE learns of the rename at once (Project view, VCS), not at its next file system scan
-            VirtualFile dir = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(java.nio.file.Path.of(folder));
-            if (dir != null) {
-                VfsUtil.markDirtyAndRefresh(true, true, true, dir);
+        if (movedTo[0] != null) {
+            // the IDE learns of the rename at once (Project view, VCS), not at its next file system scan: the folder's own listing (docs/
+            // is gone, the new name is there) and the moved tree; never the whole project, and nothing at all when nothing moved
+            com.intellij.openapi.vfs.LocalFileSystem lfs = com.intellij.openapi.vfs.LocalFileSystem.getInstance();
+            VirtualFile parent = lfs.refreshAndFindFileByNioFile(movedTo[0].getParent());
+            if (parent != null) {
+                VfsUtil.markDirtyAndRefresh(true, false, true, parent);
+            }
+            VirtualFile to = lfs.refreshAndFindFileByNioFile(movedTo[0]);
+            if (to != null) {
+                VfsUtil.markDirtyAndRefresh(true, true, true, to);
             }
         }
         if (recheck) {

@@ -30,6 +30,10 @@ public final class DocsMove {
         void info(String message);
 
         void error(String message);
+
+        /** docs/ was moved to {@code to}: the host refreshes these two folders (and nothing else) in its file system view. */
+        default void moved(Path from, Path to) {
+        }
     }
 
     /** Corvin's own source checkout: its docs/ belongs to the code, CI and the build, so it is never moved and the folder is never made a project. */
@@ -97,6 +101,7 @@ public final class DocsMove {
             notes.error("docs/ could not be moved: " + e.getMessage());
             return false;
         }
+        notes.moved(from, folder.resolve(free));
         notes.info("Moved docs/ to " + free + "/. Nothing was deleted. Checking the folder again.");
         return true;
     }

@@ -86,6 +86,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
         if (urlChanged) {
             ChatPanel.reconnectAll();
         }
+        ConsoleToolWindowFactory.settingsChanged();     // an open console window follows the address (and "open in") now, not on its next show
     }
 
     @Override

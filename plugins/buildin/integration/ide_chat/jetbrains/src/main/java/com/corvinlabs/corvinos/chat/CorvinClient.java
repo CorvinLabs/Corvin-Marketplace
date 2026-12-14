@@ -805,7 +805,7 @@ public final class CorvinClient {
     /**
      * Saves a file of the chat's working folder to {@code target}, streamed (never held in memory whole). It is written to a temporary
      * file next to the target first and moved over it only when complete, so a stopped, failed or too large download leaves the target
-     * as it was and no partial file behind. {@code cancelled} is asked between pieces. Returns the number of bytes written.
+     * as it was and no partial file behind. {@code cancelled} is asked between pieces and every 100 ms while a read waits (the stream is closed then). Returns the number of bytes written.
      */
     public long saveWorkdirFile(String sid, String relPath, java.nio.file.Path target, long maxBytes,
                                 java.util.function.BooleanSupplier cancelled) throws CorvinException {
@@ -816,7 +816,26 @@ public final class CorvinClient {
             throw new CorvinException("There is no folder to save into", 0, "bad_target");
         }
         java.nio.file.Path tmp = null;
-        try (java.io.InputStream in = r.body()) {
+        // "Stop" must also end a read that waits for a console sending nothing: a watcher asks every 100 ms and closes the stream,
+        // which ends the blocked read (the loop then reports the stop, not a read error).
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean();
+        java.io.InputStream body = r.body();
+        Thread watcher = cancelled == null ? null : Thread.ofVirtual().name("corvin-save-cancel").start(() -> {
+            while (!finished.get()) {
+                if (cancelled.getAsBoolean()) {
+                    stopped.set(true);
+                    closeQuietly(body);
+                    return;
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
+        try (java.io.InputStream in = body) {
             long declared = r.headers().firstValueAsLong("content-length").orElse(-1);
             if (declared > maxBytes) {
                 throw new CorvinException("This file is larger than " + maxBytes / 1024 / 1024 + " MB and was not saved", 0, "too_large");
@@ -829,7 +848,7 @@ public final class CorvinClient {
                     java.nio.file.StandardOpenOption.WRITE)) {
                 int n;
                 while ((n = in.read(buf)) >= 0) {
-                    if (cancelled != null && cancelled.getAsBoolean()) {
+                    if (stopped.get() || (cancelled != null && cancelled.getAsBoolean())) {
                         throw new CorvinException("Saving was stopped", 0, "cancelled");
                     }
                     total += n;
@@ -839,6 +858,9 @@ public final class CorvinClient {
                     out.write(buf, 0, n);
                 }
             }
+            if (stopped.get()) {                    // a closed stream may read as its end: never moved over the target as complete
+                throw new CorvinException("Saving was stopped", 0, "cancelled");
+            }
             try {
                 java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
@@ -847,8 +869,15 @@ public final class CorvinClient {
             tmp = null;
             return total;
         } catch (IOException e) {
+            if (stopped.get()) {
+                throw new CorvinException("Saving was stopped", 0, "cancelled");
+            }
             throw new CorvinException("The file could not be saved (" + e.getClass().getSimpleName() + ")");
         } finally {
+            finished.set(true);
+            if (watcher != null) {
+                watcher.interrupt();
+            }
             if (tmp != null) {
                 try {
                     java.nio.file.Files.deleteIfExists(tmp);

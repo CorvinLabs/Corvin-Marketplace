@@ -23,6 +23,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
@@ -61,4 +62,7 @@ mkdir -p "$tmp/ide"
 $JAVA -cp "$tmp/ide:$ide_cp" com.corvinlabs.corvinos.chat.InstallFixesE2E "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"
 # Offline checks of the review fixes (navigation, environment, secrets, drops, notices, save name, speech queue, streamed save).
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewFixesE2E
+# Second review round: the speech queue after an Error, a stopped save while the console stalls, the moved docs/ report, and source pins for
+# the console window following an address change and the full screen button following the IDE.
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewRound2E2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

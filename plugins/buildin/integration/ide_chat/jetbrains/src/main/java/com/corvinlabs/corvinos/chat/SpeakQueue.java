@@ -26,6 +26,7 @@ public final class SpeakQueue {
     private boolean speaking;
     private String pendingText;
     private Long pendingId;
+    private Long current;               // the id being prepared (released by abandon() if an Error ends the loop)
 
     public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut) {
         this.executor = executor;
@@ -75,9 +76,48 @@ public final class SpeakQueue {
     }
 
     private void run(String firstText, Long firstId, Tts tts) {
+        boolean ended = false;
+        try {
+            loop(firstText, firstId, tts);
+            ended = true;
+        } finally {
+            if (!ended) {
+                abandon();          // an Error (not an Exception) left the loop: the queue must not stay "speaking" for ever
+            }
+        }
+    }
+
+    /** After an Error: not speaking any more, and the view stops waiting for the summary that was prepared and the one that waited. */
+    private void abandon() {
+        Long now;
+        Long waiting;
+        boolean hadWaiting;
+        synchronized (lock) {
+            speaking = false;
+            now = current;
+            hadWaiting = pendingText != null;
+            waiting = pendingId;
+            pendingText = null;
+            pendingId = null;
+            current = null;
+        }
+        try {
+            post.accept(msg("speakDone", now));
+            if (hadWaiting) {
+                post.accept(msg("speakDone", waiting));
+            }
+        } catch (RuntimeException ignored) {
+            // the view is gone; the queue is free again either way
+        }
+    }
+
+    private void loop(String firstText, Long firstId, Tts tts) {
         String text = firstText;
         Long id = firstId;
         while (text != null) {
+            synchronized (lock) {
+                current = id;
+            }
             try {
                 CorvinClient.Audio a = tts.speak(text);
                 JsonObject o = msg("audio", id);
