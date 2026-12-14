@@ -50,8 +50,8 @@ jobs:
         run: |
           cd vscode
           npm ci --omit=dev
-          npx --yes @vscode/vsce package --out "../dist/corvinos-chat-${{ steps.v.outputs.version }}.vsix"
-          npx --yes @vscode/vsce ls | tee ../vsix-files.txt
+          npx --yes @vscode/vsce@4.1.1 package --out "../dist/corvinos-chat-${{ steps.v.outputs.version }}.vsix"
+          npx --yes @vscode/vsce@4.1.1 ls | tee ../vsix-files.txt
           ! grep -E "(^|/)test/|\.pem$|\.env" ../vsix-files.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -77,13 +77,13 @@ jobs:
       - name: VS Code Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx --yes @vscode/vsce publish --packagePath pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix
+        run: npx --yes @vscode/vsce@4.1.1 publish --packagePath pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix
       - name: Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            npx --yes ovsx publish pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix -p "$OVSX_PAT"
+            npx --yes ovsx@1.5.0 publish pkg/corvinos-chat-${{ needs.test-and-package.outputs.version }}.vsix -p "$OVSX_PAT"
           else
             echo "OVSX_PAT is not set; Open VSX skipped"
           fi

@@ -189,6 +189,22 @@ test("offline shows the setup card with install or start", { skip }, async (t) =
   assert.ok(!(await page.isVisible("#setup")));
 });
 
+test("the setup card names where the installer runs (terminal / Run window) and offers Start after 'installed, console down'", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing", place: "Run window" } });
+  assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the Run window\./);
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing", place: "terminal" } });
+  assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./);
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing" } });
+  assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./, "an older host without place");
+  const hint = "CorvinOS is installed, but its console did not come up (exit code 2). Press Start CorvinOS; the Run window names the reason.";
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, place: "Run window", hint } });
+  assert.ok(await page.isVisible("#setup-start"));
+  assert.equal(await page.isDisabled("#setup-start"), false);
+  assert.ok(!(await page.isVisible("#setup-install")));
+  assert.match(await page.textContent("#setup-text"), /Press Start CorvinOS/);
+});
+
 test("a huge diff is capped and a huge answer still renders", { skip }, async (t) => {
   const { page, send } = await open(t);
   await send({ type: "event", event: { type: "tool_use", id: "big", name: "Write", input: { file_path: "gen.txt" } } });

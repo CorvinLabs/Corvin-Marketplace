@@ -304,7 +304,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 #convert-log .ok { color: var(--add); }
 
 /* ---- workbench: tabs, tasks, knowledge, projects, reader (plugin ADR-0006) ---- */
-#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
 #tabs button { position: relative; display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 4px 9px 5px; font-size: 12px; white-space: nowrap; }
 #tabs button:hover:not(:disabled) { background: var(--surface); color: var(--fg); }
 #tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
@@ -313,12 +313,16 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 #tabs .tab-dot[hidden] { display: none; }
 #tabs .tab-count:empty { display: none; }
 #tabs .tab-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--fg); }
+/* narrow: symbols only (workbench.js measures whether the labels fit); every tab keeps its name as aria-label and tooltip */
 @media (max-width: 300px) { #tabs .tab-label { display: none; } }
+#tabs.compact .tab-label { display: none; }
+#tabs.compact button { padding-left: 10px; padding-right: 10px; }
 /* the chat's own parts only show in the Chat view */
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
-body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom { display: none !important; }
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #cards { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }
@@ -345,7 +349,10 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-id { flex: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .wb-mini { flex: none; font-size: 10.5px; color: var(--muted); }
 .wb-acts { flex: none; display: none; gap: 2px; }
-.wb-row:hover .wb-acts { display: inline-flex; }
+.wb-row:hover .wb-acts, .wb-row:focus-within .wb-acts { display: inline-flex; }
+.wb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.wb-notice { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
+#reader-body > .wb-notice { margin-bottom: 6px; }
 .wb-group > summary { list-style: none; }
 .wb-group > summary::-webkit-details-marker { display: none; }
 .wb-group > summary .wb-row::before { content: "▸"; color: var(--muted); font-size: 10px; width: 8px; }
@@ -402,6 +409,17 @@ button.icon.sm { width: 24px; height: 24px; }
 .kb-key { display: inline-flex; align-items: center; gap: 4px; }
 .kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 
+/* ---- layout: the bars and the composer never shrink; the hint cards share one area that scrolls on its own, so they cannot squeeze the
+   tab row or the conversation (a narrow, short side bar with every card open left 5 px for the tabs) ---- */
+header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
+#cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
+#cards:not(:has(> section:not([hidden]))) { display: none; }
+#log { flex: 1 1 auto; min-height: 120px; }
+.wb-view, #reader { min-height: 0; }
+/* the earlier part of a long history, on request */
+button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
+button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+
 /* ---- task views: the switcher and what every view shares ---- */
 .tv-switchbar { justify-content: center; }
 .tv-switch button.icon { width: 34px; }
@@ -420,7 +438,8 @@ button.icon.sm { width: 24px; height: 24px; }
 .tva-totals { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .tva-stat b { font-variant-numeric: tabular-nums; }
 .tva-stat.tva-t-run b { color: var(--accent); }
-.tva-stat.tva-t-warn b { color: #c08a1e; }
+/* amber as TEXT is mixed toward the theme's own text colour (>= 4.5:1 on light and dark); the pure amber stays on the dot and the border */
+.tva-stat.tva-t-warn b { color: color-mix(in srgb, #c08a1e 20%, var(--fg)); }
 .tva-stat.tva-t-bad b { color: var(--error); }
 .tva-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .tva-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 0.88em; border: 1px solid var(--border); }
@@ -451,11 +470,11 @@ span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; fon
 .tva-st-run .tva-status { color: var(--accent); } .tva-st-run .tva-sdot { background: var(--accent); border-color: var(--accent); }
 .tva-st-ok .tva-status { color: var(--add); } .tva-st-ok .tva-sdot { background: var(--add); border-color: var(--add); }
 .tva-st-bad .tva-status { color: var(--error); } .tva-st-bad .tva-sdot { background: var(--error); border-color: var(--error); }
-.tva-st-warn .tva-status { color: #c08a1e; } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
+.tva-st-warn .tva-status { color: color-mix(in srgb, #c08a1e 20%, var(--fg)); } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
 .tva-st-muted .tva-status { color: var(--muted); }
 .tva-dur { font-variant-numeric: tabular-nums; }
 .tva-detail { font-size: 0.85em; }
-.tva-stale { font-size: 0.85em; color: #c08a1e; }
+.tva-stale { font-size: 0.85em; color: color-mix(in srgb, #c08a1e 20%, var(--fg)); border-left: 2px solid #c08a1e; padding-left: 6px; }
 .tva-none, .tva-more { padding: 4px 2px; }
 
 /* ---- task views: board ---- */
@@ -674,10 +693,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
-  <button type="button" role="tab" data-view="chat" aria-selected="true" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
-  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
-  <button type="button" role="tab" data-view="tasks" aria-selected="false" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
-  <button type="button" role="tab" data-view="kb" aria-selected="false" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
+  <button type="button" role="tab" id="tab-chat" data-view="chat" aria-selected="true" aria-controls="log" aria-label="Chat" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
+  <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
+  <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
+  <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
 </nav>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
@@ -708,6 +727,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
 </section>
+<div id="cards">
 <section id="convert" hidden>
   <div class="cv-main">
     <span class="cv-text"><strong>This folder is not a CorvinOS project yet.</strong> <span class="muted">One click adds a knowledge base, tasks and rules; your files stay as they are.</span></span>
@@ -745,9 +765,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   </div>
 </section>
 <section id="activity" aria-live="polite" hidden></section>
+</div>
 <main id="log" aria-live="polite"></main>
 <button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
-<section id="view-tasks" class="wb-view" role="tabpanel" hidden>
+<section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
@@ -777,7 +798,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <div id="tasks-list" class="wb-list"></div>
   <div id="tasks-host" class="tv-host" hidden></div>
 </section>
-<section id="view-kb" class="wb-view" role="tabpanel" hidden>
+<section id="view-kb" class="wb-view" role="tabpanel" aria-labelledby="tab-kb" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
@@ -798,7 +819,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
 </section>
-<section id="view-projects" class="wb-view" role="tabpanel" hidden>
+<section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
     <button id="proj-new" type="button" class="primary">New project from a template</button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
@@ -1246,7 +1267,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   function pin() {
     log.scrollTop = log.scrollHeight;
   }
+  // While a history is built (renderHistory, "Show earlier messages") its messages go into a detached fragment and nothing is measured:
+  // a scroll per message forced a layout per message, which made a long history quadratic (4000 messages froze the view for a minute).
+  let sink = null;
+  const put = (node) => (sink || log).appendChild(node);
   function scrollDown(force) {
+    if (sink) return;
     if (force === true) stick = true;
     if (stick) pin();
     placeToBottom();
@@ -1267,7 +1293,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const d = document.createElement("div");
     d.className = `line ${cls}`;
     d.textContent = text;
-    log.appendChild(d);
+    put(d);
     scrollDown();
     return d;
   }
@@ -1345,7 +1371,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     else body.textContent = text ?? "";
     col.append(meta, body);
     outer.appendChild(col);
-    log.appendChild(outer);
+    put(outer);
     scrollDown();
     return { node: col, outer, body, text: text ?? "", all: text ?? "", timer: null, split: false };
   }
@@ -1418,8 +1444,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       row.appendChild(fileButton(fp, 0));
       d.insertBefore(row, d.children[1] || null);
     }
-    const parent = state.current ? state.current.node : log;
-    parent.appendChild(d);
+    if (state.current) state.current.node.appendChild(d);
+    else put(d);
     if (id) state.tools.set(String(id), d);
     scrollDown();
     return d;
@@ -1667,7 +1693,14 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       case "turn_attach": {
         // The console replays a turn that is still running (after a reconnect, or one started
         // elsewhere): drop a partial answer cut off by the lost connection, then show the replay.
-        if (!state.current) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => (n.closest(".msg") ?? n).remove());
+        const own = state.current;
+        if (!own) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => (n.closest(".msg") ?? n).remove());
+        // the own question's answer row, still only dots: the replay takes its place instead of leaving an empty row above it
+        if (own && !own.all.trim() && !own.node.querySelector(".tool, .artifact")) {
+          clearTimeout(own.timer);
+          own.outer.remove();
+          state.current = null;
+        }
         abandonTurn(false);
         setBusy(true);
         currentAssistant();
@@ -1737,6 +1770,87 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return { text, ctx: false };
   }
 
+  // A long history shows its newest part; the rest comes on request, a page at a time, above what is shown.
+  const HISTORY_ALL = 300;          // up to this many messages are drawn at once
+  const HISTORY_PAGE = 200;         // beyond that: the newest 200, and "Show earlier messages" for 200 more each time
+  let history = { turns: [], from: 0 };
+
+  /** The messages of `turns` as a detached fragment (nothing is laid out until it is inserted). */
+  function buildTurns(turns) {
+    const live = state.current;
+    const frag = document.createDocumentFragment();
+    sink = frag;
+    try {
+      for (const t of turns) {
+        const parts = Array.isArray(t.parts) ? t.parts : [];
+        if (t.role === "user") {
+          const joined = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
+          // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
+          const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
+          const shown = stripContext(att.text);
+          const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
+          if (att.files.length) b.node.append(rich().chipsFor(att.files));
+          if (shown.ctx) b.node.title = "Sent with editor context";
+        } else if (t.role === "assistant") {
+          // Parts in their recorded order: text, tool call, text after the call, ...
+          const cur = bubble("assistant", "", t.ts);
+          state.current = cur;
+          for (const p of parts) {
+            if (!p) continue;
+            if (p.kind === "tool") {
+              toolBlock(String(p.name ?? "tool"), p.input, p.id);
+              if (typeof p.diff === "string" || p.diff_withheld) toolDiff({ id: p.id, diff: p.diff, diff_truncated: p.diff_truncated, diff_withheld: p.diff_withheld });
+              cur.split = true;
+            } else if (p.kind === "text" && typeof p.text === "string") {
+              segmentFor(cur);
+              cur.text += (cur.text ? "\n\n" : "") + p.text;
+            } else if (p.kind === "artifact" && rich()) {
+              cur.pendingArtifacts = cur.pendingArtifacts || [];
+              cur.pendingArtifacts.push(p);
+            }
+          }
+          renderMarkdownInto(cur.body, cur.text);
+          // generated files belong to the answer that made them: shown below its text
+          for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
+          state.current = null;
+        }
+      }
+    } finally {
+      sink = null;
+      state.current = live;               // an answer that is streaming meanwhile keeps its own row
+    }
+    return frag;
+  }
+
+  function earlierButton() {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "show-earlier";
+    b.textContent = `Show earlier messages (${history.from} more)`;
+    b.title = `Show ${Math.min(HISTORY_PAGE, history.from)} earlier messages of this chat`;
+    b.addEventListener("click", showEarlier);
+    return b;
+  }
+
+  /** Adds the previous page of messages above the shown ones; the message the person was looking at stays where it was on screen. */
+  function showEarlier() {
+    const btn = log.querySelector(".show-earlier");
+    if (!btn || !history.from) return;
+    const anchor = btn.nextElementSibling;
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    const to = history.from;
+    history.from = Math.max(0, to - HISTORY_PAGE);
+    const frag = buildTurns(history.turns.slice(history.from, to));
+    if (history.from) {
+      btn.after(frag);
+      btn.textContent = `Show earlier messages (${history.from} more)`;
+      btn.title = `Show ${Math.min(HISTORY_PAGE, history.from)} earlier messages of this chat`;
+    } else {
+      btn.replaceWith(frag);
+    }
+    if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - before;
+  }
+
   function renderHistory(turns) {
     if (state.current) clearTimeout(state.current.timer);
     if (rich()) rich().reset();
@@ -1744,53 +1858,29 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     state.current = null;
     state.tools.clear();
     setBusy(false);
+    history = { turns, from: turns.length > HISTORY_ALL ? turns.length - HISTORY_PAGE : 0 };
     if (!turns.length) {
       line("muted hint", "Ask CorvinOS anything. The active file and your selection are sent along when context is on.");
       return;
     }
-    for (const t of turns) {
-      const parts = Array.isArray(t.parts) ? t.parts : [];
-      if (t.role === "user") {
-        const joined = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
-        // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
-        const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
-        const shown = stripContext(att.text);
-        const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
-        if (att.files.length) b.node.append(rich().chipsFor(att.files));
-        if (shown.ctx) b.node.title = "Sent with editor context";
-      } else if (t.role === "assistant") {
-        // Parts in their recorded order: text, tool call, text after the call, ...
-        const cur = bubble("assistant", "", t.ts);
-        state.current = cur;
-        for (const p of parts) {
-          if (!p) continue;
-          if (p.kind === "tool") {
-            toolBlock(String(p.name ?? "tool"), p.input, p.id);
-            if (typeof p.diff === "string" || p.diff_withheld) toolDiff({ id: p.id, diff: p.diff, diff_truncated: p.diff_truncated, diff_withheld: p.diff_withheld });
-            cur.split = true;
-          } else if (p.kind === "text" && typeof p.text === "string") {
-            segmentFor(cur);
-            cur.text += (cur.text ? "\n\n" : "") + p.text;
-          } else if (p.kind === "artifact" && rich()) {
-            cur.pendingArtifacts = cur.pendingArtifacts || [];
-            cur.pendingArtifacts.push(p);
-          }
-        }
-        renderMarkdownInto(cur.body, cur.text);
-        // generated files belong to the answer that made them: shown below its text
-        for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
-        state.current = null;
-      }
-    }
+    const frag = buildTurns(history.from ? turns.slice(history.from) : turns);
+    if (history.from) log.appendChild(earlierButton());
+    log.appendChild(frag);
     scrollDown(true);
   }
 
   // ---- controls ----------------------------------------------------------
+  // During an answer the button stops it while the box is empty and sends the typed text as a /btw note otherwise; its symbol and
+  // label follow what a click would do.
+  function updateSend() {
+    const mode = !state.busy ? "send" : input.value.trim() ? "note" : "stop";
+    sendBtn.dataset.state = mode;
+    setIcon(sendBtn, mode === "stop" ? "stop" : "send", mode === "stop" ? "Stop the answer" : mode === "note" ? "Send note" : "Send");
+    sendBtn.title = mode === "stop" ? "Stop the answer" : mode === "note" ? "Send note: the text goes to the running answer as a /btw note (Enter)" : "Send (Enter)";
+  }
   function setBusy(b) {
     state.busy = b;
-    sendBtn.dataset.state = b ? "stop" : "send";
-    setIcon(sendBtn, b ? "stop" : "send", b ? "Stop the answer" : "Send");
-    sendBtn.title = b ? "Stop the answer" : "Send (Enter)";
+    updateSend();
     input.placeholder = b ? "Add a note to the answer..." : "Ask CorvinOS...";
     input.title = b ? "Sent as a /btw note to the running answer. Esc stops the answer." : "Enter sends, Shift+Enter adds a new line.";
   }
@@ -1875,9 +1965,21 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   let slashItems = [];
   let slashSel = 0;
 
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-haspopup", "listbox");
+  input.setAttribute("aria-controls", "slash");
+  input.setAttribute("aria-expanded", "false");
+  function syncSlashAria() {
+    const open = !slashBox.hidden && slashItems.length > 0;
+    input.setAttribute("aria-expanded", String(open));
+    if (open) input.setAttribute("aria-activedescendant", `slash-opt-${slashSel}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
   function hideSlash() {
     slashBox.hidden = true;
     slashItems = [];
+    syncSlashAria();
   }
 
   function pickSlash(i) {
@@ -1894,7 +1996,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     slashItems.forEach((c, i) => {
       const row = document.createElement("div");
       row.className = `slash-item${i === slashSel ? " sel" : ""}`;
+      row.id = `slash-opt-${i}`;
       row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(i === slashSel));
       const code = document.createElement("code");
       code.textContent = c.cmd;
       const args = document.createElement("span");
@@ -1911,6 +2015,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       slashBox.appendChild(row);
     });
     slashBox.hidden = slashItems.length === 0;
+    syncSlashAria();
+    const sel = slashBox.querySelector(".slash-item.sel");      // the highlighted row stays inside the list's own scroll area
+    if (sel && !slashBox.hidden) {
+      if (sel.offsetTop < slashBox.scrollTop) slashBox.scrollTop = sel.offsetTop;
+      else if (sel.offsetTop + sel.offsetHeight > slashBox.scrollTop + slashBox.clientHeight) slashBox.scrollTop = sel.offsetTop + sel.offsetHeight - slashBox.clientHeight;
+    }
   }
 
   function updateSlash() {
@@ -1926,6 +2036,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   function autoGrow() {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+    updateSend();
   }
 
   sendBtn.addEventListener("click", () => {
@@ -2011,7 +2122,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     setupBox.hidden = false;
     let text;
-    if (setup.busy === "installing") text = "Installing CorvinOS in the terminal. The chat connects by itself when the console is up.";
+    // The host names where the installer runs (VS Code: the terminal; JetBrains: the Run window).
+    if (setup.busy === "installing") text = `Installing CorvinOS in the ${typeof setup.place === "string" && setup.place ? setup.place : "terminal"}. The chat connects by itself when the console is up.`;
     else if (setup.busy === "starting") text = "Starting CorvinOS...";
     else if (setup.canStart) text = "CorvinOS is installed but its console is not running.";
     else text = "CorvinOS was not found on this computer. Install it to use the chat.";
@@ -2112,7 +2224,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         }
         if (state.sid) chatSel.value = state.sid;
         renderSetup(m.setup);
-        if (state.conn !== "connected" && state.conn !== "connecting" && state.busy) setBusy(false);
+        // the connection is gone: the answer row is closed (marked interrupted), so the next answer gets a row of its own below the next question
+        if (state.conn !== "connected" && state.conn !== "connecting" && (state.busy || state.current)) abandonTurn(true);
         updateControls();
         if (rich()) rich().onState();
         break;
@@ -2152,7 +2265,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         }
         break;
       case "speakDone":
-        setSpeaking(false);
+        // the host's answer for a summary that brings no audio (speech failed, or the request was dropped): it ends the waiting only
+        // for the newest request; one for an older request says nothing about the summary still being prepared
+        if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
         break;
       case "settings":
         renderSettings(m);
@@ -2185,7 +2300,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
-        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
+        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);       // fallback for a host without speakDone
         line("muted", String(m.message ?? ""));
         break;
       default:
@@ -2217,6 +2332,22 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const TEXT_SHOWN = 10000;
   const RECENT_S = 120;
   const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle"]); // same list as the host
+  // Files that typically hold credentials or a private key are left out of a dropped FOLDER (a file dropped on its own is the person's
+  // choice). Same rule as the hosts' own folder attachments (vscode/src/attachments.js isSecretName/isSecretDir, and the JetBrains host).
+  const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]);
+  const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json"]);
+  const ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"]);
+  const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+  const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
+  function isSecretName(name) {
+    const n = String(name).toLowerCase();
+    if (SECRET_FILES.has(n)) return true;
+    if (n.startsWith(".env.") && !ENV_EXAMPLES.has(n)) return true;
+    if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(n) && !n.endsWith(".pub")) return true;
+    if (SECRET_EXT.some((e) => n.endsWith(e))) return true;
+    return /^service-account.*\.json$/.test(n);
+  }
+  const isSecretDir = (name) => SECRET_DIRS.has(String(name).toLowerCase());
 
   // ---- small helpers -----------------------------------------------------
   function el(tag, cls, text) {
@@ -2255,10 +2386,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   let reqSeq = 0;
   const waiting = new Map();
   const blobs = new Map(); // "<sid>|<path>" -> {url, mime}; revoked when the chat is redrawn
+  const retired = [];      // blob URLs of older versions of a rewritten file: an older card still shows them, so they live until clearMedia
   const inflight = new Map(); // key -> Promise: two cards for one file share one request (and one blob URL)
   function fetchMedia(path, { fresh = false } = {}) {
     const key = `${ui.state.sid}|${path}`;
-    if (fresh && blobs.has(key) && !inflight.has(key)) { URL.revokeObjectURL(blobs.get(key).url); blobs.delete(key); }   // the file may have been rewritten
+    // the file may have been rewritten: read it again, but leave the older version to the card that shows it
+    if (fresh && blobs.has(key) && !inflight.has(key)) { retired.push(blobs.get(key).url); blobs.delete(key); }
     if (blobs.has(key)) return Promise.resolve(blobs.get(key));
     if (inflight.has(key)) return inflight.get(key);
     const p = new Promise((resolve, reject) => {
@@ -2285,6 +2418,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   function clearMedia() {
     for (const e of blobs.values()) URL.revokeObjectURL(e.url);
     blobs.clear();
+    for (const u of retired.splice(0)) URL.revokeObjectURL(u);
     for (const [id, w] of waiting) { clearTimeout(w.timer); w.reject(new Error("The chat was redrawn.")); waiting.delete(id); }
     inflight.clear();
   }
@@ -2452,7 +2586,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (it.file.size > LIMITS.dropBytes) { skipped.push(`${it.name} (over ${LIMITS.dropBytes / 1024 / 1024} MB: use Files... to attach it)`); continue; }
       ok.push(it);
     }
-    if (skipped.length) say(`Not attached: ${skipped.slice(0, 2).join("; ")}${skipped.length > 2 ? ` (+${skipped.length - 2} more)` : ""}`);
+    if (skipped.length) say(`${toast ? `${toast} ` : ""}Not attached: ${skipped.slice(0, 2).join("; ")}${skipped.length > 2 ? ` (+${skipped.length - 2} more)` : ""}`);
     let batch = [];
     let bytes = 0;
     const flush = () => {
@@ -2475,13 +2609,17 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   // A dropped folder arrives as FileSystemEntry objects; walk it (never into .git, node_modules, ...) and fold the path into the
   // name the way the console does (src/app.ts -> src__app.ts).
   let capped = false;
+  let secrets = [];
   async function walk(entry, prefix, out) {
     if (out.length >= LIMITS.files) { capped = true; return; }
+    const flat = (prefix + entry.name).split("/").join("__");
     if (entry.isFile) {
+      if (prefix && isSecretName(entry.name)) { secrets.push(flat); return; }      // prefix: the file came out of a dropped folder
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, name: (prefix + entry.name).split("/").join("__") });
+      out.push({ file, name: flat });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
+      if (isSecretDir(entry.name)) { secrets.push(flat); return; }                    // also a dropped .ssh itself, not only one inside a folder
       const reader = entry.createReader();
       for (;;) {
         const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
@@ -2493,13 +2631,17 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   async function collect(dt) {
     const out = [];
     capped = false;
+    secrets = [];
     const entries = [...(dt.items || [])].map((i) => (typeof i.webkitGetAsEntry === "function" ? i.webkitGetAsEntry() : null)).filter(Boolean);
     if (entries.length) {
       for (const e of entries) await walk(e, "", out);
     } else {
       for (const f of dt.files || []) out.push({ file: f, name: f.name });
     }
-    if (capped) say(`Only the first ${LIMITS.files} files of the folder were attached.`);
+    const notes = [];
+    if (secrets.length) notes.push(`Not attached: ${secrets.slice(0, 3).join(", ")}${secrets.length > 3 ? ` (+${secrets.length - 3} more)` : ""} - ${SECRET_LEFT_OUT}.`);
+    if (capped) notes.push(`Only the first ${LIMITS.files} files of the folder were attached.`);
+    if (notes.length) say(notes.join(" "));
     return out;
   }
 
@@ -2568,7 +2710,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   actBar.append(actSum, el("span", "fold-chev"));
   actBar.lastChild.innerHTML = ui.icon("chevron");
   ui.fold(activity, "activity", actBar);
+  // The strip is drawn again every few seconds; a Cancel the person pressed stays pressed until the task ends, and the focus stays on the
+  // control it was on (a redraw used to drop both).
+  const cancelling = new Set();
   function renderActivity() {
+    const had = document.activeElement && activity.contains(document.activeElement) ? document.activeElement : null;
+    const focusTask = had && had.dataset ? had.dataset.task : null;
     activity.replaceChildren(actBar);
     const rows = [];
     if (bg.children.length) {
@@ -2596,7 +2743,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
           x.title = "Cancel this task";
           x.setAttribute("aria-label", "Cancel this task");
           x.type = "button";
-          x.addEventListener("click", () => { x.disabled = true; post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
+          x.dataset.task = String(t.task_id);
+          x.disabled = cancelling.has(String(t.task_id));
+          x.addEventListener("click", () => { x.disabled = true; cancelling.add(String(t.task_id)); post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
           r.append(x);
         } else if (t.duration_ms) {
           r.append(el("span", "act-age", ageLabel(t.duration_ms / 1000)));
@@ -2608,6 +2757,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const running = bg.open + shown.filter((t) => t.status === "pending" || t.status === "running").length;
     actSum.textContent = running ? `Background activity - ${running} running` : "Background activity";
     for (const r of rows) activity.append(r);
+    const live = new Set(shown.filter((t) => t.status === "pending" || t.status === "running").map((t) => String(t.task_id)));
+    for (const id of [...cancelling]) if (!live.has(id)) cancelling.delete(id);
+    if (had === actBar) actBar.focus({ preventScroll: true });
+    else if (focusTask) {
+      const again = [...activity.querySelectorAll(".act-cancel")].find((b) => b.dataset.task === focusTask);
+      if (again) again.focus({ preventScroll: true });
+    }
   }
   function onBgStatus(ev) {
     bg = { open: Number(ev.open) || 0, children: Array.isArray(ev.children) ? ev.children.filter((c) => c && typeof c === "object") : [] };
@@ -2817,7 +2973,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
             busyFix = it.action.id;
             renderCard();
             post({ type: "fix", id: it.action.id });
-            // The button stays locked while the person works in the terminal; a closed terminal must not lock it for good.
+            // The button stays locked while the person works in the terminal or Run window; a closed one must not lock it for good.
             setTimeout(() => { if (busyFix === it.action.id) { busyFix = null; renderCard(); } }, 30000);
           }
         });
@@ -3256,6 +3412,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 //   open(item) read the item (the reader); ask(text) puts text into the chat input; api(method, path) the allowlisted, read-only console relay
 //   shortId(title) -> {id, title} for "T-0001 · Title"; uidOf(item) -> the knowledge-base uid or null
 //   refresh()  read everything again
+//   reload     true when this drawing follows a read the person asked for (the refresh button): drop anything the view cached
+// A view is disposed when the Tasks tab is left or the reader opens over it, and drawn again on return; the filter redraws it once typing
+// pauses (200 ms), so a view that reads from the console caches per project (tv-team.js) instead of reading on every drawing.
 // A view is read-only: moving a task is the knowledge base's job (`kb task ...`), the IDE only shows and opens.
 (function (root) {
   "use strict";
@@ -3605,7 +3764,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (ev) meta.appendChild(el("span", "tvb-tag" + (it.claim_conflict ? " bad" : it.evidence && it.evidence.state === "ok" ? " good" : ""), ev));
     if (Array.isArray(it.labels) && it.labels.includes("ready")) {
       const r = el("span", "tvb-tag good", "Ready");
-      r.title = "implementation_ready: the decision(s) this epic implements are ready to build";
+      r.title = "Ready to implement: the decisions this work implements are ready to build";
       meta.appendChild(r);
     }
     c.appendChild(meta);
@@ -4411,9 +4570,23 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
   TV.team = { isoWeek, isoWeekStart, shiftWeek, whoDid, historyText };
 
+  // The view is drawn again on every filter change; the team and its weeks are read once per project and kept until the person asks
+  // for a fresh read (the refresh button: env.reload). A failed read is not kept.
+  const cache = new Map();           // "<pid>|members" or "<pid>|<week>" -> Promise of the answer
+  function cached(env, key, path) {
+    const k = `${env.pid}|${key}`;
+    if (!cache.has(k)) {
+      const p = env.api("GET", path);
+      cache.set(k, p);
+      p.catch(() => { if (cache.get(k) === p) cache.delete(k); });
+    }
+    return cache.get(k);
+  }
+
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
+    if (env.reload) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
     const scope = `scope=project:${pid}`;
     const needle = String(env.q || "").trim().toLowerCase();
     const has = (...parts) => !needle || parts.some((p) => String(p || "").toLowerCase().includes(needle));
@@ -4552,7 +4725,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       const mySeq = ++weekSeq;
       const body = drawWeekFrame();
       body.appendChild(el("div", "muted", "Reading the knowledge base..."));
-      env.api("GET", `/v1/console/task-tracking/kb/week?${scope}&week=${encodeURIComponent(week)}`).then((d) => {
+      cached(env, week, `/v1/console/task-tracking/kb/week?${scope}&week=${encodeURIComponent(week)}`).then((d) => {
         if (!alive || mySeq !== weekSeq) return;
         body.textContent = "";
         const people = (Array.isArray(d && d.people) ? d.people : []).filter((p) => p && typeof p === "object");
@@ -4611,7 +4784,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
     // ---- start -------------------------------------------------------------------------------------------------------------
     drawMembers({ loading: true });
-    env.api("GET", `/v1/console/task-tracking/team/members?${scope}`).then((d) => {
+    cached(env, "members", `/v1/console/task-tracking/team/members?${scope}`).then((d) => {
       if (!alive) return;
       members = (Array.isArray(d && d.members) ? d.members : []).filter((m) => m && typeof m === "object");
       for (const m of members) byMemberId.set(m.member_id, m);
@@ -4957,9 +5130,15 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   function show(next) {
     view = next;
     document.body.dataset.view = next;
-    for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.view === next));
+    for (const t of tabs) {
+      const on = t.dataset.view === next;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;                      // one tab stop for the row; the arrow keys move between the tabs
+    }
     for (const [k, s] of Object.entries(sections)) s.hidden = k !== next;
+    if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
+    if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
@@ -4967,7 +5146,30 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     refresh(false);
   }
-  for (const t of tabs) t.addEventListener("click", () => show(t.dataset.view));
+  for (const t of tabs) {
+    t.addEventListener("click", () => show(t.dataset.view));
+    // the tab row is one control: Left/Right (wrapping), Home and End move to a tab and open it
+    t.addEventListener("keydown", (e) => {
+      const i = tabs.indexOf(t);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const next = tabs[(to + tabs.length) % tabs.length];
+      next.focus();
+      show(next.dataset.view);
+    });
+  }
+  for (const t of tabs) t.tabIndex = t.getAttribute("aria-selected") === "true" ? 0 : -1;
+
+  // A narrow side bar shows the tabs as symbols only (each keeps its name as aria-label and tooltip): measured, not guessed, so a
+  // longer label or a bigger font switches too.
+  const tabRow = $("tabs");
+  function fitTabs() {
+    tabRow.classList.remove("compact");
+    if (tabRow.scrollWidth > tabRow.clientWidth + 1) tabRow.classList.add("compact");
+  }
+  new ResizeObserver(fitTabs).observe(tabRow);
+  fitTabs();
 
   // A new answer while another view is shown: a dot on the Chat tab.
   new MutationObserver((recs) => {
@@ -4975,16 +5177,26 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (recs.some((r) => [...r.addedNodes].some((n) => n.classList && n.classList.contains("msg")))) chatDot.hidden = false;
   }).observe(ui.log, { childList: true });
 
-  let loading = null;
   async function refresh(force) {
-    if (view === "chat") return;
+    const v = view;
+    if (v === "chat") return;
+    let pid0 = null;
     try {
       if (force || !ctx.projects.length) await loadProjects();
-      if (view === "tasks") await loadTasks(force);
-      else if (view === "kb") await loadKb(force);
-      else if (view === "projects") renderProjects();
+      pid0 = ctx.pid;
+      if (v === "tasks") await loadTasks(force);
+      else if (v === "kb") await loadKb(force);
+      else if (v === "projects") renderProjects();
     } catch (e) {
-      const box = view === "tasks" ? $("tasks-list") : view === "kb" ? $("kb-list") : $("proj-list");
+      // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
+      if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      if (v === "tasks" && taskView !== "list") {
+        disposeTaskView();
+        $("tasks-list").hidden = true;
+        box = $("tasks-host");
+        box.hidden = false;
+      }
       box.textContent = "";
       box.appendChild(el("div", "wb-err", `Could not read from the console: ${errText(e)}`));
     }
@@ -5010,13 +5222,20 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
+  let tvReload = false;          // the next drawing follows a read the person asked for: views drop what they cached
+
+  function disposeTaskView() {
+    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
+    tvHandle = null;
+  }
 
   function drawTaskView() {
     const items = taskCache.get(ctx.pid) || [];
     const host = $("tasks-host");
     const list = $("tasks-list");
-    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
-    tvHandle = null;
+    disposeTaskView();
+    const reload = tvReload;
+    tvReload = false;
     host.textContent = "";
     for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
       const on = b.dataset.tv === taskView;
@@ -5046,7 +5265,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
-      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf,
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reload,
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -5076,11 +5295,18 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     if (force || !taskCache.has(pid)) {
       list.textContent = "Reading the tasks...";
-      if (taskView !== "list") { $("tasks-host").textContent = "Reading the tasks..."; }
+      if (taskView !== "list") {
+        disposeTaskView();
+        list.hidden = true;
+        $("tasks-host").hidden = false;
+        $("tasks-host").textContent = "Reading the tasks...";
+      }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+      if (force) tvReload = true;
     }
-    if (pid === ctx.pid) drawTaskView();
+    // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
+    if (pid === ctx.pid && view === "tasks" && reader.hidden) drawTaskView();
   }
 
   function shortId(title) {
@@ -5092,6 +5318,19 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return m ? m[1] : null;
   }
 
+  /** A list row that opens something: focusable, Enter or Space opens it, and it carries a key to find it again after a redraw. */
+  function keyRow(r, key, go, label) {
+    r.tabIndex = 0;
+    r.dataset.key = key;
+    if (label) { r.setAttribute("role", "button"); r.setAttribute("aria-label", label); }   // a row with buttons of its own stays a plain group
+    r.addEventListener("click", go);
+    r.addEventListener("keydown", (e) => {
+      if (e.target !== r || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      go();
+    });
+  }
+
   function renderTaskSummary(items) {
     const sum = $("tasks-summary");
     sum.textContent = "";
@@ -5101,6 +5340,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const total = counts.open + counts.in_progress + counts.blocked + counts.done;
     const live = counts.open + counts.in_progress + counts.blocked;
     $("tab-tasks-count").textContent = live ? String(live) : "";
+    fitTabs();
     const pct = total ? Math.round((100 * counts.done) / total) : 0;
     const bar = el("div", "wb-progress");
     const fill = el("span");
@@ -5157,7 +5397,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (uidOf(i)) acts.append(iconBtn("book", "Read it", () => openDoc(uidOf(i), ctx.pid)));
       acts.append(iconBtn("chat", "Work on it in the chat", () => askInChat(`${id ? id + " " : ""}"${title}": `)));
       r.append(acts);
-      r.addEventListener("click", () => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)));
+      const go = () => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i));
+      keyRow(r, `task:${i.id}`, go, null);
       shown++;
       return r;
     };
@@ -5176,7 +5417,19 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     for (const r of roots.slice().sort(order)) walk(r, 0, list);
     if (!shown) list.appendChild(el("div", "muted wb-empty", "No task matches the filter."));
   }
-  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) drawTaskView(); });
+  // The filter is applied once typing pauses (each drawing of a view may read from the console); Enter applies it at once.
+  const FILTER_MS = 200;
+  let filterTimer = null;
+  function applyFilter() {
+    clearTimeout(filterTimer);
+    filterTimer = null;
+    const q = $("tasks-filter").value.trim();
+    if (q === taskFilter) return;
+    taskFilter = q;
+    if (taskCache.has(ctx.pid) && view === "tasks" && reader.hidden) drawTaskView();
+  }
+  $("tasks-filter").addEventListener("input", () => { clearTimeout(filterTimer); filterTimer = setTimeout(applyFilter, FILTER_MS); });
+  $("tasks-filter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyFilter(); } });
   for (const b of document.querySelectorAll("#tasks-status [data-st]")) {
     b.addEventListener("click", () => {
       taskStatus = b.dataset.st;
@@ -5260,7 +5513,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       dot.style.background = TYPE_COLORS[e.type] || "#888";
       r.append(dot, el("span", "wb-id", e.label || ""), el("span", "wb-title", e.title || ""));
       if (e.status) r.append(el("span", `pill st-${e.status}`, e.status));
-      r.addEventListener("click", () => { kbState.selected = e.id; drawGraph(); openDoc(e.id, ctx.pid); });
+      keyRow(r, `kb:${e.id}`, () => { kbState.selected = e.id; drawGraph(); openDoc(e.id, ctx.pid); }, `${e.label || ""} ${e.title || ""}`.trim());
       list.appendChild(r);
     }
     if (res.length > MAX) list.appendChild(el("div", "muted wb-empty", `${res.length - MAX} more: narrow the search.`));
@@ -5524,31 +5777,53 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
   // ---- reader -----------------------------------------------------------------------------------------------------------------
   let readerDoc = null;
+  let readerSeq = 0;                 // only the newest request may fill the reader; closing it ends every request in flight
+  let readerReturn = null;           // where the focus goes back to when the reader closes: { el, key }
   function openReaderShell() {
-    if (reader.hidden) readerFrom = view === "chat" ? "chat" : view;
+    if (reader.hidden) {
+      readerFrom = view === "chat" ? "chat" : view;
+      const a = document.activeElement;
+      readerReturn = a && a !== document.body ? { el: a, key: a.dataset ? a.dataset.key : null } : null;
+      disposeTaskView();             // the task view behind the reader is drawn again when the reader closes
+    }
     for (const s of Object.values(sections)) s.hidden = true;
     reader.hidden = false;
     document.body.dataset.view = "reader";
     reader.scrollTop = 0;
+    $("reader-back").focus({ preventScroll: true });
+    return ++readerSeq;
   }
   function closeReader() {
     reader.hidden = true;
     readerDoc = null;
+    readerSeq++;
+    const back = readerReturn;
+    readerReturn = null;
     show(readerFrom || "kb");
+    // back to the row that opened it (redrawn by show(), so found by its key), else the tab of the view
+    let target = back && back.el && back.el.isConnected && back.el.offsetParent !== null ? back.el : null;
+    if (!target && back && back.key) target = [...document.querySelectorAll("[data-key]")].find((n) => n.dataset.key === back.key && n.offsetParent !== null) || null;
+    if (!target) target = tabs.find((t) => t.dataset.view === view) || null;
+    if (target) target.focus({ preventScroll: true });
   }
   $("reader-back").addEventListener("click", closeReader);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !reader.hidden && !e.defaultPrevented) { e.preventDefault(); closeReader(); }
+  });
 
   async function openDoc(key, pid) {
     if (!KEY_RE.test(String(key)) || !PID_RE.test(String(pid))) return;
-    openReaderShell();
+    const my = openReaderShell();
     const body = $("reader-body");
     body.textContent = "Reading...";
     $("reader-id").textContent = "";
     try {
       const d = await api("GET", `/v1/console/plugins/corvin-knowledge/doc/${encodeURIComponent(key)}?project=${pid}`);
+      if (my !== readerSeq) return;            // a newer entry was opened, or the reader was closed, meanwhile
       readerDoc = { ...d, pid };
       renderDoc(d, pid);
     } catch (e) {
+      if (my !== readerSeq) return;
       body.textContent = "";
       body.appendChild(el("div", "wb-err", `This entry could not be read: ${errText(e)}`));
     }
@@ -5671,10 +5946,25 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
           return;
         }
       }
-      ui.line("muted", `${label} was not found in the knowledge base of ${order.map(projectTitle).join(" or ") || "any project"}.`);
+      notice(`${label} was not found in the knowledge base of ${order.map(projectTitle).join(" or ") || "any project"}.`);
     } catch (e) {
-      ui.line("muted", `${label} could not be opened: ${errText(e)}`);
+      notice(`${label} could not be opened: ${errText(e)}`);
     }
+  }
+
+  /** A short message shown where the person is looking: the reader, the open view, or the chat. */
+  function notice(text) {
+    if (view === "chat" && reader.hidden) { ui.line("muted", text); return; }
+    const where = !reader.hidden ? $("reader-body") : sections[view];
+    if (!where) { ui.line("muted", text); return; }
+    let n = where.querySelector(":scope > .wb-notice");
+    if (!n) {
+      n = el("div", "wb-notice muted");
+      n.setAttribute("role", "status");
+      if (where === sections[view]) where.insertBefore(n, where.children[1] || null);
+      else where.prepend(n);
+    }
+    n.textContent = text;
   }
 
   // ---- projects ---------------------------------------------------------------------------------------------------------------

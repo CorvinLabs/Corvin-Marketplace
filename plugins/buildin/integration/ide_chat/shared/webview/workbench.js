@@ -94,9 +94,15 @@
   function show(next) {
     view = next;
     document.body.dataset.view = next;
-    for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.view === next));
+    for (const t of tabs) {
+      const on = t.dataset.view === next;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;                      // one tab stop for the row; the arrow keys move between the tabs
+    }
     for (const [k, s] of Object.entries(sections)) s.hidden = k !== next;
+    if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
+    if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
@@ -104,7 +110,30 @@
     }
     refresh(false);
   }
-  for (const t of tabs) t.addEventListener("click", () => show(t.dataset.view));
+  for (const t of tabs) {
+    t.addEventListener("click", () => show(t.dataset.view));
+    // the tab row is one control: Left/Right (wrapping), Home and End move to a tab and open it
+    t.addEventListener("keydown", (e) => {
+      const i = tabs.indexOf(t);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const next = tabs[(to + tabs.length) % tabs.length];
+      next.focus();
+      show(next.dataset.view);
+    });
+  }
+  for (const t of tabs) t.tabIndex = t.getAttribute("aria-selected") === "true" ? 0 : -1;
+
+  // A narrow side bar shows the tabs as symbols only (each keeps its name as aria-label and tooltip): measured, not guessed, so a
+  // longer label or a bigger font switches too.
+  const tabRow = $("tabs");
+  function fitTabs() {
+    tabRow.classList.remove("compact");
+    if (tabRow.scrollWidth > tabRow.clientWidth + 1) tabRow.classList.add("compact");
+  }
+  new ResizeObserver(fitTabs).observe(tabRow);
+  fitTabs();
 
   // A new answer while another view is shown: a dot on the Chat tab.
   new MutationObserver((recs) => {
@@ -112,16 +141,26 @@
     if (recs.some((r) => [...r.addedNodes].some((n) => n.classList && n.classList.contains("msg")))) chatDot.hidden = false;
   }).observe(ui.log, { childList: true });
 
-  let loading = null;
   async function refresh(force) {
-    if (view === "chat") return;
+    const v = view;
+    if (v === "chat") return;
+    let pid0 = null;
     try {
       if (force || !ctx.projects.length) await loadProjects();
-      if (view === "tasks") await loadTasks(force);
-      else if (view === "kb") await loadKb(force);
-      else if (view === "projects") renderProjects();
+      pid0 = ctx.pid;
+      if (v === "tasks") await loadTasks(force);
+      else if (v === "kb") await loadKb(force);
+      else if (v === "projects") renderProjects();
     } catch (e) {
-      const box = view === "tasks" ? $("tasks-list") : view === "kb" ? $("kb-list") : $("proj-list");
+      // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
+      if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      if (v === "tasks" && taskView !== "list") {
+        disposeTaskView();
+        $("tasks-list").hidden = true;
+        box = $("tasks-host");
+        box.hidden = false;
+      }
       box.textContent = "";
       box.appendChild(el("div", "wb-err", `Could not read from the console: ${errText(e)}`));
     }
@@ -147,13 +186,20 @@
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
+  let tvReload = false;          // the next drawing follows a read the person asked for: views drop what they cached
+
+  function disposeTaskView() {
+    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
+    tvHandle = null;
+  }
 
   function drawTaskView() {
     const items = taskCache.get(ctx.pid) || [];
     const host = $("tasks-host");
     const list = $("tasks-list");
-    if (tvHandle && typeof tvHandle.dispose === "function") { try { tvHandle.dispose(); } catch { /* a view's cleanup must not stop the next draw */ } }
-    tvHandle = null;
+    disposeTaskView();
+    const reload = tvReload;
+    tvReload = false;
     host.textContent = "";
     for (const b of document.querySelectorAll("#tasks-views [data-tv]")) {
       const on = b.dataset.tv === taskView;
@@ -183,7 +229,7 @@
       items, byId, now: Date.now(), pid: ctx.pid, projectTitle: () => projectTitle(ctx.pid),
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
-      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf,
+      ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reload,
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -213,11 +259,18 @@
     }
     if (force || !taskCache.has(pid)) {
       list.textContent = "Reading the tasks...";
-      if (taskView !== "list") { $("tasks-host").textContent = "Reading the tasks..."; }
+      if (taskView !== "list") {
+        disposeTaskView();
+        list.hidden = true;
+        $("tasks-host").hidden = false;
+        $("tasks-host").textContent = "Reading the tasks...";
+      }
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+      if (force) tvReload = true;
     }
-    if (pid === ctx.pid) drawTaskView();
+    // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
+    if (pid === ctx.pid && view === "tasks" && reader.hidden) drawTaskView();
   }
 
   function shortId(title) {
@@ -229,6 +282,19 @@
     return m ? m[1] : null;
   }
 
+  /** A list row that opens something: focusable, Enter or Space opens it, and it carries a key to find it again after a redraw. */
+  function keyRow(r, key, go, label) {
+    r.tabIndex = 0;
+    r.dataset.key = key;
+    if (label) { r.setAttribute("role", "button"); r.setAttribute("aria-label", label); }   // a row with buttons of its own stays a plain group
+    r.addEventListener("click", go);
+    r.addEventListener("keydown", (e) => {
+      if (e.target !== r || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      go();
+    });
+  }
+
   function renderTaskSummary(items) {
     const sum = $("tasks-summary");
     sum.textContent = "";
@@ -238,6 +304,7 @@
     const total = counts.open + counts.in_progress + counts.blocked + counts.done;
     const live = counts.open + counts.in_progress + counts.blocked;
     $("tab-tasks-count").textContent = live ? String(live) : "";
+    fitTabs();
     const pct = total ? Math.round((100 * counts.done) / total) : 0;
     const bar = el("div", "wb-progress");
     const fill = el("span");
@@ -294,7 +361,8 @@
       if (uidOf(i)) acts.append(iconBtn("book", "Read it", () => openDoc(uidOf(i), ctx.pid)));
       acts.append(iconBtn("chat", "Work on it in the chat", () => askInChat(`${id ? id + " " : ""}"${title}": `)));
       r.append(acts);
-      r.addEventListener("click", () => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)));
+      const go = () => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i));
+      keyRow(r, `task:${i.id}`, go, null);
       shown++;
       return r;
     };
@@ -313,7 +381,19 @@
     for (const r of roots.slice().sort(order)) walk(r, 0, list);
     if (!shown) list.appendChild(el("div", "muted wb-empty", "No task matches the filter."));
   }
-  $("tasks-filter").addEventListener("input", (e) => { taskFilter = e.target.value.trim(); if (taskCache.has(ctx.pid)) drawTaskView(); });
+  // The filter is applied once typing pauses (each drawing of a view may read from the console); Enter applies it at once.
+  const FILTER_MS = 200;
+  let filterTimer = null;
+  function applyFilter() {
+    clearTimeout(filterTimer);
+    filterTimer = null;
+    const q = $("tasks-filter").value.trim();
+    if (q === taskFilter) return;
+    taskFilter = q;
+    if (taskCache.has(ctx.pid) && view === "tasks" && reader.hidden) drawTaskView();
+  }
+  $("tasks-filter").addEventListener("input", () => { clearTimeout(filterTimer); filterTimer = setTimeout(applyFilter, FILTER_MS); });
+  $("tasks-filter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyFilter(); } });
   for (const b of document.querySelectorAll("#tasks-status [data-st]")) {
     b.addEventListener("click", () => {
       taskStatus = b.dataset.st;
@@ -397,7 +477,7 @@
       dot.style.background = TYPE_COLORS[e.type] || "#888";
       r.append(dot, el("span", "wb-id", e.label || ""), el("span", "wb-title", e.title || ""));
       if (e.status) r.append(el("span", `pill st-${e.status}`, e.status));
-      r.addEventListener("click", () => { kbState.selected = e.id; drawGraph(); openDoc(e.id, ctx.pid); });
+      keyRow(r, `kb:${e.id}`, () => { kbState.selected = e.id; drawGraph(); openDoc(e.id, ctx.pid); }, `${e.label || ""} ${e.title || ""}`.trim());
       list.appendChild(r);
     }
     if (res.length > MAX) list.appendChild(el("div", "muted wb-empty", `${res.length - MAX} more: narrow the search.`));
@@ -661,31 +741,53 @@
 
   // ---- reader -----------------------------------------------------------------------------------------------------------------
   let readerDoc = null;
+  let readerSeq = 0;                 // only the newest request may fill the reader; closing it ends every request in flight
+  let readerReturn = null;           // where the focus goes back to when the reader closes: { el, key }
   function openReaderShell() {
-    if (reader.hidden) readerFrom = view === "chat" ? "chat" : view;
+    if (reader.hidden) {
+      readerFrom = view === "chat" ? "chat" : view;
+      const a = document.activeElement;
+      readerReturn = a && a !== document.body ? { el: a, key: a.dataset ? a.dataset.key : null } : null;
+      disposeTaskView();             // the task view behind the reader is drawn again when the reader closes
+    }
     for (const s of Object.values(sections)) s.hidden = true;
     reader.hidden = false;
     document.body.dataset.view = "reader";
     reader.scrollTop = 0;
+    $("reader-back").focus({ preventScroll: true });
+    return ++readerSeq;
   }
   function closeReader() {
     reader.hidden = true;
     readerDoc = null;
+    readerSeq++;
+    const back = readerReturn;
+    readerReturn = null;
     show(readerFrom || "kb");
+    // back to the row that opened it (redrawn by show(), so found by its key), else the tab of the view
+    let target = back && back.el && back.el.isConnected && back.el.offsetParent !== null ? back.el : null;
+    if (!target && back && back.key) target = [...document.querySelectorAll("[data-key]")].find((n) => n.dataset.key === back.key && n.offsetParent !== null) || null;
+    if (!target) target = tabs.find((t) => t.dataset.view === view) || null;
+    if (target) target.focus({ preventScroll: true });
   }
   $("reader-back").addEventListener("click", closeReader);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !reader.hidden && !e.defaultPrevented) { e.preventDefault(); closeReader(); }
+  });
 
   async function openDoc(key, pid) {
     if (!KEY_RE.test(String(key)) || !PID_RE.test(String(pid))) return;
-    openReaderShell();
+    const my = openReaderShell();
     const body = $("reader-body");
     body.textContent = "Reading...";
     $("reader-id").textContent = "";
     try {
       const d = await api("GET", `/v1/console/plugins/corvin-knowledge/doc/${encodeURIComponent(key)}?project=${pid}`);
+      if (my !== readerSeq) return;            // a newer entry was opened, or the reader was closed, meanwhile
       readerDoc = { ...d, pid };
       renderDoc(d, pid);
     } catch (e) {
+      if (my !== readerSeq) return;
       body.textContent = "";
       body.appendChild(el("div", "wb-err", `This entry could not be read: ${errText(e)}`));
     }
@@ -808,10 +910,25 @@
           return;
         }
       }
-      ui.line("muted", `${label} was not found in the knowledge base of ${order.map(projectTitle).join(" or ") || "any project"}.`);
+      notice(`${label} was not found in the knowledge base of ${order.map(projectTitle).join(" or ") || "any project"}.`);
     } catch (e) {
-      ui.line("muted", `${label} could not be opened: ${errText(e)}`);
+      notice(`${label} could not be opened: ${errText(e)}`);
     }
+  }
+
+  /** A short message shown where the person is looking: the reader, the open view, or the chat. */
+  function notice(text) {
+    if (view === "chat" && reader.hidden) { ui.line("muted", text); return; }
+    const where = !reader.hidden ? $("reader-body") : sections[view];
+    if (!where) { ui.line("muted", text); return; }
+    let n = where.querySelector(":scope > .wb-notice");
+    if (!n) {
+      n = el("div", "wb-notice muted");
+      n.setAttribute("role", "status");
+      if (where === sections[view]) where.insertBefore(n, where.children[1] || null);
+      else where.prepend(n);
+    }
+    n.textContent = text;
   }
 
   // ---- projects ---------------------------------------------------------------------------------------------------------------

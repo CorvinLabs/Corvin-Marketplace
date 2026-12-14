@@ -1,10 +1,13 @@
-// Prints the install plans (and the Claude Code installer) the shared client builds for a fixed list of cases, one JSON line per case:
+// Prints the install plans, the install confirmation, the end-of-install decisions and the Claude Code installer the shared client builds
+// for a fixed list of cases, one JSON line per case:
 //   <case>\t{"shell":...,"args":[...],"display":...,"resumes":...,"hasCheckout":...}   or   <case>\t{"error":"..."}
 // The JetBrains plugin prints the same lines from Java (jetbrains/src/test/.../PrintPlans.java); jetbrains/test.sh diffs the two, so both
-// IDEs are known to run byte-identical scripts. The folders the cases look at are created here, under argv[2] (default /tmp/corvin-plan-parity).
+// IDEs are known to run byte-identical scripts and show the same texts. The real folders the "linux" cases look at are created here,
+// under argv[2] (default /tmp/corvin-plan-parity); the "v-*" cases answer the file checks from a fixed table instead, so the Windows
+// branches (checkout, interrupted download, foreign folder) are compared on any OS.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installPlan } from "../shared/client/setup.mjs";
+import { installPlan, installDialog, installEnded, startArgs, startFailedHint, portOf } from "../shared/client/setup.mjs";
 import { createRequire } from "node:module";
 
 const root = process.argv[2] || "/tmp/corvin-plan-parity";
@@ -16,7 +19,8 @@ const make = (name, files = [], dirs = []) => {
   for (const f of files) writeFileSync(join(d(name), f), "x");
   for (const x of dirs) mkdirSync(join(d(name), x), { recursive: true });
 };
-make("checkout", ["install.sh", "install.ps1", "pyproject.toml"]);
+make("checkout", ["install.sh", "install.ps1", "pyproject.toml", ".corvin_repo"]);
+make("nomarker", ["install.sh", "install.ps1", "pyproject.toml"]);
 make("partial", [], [".git"]);
 make("empty");
 make("occupied", ["notes.txt"]);
@@ -28,21 +32,39 @@ const dirs = [
   ["umlaut", "Übersicht äöü"],
   ["apostrophe", "apos'trophe"],
   ["checkout", "checkout"],
+  ["nomarker", "nomarker"],
   ["partial", "partial"],
   ["empty", "empty"],
   ["occupied", "occupied"],
   ["typographic", "‘quoted’"],
 ];
+
+// A file table instead of the disk: [platform, root, separator].
+const VIRTUAL = [["win32", "C:\\Users\\Jörg O'Brien\\parity", "\\"], ["linux", "/v/parity", "/"]];
+const virtualProbe = (base, sep) => {
+  const files = new Set();
+  const add = (name, entries) => { files.add(base + sep + name); for (const e of entries) files.add(base + sep + name + sep + e); };
+  add("checkout", ["install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"]);
+  add("nomarker", ["install.ps1", "install.sh", "pyproject.toml"]);
+  add("foreign", ["install.ps1", "install.sh", "pyproject.toml", ".git"]);
+  add("partial", [".git"]);
+  add("empty", []);
+  add("occupied", ["notes.txt"]);
+  return { exists: (p) => files.has(p), isEmptyDir: (p) => p === base + sep + "empty" };
+};
+const VCASES = ["fresh", "checkout", "nomarker", "foreign", "partial", "empty", "occupied"];
+
 const lines = [];
+const out = (name, o) => lines.push(`${name}\t${JSON.stringify(o)}`);
 const add = (name, f) => {
-  let out;
+  let o;
   try {
     const p = f();
-    out = { shell: p.shell, args: p.args, display: p.display, resumes: p.resumes, hasCheckout: p.hasCheckout };
+    o = { shell: p.shell, args: p.args, display: p.display, resumes: p.resumes, hasCheckout: p.hasCheckout };
   } catch (e) {
-    out = { error: e.message };
+    o = { error: e.message };
   }
-  lines.push(`${name}\t${JSON.stringify(out)}`);
+  out(name, o);
 };
 for (const platform of ["linux", "win32"]) {
   for (const withClaudeCode of [false, true]) {
@@ -51,6 +73,39 @@ for (const platform of ["linux", "win32"]) {
     }
     add(`${platform}/${withClaudeCode ? "claude" : "noclaude"}/relative`, () => installPlan({ dir: "relative/dir", withClaudeCode, platform }));
   }
+}
+for (const [platform, base, sep] of VIRTUAL) {
+  const probe = virtualProbe(base, sep);
+  for (const withClaudeCode of [false, true]) {
+    for (const port of [8765, 8799]) {
+      for (const c of VCASES) {
+        add(`v-${platform}/${withClaudeCode ? "claude" : "noclaude"}/${port}/${c}`, () => installPlan({ dir: base + sep + c, withClaudeCode, platform, port, probe }));
+      }
+    }
+  }
+  for (const claudeMissing of [false, true]) {
+    for (const port of [8765, 8799]) {
+      for (const place of ["terminal", "Run window"]) {
+        for (const c of ["fresh", "checkout", "partial", "occupied"]) {
+          const name = `dialog/${platform}/${claudeMissing ? "noclaude" : "claude"}/${port}/${place}/${c}`;
+          try {
+            out(name, installDialog({ dir: base + sep + c, platform, port, claudeMissing, place, probe }));
+          } catch (e) {
+            out(name, { error: e.message });
+          }
+        }
+      }
+    }
+  }
+}
+for (const platform of ["linux", "win32"]) {
+  for (const code of [0, 1, 2, 3, 4, 130, null]) {
+    for (const place of ["terminal", "Run window"]) out(`ended/${platform}/${code}/${place}`, installEnded({ code, platform, place }));
+  }
+}
+for (const url of ["http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url"]) {
+  const port = portOf(url);
+  out(`start/${url}`, { port, args: startArgs(port), failed: startFailedHint(1, port) });
 }
 const { installCommand } = createRequire(import.meta.url)("../vscode/src/claude.js");
 for (const platform of ["linux", "win32"]) add(`claude-installer/${platform}`, () => installCommand(platform));

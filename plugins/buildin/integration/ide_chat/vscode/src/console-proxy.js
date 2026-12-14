@@ -6,11 +6,23 @@
 // this process, never in the browser): the page in the iframe talks to the proxy, the proxy adds the cookies and forwards. The console
 // still decides everything (login, CSRF, audit); nothing is added to it and no request is changed except cookies and hop-by-hop headers.
 //
-// What it does NOT widen: the console already gives a credential-less session to any process on this computer (its local-login, loopback only,
-// ADR-0241/0243), so a process that can reach this proxy could log in directly. The proxy binds 127.0.0.1 only, answers only for a loopback
-// host name (a page on the web that points a DNS name at 127.0.0.1 gets nothing: DNS rebinding), and refuses a WebSocket from another origin.
+// What it must not widen: the console gives a credential-less session to any PROCESS on this computer (local-login, loopback only), but a
+// web PAGE in the person's browser could not use it, because the browser never sends the Strict cookie cross-site. The proxy adds the cookie
+// itself, so without more it would hand the logged-in console to any page that frames http://127.0.0.1:<port>/ (clickjacking, measured in
+// plugin ADR-0008). Hence a capability: a random token (24 bytes) made at start and known only to the editor tab, whose iframe enters through
+// /__ide/enter?t=<token>; that sets the proxy's own cookie (HttpOnly; Secure - Chromium accepts it on http://127.0.0.1, a potentially trustworthy
+// origin; SameSite=None so it is sent in the webview's cross-site iframe; Partitioned, so it lives only under the webview's top-level site).
+// Every other request needs that cookie and must not come from another site (Sec-Fetch-Site cross-site/same-site is refused even with it);
+// every HTML answer carries frame-ancestors (only the IDE's webview may frame it); Access-Control-* from the console is never passed on.
+// Besides: 127.0.0.1 only, a loopback Host only (DNS rebinding gets nothing), and a WebSocket only from the page this proxy served.
 const http = require("http");
 const net = require("net");
+const crypto = require("crypto");
+
+const CAP_COOKIE = "corvin_ide_cap";
+// Where the editor tab's iframe lives: VS Code desktop nests it in vscode-webview:// frames inside the vscode-file:// workbench (frame-ancestors
+// checks EVERY ancestor, so both are needed); VS Code for the web serves webviews from *.vscode-cdn.net.
+const DEFAULT_FRAME_ANCESTORS = ["vscode-webview:", "vscode-file:", "https://*.vscode-cdn.net"];
 
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "proxy-connection"]);
 
@@ -28,20 +40,25 @@ function parseSetCookie(line) {
 }
 
 /**
- * @param {{ target: string, themeScript?: string }} opts target: the console's base URL, e.g. http://127.0.0.1:8765;
+ * @param {{ target: string, themeScript?: string, frameAncestors?: string[] }} opts target: the console's base URL, e.g. http://127.0.0.1:8765;
  *   themeScript: the source of console-theme (see shared/client/console-theme.cjs): served at /__ide/console-theme.js and referenced from the console's
- *   HTML, so the console can take the IDE's colours (the proxy changes nothing else in a page)
- * @returns {{ listen(): Promise<number>, close(): Promise<void>, stats: object, jar: Map<string,string>, port: number|null }}
+ *   HTML, so the console can take the IDE's colours (the proxy changes nothing else in a page); frameAncestors: who may frame the console
+ *   (default: the IDE's webview origins; a test passes the origin of the page that plays the webview)
+ * @returns {{ listen(): Promise<number>, close(): Promise<void>, entryUrl(path?: string): string, token: string, stats: object, jar: Map<string,string>, port: number|null }}
  */
-function createConsoleProxy({ target, themeScript = "" }) {
+function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT_FRAME_ANCESTORS }) {
   const t = new URL(target);
   if (t.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]", "::1"].includes(t.hostname)) {
     throw new Error("The console proxy only fronts a console on this computer (http, loopback).");
   }
+  for (const a of frameAncestors) if (!/^[A-Za-z][\w+.-]*:(?:\/\/[\w*.-]+(?::(?:\d{1,5}|\*))?)?$/.test(a)) throw new Error(`Not a frame ancestor: ${a}`);
+  const ANCESTORS = `frame-ancestors ${frameAncestors.join(" ")}`;
+  const token = crypto.randomBytes(24).toString("base64url");
+  const tokenBuf = Buffer.from(token);
   const tPort = Number(t.port || 80);
   const tHost = t.hostname === "localhost" ? "127.0.0.1" : t.hostname.replace(/^\[|\]$/g, "");
   const jar = new Map();
-  const stats = { requests: 0, byStatus: {}, upgrades: 0, refused: 0, injected: 0, themed: { count: 0, theme: null, bg: null }, lastError: null };
+  const stats = { requests: 0, byStatus: {}, upgrades: 0, refused: 0, refusedNoCapability: 0, refusedCrossSite: 0, injected: 0, themed: { count: 0, theme: null, bg: null }, lastError: null };
   const BRIDGE_PATH = "/__ide/console-theme.js";
   // The page tells the proxy when it has taken the IDE's colours (a beacon, theme name and background token only): the evidence a test reads.
   const bridgeJs = `${themeScript}
@@ -80,13 +97,53 @@ function createConsoleProxy({ target, themeScript = "" }) {
   };
   const refuse = (res, code, why) => {
     stats.refused++;
-    res.writeHead(code, { "content-type": "text/plain" });
+    res.writeHead(code, { "content-type": "text/plain", "content-security-policy": `${ANCESTORS}`, "cache-control": "no-store" });
     res.end(why);
+  };
+  const sameToken = (v) => { const b = Buffer.from(String(v || "")); return b.length === tokenBuf.length && crypto.timingSafeEqual(b, tokenBuf); };
+  /** The capability cookie the browser sent (the page's other cookies are never read or forwarded). */
+  const hasCapability = (req) => String(req.headers.cookie || "").split(";").some((c) => {
+    const i = c.indexOf("=");
+    return i > 0 && c.slice(0, i).trim() === CAP_COOKIE && sameToken(c.slice(i + 1).trim());
+  });
+  // A request made by another site (even another port on 127.0.0.1, which is "same-site") is never the console's own page.
+  const fromOtherSite = (req) => ["cross-site", "same-site"].includes(String(req.headers["sec-fetch-site"] || "").toLowerCase());
+  /** null when the request may pass; otherwise why not (counted). */
+  const gate = (req) => {
+    if (fromOtherSite(req)) { stats.refusedCrossSite++; return "forbidden: a request from another site"; }
+    if (!hasCapability(req)) { stats.refusedNoCapability++; return "forbidden: no capability (open the console from the IDE)"; }
+    return null;
+  };
+  /** frame-ancestors merged into the console's own CSP; a frame-ancestors the console set itself is kept (it is the stricter party). */
+  const withAncestors = (csp) => {
+    const own = Array.isArray(csp) ? csp.join(", ") : csp ? String(csp) : "";
+    if (!own.trim()) return ANCESTORS;
+    if (/(^|;)\s*frame-ancestors\b/i.test(own)) return own;
+    return `${own.replace(/;\s*$/, "")}; ${ANCESTORS}`;
+  };
+  // The entry page: sets the capability, then goes on with location.replace, so the next request is made BY this origin (same-origin) -
+  // a redirect would carry the cross-site initiator of the webview's first navigation along the chain.
+  const enter = (req, res) => {
+    const q = new URL(req.url, "http://x").searchParams;
+    if (!sameToken(q.get("t"))) { stats.refusedNoCapability++; return refuse(res, 403, "forbidden: wrong capability"); }
+    const to = q.get("to") || "/console/";
+    if (!/^\/console(?:[/?#]|$)/.test(to) || to.includes("//") || /[\\<>"'\s]/.test(to)) return refuse(res, 400, "enter only leads into the console");
+    const js = `location.replace(${JSON.stringify(to)})`;
+    const hash = crypto.createHash("sha256").update(js).digest("base64");
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
+      "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; ${ANCESTORS}`,
+      "set-cookie": `${CAP_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`,
+    });
+    res.end(`<!doctype html><meta charset="utf-8"><title>CorvinOS Console</title><script>${js}</script>`);
   };
 
   const server = http.createServer((req, res) => {
     if (!hostOk(req.headers.host)) return refuse(res, 421, "wrong host");
     if (typeof req.url !== "string" || !req.url.startsWith("/") || req.url.startsWith("//")) return refuse(res, 400, "bad target");
+    if (req.method === "GET" && req.url.split("?")[0] === "/__ide/enter") return enter(req, res);
+    const why = gate(req);
+    if (why) return refuse(res, 403, why);
     if (req.method === "POST" && req.url.split("?")[0] === "/__ide/applied") {
       const q = new URL(req.url, "http://x").searchParams;
       stats.themed = { count: stats.themed.count + 1, theme: String(q.get("theme") || "").slice(0, 10), bg: String(q.get("bg") || "").slice(0, 30) };
@@ -100,7 +157,9 @@ function createConsoleProxy({ target, themeScript = "" }) {
     const up = http.request({ host: tHost, port: tPort, method: req.method, path: req.url, headers: outHeaders(req) }, (r) => {
       absorb(r.headers["set-cookie"]);
       const h = {};
-      for (const [k, v] of Object.entries(r.headers)) if (!HOP.has(k) && k !== "set-cookie") h[k] = v;
+      // the console's CORS answers are for its own clients; a page served by this proxy never needs them
+      for (const [k, v] of Object.entries(r.headers)) if (!HOP.has(k) && k !== "set-cookie" && !k.startsWith("access-control-")) h[k] = v;
+      if (/^text\/html/i.test(String(r.headers["content-type"] || ""))) h["content-security-policy"] = withAncestors(r.headers["content-security-policy"]);
       stats.byStatus[r.statusCode] = (stats.byStatus[r.statusCode] || 0) + 1;
       const isPage = themeScript && r.statusCode === 200 && /^text\/html/i.test(String(r.headers["content-type"] || "")) && req.url.startsWith("/console");
       if (!isPage) { res.writeHead(r.statusCode || 502, r.statusMessage, h); r.pipe(res); return; }
@@ -128,6 +187,7 @@ function createConsoleProxy({ target, themeScript = "" }) {
     if (!hostOk(req.headers.host) || typeof req.url !== "string" || !req.url.startsWith("/") || req.url.startsWith("//")) return bad();
     const origin = req.headers.origin;
     if (origin && origin.toLowerCase() !== `http://${String(req.headers.host).toLowerCase()}`) return bad();   // only the page this proxy served
+    if (gate(req)) return bad();
     stats.upgrades++;
     const up = net.connect(tPort, tHost, () => {
       const h = outHeaders(req);
@@ -147,8 +207,10 @@ function createConsoleProxy({ target, themeScript = "" }) {
   });
 
   return {
-    stats, jar,
+    stats, jar, token,
     get port() { return port; },
+    /** Where the editor tab's iframe starts: the entry page with the token, going on to `to` (a console path). */
+    entryUrl(to = "/console/") { return `http://127.0.0.1:${port}/__ide/enter?t=${token}&to=${encodeURIComponent(to)}`; },
     listen() {
       return new Promise((resolve, reject) => {
         server.once("error", reject);
@@ -161,4 +223,4 @@ function createConsoleProxy({ target, themeScript = "" }) {
   };
 }
 
-module.exports = { createConsoleProxy, parseSetCookie };
+module.exports = { createConsoleProxy, parseSetCookie, CAP_COOKIE, DEFAULT_FRAME_ANCESTORS };

@@ -179,7 +179,12 @@
   function pin() {
     log.scrollTop = log.scrollHeight;
   }
+  // While a history is built (renderHistory, "Show earlier messages") its messages go into a detached fragment and nothing is measured:
+  // a scroll per message forced a layout per message, which made a long history quadratic (4000 messages froze the view for a minute).
+  let sink = null;
+  const put = (node) => (sink || log).appendChild(node);
   function scrollDown(force) {
+    if (sink) return;
     if (force === true) stick = true;
     if (stick) pin();
     placeToBottom();
@@ -200,7 +205,7 @@
     const d = document.createElement("div");
     d.className = `line ${cls}`;
     d.textContent = text;
-    log.appendChild(d);
+    put(d);
     scrollDown();
     return d;
   }
@@ -278,7 +283,7 @@
     else body.textContent = text ?? "";
     col.append(meta, body);
     outer.appendChild(col);
-    log.appendChild(outer);
+    put(outer);
     scrollDown();
     return { node: col, outer, body, text: text ?? "", all: text ?? "", timer: null, split: false };
   }
@@ -351,8 +356,8 @@
       row.appendChild(fileButton(fp, 0));
       d.insertBefore(row, d.children[1] || null);
     }
-    const parent = state.current ? state.current.node : log;
-    parent.appendChild(d);
+    if (state.current) state.current.node.appendChild(d);
+    else put(d);
     if (id) state.tools.set(String(id), d);
     scrollDown();
     return d;
@@ -600,7 +605,14 @@
       case "turn_attach": {
         // The console replays a turn that is still running (after a reconnect, or one started
         // elsewhere): drop a partial answer cut off by the lost connection, then show the replay.
-        if (!state.current) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => (n.closest(".msg") ?? n).remove());
+        const own = state.current;
+        if (!own) log.querySelectorAll('[data-interrupted="1"]').forEach((n) => (n.closest(".msg") ?? n).remove());
+        // the own question's answer row, still only dots: the replay takes its place instead of leaving an empty row above it
+        if (own && !own.all.trim() && !own.node.querySelector(".tool, .artifact")) {
+          clearTimeout(own.timer);
+          own.outer.remove();
+          state.current = null;
+        }
         abandonTurn(false);
         setBusy(true);
         currentAssistant();
@@ -670,6 +682,87 @@
     return { text, ctx: false };
   }
 
+  // A long history shows its newest part; the rest comes on request, a page at a time, above what is shown.
+  const HISTORY_ALL = 300;          // up to this many messages are drawn at once
+  const HISTORY_PAGE = 200;         // beyond that: the newest 200, and "Show earlier messages" for 200 more each time
+  let history = { turns: [], from: 0 };
+
+  /** The messages of `turns` as a detached fragment (nothing is laid out until it is inserted). */
+  function buildTurns(turns) {
+    const live = state.current;
+    const frag = document.createDocumentFragment();
+    sink = frag;
+    try {
+      for (const t of turns) {
+        const parts = Array.isArray(t.parts) ? t.parts : [];
+        if (t.role === "user") {
+          const joined = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
+          // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
+          const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
+          const shown = stripContext(att.text);
+          const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
+          if (att.files.length) b.node.append(rich().chipsFor(att.files));
+          if (shown.ctx) b.node.title = "Sent with editor context";
+        } else if (t.role === "assistant") {
+          // Parts in their recorded order: text, tool call, text after the call, ...
+          const cur = bubble("assistant", "", t.ts);
+          state.current = cur;
+          for (const p of parts) {
+            if (!p) continue;
+            if (p.kind === "tool") {
+              toolBlock(String(p.name ?? "tool"), p.input, p.id);
+              if (typeof p.diff === "string" || p.diff_withheld) toolDiff({ id: p.id, diff: p.diff, diff_truncated: p.diff_truncated, diff_withheld: p.diff_withheld });
+              cur.split = true;
+            } else if (p.kind === "text" && typeof p.text === "string") {
+              segmentFor(cur);
+              cur.text += (cur.text ? "\n\n" : "") + p.text;
+            } else if (p.kind === "artifact" && rich()) {
+              cur.pendingArtifacts = cur.pendingArtifacts || [];
+              cur.pendingArtifacts.push(p);
+            }
+          }
+          renderMarkdownInto(cur.body, cur.text);
+          // generated files belong to the answer that made them: shown below its text
+          for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
+          state.current = null;
+        }
+      }
+    } finally {
+      sink = null;
+      state.current = live;               // an answer that is streaming meanwhile keeps its own row
+    }
+    return frag;
+  }
+
+  function earlierButton() {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "show-earlier";
+    b.textContent = `Show earlier messages (${history.from} more)`;
+    b.title = `Show ${Math.min(HISTORY_PAGE, history.from)} earlier messages of this chat`;
+    b.addEventListener("click", showEarlier);
+    return b;
+  }
+
+  /** Adds the previous page of messages above the shown ones; the message the person was looking at stays where it was on screen. */
+  function showEarlier() {
+    const btn = log.querySelector(".show-earlier");
+    if (!btn || !history.from) return;
+    const anchor = btn.nextElementSibling;
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    const to = history.from;
+    history.from = Math.max(0, to - HISTORY_PAGE);
+    const frag = buildTurns(history.turns.slice(history.from, to));
+    if (history.from) {
+      btn.after(frag);
+      btn.textContent = `Show earlier messages (${history.from} more)`;
+      btn.title = `Show ${Math.min(HISTORY_PAGE, history.from)} earlier messages of this chat`;
+    } else {
+      btn.replaceWith(frag);
+    }
+    if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - before;
+  }
+
   function renderHistory(turns) {
     if (state.current) clearTimeout(state.current.timer);
     if (rich()) rich().reset();
@@ -677,53 +770,29 @@
     state.current = null;
     state.tools.clear();
     setBusy(false);
+    history = { turns, from: turns.length > HISTORY_ALL ? turns.length - HISTORY_PAGE : 0 };
     if (!turns.length) {
       line("muted hint", "Ask CorvinOS anything. The active file and your selection are sent along when context is on.");
       return;
     }
-    for (const t of turns) {
-      const parts = Array.isArray(t.parts) ? t.parts : [];
-      if (t.role === "user") {
-        const joined = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
-        // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
-        const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
-        const shown = stripContext(att.text);
-        const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
-        if (att.files.length) b.node.append(rich().chipsFor(att.files));
-        if (shown.ctx) b.node.title = "Sent with editor context";
-      } else if (t.role === "assistant") {
-        // Parts in their recorded order: text, tool call, text after the call, ...
-        const cur = bubble("assistant", "", t.ts);
-        state.current = cur;
-        for (const p of parts) {
-          if (!p) continue;
-          if (p.kind === "tool") {
-            toolBlock(String(p.name ?? "tool"), p.input, p.id);
-            if (typeof p.diff === "string" || p.diff_withheld) toolDiff({ id: p.id, diff: p.diff, diff_truncated: p.diff_truncated, diff_withheld: p.diff_withheld });
-            cur.split = true;
-          } else if (p.kind === "text" && typeof p.text === "string") {
-            segmentFor(cur);
-            cur.text += (cur.text ? "\n\n" : "") + p.text;
-          } else if (p.kind === "artifact" && rich()) {
-            cur.pendingArtifacts = cur.pendingArtifacts || [];
-            cur.pendingArtifacts.push(p);
-          }
-        }
-        renderMarkdownInto(cur.body, cur.text);
-        // generated files belong to the answer that made them: shown below its text
-        for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
-        state.current = null;
-      }
-    }
+    const frag = buildTurns(history.from ? turns.slice(history.from) : turns);
+    if (history.from) log.appendChild(earlierButton());
+    log.appendChild(frag);
     scrollDown(true);
   }
 
   // ---- controls ----------------------------------------------------------
+  // During an answer the button stops it while the box is empty and sends the typed text as a /btw note otherwise; its symbol and
+  // label follow what a click would do.
+  function updateSend() {
+    const mode = !state.busy ? "send" : input.value.trim() ? "note" : "stop";
+    sendBtn.dataset.state = mode;
+    setIcon(sendBtn, mode === "stop" ? "stop" : "send", mode === "stop" ? "Stop the answer" : mode === "note" ? "Send note" : "Send");
+    sendBtn.title = mode === "stop" ? "Stop the answer" : mode === "note" ? "Send note: the text goes to the running answer as a /btw note (Enter)" : "Send (Enter)";
+  }
   function setBusy(b) {
     state.busy = b;
-    sendBtn.dataset.state = b ? "stop" : "send";
-    setIcon(sendBtn, b ? "stop" : "send", b ? "Stop the answer" : "Send");
-    sendBtn.title = b ? "Stop the answer" : "Send (Enter)";
+    updateSend();
     input.placeholder = b ? "Add a note to the answer..." : "Ask CorvinOS...";
     input.title = b ? "Sent as a /btw note to the running answer. Esc stops the answer." : "Enter sends, Shift+Enter adds a new line.";
   }
@@ -808,9 +877,21 @@
   let slashItems = [];
   let slashSel = 0;
 
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-haspopup", "listbox");
+  input.setAttribute("aria-controls", "slash");
+  input.setAttribute("aria-expanded", "false");
+  function syncSlashAria() {
+    const open = !slashBox.hidden && slashItems.length > 0;
+    input.setAttribute("aria-expanded", String(open));
+    if (open) input.setAttribute("aria-activedescendant", `slash-opt-${slashSel}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
   function hideSlash() {
     slashBox.hidden = true;
     slashItems = [];
+    syncSlashAria();
   }
 
   function pickSlash(i) {
@@ -827,7 +908,9 @@
     slashItems.forEach((c, i) => {
       const row = document.createElement("div");
       row.className = `slash-item${i === slashSel ? " sel" : ""}`;
+      row.id = `slash-opt-${i}`;
       row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(i === slashSel));
       const code = document.createElement("code");
       code.textContent = c.cmd;
       const args = document.createElement("span");
@@ -844,6 +927,12 @@
       slashBox.appendChild(row);
     });
     slashBox.hidden = slashItems.length === 0;
+    syncSlashAria();
+    const sel = slashBox.querySelector(".slash-item.sel");      // the highlighted row stays inside the list's own scroll area
+    if (sel && !slashBox.hidden) {
+      if (sel.offsetTop < slashBox.scrollTop) slashBox.scrollTop = sel.offsetTop;
+      else if (sel.offsetTop + sel.offsetHeight > slashBox.scrollTop + slashBox.clientHeight) slashBox.scrollTop = sel.offsetTop + sel.offsetHeight - slashBox.clientHeight;
+    }
   }
 
   function updateSlash() {
@@ -859,6 +948,7 @@
   function autoGrow() {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+    updateSend();
   }
 
   sendBtn.addEventListener("click", () => {
@@ -944,7 +1034,8 @@
     }
     setupBox.hidden = false;
     let text;
-    if (setup.busy === "installing") text = "Installing CorvinOS in the terminal. The chat connects by itself when the console is up.";
+    // The host names where the installer runs (VS Code: the terminal; JetBrains: the Run window).
+    if (setup.busy === "installing") text = `Installing CorvinOS in the ${typeof setup.place === "string" && setup.place ? setup.place : "terminal"}. The chat connects by itself when the console is up.`;
     else if (setup.busy === "starting") text = "Starting CorvinOS...";
     else if (setup.canStart) text = "CorvinOS is installed but its console is not running.";
     else text = "CorvinOS was not found on this computer. Install it to use the chat.";
@@ -1045,7 +1136,8 @@
         }
         if (state.sid) chatSel.value = state.sid;
         renderSetup(m.setup);
-        if (state.conn !== "connected" && state.conn !== "connecting" && state.busy) setBusy(false);
+        // the connection is gone: the answer row is closed (marked interrupted), so the next answer gets a row of its own below the next question
+        if (state.conn !== "connected" && state.conn !== "connecting" && (state.busy || state.current)) abandonTurn(true);
         updateControls();
         if (rich()) rich().onState();
         break;
@@ -1085,7 +1177,9 @@
         }
         break;
       case "speakDone":
-        setSpeaking(false);
+        // the host's answer for a summary that brings no audio (speech failed, or the request was dropped): it ends the waiting only
+        // for the newest request; one for an older request says nothing about the summary still being prepared
+        if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
         break;
       case "settings":
         renderSettings(m);
@@ -1118,7 +1212,7 @@
         line("error", String(m.message ?? "Error"));
         break;
       case "info":
-        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
+        if (/Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);       // fallback for a host without speakDone
         line("muted", String(m.message ?? ""));
         break;
       default:

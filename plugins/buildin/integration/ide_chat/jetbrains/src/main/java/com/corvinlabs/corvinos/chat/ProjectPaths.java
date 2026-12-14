@@ -122,4 +122,26 @@ public final class ProjectPaths {
         }
         return v > 10_000_000 ? 10_000_000 : (int) v;
     }
+
+    /** Characters a saved file name never keeps: path separators, Windows' reserved ones, control and invisible (zero-width, BOM) ones. */
+    private static final java.util.regex.Pattern UNSAFE_NAME = java.util.regex.Pattern.compile("[\\\\/:*?\"<>|\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u2028\\u2029\\ufeff]");
+    /** What JavaScript's String.prototype.trim removes (Java's strip() misses U+00A0 and U+FEFF). */
+    private static final java.util.regex.Pattern JS_SPACE = java.util.regex.Pattern.compile(
+            "^[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+|[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+$");
+
+    /**
+     * The file name offered in the save dialog for a file of the chat's folder: the name the view gives, else the last part of its path,
+     * else "file". The same rule as saveMedia in vscode/src/extension.js: the characters above become "_", the name is trimmed and cut to
+     * 120 characters, and a name of dots only ("..", ".") becomes "file".
+     */
+    public static String saveName(String name, String path) {
+        String p = path == null ? "" : path;
+        String last = p.substring(p.lastIndexOf('/') + 1);
+        String raw = name != null && !name.isEmpty() ? name : !last.isEmpty() ? last : "file";
+        String safe = JS_SPACE.matcher(UNSAFE_NAME.matcher(raw).replaceAll("_")).replaceAll("");
+        if (safe.length() > 120) {
+            safe = safe.substring(0, 120);
+        }
+        return safe.isEmpty() || safe.matches("\\.+") ? "file" : safe;
+    }
 }

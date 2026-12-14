@@ -10,6 +10,12 @@ import java.util.List;
 /** Finding, starting and installing CorvinOS. Mirrors shared/client/setup.mjs. */
 public final class CorvinSetup {
     public static final String REPO_URL = "https://github.com/CorvinLabs/CorvinOS.git";
+    /** The port install.sh always starts the console on (it has no port option); install.ps1 takes -Port, corvinos-serve --port. */
+    public static final int DEFAULT_PORT = 8765;
+    /** How long the hosts poll for the console (mirrors setup.mjs). */
+    public static final int INSTALL_WAIT_MINUTES = 45;
+    public static final int AFTER_INSTALL_WAIT_MINUTES = 5;
+    public static final int START_WAIT_MINUTES = 3;
 
     private CorvinSetup() {
     }
@@ -91,11 +97,41 @@ public final class CorvinSetup {
         return "'" + s.replace("'", "''") + "'";
     }
 
+    /** The port of a console address ("http://127.0.0.1:8799" -> 8799); the scheme's default without one; DEFAULT_PORT when unreadable. */
+    public static int portOf(String baseUrl) {
+        try {
+            java.net.URI u = new java.net.URI(baseUrl);
+            if (u.getPort() > 0) {
+                return u.getPort();
+            }
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+            return scheme.equals("https") ? 443 : scheme.equals("http") ? 80 : DEFAULT_PORT;
+        } catch (java.net.URISyntaxException | RuntimeException e) {
+            return DEFAULT_PORT;
+        }
+    }
+
+    /** corvinos-serve's arguments: no browser tab of its own, and the port of the console address the IDE talks to. */
+    public static List<String> startArgs(int port) {
+        return List.of("--no-browser", "--port", String.valueOf(port));
+    }
+
+    /** What the Start button says when corvinos-serve ends at once. */
+    public static String startFailedHint(int code, int port) {
+        return "CorvinOS stopped right away (exit code " + code + "). Is port " + port + " in use?";
+    }
+
+    private static final String DIR_SETTING = "Choose another directory in the install directory setting.";
     private static final String GIT_MISSING = "git was not found. Install git, then try again.";
     private static final String GIT_UNUSABLE = "git is not usable yet. On macOS run: xcode-select --install, wait until it has finished, then try again.";
-    private static final String NOT_PLAIN = "This folder has its own commits or an unfinished state that is not a plain download of CorvinOS, so nothing is changed in it. Delete it or choose another directory in the setting corvinos.install.directory.";
+    private static final String NOT_PLAIN = "This folder has its own commits, changes or an unfinished state that is not a plain download of CorvinOS, so nothing is changed in it. Delete it or choose another directory in the install directory setting.";
     private static final String NET_HINT = "GitHub is not reachable: check your network, proxy or TLS setup (HTTPS_PROXY, git config --global http.proxy), then try again.";
-    private static final String OTHER_REPO = "This folder is a git repository of something else. Choose another directory in the setting corvinos.install.directory.";
+    private static final String OTHER_REPO = "This folder is not a git checkout of CorvinLabs/CorvinOS (its origin is something else), so nothing in it is run or changed. " + DIR_SETTING;
+    // The origin a CorvinOS checkout may have: https or ssh, with or without ".git" (GitHub ignores the case of owner and name).
+    private static final List<String> ORIGINS_SH = List.of("https://github.com/corvinlabs/corvinos", "https://github.com/corvinlabs/corvinos.git",
+            "https://github.com/corvinlabs/corvinos/", "git@github.com:corvinlabs/corvinos", "git@github.com:corvinlabs/corvinos.git",
+            "ssh://git@github.com/corvinlabs/corvinos", "ssh://git@github.com/corvinlabs/corvinos.git");
+    private static final String ORIGIN_PS = "^(https://github\\.com/corvinlabs/corvinos(\\.git|/)?|(git@github\\.com:|ssh://git@github\\.com/)corvinlabs/corvinos(\\.git)?)$";
 
     /** What to run and what to tell the person first. {@code command} is the shell followed by its arguments. */
     public record Plan(String target, boolean hasCheckout, boolean resumes, String shell, List<String> args, String display) {
@@ -107,6 +143,13 @@ public final class CorvinSetup {
         }
     }
 
+    /** The file checks installPlan makes. Injectable, so the Windows cases are compared on Linux too (PrintPlans). */
+    public interface Probe {
+        boolean exists(String path);
+
+        boolean isEmptyDir(String path);
+    }
+
     private static boolean isEmptyDir(String p) {
         try (var ls = Files.list(Paths.get(p))) {
             return Files.isDirectory(Paths.get(p)) && ls.findAny().isEmpty();
@@ -115,23 +158,31 @@ public final class CorvinSetup {
         }
     }
 
-    /** The path of a file in the target, the way the target's own platform writes it (backslash on Windows). */
-    private static boolean existsIn(String target, String name, boolean win) {
-        try {
-            return Files.exists(Paths.get(win ? target + "\\" + name : target + "/" + name));
-        } catch (RuntimeException e) {
-            return false;
+    public static final Probe REAL_PROBE = new Probe() {
+        @Override
+        public boolean exists(String path) {
+            try {
+                return Files.exists(Paths.get(path));
+            } catch (RuntimeException e) {
+                return false;
+            }
         }
-    }
+
+        @Override
+        public boolean isEmptyDir(String path) {
+            return CorvinSetup.isEmptyDir(path);
+        }
+    };
 
     /**
      * Builds the install script; mirrors installPlan in shared/client/setup.mjs STEP FOR STEP (tests/print-plans.mjs and PrintPlans
      * compare the two) so both IDEs run the same script. {@code dir} must be absolute. It does what the README says (clone the public
      * repository, run its installer) and stops with a plain sentence, never a bare exit code, when git is missing or unusable or GitHub
-     * cannot be reached; a checkout that is already there is not cloned again, an interrupted clone is completed, an empty folder is cloned
-     * into and any other folder is refused. {@code resumes} tells the host to say so in its confirmation.
+     * cannot be reached. A CorvinOS checkout (installer, pyproject.toml and .corvin_repo) whose origin is CorvinLabs/CorvinOS is not
+     * cloned again (nothing is pulled), an interrupted clone without commits or changes of its own is completed, an empty folder is
+     * cloned into and any other folder is refused. {@code port} goes to install.ps1 -Port (install.sh has no port option).
      */
-    public static Plan installPlan(String dir, boolean withClaudeCode, boolean win) {
+    public static Plan installPlan(String dir, boolean withClaudeCode, boolean win, int port, Probe probe) {
         String target = dir == null || dir.isEmpty() ? defaultInstallDir() : dir;
         boolean abs = win ? target.matches("(?s)^([A-Za-z]:[\\\\/]|[\\\\/]).*") : target.startsWith("/");
         if (!abs) {
@@ -141,33 +192,43 @@ public final class CorvinSetup {
             throw new IllegalArgumentException("The install directory contains invalid characters");
         }
         // PowerShell also ends a single-quoted string at the typographic quotes U+2018..U+201B.
-        if (win && target.matches("(?s).*[\u2018-\u201b].*")) {
-            throw new IllegalArgumentException("The install directory contains a typographic quote. Choose another directory in the setting corvinos.install.directory.");
+        if (win && target.matches("(?s).*[‘-‛].*")) {
+            throw new IllegalArgumentException("The install directory contains a typographic quote. " + DIR_SETTING);
         }
+        String sep = win ? "\\" : "/";
         String installer = win ? "install.ps1" : "install.sh";
-        boolean hasCheckout = existsIn(target, installer, win) && existsIn(target, "pyproject.toml", win);
-        boolean partialClone = !hasCheckout && existsIn(target, ".git", win);
-        boolean occupied = !hasCheckout && !partialClone && Files.exists(Paths.get(target)) && !isEmptyDir(target);
+        boolean marked = probe.exists(target + sep + installer) && probe.exists(target + sep + "pyproject.toml");
+        boolean hasCheckout = marked && probe.exists(target + sep + ".corvin_repo");
+        boolean partialClone = !hasCheckout && probe.exists(target + sep + ".git");
+        if (marked && !hasCheckout && !partialClone) {
+            throw new IllegalArgumentException(target + " holds an " + installer + " but is not a CorvinOS checkout (no .corvin_repo), so it is not run. " + DIR_SETTING);
+        }
+        boolean occupied = !hasCheckout && !partialClone && probe.exists(target) && !probe.isEmptyDir(target);
         if (occupied) {
-            throw new IllegalArgumentException(target + " exists and is not a CorvinOS checkout. Choose another directory in the setting corvinos.install.directory.");
+            throw new IllegalArgumentException(target + " exists and is not a CorvinOS checkout. " + DIR_SETTING);
         }
         boolean resumes = partialClone;
-        String claudeFlag = win ? (withClaudeCode ? "" : " -NoClaudeCode") : (withClaudeCode ? " --with-claude-code" : "");
+        int p = port > 0 ? port : DEFAULT_PORT;
         if (win) {
             String q = psQuote(target);
             String url = psQuote(REPO_URL);
+            String originCheck = "$u = git -C " + q + " remote get-url origin 2>$null; if (-not (\"$u\" -match '" + ORIGIN_PS + "')) { " + say(OTHER_REPO, true) + "; exit 1 }";
             List<String> steps = new ArrayList<>();
             // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
             steps.add("$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'");
             steps.add("[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12");
             steps.add("$env:GIT_TERMINAL_PROMPT = '0'; $env:GIT_HTTP_LOW_SPEED_LIMIT = '1000'; $env:GIT_HTTP_LOW_SPEED_TIME = '30'");
             steps.add("if (-not (Get-Command git -ErrorAction SilentlyContinue)) { " + say(GIT_MISSING, true) + "; exit 1 }");
-            if (!hasCheckout) {
+            if (hasCheckout) {
+                steps.add(originCheck);
+            } else {
                 steps.add("git ls-remote --exit-code " + url + " HEAD *> $null");
                 steps.add("if ($LASTEXITCODE -ne 0) { " + say(NET_HINT, true) + "; exit 1 }");
                 if (partialClone) {
-                    steps.add("if ((git -C " + q + " remote get-url origin) -ne " + url + ") { " + say(OTHER_REPO, true) + "; exit 1 }");
+                    steps.add(originCheck);
                     steps.add("$h = git -C " + q + " rev-parse -q --verify HEAD 2>$null; $o = git -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
+                    // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
+                    steps.add("$s = @(git -C " + q + " status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { " + say(NOT_PLAIN, true) + "; exit 1 }");
                     steps.add("git -C " + q + " fetch --depth 1 origin HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
                     steps.add("git -C " + q + " reset --hard FETCH_HEAD");
@@ -177,10 +238,11 @@ public final class CorvinSetup {
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("git clone failed. See the lines above.", true) + "; exit $LASTEXITCODE }");
                 }
             }
+            String run = "& .\\install.ps1 -NoBrowser" + (p != DEFAULT_PORT ? " -Port " + p : "") + (withClaudeCode ? "" : " -NoClaudeCode");
             // Stop only from here on: a native command's stderr must not end the script before its exit code was read (Windows PowerShell 5.1).
             steps.add("$ErrorActionPreference = 'Stop'");
             steps.add("Set-Location -LiteralPath " + q);
-            steps.add("& .\\install.ps1 -NoBrowser" + claudeFlag);
+            steps.add(run);
             steps.add("exit $LASTEXITCODE");
             List<String> shown = new ArrayList<>();
             if (!hasCheckout) {
@@ -188,12 +250,14 @@ public final class CorvinSetup {
                         : "git clone --depth 1 " + url + " " + q);
             }
             shown.add("Set-Location -LiteralPath " + q);
-            shown.add("& .\\install.ps1 -NoBrowser" + claudeFlag);
+            shown.add(run);
             return new Plan(target, hasCheckout, resumes, "powershell.exe",
                     List.of("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", String.join("; ", steps)), String.join("\n", shown));
         }
         String q = shQuote(target);
         String url = shQuote(REPO_URL);
+        String originCheck = "o=$(git -C " + q + " remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case \"$o\" in " + String.join("|", ORIGINS_SH)
+                + ") ;; *) " + say(OTHER_REPO, false) + "; exit 1;; esac";
         List<String> steps = new ArrayList<>();
         // A GUI IDE's PATH is often shorter than the shell's (macOS Dock, snap, flatpak): the usual places are added AFTER it, so what
         // the person has on their PATH still wins; ${PATH:+...} keeps an empty PATH from turning into "the current directory".
@@ -203,28 +267,34 @@ public final class CorvinSetup {
         steps.add("command -v git >/dev/null 2>&1 || { " + say(GIT_MISSING, false) + "; exit 1; }");
         // macOS: /usr/bin/git is a stub until the Command Line Tools exist; a Homebrew git, if there is one, is used instead
         steps.add("git --version >/dev/null 2>&1 || { for d in /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/git\" ]; then PATH=\"$d:$PATH\"; break; fi; done; git --version >/dev/null 2>&1; } || { " + say(GIT_UNUSABLE, false) + "; exit 1; }");
-        if (!hasCheckout) {
+        if (hasCheckout) {
+            steps.add(originCheck);
+        } else {
             steps.add("git ls-remote --exit-code " + url + " HEAD >/dev/null 2>&1 || { " + say(NET_HINT, false) + "; exit 1; }");
             if (partialClone) {
-                steps.add("[ \"$(git -C " + q + " remote get-url origin 2>/dev/null)\" = " + url + " ] || { " + say(OTHER_REPO, false) + "; exit 1; }");
+                steps.add(originCheck);
                 // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its
                 // own (or any other state) is left alone: `reset --hard` would throw their work away.
                 steps.add("h=$(git -C " + q + " rev-parse -q --verify HEAD 2>/dev/null || true); o=$(git -C " + q + " rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n \"$h\" ] && [ \"$h\" != \"$o\" ]; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
+                // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
+                steps.add("s=$(git -C " + q + " status --porcelain --untracked-files=no 2>/dev/null) || { " + say(NOT_PLAIN, false) + "; exit 1; }; if printf '%s\\n' \"$s\" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then " + say(NOT_PLAIN, false) + "; exit 1; fi");
                 steps.add("git -C " + q + " fetch --depth 1 origin HEAD");
                 steps.add("git -C " + q + " reset --hard FETCH_HEAD");
             } else {
                 steps.add("git clone --depth 1 " + url + " " + q);
             }
         }
+        // `sh`, not ./install.sh: the installer is POSIX sh (its header says so), and a checkout copied without the execute bit still runs.
+        String run = "sh ./install.sh" + (withClaudeCode ? " --with-claude-code" : "");
         steps.add("cd " + q);
-        steps.add("./install.sh --autostart" + claudeFlag);
+        steps.add(run);
         List<String> shown = new ArrayList<>();
         if (!hasCheckout) {
             shown.add(partialClone ? "git -C " + q + " fetch --depth 1 origin HEAD && git -C " + q + " reset --hard FETCH_HEAD"
                     : "git clone --depth 1 " + url + " " + q);
         }
         shown.add("cd " + q);
-        shown.add("./install.sh --autostart" + claudeFlag);
+        shown.add(run);
         // Steps joined with ";" under `set -e`: a failing step ends the script. (With "&&" a failure
         // in the middle of the list does not trigger `set -e` and the success line would print.)
         return new Plan(target, hasCheckout, resumes, "/bin/sh",
@@ -236,8 +306,70 @@ public final class CorvinSetup {
         return win ? "Write-Host " + psQuote(text) : "echo " + shQuote(text);
     }
 
-    public static Plan installPlan(String dir, boolean withClaudeCode) {
-        return installPlan(dir, withClaudeCode, windows());
+    public static Plan installPlan(String dir, boolean withClaudeCode, boolean win) {
+        return installPlan(dir, withClaudeCode, win, DEFAULT_PORT, REAL_PROBE);
+    }
+
+    public static Plan installPlan(String dir, boolean withClaudeCode, int port) {
+        return installPlan(dir, withClaudeCode, windows(), port, REAL_PROBE);
+    }
+
+    /** One choice of the install confirmation: its label and the withClaudeCode its plan is built with. */
+    public record Button(String label, boolean withClaudeCode) {
+    }
+
+    /** The install confirmation; mirrors installDialog in setup.mjs (PrintPlans compares them). Cancel is the host's own button. */
+    public record Dialog(String title, String message, List<Button> buttons) {
+    }
+
+    public static Dialog installDialog(String dir, boolean win, int port, boolean claudeMissing, String place, Probe probe) {
+        int p = port > 0 ? port : DEFAULT_PORT;
+        // Windows: install.ps1 cannot install Claude Code (-NoClaudeCode only skips its detection), so it is never promised there.
+        boolean offerClaude = claudeMissing && !win;
+        Plan plan = installPlan(dir, offerClaude, win, p, probe);
+        String what = plan.hasCheckout()
+                ? "CorvinOS is already in " + plan.target() + "; its installer runs again on the code that is there (nothing is downloaded or updated; CorvinOS's own update command does that)."
+                : plan.resumes()
+                ? "An unfinished download of CorvinOS was found in " + plan.target() + "; it is completed, then the installer runs."
+                : "This clones the public CorvinOS repository to " + plan.target() + " and runs its installer.";
+        StringBuilder message = new StringBuilder(what + " The " + place + " shows every step:\n\n" + plan.display() + "\n\n"
+                + "The installer downloads uv, Python packages and Node.js, sets up CorvinOS and starts its console on 127.0.0.1:" + (win ? p : DEFAULT_PORT) + ". "
+                + "It stops with a plain message if git is missing, GitHub cannot be reached or a step fails.");
+        if (!win && p != DEFAULT_PORT) {
+            message.append("\n\nThe console address is set to port ").append(p).append(", but the installer starts the console on ").append(DEFAULT_PORT)
+                    .append(": set the address to 127.0.0.1:").append(DEFAULT_PORT).append(", or change the port after installing.");
+        }
+        if (claudeMissing && win) {
+            message.append("\n\nThe chat runs on the Claude Code CLI, which was not found. The Windows installer does not install it: once CorvinOS runs, the setup card offers Install Claude Code (Anthropic's installer, asked for separately).");
+        } else if (offerClaude) {
+            message.append("\n\nThe chat runs on the Claude Code CLI, which was not found. Install also runs Anthropic's installer from claude.ai (--with-claude-code); Install without Claude Code leaves it out, and the setup card offers it later. You sign in to Claude afterwards.");
+        }
+        List<Button> buttons = offerClaude
+                ? List.of(new Button("Install", true), new Button("Install without Claude Code", false))
+                : List.of(new Button("Install", false));
+        return new Dialog("Install CorvinOS on this computer?", message.toString(), buttons);
+    }
+
+    /** The exit code an installer uses for "installed, but the console is not serving": install.sh 2, install.ps1 3. */
+    public static int consoleDownExit(boolean win) {
+        return win ? 3 : 2;
+    }
+
+    /** What the host does when the installer ended; mirrors installEnded in setup.mjs. {@code code} null = closed or stopped. */
+    public record Ended(String kind, int waitMinutes, String hint) {
+    }
+
+    public static Ended installEnded(Integer code, boolean win, String place) {
+        if (code != null && code == 0) {
+            return new Ended("installed", AFTER_INSTALL_WAIT_MINUTES, "");
+        }
+        if (code == null) {
+            return new Ended("closed", 0, "The installer was closed before it finished. Press Install to continue where it stopped.");
+        }
+        if (code == consoleDownExit(win)) {
+            return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). Press Start CorvinOS; the " + place + " names the reason.");
+        }
+        return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, then press Install again.");
     }
 
     /**

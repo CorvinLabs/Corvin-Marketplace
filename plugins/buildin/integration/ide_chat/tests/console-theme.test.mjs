@@ -79,12 +79,13 @@ const consoleUrl = process.env.CORVIN_URL;
 const skipReal = !chromium ? "playwright not available" : !consoleUrl ? "set CORVIN_URL to a (sandbox) console" : false;
 
 test("the real console follows the IDE: dark, light, high contrast and a change while it is open", { skip: skipReal }, async (t) => {
-  const proxy = createConsoleProxy({ target: consoleUrl, themeScript: themeSrc });
-  const port = await proxy.listen();
+  // the parent (http://localhost) plays the editor tab's webview page: it is allowed as a frame ancestor and enters with the proxy's token
+  const proxy = createConsoleProxy({ target: consoleUrl, themeScript: themeSrc, frameAncestors: ["http://localhost:*"] });
+  await proxy.listen();
   // the parent plays the editor tab's webview page: it answers the console's request for colours and can switch theme
   const parent = http.createServer((q, r) => {
     r.writeHead(200, { "content-type": "text/html" });
-    r.end(`<iframe id=c src="http://127.0.0.1:${port}/console/" style="width:900px;height:640px"></iframe><script>
+    r.end(`<iframe id=c src="${proxy.entryUrl("/console/")}" style="width:900px;height:640px"></iframe><script>
       window.ide = ${JSON.stringify(IDE.vscodeDark)};
       const f = document.getElementById("c");
       const send = () => f.contentWindow && f.contentWindow.postMessage({ type: "corvin-ide-colors", colors: window.ide }, "*");
@@ -95,7 +96,7 @@ test("the real console follows the IDE: dark, light, high contrast and a change 
   const browser = await chromium.launch();
   t.after(async () => { await browser.close(); await proxy.close(); parent.close(); });
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
-  await page.goto(`http://localhost:${parent.address().port}/`);
+  await page.goto(`http://localhost:${parent.address().port}/`, { waitUntil: "domcontentloaded" });   // "load" waits for the console in the iframe, slow under a full parallel run
   const frame = () => page.frames().find((f) => f !== page.mainFrame());
   const bodyBg = () => frame().evaluate(() => getComputedStyle(document.body).backgroundColor);
   const state = () => frame().evaluate(() => ({ theme: document.documentElement.getAttribute("data-theme"), ide: document.documentElement.getAttribute("data-ide-theme"), bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim() }));

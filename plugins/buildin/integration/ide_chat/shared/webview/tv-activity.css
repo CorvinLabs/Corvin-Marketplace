@@ -4,7 +4,8 @@
 .tva-totals { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .tva-stat b { font-variant-numeric: tabular-nums; }
 .tva-stat.tva-t-run b { color: var(--accent); }
-.tva-stat.tva-t-warn b { color: #c08a1e; }
+/* amber as TEXT is mixed toward the theme's own text colour (>= 4.5:1 on light and dark); the pure amber stays on the dot and the border */
+.tva-stat.tva-t-warn b { color: color-mix(in srgb, #c08a1e 20%, var(--fg)); }
 .tva-stat.tva-t-bad b { color: var(--error); }
 .tva-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .tva-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 0.88em; border: 1px solid var(--border); }
@@ -35,9 +36,9 @@ span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; fon
 .tva-st-run .tva-status { color: var(--accent); } .tva-st-run .tva-sdot { background: var(--accent); border-color: var(--accent); }
 .tva-st-ok .tva-status { color: var(--add); } .tva-st-ok .tva-sdot { background: var(--add); border-color: var(--add); }
 .tva-st-bad .tva-status { color: var(--error); } .tva-st-bad .tva-sdot { background: var(--error); border-color: var(--error); }
-.tva-st-warn .tva-status { color: #c08a1e; } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
+.tva-st-warn .tva-status { color: color-mix(in srgb, #c08a1e 20%, var(--fg)); } .tva-st-warn .tva-sdot { background: #c08a1e; border-color: #c08a1e; }
 .tva-st-muted .tva-status { color: var(--muted); }
 .tva-dur { font-variant-numeric: tabular-nums; }
 .tva-detail { font-size: 0.85em; }
-.tva-stale { font-size: 0.85em; color: #c08a1e; }
+.tva-stale { font-size: 0.85em; color: color-mix(in srgb, #c08a1e 20%, var(--fg)); border-left: 2px solid #c08a1e; padding-left: 6px; }
 .tva-none, .tva-more { padding: 4px 2px; }

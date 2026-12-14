@@ -89,6 +89,7 @@ test("a view is drawn through CorvinTV with the project's items and the filter; 
   assert.deepEqual(d0.has.sort(), ["api", "ask", "byId", "now", "open", "projectTitle", "refresh", "shortId", "uidOf"]);
   assert.match(await page.textContent("#tasks-summary"), /1 open.*1 done/s, "the counts stay above every view");
   await page.fill("#tasks-filter", "cookie");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   const d1 = (await page.evaluate(() => window.__draws)).at(-1);
   assert.equal(d1.q, "cookie");
   assert.deepEqual(d1.vis.sort(), ["e1", "i1", "t2"], "a match keeps its ancestors visible");

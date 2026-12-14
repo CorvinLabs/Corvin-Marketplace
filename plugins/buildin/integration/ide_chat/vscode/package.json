@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: Chat with Voice Summary",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, all slash commands, your editor context, and one-click setup of Corvin projects with knowledge base and tasks.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -37,10 +37,12 @@
     "slash commands"
   ],
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.106.0"
   },
   "main": "./src/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -106,7 +108,7 @@
       },
       {
         "command": "corvinos.openConsole",
-        "title": "Open the console in the browser",
+        "title": "Open the console",
         "category": "CorvinOS"
       },
       {

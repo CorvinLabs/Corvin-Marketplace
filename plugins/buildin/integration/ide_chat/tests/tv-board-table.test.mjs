@@ -123,10 +123,12 @@ test("board: cards carry id, title, priority, top parent, kind, deadline, assign
 test("board: the filter hides cards; an empty result says so", { skip }, async (t) => {
   const { page } = await open(t);
   await page.fill("#tasks-filter", "Task number 3");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   await page.waitForSelector(".tvb-board");
   assert.deepEqual(await page.$$eval(".tvb-card .tvb-id", (n) => n.map((x) => x.textContent)), ["T-0003"]);
   assert.equal(await page.locator('.tvb-col[data-status="open"] .tvb-count').textContent(), "1");
   await page.fill("#tasks-filter", "no such thing anywhere");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   await page.waitForSelector(".tv-empty");
   assert.equal(await page.textContent(".tv-empty"), "No items match these filters.");
   assert.equal(await page.locator(".tvb-board").count(), 0);
@@ -214,6 +216,7 @@ test("table: rows show status as dot plus text, an unknown status and kind rende
   assert.equal(await odd.locator("td:nth-child(8)").textContent(), "—");
   assert.match(await page.locator('.tvtb tr[data-item-id="t5"] td:nth-child(6)').textContent(), /overdue by 3d/);
   await page.fill("#tasks-filter", "Task number 12");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   await page.waitForSelector('.tvtb tr[data-item-id="t12"]');
   assert.deepEqual((await page.$$eval(".tvtb tbody tr", (n) => n.map((r) => r.dataset.itemId))).sort(), ["e1", "i1", "t12"], "the hit and the containers above it");
   await page.click('.tvtb tr[data-item-id="t12"]');
@@ -226,6 +229,7 @@ test("table: rows show status as dot plus text, an unknown status and kind rende
   await page.waitForFunction(() => window.__posted.some((m) => /\/doc\//.test(m.path || "")));
   await page.click("#reader-back");
   await page.fill("#tasks-filter", "nothing at all matches");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   await page.waitForSelector(".tv-empty");
   assert.equal(await page.textContent(".tv-empty"), "No items match these filters.");
   assert.deepEqual(errors, []);

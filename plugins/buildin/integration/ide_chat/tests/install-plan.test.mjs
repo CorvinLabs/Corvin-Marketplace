@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
-const { installPlan, findExecutable, REPO_URL } = await import("../shared/client/setup.mjs");
+const { installPlan, installDialog, installEnded, consoleDownExit, startArgs, startFailedHint, portOf, findExecutable, REPO_URL, DEFAULT_PORT } = await import("../shared/client/setup.mjs");
+import { homedir } from "node:os";
 const { installCommand } = require(join(root, "vscode/src/claude.js"));
 
 const SHELLS = ["/bin/sh", "/usr/bin/dash", "/usr/bin/bash"].filter((s) => existsSync(s));
@@ -25,14 +26,15 @@ if [ "$1" = "-C" ]; then dir=$2; shift 2; fi
 case "$1" in
   --version) [ -n "$STUB_GIT_BROKEN" ] && { echo "xcode-select: note: no developer tools" >&2; exit 1; }; echo "git version stub";;
   ls-remote) [ -n "$STUB_NET_DOWN" ] && exit 128; exit 0;;
-  clone) for last; do :; done; mkdir -p "$last"; printf '#!/bin/sh\\necho INSTALLER RAN "$@"\\n' > "$last/install.sh"; chmod +x "$last/install.sh"; : > "$last/pyproject.toml";;
+  clone) for last; do :; done; mkdir -p "$last"; printf '#!/bin/sh\\necho INSTALLER RAN "$@"\\n' > "$last/install.sh"; : > "$last/pyproject.toml"; : > "$last/.corvin_repo";;
   remote) echo "\${STUB_ORIGIN:-${REPO_URL}}";;
   rev-parse) case "$*" in
       *refs/remotes/origin/HEAD*) [ "\${STUB_ORIGIN_HEAD-abc123}" = "NONE" ] && exit 1; echo "\${STUB_ORIGIN_HEAD-abc123}";;
       *) [ "\${STUB_HEAD-abc123}" = "NONE" ] && exit 1; echo "\${STUB_HEAD-abc123}";;
     esac;;
+  status) [ -n "$STUB_STATUS_FAIL" ] && exit 128; [ -n "$STUB_STATUS" ] && printf '%s\\n' "$STUB_STATUS"; exit 0;;
   fetch) [ -n "$STUB_FETCH_FAIL" ] && exit 1; exit 0;;
-  reset) printf '#!/bin/sh\\necho INSTALLER RAN "$@"\\n' > "$dir/install.sh"; chmod +x "$dir/install.sh"; : > "$dir/pyproject.toml";;
+  reset) printf '#!/bin/sh\\necho INSTALLER RAN "$@"\\n' > "$dir/install.sh"; : > "$dir/pyproject.toml"; : > "$dir/.corvin_repo";;
 esac
 exit 0
 `;
@@ -66,7 +68,7 @@ for (const shell of SHELLS) {
       assert.equal(plan.hasCheckout, false);
       const r = run(plan, sb, shell);
       assert.equal(r.code, 0, r.out);
-      assert.match(r.out, /INSTALLER RAN --autostart --with-claude-code/);
+      assert.match(r.out, /INSTALLER RAN --with-claude-code\n/, "--autostart is gone: install.sh never reads it");
       assert.match(r.out, /CorvinOS is installed\. You can close this terminal\./);
       assert.match(r.log, /ls-remote --exit-code/);
       assert.match(r.log, /clone --depth 1/);
@@ -111,15 +113,18 @@ for (const shell of SHELLS) {
     try {
       const dir = join(sb.d, "CorvinOS");
       mkdirSync(dir);
-      writeFileSync(join(dir, "install.sh"), '#!/bin/sh\necho INSTALLER RAN "$@"\n');
-      chmodSync(join(dir, "install.sh"), 0o755);
+      // no execute bit (a copied or unzipped checkout): the plan runs it with sh
+      writeFileSync(join(dir, "install.sh"), 'echo INSTALLER RAN "$@"\n');
+      chmodSync(join(dir, "install.sh"), 0o644);
       writeFileSync(join(dir, "pyproject.toml"), "");
+      writeFileSync(join(dir, ".corvin_repo"), "");
       const plan = installPlan({ dir, platform: "linux" });
       assert.equal(plan.hasCheckout, true);
       const r = run(plan, sb, shell, { STUB_NET_DOWN: "1" });
       assert.equal(r.code, 0, r.out);
-      assert.doesNotMatch(r.log, /clone|ls-remote/);
-      assert.match(r.out, /INSTALLER RAN --autostart/);
+      assert.doesNotMatch(r.log, /clone|ls-remote|fetch|reset|pull/);
+      assert.match(r.log, /remote get-url origin/, "the checkout's origin is checked before its installer runs");
+      assert.match(r.out, /INSTALLER RAN\n/);
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
 
@@ -146,13 +151,13 @@ for (const shell of SHELLS) {
       fresh();
       const own = run(installPlan({ dir, platform: "linux" }), sb, shell, { STUB_HEAD: "mine999", STUB_ORIGIN_HEAD: "abc123" });
       assert.equal(own.code, 1, own.out);
-      assert.match(own.out, /its own commits or an unfinished state/);
+      assert.match(own.out, /its own commits, changes or an unfinished state/);
       assert.doesNotMatch(own.log, /reset|fetch/);
       // the same folder, but its origin is another project
       fresh();
       const other = run(installPlan({ dir, platform: "linux" }), sb, shell, { STUB_ORIGIN: "https://example.invalid/other.git" });
       assert.equal(other.code, 1, other.out);
-      assert.match(other.out, /git repository of something else/);
+      assert.match(other.out, /not a git checkout of CorvinLabs\/CorvinOS/);
       assert.doesNotMatch(other.log, /reset|fetch/);
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
@@ -178,6 +183,7 @@ for (const shell of SHELLS) {
       writeFileSync(join(dir, "install.sh"), "#!/bin/sh\necho BOOM >&2\nexit 7\n");
       chmodSync(join(dir, "install.sh"), 0o755);
       writeFileSync(join(dir, "pyproject.toml"), "");
+      writeFileSync(join(dir, ".corvin_repo"), "");
       const r = run(installPlan({ dir, platform: "linux" }), sb, shell);
       assert.equal(r.code, 7, r.out);
       assert.doesNotMatch(r.out, /CorvinOS is installed/);
@@ -203,6 +209,54 @@ for (const shell of SHELLS) {
       assert.equal(good.status, 3);
       const left = spawnSync("sh", ["-c", `ls ${sb.d}/claude-install.* 2>/dev/null | wc -l`], { encoding: "utf8" }).stdout.trim();
       assert.equal(left, "0", "the temporary download is removed");
+    } finally { rmSync(sb.d, { recursive: true, force: true }); }
+  });
+
+  test(`${tag} a checkout runs only when its origin is CorvinLabs/CorvinOS (https or ssh, with or without .git, any case); another origin is refused and its installer never runs`, { skip: skipPosix }, () => {
+    const sb = sandbox();
+    try {
+      const dir = join(sb.d, "CorvinOS");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "install.sh"), 'echo INSTALLER RAN "$@"\n');
+      writeFileSync(join(dir, "pyproject.toml"), "");
+      writeFileSync(join(dir, ".corvin_repo"), "");
+      const plan = installPlan({ dir, platform: "linux" });
+      for (const origin of ["https://github.com/CorvinLabs/CorvinOS.git", "https://github.com/corvinlabs/corvinos", "git@github.com:CorvinLabs/CorvinOS.git",
+        "ssh://git@github.com/CorvinLabs/CorvinOS", "https://github.com/CorvinLabs/CorvinOS/"]) {
+        const ok = run(plan, sb, shell, { STUB_ORIGIN: origin });
+        assert.equal(ok.code, 0, `${origin}: ${ok.out}`);
+        assert.match(ok.out, /INSTALLER RAN/, origin);
+      }
+      for (const origin of ["https://github.com/someone/CorvinOS.git", "https://github.com/CorvinLabs/CorvinOS-fork.git", "https://evil.invalid/CorvinLabs/CorvinOS.git", " "]) {
+        const bad = run(plan, sb, shell, { STUB_ORIGIN: origin });
+        assert.equal(bad.code, 1, `${origin}: ${bad.out}`);
+        assert.match(bad.out, /not a git checkout of CorvinLabs\/CorvinOS/);
+        assert.doesNotMatch(bad.out, /INSTALLER RAN/, `${origin}: a foreign project's install.sh must not run`);
+      }
+    } finally { rmSync(sb.d, { recursive: true, force: true }); }
+  });
+
+  test(`${tag} an interrupted download with changed or staged files is left alone (reset --hard would lose them); files that are only missing are restored`, { skip: skipPosix }, () => {
+    const sb = sandbox();
+    try {
+      const dir = join(sb.d, "CorvinOS");
+      const fresh = () => { rmSync(dir, { recursive: true, force: true }); mkdirSync(join(dir, ".git"), { recursive: true }); };
+      for (const status of [" M README.md", "M  core/x.py", "A  new.py", " D gone.py\n M kept.py"]) {
+        fresh();
+        const r = run(installPlan({ dir, platform: "linux" }), sb, shell, { STUB_STATUS: status });
+        assert.equal(r.code, 1, `${JSON.stringify(status)}: ${r.out}`);
+        assert.match(r.out, /its own commits, changes or an unfinished state/);
+        assert.doesNotMatch(r.log, /fetch|reset/, `${JSON.stringify(status)}: nothing may be reset`);
+      }
+      fresh();
+      const broken = run(installPlan({ dir, platform: "linux" }), sb, shell, { STUB_STATUS_FAIL: "1" });
+      assert.equal(broken.code, 1, "a status that cannot be read is not a plain download");
+      assert.doesNotMatch(broken.log, /reset/);
+      fresh();
+      const cut = run(installPlan({ dir, platform: "linux" }), sb, shell, { STUB_STATUS: " D README.md\nD  core/x.py" });
+      assert.equal(cut.code, 0, cut.out);
+      assert.match(cut.log, /status --porcelain --untracked-files=no/);
+      assert.match(cut.log, /reset --hard FETCH_HEAD/);
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
 }
@@ -248,17 +302,15 @@ test("a real PowerShell parses every Windows script without a single error, for 
     scripts.push([dir, installPlan({ dir, platform: "win32" }).args.at(-1)]);
   }
   scripts.push(["claude", installCommand("win32").args.at(-1)]);
-  // the interrupted-download branch: on Linux a file whose NAME is the Windows path makes existsSync() see "C:\\pcpart\\.git"
-  const cwd = process.cwd();
-  const trick = mkdtempSync(join(tmpdir(), "win-partial-"));
-  try {
-    process.chdir(trick);
-    writeFileSync("C:\\pcpart\\.git", "");
-    const partial = installPlan({ dir: "C:\\pcpart", platform: "win32" });
-    assert.equal(partial.resumes, true);
-    assert.match(partial.args.at(-1), /reset --hard FETCH_HEAD/);
-    scripts.push(["partial", partial.args.at(-1)]);
-  } finally { process.chdir(cwd); rmSync(trick, { recursive: true, force: true }); }
+  // the interrupted-download and checkout branches: the file checks are injected (the folders are Windows paths)
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  const partial = installPlan({ dir: "C:\\pcpart", platform: "win32", port: 8799, probe: table(["C:\\pcpart\\.git"]) });
+  assert.equal(partial.resumes, true);
+  assert.match(partial.args.at(-1), /reset --hard FETCH_HEAD/);
+  scripts.push(["partial", partial.args.at(-1)]);
+  const co = installPlan({ dir: "C:\\co", platform: "win32", probe: table(["C:\\co\\install.ps1", "C:\\co\\pyproject.toml", "C:\\co\\.corvin_repo"]) });
+  assert.equal(co.hasCheckout, true);
+  scripts.push(["checkout", co.args.at(-1)]);
   const d = mkdtempSync(join(tmpdir(), "ps-parse-"));
   try {
     const driver = join(d, "parse.ps1");
@@ -296,4 +348,184 @@ test("the usual install places are searched when the IDE's PATH is short: Git fo
     process.env.HOME = realHome;
     rmSync(d, { recursive: true, force: true });
   }
+});
+
+test("a folder with an installer but without .corvin_repo (the marker both CorvinOS installers demand) is not run", () => {
+  const d = mkdtempSync(join(tmpdir(), "install-plan-"));
+  try {
+    const dir = join(d, "other");
+    mkdirSync(dir);
+    for (const f of ["install.sh", "install.ps1", "pyproject.toml"]) writeFileSync(join(dir, f), "x");
+    assert.throws(() => installPlan({ dir, platform: "linux" }), /not a CorvinOS checkout \(no \.corvin_repo\), so it is not run/);
+    writeFileSync(join(dir, ".corvin_repo"), "");
+    assert.equal(installPlan({ dir, platform: "linux" }).hasCheckout, true);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("findExecutable skips a file without the execute bit on Linux and macOS, like the JetBrains host", { skip: isWin && "POSIX modes" }, () => {
+  const d = mkdtempSync(join(tmpdir(), "find-exe-"));
+  try {
+    writeFileSync(join(d, "corvintest-tool"), "#!/bin/sh\n");
+    chmodSync(join(d, "corvintest-tool"), 0o644);
+    assert.equal(findExecutable("corvintest-tool", "linux", { PATH: d }), null);
+    chmodSync(join(d, "corvintest-tool"), 0o755);
+    assert.equal(findExecutable("corvintest-tool", "linux", { PATH: d }), join(d, "corvintest-tool"));
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("the port of the console address goes to install.ps1 -Port and corvinos-serve --port; the texts name it", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  assert.equal(portOf("http://127.0.0.1:8799"), 8799);
+  assert.equal(portOf("http://127.0.0.1"), 80);
+  assert.equal(portOf("garbage"), DEFAULT_PORT);
+  const win = installPlan({ dir: "C:\\CorvinOS", platform: "win32", port: 8799, probe: table([]) });
+  assert.match(win.args.at(-1), /& \.\\install\.ps1 -NoBrowser -Port 8799 -NoClaudeCode; exit \$LASTEXITCODE$/);
+  assert.match(win.display, /-Port 8799/);
+  assert.doesNotMatch(installPlan({ dir: "C:\\CorvinOS", platform: "win32", probe: table([]) }).args.at(-1), /-Port/, "the default port is not spelled out");
+  assert.doesNotMatch(installPlan({ dir: "/x/CorvinOS", platform: "linux", port: 8799, probe: table([]) }).args.at(-1), /8799/, "install.sh has no port option");
+  assert.deepEqual(startArgs(8799), ["--no-browser", "--port", "8799"]);
+  assert.equal(startFailedHint(1, 8799), "CorvinOS stopped right away (exit code 1). Is port 8799 in use?");
+  const posix = installDialog({ dir: "/x/CorvinOS", platform: "linux", port: 8799, probe: table([]) });
+  assert.match(posix.message, /starts its console on 127\.0\.0\.1:8765\./);
+  assert.match(posix.message, /The console address is set to port 8799, but the installer starts the console on 8765: set the address to 127\.0\.0\.1:8765, or change the port after installing\./);
+  const winDialog = installDialog({ dir: "C:\\CorvinOS", platform: "win32", port: 8799, probe: table([]) });
+  assert.match(winDialog.message, /starts its console on 127\.0\.0\.1:8799\./);
+  assert.doesNotMatch(winDialog.message, /8765/);
+  assert.doesNotMatch(installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: table([]) }).message, /set the address/);
+});
+
+test("Claude Code: Linux and macOS offer Install / Install without Claude Code; Windows never promises it and points to the setup card", () => {
+  const table = { exists: () => false, isEmptyDir: () => false };
+  for (const platform of ["linux", "darwin"]) {
+    const dl = installDialog({ dir: "/x/CorvinOS", platform, claudeMissing: true, probe: table });
+    assert.deepEqual(dl.buttons, [{ label: "Install", withClaudeCode: true }, { label: "Install without Claude Code", withClaudeCode: false }]);
+    assert.match(dl.message, /sh \.\/install\.sh --with-claude-code/);
+    assert.match(installPlan({ dir: "/x/CorvinOS", platform, withClaudeCode: false, probe: table }).display, /sh \.\/install\.sh$/);
+    assert.deepEqual(installDialog({ dir: "/x/CorvinOS", platform, claudeMissing: false, probe: table }).buttons, [{ label: "Install", withClaudeCode: false }]);
+  }
+  const win = installDialog({ dir: "C:\\CorvinOS", platform: "win32", claudeMissing: true, probe: table });
+  assert.deepEqual(win.buttons, [{ label: "Install", withClaudeCode: false }]);
+  assert.match(win.message, /The Windows installer does not install it: once CorvinOS runs, the setup card offers Install Claude Code/);
+  assert.doesNotMatch(win.message, /installed too|Install also runs/);
+  assert.match(win.message, /-NoClaudeCode/);
+  for (const platform of ["linux", "win32"]) {
+    const dl = installDialog({ dir: platform === "win32" ? "C:\\CorvinOS" : "/x/CorvinOS", platform, probe: table, place: "Run window" });
+    assert.match(dl.message, /The Run window shows every step/);
+    assert.doesNotMatch(dl.message, /at login|autostart/, "nothing is promised that install.sh does not do");
+  }
+  const co = installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: { exists: (p) => /(install\.sh|pyproject\.toml|\.corvin_repo)$/.test(p), isEmptyDir: () => false } });
+  assert.match(co.message, /runs again on the code that is there \(nothing is downloaded or updated/);
+  assert.doesNotMatch(co.message, /this also updates/);
+});
+
+test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling and offer Start; a close says so", () => {
+  assert.equal(consoleDownExit("linux"), 2);
+  assert.equal(consoleDownExit("win32"), 3);
+  assert.deepEqual(installEnded({ code: 0, platform: "linux" }), { kind: "installed", waitMinutes: 5, hint: "" });
+  const down = installEnded({ code: 2, platform: "linux", place: "Run window" });
+  assert.equal(down.kind, "consoleDown");
+  assert.equal(down.waitMinutes, 5);
+  assert.match(down.hint, /installed, but its console did not come up \(exit code 2\)\. Press Start CorvinOS; the Run window names the reason\./);
+  assert.doesNotMatch(down.hint, /press Install again/i);
+  assert.equal(installEnded({ code: 3, platform: "win32" }).kind, "consoleDown");
+  assert.equal(installEnded({ code: 2, platform: "win32" }).kind, "failed", "install.ps1 2 = prerequisites missing");
+  assert.equal(installEnded({ code: 3, platform: "linux" }).kind, "failed");
+  assert.equal(installEnded({ code: null, platform: "linux" }).kind, "closed");
+  assert.match(installEnded({ code: 1, platform: "linux", place: "terminal" }).hint, /The terminal says why/);
+});
+
+// The plans against the installers they call: every flag the plan passes exists in install.ps1's param() block or install.sh's argument
+// `case`, the exit codes the hosts read mean what they think, and corvinos-serve knows --port. Read from a CorvinOS checkout:
+// CORVINOS_REPO, else the CorvinOS checkout next to the marketplace repository, else ~/projects/CorvinOS.
+const CORVINOS = [process.env.CORVINOS_REPO, join(root, "..", "..", "..", "..", "..", "CorvinOS"), join(homedir(), "projects", "CorvinOS")]
+  .find((p) => p && existsSync(join(p, "install.sh")) && existsSync(join(p, "install.ps1")));
+test("contract: the plans' flags, exit codes and ports match install.sh, install.ps1 and corvinos-serve", { skip: !CORVINOS && "no CorvinOS checkout found (set CORVINOS_REPO to run the contract test)" }, () => {
+  const sh = readFileSync(join(CORVINOS, "install.sh"), "utf8");
+  const ps = readFileSync(join(CORVINOS, "install.ps1"), "utf8");
+  // install.ps1: the names declared in the top-level param( ... ) block
+  const pStart = ps.search(/^param\(/m);
+  assert.ok(pStart >= 0, "install.ps1 has a param() block");
+  let depth = 0, pEnd = pStart;
+  for (let i = ps.indexOf("(", pStart); i < ps.length; i++) {
+    if (ps[i] === "(") depth++;
+    else if (ps[i] === ")" && --depth === 0) { pEnd = i; break; }
+  }
+  const psParams = new Set([...ps.slice(pStart, pEnd).matchAll(/\]\s*\$(\w+)/g)].map((m) => m[1].toLowerCase()));
+  assert.ok(psParams.has("editable") && psParams.size > 5, [...psParams].join(","));
+  // install.sh: the options of the argument-parsing `case` inside `while [ $# -gt 0 ]`
+  const loop = sh.slice(sh.indexOf("while [ $# -gt 0 ]"), sh.indexOf("done", sh.indexOf("while [ $# -gt 0 ]")));
+  const shOpts = new Set([...loop.matchAll(/^\s*([-|\w]+)\)\s*$/gm)].flatMap((m) => m[1].split("|")));
+  assert.ok(shOpts.has("--editable"), [...shOpts].join(","));
+  const none = { exists: () => false, isEmptyDir: () => false };
+  for (const withClaudeCode of [false, true]) {
+    for (const port of [8765, 8799]) {
+      const w = installPlan({ dir: "C:\\CorvinOS", platform: "win32", withClaudeCode, port, probe: none }).args.at(-1);
+      const call = w.slice(w.indexOf("& .\\install.ps1"));
+      for (const m of call.matchAll(/ -(\w+)/g)) assert.ok(psParams.has(m[1].toLowerCase()), `install.ps1 has no -${m[1]}`);
+      const l = installPlan({ dir: "/x/CorvinOS", platform: "linux", withClaudeCode, port, probe: none }).args.at(-1);
+      const shCall = l.slice(l.indexOf("sh ./install.sh"), l.indexOf(";", l.indexOf("sh ./install.sh")));
+      for (const m of shCall.matchAll(/ (--[\w-]+)/g)) assert.ok(shOpts.has(m[1]), `install.sh has no ${m[1]}`);
+      assert.doesNotMatch(shCall, /--autostart/);
+    }
+  }
+  // Windows: install.ps1 has no switch that INSTALLS Claude Code; if one appears, the Windows dialog (setup card instead) is out of date.
+  assert.ok(![...psParams].some((x) => /claude/.test(x) && x !== "noclaudecode"), `install.ps1 gained a Claude Code parameter: ${[...psParams]}`);
+  assert.ok(psParams.has("port") && psParams.has("nobrowser") && psParams.has("noclaudecode"));
+  // install.sh has no port option (the dialog warns instead) and --autostart sets a variable nothing reads (so the plan dropped it)
+  assert.ok(![...shOpts].some((o) => /port/.test(o)), "install.sh gained a port option: pass it from installPlan");
+  assert.equal((sh.match(/FORCE_AUTOSTART/g) || []).filter(Boolean).length, (sh.match(/FORCE_AUTOSTART=/g) || []).length, "FORCE_AUTOSTART is now read: reconsider --autostart");
+  // `sh ./install.sh` needs a POSIX-sh installer, and $0 must still end in /install.sh for its checkout detection
+  assert.match(sh.slice(0, 2000), /Written in POSIX sh/);
+  assert.match(sh, /\*\/install\.sh\) _script_dir=/);
+  // both installers require .corvin_repo, as hasCheckout does
+  assert.match(sh, /_is_checkout\(\) \{ \[ -f "\$1\/\.corvin_repo" \]/);
+  assert.match(ps, /\.corvin_repo/);
+  // exit codes: install.sh exits 2 when the console does not come up; install.ps1 documents 3 = installed, console not serving
+  assert.match(sh, /the console did not come up[\s\S]{0,400}?exit 2/);
+  assert.match(ps, /3 = Installed, but the console is not serving/);
+  assert.match(ps, /2 = Prerequisites missing/);
+  assert.equal(consoleDownExit("linux"), 2);
+  assert.equal(consoleDownExit("win32"), 3);
+  // corvinos-serve --port (the Start button passes it)
+  const serve = join(CORVINOS, "ops", "launcher", "corvin", "serve_entry.py");
+  if (existsSync(serve)) assert.match(readFileSync(serve, "utf8"), /add_argument\("--port"/);
+  assert.match(sh, /CONSOLE_URL="http:\/\/localhost:8765\/console\/"/, "install.sh's console port changed: update DEFAULT_PORT");
+});
+
+const PWSH_RUN = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : [])].find((p) => existsSync(p));
+test("a real PowerShell RUNS the Windows checkout and resume branches with a stub git: origin check, changed files, -Port", { skip: (isWin || !PWSH_RUN) && "needs pwsh on a POSIX host (set PWSH)" }, () => {
+  const sb = sandbox();
+  try {
+    const dir = join(sb.d, "co");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "install.ps1"), "param([switch]$NoBrowser,[int]$Port=8765,[switch]$NoClaudeCode)\nWrite-Host \"PSINSTALLER RAN Port=$Port NoClaude=$NoClaudeCode\"\nexit 0\n");
+    // the stub's reset writes install.sh; the PowerShell side needs the .ps1 the resumed download brings
+    const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+    const sep = "\\";
+    const coPlan = installPlan({ dir, platform: "win32", port: 8799, probe: table([dir + sep + "install.ps1", dir + sep + "pyproject.toml", dir + sep + ".corvin_repo"]) });
+    const runPs = (plan, env) => {
+      writeFileSync(sb.log, "");
+      const r = spawnSync(PWSH_RUN, ["-NoProfile", "-Command", plan.args.at(-1)], { env: { HOME: join(sb.d, "home"), STUB_LOG: sb.log, PATH: `${sb.bin}:/usr/bin:/bin`, ...env }, encoding: "utf8", timeout: 60_000 });
+      return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), log: readFileSync(sb.log, "utf8") };
+    };
+    mkdirSync(join(sb.d, "home"), { recursive: true });
+    for (const origin of ["git@github.com:CorvinLabs/CorvinOS.git", "https://github.com/corvinlabs/corvinos"]) {
+      const ok = runPs(coPlan, { STUB_ORIGIN: origin });
+      assert.equal(ok.code, 0, ok.out);
+      assert.match(ok.out, /PSINSTALLER RAN Port=8799 NoClaude=True/);
+    }
+    const bad = runPs(coPlan, { STUB_ORIGIN: "https://github.com/someone/CorvinOS.git" });
+    assert.equal(bad.code, 1, bad.out);
+    assert.match(bad.out, /not a git checkout of CorvinLabs\/CorvinOS/);
+    assert.doesNotMatch(bad.out, /PSINSTALLER RAN/);
+    const partial = installPlan({ dir, platform: "win32", probe: table([dir + sep + ".git"]) });
+    const changed = runPs(partial, { STUB_STATUS: " M README.md" });
+    assert.equal(changed.code, 1, changed.out);
+    assert.match(changed.out, /its own commits, changes or an unfinished state/);
+    assert.doesNotMatch(changed.log, /fetch|reset/);
+    const cut = runPs(partial, { STUB_STATUS: " D README.md" });
+    assert.equal(cut.code, 0, cut.out);
+    assert.match(cut.log, /reset --hard FETCH_HEAD/);
+    assert.match(cut.out, /PSINSTALLER RAN Port=8765/);
+  } finally { rmSync(sb.d, { recursive: true, force: true }); }
 });

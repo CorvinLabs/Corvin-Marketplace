@@ -1,11 +1,31 @@
 // Files and folders for the chat's attachments (VS Code host). Pure Node, no vscode import, so it runs under `node --test`.
 // A folder is flattened into files the way the console's own chat does it: `src/app/main.ts` picked as the folder `src` becomes the
-// attachment `src__app__main.ts`. Links are never followed and the usual build folders are skipped.
+// attachment `src__app__main.ts`. Links are never followed, the usual build folders are skipped, and known secret files are left out (named
+// in the result) - inside a folder only: a file the person picks on its own is theirs to send.
 "use strict";
 const fs = require("fs");
 const path = require("path");
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle"]); // same list as the webview
+// Secrets a folder attachment never uploads (the JetBrains host applies the same rule). Names are compared case-insensitively.
+const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]);
+const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json"]);
+const ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"]);
+const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
+// A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent.
+const SECRET_FOLDER_LEFT_OUT = "left out: a folder that holds secrets is never sent as a whole (attach single files from it if you mean to send them)";
+/** True for a file name that typically holds credentials or a private key. */
+function isSecretName(name) {
+  const n = String(name).toLowerCase();
+  if (SECRET_FILES.has(n)) return true;
+  if (n.startsWith(".env.") && !ENV_EXAMPLES.has(n)) return true;
+  if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(n) && !n.endsWith(".pub")) return true;
+  if (SECRET_EXT.some((e) => n.endsWith(e))) return true;
+  return /^service-account.*\.json$/.test(n);
+}
+/** True for a folder (below the picked one) that holds credentials: its contents are never walked. */
+function isSecretDir(name) { return SECRET_DIRS.has(String(name).toLowerCase()); }
 const MAX_FILES = 200;
 const MAX_BYTES = 50 * 1024 * 1024;
 const BATCH = 10;
@@ -47,12 +67,18 @@ function walkFolder(root, { maxFiles = MAX_FILES } = {}) {
       if (files.length >= maxFiles) { truncated = true; return; }
       if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name)) visit(path.join(dir, e.name), [...rel, e.name]);
+        if (isSecretDir(e.name)) skipped.push({ name: flatten([top, ...rel, e.name]), error: SECRET_LEFT_OUT });
+        else if (!SKIP_DIRS.has(e.name)) visit(path.join(dir, e.name), [...rel, e.name]);
       } else if (e.isFile()) {
+        if (isSecretName(e.name)) { skipped.push({ name: flatten([top, ...rel, e.name]), error: SECRET_LEFT_OUT }); continue; }
         files.push({ abs: path.join(dir, e.name), name: flatten([top, ...rel, e.name]) });
       }
     }
   };
+  if (isSecretDir(top)) {
+    skipped.push({ name: top, error: SECRET_FOLDER_LEFT_OUT });
+    return { files, skipped, truncated };
+  }
   visit(path.resolve(root), []);
   return { files, skipped, truncated };
 }
@@ -114,4 +140,4 @@ async function uploadPaths(client, sid, paths) {
   return { files: stored, failed };
 }
 
-module.exports = { walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, MAX_FILES, MAX_BYTES, SKIP_DIRS };
+module.exports = { walkFolder, collect, readItem, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS };

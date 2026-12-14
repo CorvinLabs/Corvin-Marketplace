@@ -5,7 +5,9 @@ import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,23 +31,52 @@ public final class ClaudeCheck {
     private record Result(int exit, String out, boolean timedOut) {
     }
 
-    private static final ExecutorService READERS = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "CorvinOS claude check");
-        t.setDaemon(true);
-        return t;
-    });
+    /**
+     * The environment a child process of the IDE gets: the person's login shell environment (what the IDE read from it) over the IDE
+     * process' own. An IDE started from the dock or a desktop file has a short PATH without nvm, volta or ~/.local/bin, so `claude`
+     * (a `#!/usr/bin/env node` script under nvm) would not start from it even though it works in every terminal.
+     *
+     * @param processEnv the IDE process' environment (System.getenv())
+     * @param shellEnv   the shell environment (EnvironmentUtil.getEnvironmentMap()); null or empty = none was read
+     */
+    public static Map<String, String> childEnvironment(Map<String, String> processEnv, Map<String, String> shellEnv) {
+        Map<String, String> env = new LinkedHashMap<>();
+        if (processEnv != null) {
+            processEnv.forEach((k, v) -> {
+                if (k != null && v != null) {
+                    env.put(k, v);
+                }
+            });
+        }
+        if (shellEnv != null) {
+            shellEnv.forEach((k, v) -> {
+                if (k != null && v != null) {
+                    env.put(k, v);
+                }
+            });
+        }
+        return env;
+    }
 
-    /** Runs `bin args`, reading stdout on its own thread, so the time limit holds even when the child never closes its output. */
-    private static Result run(String bin, long seconds, String... args) {
+    /**
+     * Runs `bin args` with the given environment, reading stdout on a thread of {@code readers} (the IDE's shared pool, so this class
+     * holds no thread of its own and the plugin can be unloaded), so the time limit holds even when the child never closes its output.
+     */
+    private static Result run(String bin, Map<String, String> env, ExecutorService readers, long seconds, String... args) {
         List<String> cmd = new java.util.ArrayList<>();
         cmd.add(bin);
         cmd.addAll(List.of(args));
         Process p = null;
         try {
-            p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            ProcessBuilder pb = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD);
+            if (env != null) {
+                pb.environment().clear();
+                pb.environment().putAll(env);
+            }
+            p = pb.start();
             p.getOutputStream().close();
             Process proc = p;
-            Future<byte[]> out = READERS.submit(() -> {
+            Future<byte[]> out = readers.submit(() -> {
                 try (var in = proc.getInputStream()) {
                     return in.readNBytes(1 << 20);
                 }
@@ -77,20 +108,55 @@ public final class ClaudeCheck {
         p.destroyForcibly();
     }
 
-    /** @param pathVar the PATH to search (the IDE's shell environment); null = this process' PATH */
+    /** The PATH of an environment map (Windows spells it "Path"); null when there is none. */
+    public static String pathOf(Map<String, String> env) {
+        if (env == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> e : env.entrySet()) {
+            if ("PATH".equalsIgnoreCase(e.getKey())) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    /** For tests and callers without the IDE: this process' environment, PATH searched as given (null = this process' PATH). */
     public static Status status(String pathVar) {
-        String bin = CorvinSetup.findExecutable("claude", pathVar);
+        ExecutorService readers = Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "CorvinOS claude check");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            Map<String, String> env = new LinkedHashMap<>(System.getenv());
+            if (pathVar != null) {
+                env.keySet().removeIf(k -> "PATH".equalsIgnoreCase(k));
+                env.put("PATH", pathVar);
+            }
+            return status(env, readers);
+        } finally {
+            readers.shutdownNow();
+        }
+    }
+
+    /**
+     * @param env     the environment `claude` runs with and whose PATH is searched (childEnvironment: the IDE's shell environment)
+     * @param readers where the output is read (the IDE's application pool)
+     */
+    public static Status status(Map<String, String> env, ExecutorService readers) {
+        String bin = CorvinSetup.findExecutable("claude", pathOf(env));
         if (bin == null) {
             return new Status(false, false, false, false);
         }
-        Result v = run(bin, 10, "--version");
+        Result v = run(bin, env, readers, 10, "--version");
         if (v.timedOut()) {
             return new Status(true, false, false, true);
         }
         if (v.exit() != 0) {
             return new Status(false, false, true, false);
         }
-        Result a = run(bin, 20, "auth", "status");
+        Result a = run(bin, env, readers, 20, "auth", "status");
         if (a.timedOut()) {
             return new Status(true, false, false, true);
         }

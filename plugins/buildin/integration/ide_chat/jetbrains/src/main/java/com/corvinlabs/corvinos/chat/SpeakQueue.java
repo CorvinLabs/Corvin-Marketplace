@@ -1,0 +1,111 @@
+package com.corvinlabs.corvinos.chat;
+
+import com.google.gson.JsonObject;
+
+import java.util.Base64;
+import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * The voice summary queue of one chat view (no IDE API, so test.sh covers it). One summary is prepared at a time; a request that
+ * arrives meanwhile is not dropped: the newest waits and runs next (an older waiting one is replaced). Every request the view marked as
+ * pending ends in exactly one answer: {@code audio} with its id, or {@code speakDone} (with the id when there is one) when the speech
+ * failed, when voice output was switched off before it ran, or when nothing could be spoken. Mirrors speak() in vscode/src/extension.js.
+ */
+public final class SpeakQueue {
+    /** Turns text into speech; the message of a thrown exception is shown to the person. */
+    public interface Tts {
+        CorvinClient.Audio speak(String text) throws Exception;
+    }
+
+    private final Executor executor;
+    private final Consumer<JsonObject> post;
+    private final BooleanSupplier voiceOut;
+    private final Object lock = new Object();
+    private boolean speaking;
+    private String pendingText;
+    private Long pendingId;
+
+    public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut) {
+        this.executor = executor;
+        this.post = post;
+        this.voiceOut = voiceOut;
+    }
+
+    private static JsonObject msg(String type, Long id) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", type);
+        if (id != null) {
+            o.addProperty("id", id);
+        }
+        return o;
+    }
+
+    private void info(String text) {
+        JsonObject o = msg("info", null);
+        o.addProperty("message", text);
+        post.accept(o);
+    }
+
+    /** @param tts null when there is no connection: the request is released at once */
+    public void request(String text, Long id, Tts tts) {
+        if (!voiceOut.getAsBoolean() || text == null || text.isBlank() || tts == null) {
+            post.accept(msg("speakDone", id));          // the view marked the summary as pending: release it
+            return;
+        }
+        synchronized (lock) {
+            if (speaking) {
+                pendingText = text;
+                pendingId = id;
+                return;
+            }
+            speaking = true;
+        }
+        try {
+            executor.execute(() -> run(text, id, tts));
+        } catch (RuntimeException e) {
+            synchronized (lock) {
+                speaking = false;
+                pendingText = null;
+                pendingId = null;
+            }
+            post.accept(msg("speakDone", id));
+        }
+    }
+
+    private void run(String firstText, Long firstId, Tts tts) {
+        String text = firstText;
+        Long id = firstId;
+        while (text != null) {
+            try {
+                CorvinClient.Audio a = tts.speak(text);
+                JsonObject o = msg("audio", id);
+                o.addProperty("mime", a.mime);
+                o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                post.accept(o);
+            } catch (Exception e) {
+                info("Speech output failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                post.accept(msg("speakDone", id));      // no audio comes for this one: the view stops waiting for it
+            }
+            Long dropped = null;
+            boolean drop = false;
+            synchronized (lock) {
+                if (pendingText != null && voiceOut.getAsBoolean()) {
+                    text = pendingText;
+                    id = pendingId;
+                } else {
+                    drop = pendingText != null;         // voice output was switched off while it waited
+                    dropped = pendingId;
+                    text = null;
+                    speaking = false;
+                }
+                pendingText = null;
+                pendingId = null;
+            }
+            if (drop) {
+                post.accept(msg("speakDone", dropped));
+            }
+        }
+    }
+}

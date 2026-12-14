@@ -383,6 +383,25 @@ public final class ClientE2E {
         } catch (CorvinClient.CorvinException e) {
             check("too_large".equals(e.code), "workdirFile refuses a file over maxBytes (" + e.getMessage() + ")");
         }
+        // the streamed "Save...": byte for byte into the file, never over the limit, never a partial file (review finding 6)
+        Path saveDir = Files.createTempDirectory("corvin-e2e-save");
+        try {
+            Path saved = saveDir.resolve("chart copy.png");
+            long n = c.saveWorkdirFile(sid, "attachments/chart.png", saved, 500L * 1024 * 1024, () -> false);
+            check(n == pngBytes.length && java.util.Arrays.equals(Files.readAllBytes(saved), pngBytes), "saveWorkdirFile streams the PNG to disk byte for byte");
+            try {
+                c.saveWorkdirFile(sid, "attachments/chart.png", saveDir.resolve("small.png"), 100, () -> false);
+                check(false, "saveWorkdirFile refuses a file over the limit");
+            } catch (CorvinClient.CorvinException e) {
+                try (var ls = Files.list(saveDir)) {
+                    check("too_large".equals(e.code) && ls.count() == 1, "saveWorkdirFile refuses a file over the limit and leaves nothing behind");
+                }
+            }
+        } finally {
+            try (var walk = Files.walk(saveDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete());
+            }
+        }
         for (String bad : new String[]{"../etc/passwd", "attachments/../../x", "a b", "", ".hidden", "x?y", "a//..//b/../.."}) {
             try {
                 c.workdirFile(sid, bad, 1000);

@@ -1,7 +1,23 @@
 # Changelog
 
-## 0.3.0
+## 0.4.0 (2026-12-14)
 
+0.3.0 was never published; its changes are part of 0.4.0.
+
+- **Release hardening.** A full adversarial review before this release. The console tab answers only the IDE (a per-tab secret and `frame-ancestors`:
+  another web page can no longer frame a logged-in console). PyCharm's console window never opens an outside address without your click. A second
+  quick *New chat* can no longer push out your oldest chat. Long chats open fast (the last 200 messages first, the rest on request). Files that may
+  hold secrets (`.env`, keys, `.ssh` and the like) are left out when you attach a folder, and you are told. The install dialog lets you choose whether
+  Claude Code is installed too (on Windows the setup card offers it once CorvinOS runs), the port of your console address is used when starting, and
+  signing in to Claude Code runs it by its full path. Many smaller fixes: keyboard access, narrow side bars, the voice button, the task views.
+- **Needs VS Code 1.106 or newer** (the chat in the right side bar).
+- **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab, logged in, every page of it, in your
+  IDE's colours and theme; `corvinos.console.openIn` = `browser` opens the system browser instead.
+- **Seven views of the tasks.** *List*, *Board*, *Table*, *Timeline*, *Graph*, *Team* and *Activity* in the Tasks tab, all read-only.
+- **A better knowledge graph** laid out in islands like the console's, always fitted to the view, with zoom and *Fit*.
+- **A folder with its own `docs/`** can be set up: *Move docs/ to documentation/* renames it after you confirm (never a delete or an overwrite).
+- **Diffs with a jump into your code**, paths and code names in answers open the file at the line or the symbol search, and a one-click banner makes the open folder a CorvinOS project.
+- **Projects follows Chat** in the tab row.
 - **Tasks, knowledge and projects next to the chat.** A tab row under the header switches between *Chat*, *Tasks*, *Knowledge* and *Projects*;
   the chat keeps running meanwhile and a dot on its tab marks a new answer.
 - **Tasks**: the project's board as initiative, epic and task with counts, progress, a text and a status filter. A task opens in the reader;

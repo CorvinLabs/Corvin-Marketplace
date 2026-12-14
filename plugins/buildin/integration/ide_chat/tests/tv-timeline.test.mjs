@@ -193,10 +193,13 @@ test("an open item with a span is drawn hollow", { skip }, async (t) => {
 test("the filter hides what does not match, ancestors stay; a filter that leaves under two dated items shows the hint", { skip }, async (t) => {
   const { page } = await open(t);
   await page.fill("#tasks-filter", "cookie");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   assert.deepEqual(await page.$$eval(".tvt-item", (n) => n.map((r) => r.dataset.id)), ["i1", "e1", "t2"]);
   await page.fill("#tasks-filter", "zzz-nothing");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   assert.match(await page.textContent("#tasks-host"), /No items match these filters/);
   await page.fill("#tasks-filter", "Announce");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   assert.deepEqual(await page.$$eval(".tvt-item", (n) => n.map((r) => r.dataset.id)), ["i1", "e2", "t5"], "the ancestors of the match stay");
 });
 

@@ -52,9 +52,23 @@
 
   TV.team = { isoWeek, isoWeekStart, shiftWeek, whoDid, historyText };
 
+  // The view is drawn again on every filter change; the team and its weeks are read once per project and kept until the person asks
+  // for a fresh read (the refresh button: env.reload). A failed read is not kept.
+  const cache = new Map();           // "<pid>|members" or "<pid>|<week>" -> Promise of the answer
+  function cached(env, key, path) {
+    const k = `${env.pid}|${key}`;
+    if (!cache.has(k)) {
+      const p = env.api("GET", path);
+      cache.set(k, p);
+      p.catch(() => { if (cache.get(k) === p) cache.delete(k); });
+    }
+    return cache.get(k);
+  }
+
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
+    if (env.reload) for (const k of [...cache.keys()]) if (k.startsWith(`${pid}|`)) cache.delete(k);
     const scope = `scope=project:${pid}`;
     const needle = String(env.q || "").trim().toLowerCase();
     const has = (...parts) => !needle || parts.some((p) => String(p || "").toLowerCase().includes(needle));
@@ -193,7 +207,7 @@
       const mySeq = ++weekSeq;
       const body = drawWeekFrame();
       body.appendChild(el("div", "muted", "Reading the knowledge base..."));
-      env.api("GET", `/v1/console/task-tracking/kb/week?${scope}&week=${encodeURIComponent(week)}`).then((d) => {
+      cached(env, week, `/v1/console/task-tracking/kb/week?${scope}&week=${encodeURIComponent(week)}`).then((d) => {
         if (!alive || mySeq !== weekSeq) return;
         body.textContent = "";
         const people = (Array.isArray(d && d.people) ? d.people : []).filter((p) => p && typeof p === "object");
@@ -252,7 +266,7 @@
 
     // ---- start -------------------------------------------------------------------------------------------------------------
     drawMembers({ loading: true });
-    env.api("GET", `/v1/console/task-tracking/team/members?${scope}`).then((d) => {
+    cached(env, "members", `/v1/console/task-tracking/team/members?${scope}`).then((d) => {
       if (!alive) return;
       members = (Array.isArray(d && d.members) ? d.members : []).filter((m) => m && typeof m === "object");
       for (const m of members) byMemberId.set(m.member_id, m);

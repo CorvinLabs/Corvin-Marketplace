@@ -2,14 +2,25 @@
 // few file checks; the hosts run the resulting script in a visible terminal and
 // only after the user confirmed it. Installation follows the official path
 // (README of CorvinOS): clone the public repository, run its installer.
-import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path, { join, delimiter } from "node:path";
 
 export const REPO_URL = "https://github.com/CorvinLabs/CorvinOS.git";
+/** The port install.sh always starts the console on (it has no port option); install.ps1 takes -Port, corvinos-serve --port. */
+export const DEFAULT_PORT = 8765;
+/** How long the hosts poll for the console: while the installer runs, and after it ended with "installed" (0) or "console down". */
+export const INSTALL_WAIT_MINUTES = 45;
+export const AFTER_INSTALL_WAIT_MINUTES = 5;
+export const START_WAIT_MINUTES = 3;
 
-function isExe(p) {
-  try { return statSync(p).isFile(); } catch { return false; }
+function isExe(p, platform) {
+  try {
+    if (!statSync(p).isFile()) return false;
+    if (platform === "win32") return true;
+    accessSync(p, fsConstants.X_OK);          // the same rule as the JetBrains host (Files.isExecutable)
+    return true;
+  } catch { return false; }
 }
 
 /** Finds an executable on PATH or in the user-level bin directories installers use. */
@@ -30,7 +41,7 @@ export function findExecutable(name, platform = process.platform, env = process.
   const dirs = [...(env.PATH ?? env.Path ?? "").split(delimiter), ...extra].filter(Boolean);
   for (const d of dirs) for (const e of exts) {
     const p = join(d, name + e);
-    if (isExe(p)) return p;
+    if (isExe(p, platform)) return p;
   }
   return null;
 }
@@ -49,42 +60,80 @@ export function psQuote(s) {
   return `'${String(s).replace(/'/g, "''")}'`;
 }
 
+/** The port of a console address ("http://127.0.0.1:8799" -> 8799); the scheme's default without one; DEFAULT_PORT when unreadable. */
+export function portOf(baseUrl) {
+  try {
+    const u = new URL(String(baseUrl));
+    if (u.port) return Number(u.port);
+    return u.protocol === "https:" ? 443 : u.protocol === "http:" ? 80 : DEFAULT_PORT;
+  } catch { return DEFAULT_PORT; }
+}
+
+/** corvinos-serve's arguments: no browser tab of its own, and the port of the console address the IDE talks to. */
+export function startArgs(port = DEFAULT_PORT) {
+  return ["--no-browser", "--port", String(port)];
+}
+
+/** What the Start button says when corvinos-serve ends at once. */
+export function startFailedHint(code, port = DEFAULT_PORT) {
+  return `CorvinOS stopped right away (exit code ${code}). Is port ${port} in use?`;
+}
+
+const DIR_SETTING = "Choose another directory in the install directory setting.";
 const GIT_MISSING = "git was not found. Install git, then try again.";
 const GIT_UNUSABLE = "git is not usable yet. On macOS run: xcode-select --install, wait until it has finished, then try again.";
-const NOT_PLAIN = "This folder has its own commits or an unfinished state that is not a plain download of CorvinOS, so nothing is changed in it. Delete it or choose another directory in the setting corvinos.install.directory.";
+const NOT_PLAIN = "This folder has its own commits, changes or an unfinished state that is not a plain download of CorvinOS, so nothing is changed in it. Delete it or choose another directory in the install directory setting.";
 const NET_HINT = "GitHub is not reachable: check your network, proxy or TLS setup (HTTPS_PROXY, git config --global http.proxy), then try again.";
+const OTHER_REPO = `This folder is not a git checkout of CorvinLabs/CorvinOS (its origin is something else), so nothing in it is run or changed. ${DIR_SETTING}`;
+// The origin a CorvinOS checkout may have: https or ssh, with or without ".git" (GitHub ignores the case of owner and name).
+const ORIGINS_SH = ["https://github.com/corvinlabs/corvinos", "https://github.com/corvinlabs/corvinos.git", "https://github.com/corvinlabs/corvinos/",
+  "git@github.com:corvinlabs/corvinos", "git@github.com:corvinlabs/corvinos.git", "ssh://git@github.com/corvinlabs/corvinos", "ssh://git@github.com/corvinlabs/corvinos.git"];
+const ORIGIN_PS = "^(https://github\\.com/corvinlabs/corvinos(\\.git|/)?|(git@github\\.com:|ssh://git@github\\.com/)corvinlabs/corvinos(\\.git)?)$";
 
 function isEmptyDir(p) {
   try { return statSync(p).isDirectory() && readdirSync(p).length === 0; } catch { return false; }
 }
 
+/** The file checks installPlan makes. Injectable, so the Windows cases are compared on Linux too (tests/print-plans.mjs). */
+export const realProbe = { exists: (p) => existsSync(p), isEmptyDir };
+
 /**
  * Builds the install script. `dir` must be absolute. It does what the README says (clone the public repository, run its installer) and
  * stops with a plain sentence, never a bare exit code, when git is missing or unusable or GitHub cannot be reached:
- *  - a checkout that is already there is not cloned again, its installer runs;
- *  - an interrupted clone (a git folder without the installer, origin = this repository) is completed, not refused;
- *  - an empty folder is cloned into; any other folder is refused so nothing of the person's is touched.
- * `resumes` tells the host to say so in its confirmation.
+ *  - a CorvinOS checkout (installer, pyproject.toml and .corvin_repo, the marker both installers demand) whose origin is
+ *    CorvinLabs/CorvinOS is not cloned again, its installer runs on the code that is there (nothing is pulled);
+ *  - an interrupted clone (a git folder, origin = this repository, no commits or changes of its own) is completed, not refused;
+ *  - an empty folder is cloned into; any other folder is refused so nothing of the person's is touched or run.
+ * `port` goes to install.ps1 -Port; install.sh has no port option (installDialog warns). `resumes` tells the host to say so.
  */
-export function installPlan({ dir, withClaudeCode = false, platform = process.platform } = {}) {
+export function installPlan({ dir, withClaudeCode = false, platform = process.platform, port = DEFAULT_PORT, probe = realProbe } = {}) {
   const target = dir || defaultInstallDir();
-  const paths = platform === "win32" ? path.win32 : path.posix;
+  const win = platform === "win32";
+  const paths = win ? path.win32 : path.posix;
   if (!paths.isAbsolute(target)) throw new Error("The install directory must be an absolute path");
   if (/[\0\r\n]/.test(target)) throw new Error("The install directory contains invalid characters");
   // PowerShell also ends a single-quoted string at the typographic quotes U+2018..U+201B.
-  if (platform === "win32" && /[\u2018-\u201b]/.test(target)) {
-    throw new Error("The install directory contains a typographic quote. Choose another directory in the setting corvinos.install.directory.");
+  if (win && /[\u2018-\u201b]/.test(target)) {
+    throw new Error(`The install directory contains a typographic quote. ${DIR_SETTING}`);
   }
-  const installer = platform === "win32" ? "install.ps1" : "install.sh";
-  const hasCheckout = existsSync(paths.join(target, installer)) && existsSync(paths.join(target, "pyproject.toml"));
-  const partialClone = !hasCheckout && existsSync(paths.join(target, ".git"));
-  const occupied = !hasCheckout && !partialClone && existsSync(target) && !isEmptyDir(target);
-  if (occupied) throw new Error(`${target} exists and is not a CorvinOS checkout. Choose another directory in the setting corvinos.install.directory.`);
+  // Plain concatenation in the target's own separator, exactly like the JetBrains host (the probe sees the same strings).
+  const at = (name) => `${target}${win ? "\\" : "/"}${name}`;
+  const installer = win ? "install.ps1" : "install.sh";
+  const marked = probe.exists(at(installer)) && probe.exists(at("pyproject.toml"));
+  const hasCheckout = marked && probe.exists(at(".corvin_repo"));
+  const partialClone = !hasCheckout && probe.exists(at(".git"));
+  if (marked && !hasCheckout && !partialClone) {
+    throw new Error(`${target} holds an ${installer} but is not a CorvinOS checkout (no .corvin_repo), so it is not run. ${DIR_SETTING}`);
+  }
+  const occupied = !hasCheckout && !partialClone && probe.exists(target) && !probe.isEmptyDir(target);
+  if (occupied) throw new Error(`${target} exists and is not a CorvinOS checkout. ${DIR_SETTING}`);
   const resumes = partialClone;
-  if (platform === "win32") {
+  const p = Number(port) || DEFAULT_PORT;
+  if (win) {
     const q = psQuote(target);
     const url = psQuote(REPO_URL);
     const say = (t) => `Write-Host ${psQuote(t)}`;
+    const originCheck = `$u = git -C ${q} remote get-url origin 2>$null; if (-not ("$u" -match '${ORIGIN_PS}')) { ${say(OTHER_REPO)}; exit 1 }`;
     const steps = [
       // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
       "$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'",
@@ -92,12 +141,16 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
       "$env:GIT_TERMINAL_PROMPT = '0'; $env:GIT_HTTP_LOW_SPEED_LIMIT = '1000'; $env:GIT_HTTP_LOW_SPEED_TIME = '30'",
       `if (-not (Get-Command git -ErrorAction SilentlyContinue)) { ${say(GIT_MISSING)}; exit 1 }`,
     ];
-    if (!hasCheckout) {
+    if (hasCheckout) {
+      steps.push(originCheck);
+    } else {
       steps.push(`git ls-remote --exit-code ${url} HEAD *> $null`);
       steps.push(`if ($LASTEXITCODE -ne 0) { ${say(NET_HINT)}; exit 1 }`);
       if (partialClone) {
-        steps.push(`if ((git -C ${q} remote get-url origin) -ne ${url}) { ${say("This folder is a git repository of something else. Choose another directory in the setting corvinos.install.directory.")}; exit 1 }`);
+        steps.push(originCheck);
         steps.push(`$h = git -C ${q} rev-parse -q --verify HEAD 2>$null; $o = git -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>$null; if ($h -and ($h -ne $o)) { ${say(NOT_PLAIN)}; exit 1 }`);
+        // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
+        steps.push(`$s = @(git -C ${q} status --porcelain --untracked-files=no 2>$null); if (($LASTEXITCODE -ne 0) -or (@($s | Where-Object { $_ -and ($_ -notmatch '^(D | D) ') }).Count -gt 0)) { ${say(NOT_PLAIN)}; exit 1 }`);
         steps.push(`git -C ${q} fetch --depth 1 origin HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
         steps.push(`git -C ${q} reset --hard FETCH_HEAD`);
@@ -107,14 +160,15 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("git clone failed. See the lines above.")}; exit $LASTEXITCODE }`);
       }
     }
+    const run = `& .\\install.ps1 -NoBrowser${p !== DEFAULT_PORT ? ` -Port ${p}` : ""}${withClaudeCode ? "" : " -NoClaudeCode"}`;
     // Stop only from here on: a native command's stderr must not end the script before its exit code was read (Windows PowerShell 5.1).
     steps.push("$ErrorActionPreference = 'Stop'");
     steps.push(`Set-Location -LiteralPath ${q}`);
-    steps.push(`& .\\install.ps1 -NoBrowser${withClaudeCode ? "" : " -NoClaudeCode"}`);
+    steps.push(run);
     steps.push("exit $LASTEXITCODE");
     const shown = [];
     if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 origin HEAD; git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
-    shown.push(`Set-Location -LiteralPath ${q}`, `& .\\install.ps1 -NoBrowser${withClaudeCode ? "" : " -NoClaudeCode"}`);
+    shown.push(`Set-Location -LiteralPath ${q}`, run);
     return {
       target, hasCheckout, resumes,
       shell: "powershell.exe",
@@ -125,6 +179,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
   const q = shQuote(target);
   const url = shQuote(REPO_URL);
   const say = (t) => `echo ${shQuote(t)}`;
+  const originCheck = `o=$(git -C ${q} remote get-url origin 2>/dev/null | tr 'A-Z' 'a-z'); case "$o" in ${ORIGINS_SH.join("|")}) ;; *) ${say(OTHER_REPO)}; exit 1;; esac`;
   const steps = [
     // A GUI IDE's PATH is often shorter than the shell's (macOS Dock, snap, flatpak): the usual places are added AFTER it, so what
     // the person has on their PATH still wins; ${PATH:+...} keeps an empty PATH from turning into "the current directory".
@@ -135,24 +190,30 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     // macOS: /usr/bin/git is a stub until the Command Line Tools exist; a Homebrew git, if there is one, is used instead
     `git --version >/dev/null 2>&1 || { for d in /opt/homebrew/bin /usr/local/bin; do if [ -x "$d/git" ]; then PATH="$d:$PATH"; break; fi; done; git --version >/dev/null 2>&1; } || { ${say(GIT_UNUSABLE)}; exit 1; }`,
   ];
-  if (!hasCheckout) {
+  if (hasCheckout) {
+    steps.push(originCheck);
+  } else {
     steps.push(`git ls-remote --exit-code ${url} HEAD >/dev/null 2>&1 || { ${say(NET_HINT)}; exit 1; }`);
     if (partialClone) {
-      steps.push(`[ "$(git -C ${q} remote get-url origin 2>/dev/null)" = ${url} ] || { ${say("This folder is a git repository of something else. Choose another directory in the setting corvinos.install.directory.")}; exit 1; }`);
+      steps.push(originCheck);
       // Only a plain, unfinished download is completed: no commit yet, or HEAD is exactly the source's tip. A folder with commits of its own
       // (or any other state) is left alone: `reset --hard` would throw their work away.
       steps.push(`h=$(git -C ${q} rev-parse -q --verify HEAD 2>/dev/null || true); o=$(git -C ${q} rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true); if [ -n "$h" ] && [ "$h" != "$o" ]; then ${say(NOT_PLAIN)}; exit 1; fi`);
+      // Changed or staged files are the person's work: only files that are MISSING (what a cut-off checkout leaves) may be restored.
+      steps.push(`s=$(git -C ${q} status --porcelain --untracked-files=no 2>/dev/null) || { ${say(NOT_PLAIN)}; exit 1; }; if printf '%s\\n' "$s" | grep -v -e '^D  ' -e '^ D ' -e '^$' >/dev/null; then ${say(NOT_PLAIN)}; exit 1; fi`);
       steps.push(`git -C ${q} fetch --depth 1 origin HEAD`);
       steps.push(`git -C ${q} reset --hard FETCH_HEAD`);
     } else {
       steps.push(`git clone --depth 1 ${url} ${q}`);
     }
   }
+  // `sh`, not ./install.sh: the installer is POSIX sh (its header says so), and a checkout copied without the execute bit still runs.
+  const run = `sh ./install.sh${withClaudeCode ? " --with-claude-code" : ""}`;
   steps.push(`cd ${q}`);
-  steps.push(`./install.sh --autostart${withClaudeCode ? " --with-claude-code" : ""}`);
+  steps.push(run);
   const shown = [];
   if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 origin HEAD && git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
-  shown.push(`cd ${q}`, `./install.sh --autostart${withClaudeCode ? " --with-claude-code" : ""}`);
+  shown.push(`cd ${q}`, run);
   return {
     target, hasCheckout, resumes,
     shell: "/bin/sh",
@@ -161,6 +222,57 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     args: ["-c", `set -e; ${steps.join("; ")}; echo; echo 'CorvinOS is installed. You can close this terminal.'`],
     display: shown.join("\n"),
   };
+}
+
+/**
+ * The confirmation both hosts show before installing: the same title, text and buttons (tests/print-plans.mjs and PrintPlans compare
+ * them). `place` is where the host runs the script ("terminal", "Run window"); `claudeMissing` adds the Claude Code choice. Cancel is
+ * the host's own button. Each button names the withClaudeCode its plan is built with.
+ */
+export function installDialog({ dir, platform = process.platform, port = DEFAULT_PORT, claudeMissing = false, place = "terminal", probe = realProbe } = {}) {
+  const win = platform === "win32";
+  const p = Number(port) || DEFAULT_PORT;
+  // Windows: install.ps1 cannot install Claude Code (-NoClaudeCode only skips its detection), so it is never promised there.
+  const offerClaude = claudeMissing && !win;
+  const plan = installPlan({ dir, withClaudeCode: offerClaude, platform, port: p, probe });
+  const what = plan.hasCheckout
+    ? `CorvinOS is already in ${plan.target}; its installer runs again on the code that is there (nothing is downloaded or updated; CorvinOS's own update command does that).`
+    : plan.resumes
+      ? `An unfinished download of CorvinOS was found in ${plan.target}; it is completed, then the installer runs.`
+      : `This clones the public CorvinOS repository to ${plan.target} and runs its installer.`;
+  let message = `${what} The ${place} shows every step:\n\n${plan.display}\n\n`
+    + `The installer downloads uv, Python packages and Node.js, sets up CorvinOS and starts its console on 127.0.0.1:${win ? p : DEFAULT_PORT}. `
+    + "It stops with a plain message if git is missing, GitHub cannot be reached or a step fails.";
+  if (!win && p !== DEFAULT_PORT) {
+    message += `\n\nThe console address is set to port ${p}, but the installer starts the console on ${DEFAULT_PORT}: set the address to 127.0.0.1:${DEFAULT_PORT}, or change the port after installing.`;
+  }
+  if (claudeMissing && win) {
+    message += "\n\nThe chat runs on the Claude Code CLI, which was not found. The Windows installer does not install it: once CorvinOS runs, the setup card offers Install Claude Code (Anthropic's installer, asked for separately).";
+  } else if (offerClaude) {
+    message += "\n\nThe chat runs on the Claude Code CLI, which was not found. Install also runs Anthropic's installer from claude.ai (--with-claude-code); Install without Claude Code leaves it out, and the setup card offers it later. You sign in to Claude afterwards.";
+  }
+  const buttons = offerClaude
+    ? [{ label: "Install", withClaudeCode: true }, { label: "Install without Claude Code", withClaudeCode: false }]
+    : [{ label: "Install", withClaudeCode: false }];
+  return { title: "Install CorvinOS on this computer?", message, buttons };
+}
+
+/** The exit code an installer uses for "installed, but the console is not serving": install.sh 2, install.ps1 3. */
+export function consoleDownExit(platform = process.platform) {
+  return platform === "win32" ? 3 : 2;
+}
+
+/**
+ * What a host does when the installer ended. `code` null = closed or stopped before it finished. kind: "installed" (keep polling),
+ * "consoleDown" (keep polling, recompute the card: Start CorvinOS), "closed" or "failed" (unlock the card with the hint).
+ */
+export function installEnded({ code, platform = process.platform, place = "terminal" } = {}) {
+  if (code === 0) return { kind: "installed", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: "" };
+  if (code == null) return { kind: "closed", waitMinutes: 0, hint: "The installer was closed before it finished. Press Install to continue where it stopped." };
+  if (code === consoleDownExit(platform)) {
+    return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). Press Start CorvinOS; the ${place} names the reason.` };
+  }
+  return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, then press Install again.` };
 }
 
 /**

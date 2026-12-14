@@ -204,7 +204,26 @@ async function run() {
     await ctl.onMessage({ type: "openConsole" });
     assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === "CorvinOS Console").length, 1, "a second click shows the same tab");
     console.log(`[e2e] console tab: ${st.byStatus[200]} answered requests, ${st.upgrades} WebSocket, session held by the proxy, nothing refused; IDE colours taken: ${wantTheme} (${themed.bg})`);
+    // the capability: the real webview entered with the token (frame-ancestors let VS Code's own frames show it); the bare port gives nothing
+    const port1 = st.port;
+    const token1 = ctl._proxy.p.token;
+    const bare = await fetch(`http://127.0.0.1:${port1}/console/`);
+    assert.equal(bare.status, 403, "the proxy's port without the capability is refused (another page in a browser gets nothing)");
+    const shellCsp = (await fetch(`http://127.0.0.1:${port1}/console/`, { headers: { cookie: `corvin_ide_cap=${token1}` } })).headers.get("content-security-policy");
+    assert.match(String(shellCsp), /frame-ancestors vscode-webview: vscode-file: https:\/\/\*\.vscode-cdn\.net/, String(shellCsp));
+    // the address changed (here: to the same console again, so the tab must reload through a NEW proxy and load fully once more)
+    await ctl.consoleUrlChanged();
+    assert.ok(ctl._consolePanel, "the tab stays and follows the address");
+    await waitFor(() => { const x = ctl.consoleStats(); return x && x.port !== port1 && (x.byStatus[200] || 0) >= 20 && x.upgrades >= 1; }, 60000, "the tab to load again through a new proxy");
+    assert.notEqual(ctl._proxy.p.token, token1, "a new token");
+    assert.equal(ctl.consoleStats().refused, 0);
+    await assert.rejects(fetch(`http://127.0.0.1:${port1}/console/`), "the old proxy is gone");
+    const port2 = ctl.consoleStats().port;
+    console.log(`[e2e] console tab after an address change: new proxy :${port2} (was :${port1}), ${ctl.consoleStats().byStatus[200]} answered requests, new token, old port closed`);
     ctl._consolePanel.dispose();
+    await waitFor(() => !ctl._proxy, 5000, "the proxy to end with the tab");
+    await assert.rejects(fetch(`http://127.0.0.1:${port2}/console/`), "closing the tab ends the proxy");
+    console.log("[e2e] closing the console tab ended its proxy");
     console.log(`[e2e] task views: runs (${runs.data.totals.all}), team (${team.data.members.length} members), week and history read through the relay; writes refused`);
   }
   const ent = graph.data.entities.find((e) => e.type === "decision") || graph.data.entities[0];

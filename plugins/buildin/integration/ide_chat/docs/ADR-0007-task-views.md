@@ -30,6 +30,10 @@ The five views over the project's items (List, Board, Table, Timeline, Graph) ne
    under Activity), so it is the one view that is not limited to one project; it is polled only while visible and never with overlapping requests.
 5. **Projects follows Chat** in the tab row (Chat, Projects, Tasks, Knowledge).
 
+6. **Lifecycle and load (amended 2026-12-14 after the release review).** A view is disposed when the Tasks tab is left or the reader opens, and drawn again on
+   return (Activity polls only while drawn; the graph's window listeners go with it). The filter applies after a 200 ms pause in typing (Enter applies it at once);
+   Team data is cached per project and read again only with the refresh symbol (`env.reload`). A read error is written into the view that asked, never into another tab.
+
 ## Consequences
 
 - Seven views in a side bar of 360 px: Columns stack, wide ones scroll inside their own container, nothing makes the page wider.

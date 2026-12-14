@@ -69,6 +69,136 @@ public final class ConsoleTarget {
         return l.startsWith("http://") || l.startsWith("https://") || l.startsWith("mailto:");
     }
 
+    /** What the embedded console does with a navigation or a new window. */
+    public enum Nav {
+        /** load it inside the embedded console */
+        LOAD,
+        /** do nothing */
+        CANCEL,
+        /** hand it to the system browser */
+        EXTERNAL
+    }
+
+    /** How long after a click or a key press a new window still counts as the person's own (Chromium's user activation lasts 5 s). */
+    public static final long GESTURE_MS = 2000;
+
+    private static String scheme(String url) {
+        if (url == null) {
+            return "";
+        }
+        int c = url.indexOf(':');
+        return c <= 0 ? "" : url.substring(0, c).trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static int port(URI u) {
+        if (u.getPort() >= 0) {
+            return u.getPort();
+        }
+        return "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80;
+    }
+
+    /** True when {@code url} is on the configured console's own scheme, host and port (the only place the main frame may go). */
+    public static boolean onConsoleOrigin(String url, String baseUrl) {
+        String console = consoleUrl(baseUrl);
+        if (console == null || url == null || !isLoopbackWeb(url)) {
+            return false;
+        }
+        try {
+            URI a = new URI(url.trim());
+            URI b = new URI(console);
+            return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost()) && port(a) == port(b);
+        } catch (URISyntaxException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean web(String scheme) {
+        return scheme.equals("http") || scheme.equals("https") || scheme.equals("mailto");
+    }
+
+    /**
+     * A navigation in the embedded console. A sub frame (an HTML artifact, a plugin panel) stays inside the page: it may load pages of
+     * this machine and its own inline content, never anything elsewhere, and it never opens the system browser. The main frame stays on
+     * the configured console (scheme, host and port); a web link elsewhere goes to the system browser only when the person clicked it.
+     * {@code file:} and every other scheme are refused.
+     */
+    public static Nav navigation(boolean mainFrame, boolean userGesture, String url, String consoleBase) {
+        if (url == null || url.isBlank()) {
+            return Nav.CANCEL;
+        }
+        String s = scheme(url);
+        if (!mainFrame) {
+            if (s.equals("http") || s.equals("https")) {
+                return isLoopbackWeb(url) ? Nav.LOAD : Nav.CANCEL;
+            }
+            return s.equals("about") || s.equals("blob") || s.equals("data") ? Nav.LOAD : Nav.CANCEL;
+        }
+        if (onConsoleOrigin(url, consoleBase) || url.trim().equalsIgnoreCase("about:blank")) {
+            return Nav.LOAD;
+        }
+        return userGesture && web(s) && (s.equals("mailto") || validUri(url)) ? Nav.EXTERNAL : Nav.CANCEL;
+    }
+
+    /** A new window (target=_blank, window.open): never from a sub frame, never without the person's click; a console page loads in place. */
+    public static Nav popup(boolean mainFrame, boolean userGesture, String url, String consoleBase) {
+        if (!mainFrame || !userGesture || url == null || url.isBlank()) {
+            return Nav.CANCEL;
+        }
+        if (onConsoleOrigin(url, consoleBase)) {
+            return Nav.LOAD;
+        }
+        String s = scheme(url);
+        return web(s) && (s.equals("mailto") || validUri(url)) ? Nav.EXTERNAL : Nav.CANCEL;
+    }
+
+    /** Whether the last click or key press in the console (epoch ms, 0 = none yet) is recent enough to count as the person's gesture. */
+    public static boolean recentGesture(long lastInputMs, long nowMs) {
+        return lastInputMs > 0 && nowMs >= lastInputMs && nowMs - lastInputMs <= GESTURE_MS;
+    }
+
+    private static boolean validUri(String url) {
+        try {
+            URI u = new URI(url.trim());
+            return u.getHost() != null && u.getRawUserInfo() == null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    /** What may stand in the log for an address: scheme and host only (a path or query can carry a token or a file name). */
+    public static String forLog(String url) {
+        String s = scheme(url);
+        if (s.isEmpty()) {
+            return "(no address)";
+        }
+        try {
+            URI u = new URI(url.trim());
+            return u.getHost() == null ? s + ":" : s + "://" + u.getHost();
+        } catch (URISyntaxException e) {
+            return s + ":";
+        }
+    }
+
+    /** Why the console is not shown inside the IDE for this configured address, or null when it is. */
+    public static String notEmbeddedReason(String baseUrl) {
+        if (consoleUrl(baseUrl) != null) {
+            return null;
+        }
+        String b = baseUrl == null ? "" : baseUrl.trim();
+        if (b.isEmpty()) {
+            return "No console address is set (Settings | Tools | CorvinOS Chat).";
+        }
+        String s = scheme(b);
+        if (s.equals("https") && isLoopbackWeb(b)) {
+            return "The console address uses https. Inside the IDE only the plain http address of this machine is shown"
+                    + " (the local console serves http), so the console opens in the browser.";
+        }
+        if ((s.equals("http") || s.equals("https")) && validUri(b)) {
+            return "The console address is not on this machine, so the console opens in the browser.";
+        }
+        return "The console address in the settings is not a valid http address (Settings | Tools | CorvinOS Chat).";
+    }
+
     /** A colour as the {@code #rrggbb} string the page's theme mapping reads; each part is clamped to 0..255. */
     public static String hex(int r, int g, int b) {
         return String.format(Locale.ROOT, "#%02x%02x%02x", Math.max(0, Math.min(255, r)), Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, b)));

@@ -24,7 +24,9 @@ here (`repository.directory`, issues, README).
 ## 2. Every release
 
 ```sh
-# 1. version: vscode/package.json, jetbrains plugin.xml, plugin.json, plugin.yaml, provider.py (all the same number)
+# 1. version: vscode/package.json (+ package-lock), package.json (+ package-lock), jetbrains plugin.xml, plugin.json, plugin.yaml, provider.py,
+#    setup.py, CLIENT_VERSION in shared/client/corvin-client.mjs and CorvinClient.java, a '## <v>' heading in CHANGELOG.md and vscode/CHANGELOG.md,
+#    the change notes in plugin.xml (all the same number; tests/release-version.test.mjs checks every one)
 node scripts/build.mjs                       # shared view + client into both packages
 npm install && npm test                      # live-console tests skip without a console; run them once by hand with one
 (cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-<v>.vsix)   # Node >= 20

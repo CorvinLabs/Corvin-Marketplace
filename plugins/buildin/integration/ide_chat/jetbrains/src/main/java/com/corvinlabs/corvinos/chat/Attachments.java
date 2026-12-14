@@ -26,6 +26,18 @@ import java.util.Set;
 public final class Attachments {
     public static final Set<String> SKIP_DIRS = Set.of(".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle");
     public static final int MAX_FILES = 200;
+    /** Folders that hold keys and cloud credentials: never uploaded as part of a folder attachment (the same rule as the VS Code host). */
+    public static final Set<String> SECRET_DIRS = Set.of(".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker");
+    private static final Set<String> SECRET_NAMES = Set.of(".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json");
+    private static final Set<String> ENV_EXAMPLES = Set.of(".env.example", ".env.sample", ".env.template");
+    private static final List<String> SECRET_EXTENSIONS = List.of(".pem", ".key", ".p12", ".pfx", ".keystore", ".jks");
+    private static final List<String> KEY_PREFIXES = List.of("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519");
+    /** What the person reads for a file or folder that was left out of a folder attachment. */
+    public static final String SECRET_SKIPPED = "skipped: it may hold secrets (keys, tokens, credentials)";
+    /** A secret folder (.ssh, .aws, ...) the person attached AS the folder: the folder rule holds for it too, nothing in it is sent. */
+    public static final String SECRET_FOLDER_SKIPPED = "skipped: a folder that holds secrets is never sent as a whole (attach single files from it if you mean to send them)";
+    /** What the person reads for dropped data that could not be used. */
+    public static final String DROP_TOO_LARGE = "is too large to attach this way (use Files... to attach it)";
     public static final int BATCH = 10;
 
     private static final Map<String, String> MIME = Map.ofEntries(
@@ -90,6 +102,49 @@ public final class Attachments {
         return String.join("__", keep);
     }
 
+    /**
+     * A file inside an attached FOLDER that is left out because it typically holds secrets. Case-insensitive: {@code .env},
+     * {@code .env.*} (not .env.example/.sample/.template), .npmrc, .pypirc, .netrc, .pgpass, SSH private keys (id_rsa*, id_dsa*,
+     * id_ecdsa*, id_ed25519*, but not *.pub), *.pem, *.key, *.p12, *.pfx, *.keystore, *.jks, credentials.json, service-account*.json.
+     * A file the person picked one by one is theirs to send and is never checked.
+     */
+    public static boolean isSecretFile(String name) {
+        if (name == null) {
+            return false;
+        }
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.equals(".env") || (n.startsWith(".env.") && !ENV_EXAMPLES.contains(n))) {
+            return true;
+        }
+        if (SECRET_NAMES.contains(n)) {
+            return true;
+        }
+        for (String k : KEY_PREFIXES) {
+            if (n.startsWith(k) && !n.endsWith(".pub")) {
+                return true;
+            }
+        }
+        for (String e : SECRET_EXTENSIONS) {
+            if (n.endsWith(e)) {
+                return true;
+            }
+        }
+        return n.startsWith("service-account") && n.endsWith(".json");
+    }
+
+    /** A folder inside an attached FOLDER that is left out whole (.ssh, .gnupg, .aws, .azure, .kube, .docker; case-insensitive). */
+    public static boolean isSecretDir(String name) {
+        return name != null && SECRET_DIRS.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Whether a drag over the chat may go on: files (the view reads and uploads a drop itself), never a link, a text or an HTML fragment
+     * (the page would treat it as nothing, or the browser as a navigation).
+     */
+    public static boolean dragAllowed(boolean isFile, int fileNames) {
+        return isFile || fileNames > 0;
+    }
+
     private static String top(Path root) {
         Path n = root.toAbsolutePath().normalize().getFileName();
         return n == null ? "folder" : n.toString();
@@ -136,17 +191,23 @@ public final class Attachments {
             if (at.isSymbolicLink()) {
                 continue;
             }
+            List<String> parts = new ArrayList<>(List.of(top));
+            parts.addAll(rel);
+            parts.add(name);
             if (at.isDirectory()) {
-                if (!SKIP_DIRS.contains(name)) {
+                if (isSecretDir(name)) {
+                    w.skipped.add(new Failure(String.join("/", parts) + "/", SECRET_SKIPPED));
+                } else if (!SKIP_DIRS.contains(name)) {
                     List<String> next = new ArrayList<>(rel);
                     next.add(name);
                     visit(w, e, next, top);
                 }
             } else if (at.isRegularFile()) {
-                List<String> parts = new ArrayList<>(List.of(top));
-                parts.addAll(rel);
-                parts.add(name);
-                w.files.add(new Item(e, flatten(parts)));
+                if (isSecretFile(name)) {
+                    w.skipped.add(new Failure(String.join("/", parts), SECRET_SKIPPED));
+                } else {
+                    w.files.add(new Item(e, flatten(parts)));
+                }
             }
         }
     }
@@ -172,7 +233,9 @@ public final class Attachments {
                 skipped.add(new Failure(base, "is a link"));
                 continue;
             }
-            if (at.isDirectory()) {
+            if (at.isDirectory() && isSecretDir(top(p))) {
+                skipped.add(new Failure(top(p) + "/", SECRET_FOLDER_SKIPPED));
+            } else if (at.isDirectory()) {
                 Walk w = new Walk(MAX_FILES - items.size());
                 visit(w, p.toAbsolutePath().normalize(), List.of(), top(p));
                 items.addAll(w.files);
@@ -254,38 +317,67 @@ public final class Attachments {
     public record Dropped(List<CorvinClient.Upload> items, JsonArray failed) {
     }
 
+    /** The longest base64 text one dropped file may have (about 22 MB of data; the view sends at most 20 MB a file). */
+    public static final int MAX_B64 = 30_000_000;
+
+    /**
+     * Files the view read itself. Nothing is dropped in silence: a file that is too large, not valid base64, empty or without a name,
+     * or beyond the console's ten files per request, comes back as a {@code failed} entry with its reason.
+     */
     public static Dropped fromData(JsonElement files) {
         List<CorvinClient.Upload> items = new ArrayList<>();
         JsonArray failed = new JsonArray();
         if (files != null && files.isJsonArray()) {
             for (JsonElement e : files.getAsJsonArray()) {
-                if (items.size() + failed.size() >= CorvinClient.ATTACH_FILES || !e.isJsonObject()) {
-                    continue;
+                if (!e.isJsonObject()) {
+                    continue;           // not a file at all
                 }
                 JsonObject f = e.getAsJsonObject();
-                String b64 = text(f, "b64", 30_000_000);
                 String name = text(f, "name", 200);
-                if (b64.length() >= 30_000_000 || name.isEmpty()) {
+                String shown = name.isEmpty() ? "(a file without a name)" : name;
+                if (items.size() >= CorvinClient.ATTACH_FILES) {
+                    if (failed.size() < MAX_FILES) {
+                        failed.add(failure(shown, "was not attached: at most " + CorvinClient.ATTACH_FILES + " files at once"));
+                    }
+                    continue;
+                }
+                JsonElement raw = f.get("b64");
+                boolean isText = raw != null && raw.isJsonPrimitive() && raw.getAsJsonPrimitive().isString();
+                if (isText && raw.getAsString().length() > MAX_B64) {
+                    failed.add(failure(shown, DROP_TOO_LARGE));
+                    continue;
+                }
+                if (name.isEmpty()) {
+                    failed.add(failure(shown, "has no name"));
+                    continue;
+                }
+                if (!isText) {
+                    failed.add(failure(name, "could not be read"));
                     continue;
                 }
                 byte[] data;
                 try {
-                    data = java.util.Base64.getDecoder().decode(b64);
-                } catch (IllegalArgumentException ignored) {
-                    continue;           // not base64: left out
+                    data = java.util.Base64.getDecoder().decode(raw.getAsString());
+                } catch (IllegalArgumentException bad) {
+                    failed.add(failure(name, "could not be read (the data was damaged on the way)"));
+                    continue;
                 }
                 if (data.length == 0) {
                     // one empty file must not fail the whole group (the console refuses an empty upload for all of them)
-                    JsonObject o = new JsonObject();
-                    o.addProperty("name", name);
-                    o.addProperty("error", "is empty");
-                    failed.add(o);
+                    failed.add(failure(name, "is empty"));
                 } else {
                     items.add(new CorvinClient.Upload(name, data, text(f, "mime", 100)));
                 }
             }
         }
         return new Dropped(items, failed);
+    }
+
+    private static JsonObject failure(String name, String error) {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.addProperty("error", error);
+        return o;
     }
 
     private static String text(JsonObject o, String key, int max) {

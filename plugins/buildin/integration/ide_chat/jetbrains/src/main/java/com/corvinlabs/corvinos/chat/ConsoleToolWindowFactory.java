@@ -11,7 +11,11 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.wm.ex.ToolWindowManagerListener;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.components.JBLabel;
@@ -31,19 +35,41 @@ import org.cef.handler.CefRequestHandlerAdapter;
 import org.cef.network.CefRequest;
 import org.jetbrains.annotations.NotNull;
 
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import java.awt.AWTEvent;
+import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.GridBagLayout;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The real CorvinOS console as a tool window: one embedded browser per project window, built once and released with the window. The
- * console is a first-party page here (a top-level page of this machine), so its local login works as in a browser. Links to other
- * hosts are not loaded inside; they open in the system browser. No credentials are handled and nothing is written to settings.
+ * console is a first-party page here (a top-level page of this machine), so its local login works as in a browser. The main frame stays
+ * on the configured console; a clicked link elsewhere opens in the system browser, and a sub frame (an HTML artifact, a plugin panel)
+ * never reaches the system browser (ConsoleTarget.navigation/popup). Only scheme and host of an address are logged. No credentials are
+ * handled and nothing is written to settings.
  */
 public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAware {
     public static final String ID = "CorvinOS Console";
@@ -51,67 +77,26 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
 
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
-        String target = ConsoleTarget.consoleUrl(CorvinSettings.get().data().consoleUrl);
-        if (!JBCefApp.isSupported() || target == null) {
-            String why = target == null ? "The console address is not on this machine." : "This IDE has no embedded browser.";
-            Content c = ContentFactory.getInstance().createContent(
-                    new JBLabel("<html><center>" + why + "<br>The console is opened in the browser.</center></html>", SwingConstants.CENTER), "", false);
-            toolWindow.getContentManager().addContent(c);
-            openInBrowser();
-            return;
-        }
-        JBCefBrowser browser = JBCefBrowser.createBuilder().build();
-        Disposer.register(toolWindow.getDisposable(), browser);
-        // No flash of the console's own colours: the page behind it already has the IDE's background.
-        browser.setPageBackgroundColor(ChatPanel.hex(UIUtil.getPanelBackground()));
-        browser.getJBCefClient().addLoadHandler(new CefLoadHandlerAdapter() {
-            @Override
-            public void onLoadEnd(CefBrowser b, CefFrame frame, int httpStatusCode) {
-                if (frame.isMain()) {
-                    applyTheme(browser);          // also after every navigation: the console reloads itself after its login redirect
-                }
-            }
-        }, browser.getCefBrowser());
-        ApplicationManager.getApplication().getMessageBus().connect(toolWindow.getDisposable()).subscribe(LafManagerListener.TOPIC,
-                (LafManagerListener) source -> ApplicationManager.getApplication().invokeLater(() -> {
-                    browser.setPageBackgroundColor(ChatPanel.hex(UIUtil.getPanelBackground()));
-                    applyTheme(browser);
-                }, ModalityState.any()));
-        browser.getJBCefClient().addRequestHandler(new CefRequestHandlerAdapter() {
-            @Override
-            public boolean onBeforeBrowse(CefBrowser b, CefFrame frame, CefRequest request, boolean userGesture, boolean isRedirect) {
-                String url = request.getURL();
-                if (ConsoleTarget.opensExternally(url)) {
-                    LOG.info("CorvinOS console: opening a link to another host in the system browser: " + url);
-                    BrowserUtil.browse(url);
-                    return true;
-                }
-                return false;
-            }
-        }, browser.getCefBrowser());
-        browser.getJBCefClient().addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
-            @Override
-            public boolean onBeforePopup(CefBrowser b, CefFrame frame, String targetUrl, String targetFrameName) {
-                // a new window is never opened inside the IDE: an outside link goes to the browser, a page of the console loads here
-                if (ConsoleTarget.opensExternally(targetUrl)) {
-                    LOG.info("CorvinOS console: opening a link to another host in the system browser: " + targetUrl);
-                    BrowserUtil.browse(targetUrl);
-                } else if (ConsoleTarget.isLoopbackWeb(targetUrl)) {
-                    browser.loadURL(targetUrl);
-                }
-                return true;
-            }
-        }, browser.getCefBrowser());
-        Content content = ContentFactory.getInstance().createContent(browser.getComponent(), "", false);
+        View view = new View(toolWindow);
+        Disposer.register(toolWindow.getDisposable(), view);
+        Content content = ContentFactory.getInstance().createContent(view.holder, "", false);
         toolWindow.getContentManager().addContent(content);
+        // the setting "open the console in: browser" and the address can change while the window exists: checked each time it is shown
+        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(ToolWindowManagerListener.TOPIC, new ToolWindowManagerListener() {
+            @Override
+            public void toolWindowShown(@NotNull ToolWindow shown) {
+                if (shown == toolWindow) {
+                    view.refresh();
+                }
+            }
+        });
+        ApplicationManager.getApplication().getMessageBus().connect(toolWindow.getDisposable()).subscribe(LafManagerListener.TOPIC,
+                (LafManagerListener) source -> ApplicationManager.getApplication().invokeLater(view::themeChanged, ModalityState.any()));
         toolWindow.setTitleActions(List.<AnAction>of(
                 new DumbAwareAction("Reload", "Reload the console", AllIcons.Actions.Refresh) {
                     @Override
                     public void actionPerformed(@NotNull AnActionEvent e) {
-                        String u = ConsoleTarget.consoleUrl(CorvinSettings.get().data().consoleUrl);
-                        if (u != null) {
-                            browser.loadURL(u);
-                        }
+                        view.reload();
                     }
                 },
                 new DumbAwareAction("Open in Browser", "Open the console in the system browser", AllIcons.Ide.External_link_arrow) {
@@ -120,7 +105,237 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                         openInBrowser();
                     }
                 }));
-        browser.loadURL(target);
+        view.refresh();
+    }
+
+    /**
+     * What the tool window shows: the embedded console, or a sentence with buttons when it cannot or should not be embedded (the person
+     * chose the browser, the address is not a plain http address of this machine, the console does not answer). Only the EDT touches it.
+     */
+    private static final class View implements Disposable {
+        final JPanel holder = new JPanel(new BorderLayout());
+        private final ToolWindow toolWindow;
+        private JBCefBrowser browser;
+        private String loaded;              // the console address the browser was pointed at
+        private volatile long lastInput;    // the person's last click or key press inside the console (epoch ms)
+        private ScheduledFuture<?> probe;
+        private AWTEventListener inputListener;
+        private boolean disposed;
+
+        View(ToolWindow toolWindow) {
+            this.toolWindow = toolWindow;
+        }
+
+        /** Decides between the console and a sentence, from the settings as they are now. */
+        void refresh() {
+            if (disposed) {
+                return;
+            }
+            CorvinSettings.Data d = CorvinSettings.get().data();
+            if ("browser".equals(d.consoleOpenIn)) {
+                dropBrowser();
+                showNote("The console is set to open in the system browser (Settings | Tools | CorvinOS Chat).", false);
+                return;
+            }
+            String reason = ConsoleTarget.notEmbeddedReason(d.consoleUrl);
+            if (reason == null && !JBCefApp.isSupported()) {
+                reason = "This IDE has no embedded browser, so the console opens in the browser.";
+            }
+            if (reason != null) {
+                dropBrowser();
+                showNote(reason, false);
+                return;
+            }
+            String target = ConsoleTarget.consoleUrl(d.consoleUrl);
+            if (browser == null) {
+                createBrowser();
+            }
+            if (!target.equals(loaded)) {
+                loaded = target;
+                stopProbe();
+                browser.loadURL(target);
+            }
+            if (probe == null) {
+                show(browser.getComponent());
+            }
+        }
+
+        void reload() {
+            if (browser == null || loaded == null) {
+                refresh();
+                return;
+            }
+            stopProbe();
+            show(browser.getComponent());
+            browser.loadURL(loaded);
+        }
+
+        void themeChanged() {
+            if (browser != null && !browser.isDisposed()) {
+                browser.setPageBackgroundColor(ChatPanel.hex(UIUtil.getPanelBackground()));
+                applyTheme(browser);
+            }
+        }
+
+        private void show(JComponent c) {
+            holder.removeAll();
+            holder.add(c, BorderLayout.CENTER);
+            holder.revalidate();
+            holder.repaint();
+        }
+
+        /** A sentence, "Open in Browser" and (for a console that does not answer) "Retry". */
+        private void showNote(String text, boolean retry) {
+            JPanel p = new JPanel(new GridBagLayout());
+            JPanel col = new JPanel();
+            col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
+            JBLabel label = new JBLabel("<html><div style='text-align:center;width:320px'>" + StringUtil.escapeXmlEntities(text) + "</div></html>", SwingConstants.CENTER);
+            label.setAlignmentX(0.5f);
+            col.add(label);
+            JPanel buttons = new JPanel();
+            if (retry) {
+                JButton r = new JButton("Retry");
+                r.addActionListener(e -> reload());
+                buttons.add(r);
+            }
+            JButton open = new JButton("Open in Browser");
+            open.addActionListener(e -> openInBrowser());
+            buttons.add(open);
+            buttons.setAlignmentX(0.5f);
+            col.add(buttons);
+            p.add(col);
+            show(p);
+        }
+
+        private void createBrowser() {
+            JBCefBrowser b = JBCefBrowser.createBuilder().build();
+            browser = b;
+            Disposer.register(this, b);
+            // No flash of the console's own colours: the page behind it already has the IDE's background.
+            b.setPageBackgroundColor(ChatPanel.hex(UIUtil.getPanelBackground()));
+            // A new window needs the person's click. Clicks reach the off-screen console as AWT events; they are only timed here.
+            inputListener = ev -> {
+                int id = ev.getID();
+                if ((id == MouseEvent.MOUSE_PRESSED || id == KeyEvent.KEY_PRESSED) && ev.getSource() instanceof Component c
+                        && SwingUtilities.isDescendingFrom(c, b.getComponent())) {
+                    lastInput = System.currentTimeMillis();
+                }
+            };
+            Toolkit.getDefaultToolkit().addAWTEventListener(inputListener, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+            b.getJBCefClient().addLoadHandler(new CefLoadHandlerAdapter() {
+                @Override
+                public void onLoadEnd(CefBrowser cb, CefFrame frame, int httpStatusCode) {
+                    if (frame.isMain()) {
+                        applyTheme(b);          // also after every navigation: the console reloads itself after its login redirect
+                    }
+                }
+
+                @Override
+                public void onLoadError(CefBrowser cb, CefFrame frame, ErrorCode errorCode, String errorText, String failedUrl) {
+                    // a navigation this window stopped itself is ERR_ABORTED: not a console that is down
+                    if (frame.isMain() && errorCode != ErrorCode.ERR_ABORTED) {
+                        LOG.info("CorvinOS console: the console did not load (" + errorCode + ") at " + ConsoleTarget.forLog(failedUrl));
+                        ApplicationManager.getApplication().invokeLater(View.this::consoleDown, ModalityState.any());
+                    }
+                }
+            }, b.getCefBrowser());
+            b.getJBCefClient().addRequestHandler(new CefRequestHandlerAdapter() {
+                @Override
+                public boolean onBeforeBrowse(CefBrowser cb, CefFrame frame, CefRequest request, boolean userGesture, boolean isRedirect) {
+                    String url = request.getURL();
+                    ConsoleTarget.Nav nav = ConsoleTarget.navigation(frame == null || frame.isMain(), userGesture, url, currentBase());
+                    if (nav == ConsoleTarget.Nav.EXTERNAL) {
+                        LOG.info("CorvinOS console: a clicked link to " + ConsoleTarget.forLog(url) + " opens in the system browser");
+                        BrowserUtil.browse(url);
+                    } else if (nav == ConsoleTarget.Nav.CANCEL) {
+                        LOG.info("CorvinOS console: a navigation to " + ConsoleTarget.forLog(url) + " was stopped ("
+                                + (frame == null || frame.isMain() ? "main frame" : "sub frame") + ", gesture=" + userGesture + ")");
+                    }
+                    return nav != ConsoleTarget.Nav.LOAD;
+                }
+            }, b.getCefBrowser());
+            b.getJBCefClient().addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
+                @Override
+                public boolean onBeforePopup(CefBrowser cb, CefFrame frame, String targetUrl, String targetFrameName) {
+                    // a new window is never opened inside the IDE: a clicked outside link goes to the browser, a console page loads here
+                    boolean gesture = ConsoleTarget.recentGesture(lastInput, System.currentTimeMillis());
+                    ConsoleTarget.Nav nav = ConsoleTarget.popup(frame == null || frame.isMain(), gesture, targetUrl, currentBase());
+                    if (nav == ConsoleTarget.Nav.EXTERNAL) {
+                        lastInput = 0;          // one click, one window
+                        LOG.info("CorvinOS console: a new window for " + ConsoleTarget.forLog(targetUrl) + " opens in the system browser");
+                        BrowserUtil.browse(targetUrl);
+                    } else if (nav == ConsoleTarget.Nav.LOAD) {
+                        b.loadURL(targetUrl);
+                    } else {
+                        LOG.info("CorvinOS console: a new window for " + ConsoleTarget.forLog(targetUrl) + " was refused ("
+                                + (frame == null || frame.isMain() ? "main frame" : "sub frame") + ", gesture=" + gesture + ")");
+                    }
+                    return true;
+                }
+            }, b.getCefBrowser());
+        }
+
+        private static String currentBase() {
+            return CorvinSettings.get().data().consoleUrl;
+        }
+
+        /** The console did not answer: a sentence instead of Chromium's error page, and a new try every five seconds while it is shown. */
+        private void consoleDown() {
+            if (disposed || browser == null || loaded == null) {
+                return;
+            }
+            showNote("The CorvinOS console at " + ConsoleTarget.browserUrl(currentBase()) + " does not answer. Start it, or wait:"
+                    + " this window tries again every 5 seconds.", true);
+            if (probe != null) {
+                return;
+            }
+            String health = loaded.replaceFirst("/console/$", "") + "/v1/console/healthz";
+            HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
+                    .proxy(HttpClient.Builder.NO_PROXY).build();
+            probe = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
+                if (disposed || !toolWindow.isVisible()) {
+                    return;             // nobody looks at it: no request
+                }
+                try {
+                    HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(health)).timeout(Duration.ofSeconds(3)).GET().build(),
+                            HttpResponse.BodyHandlers.discarding());
+                    if (r.statusCode() == 200) {
+                        ApplicationManager.getApplication().invokeLater(this::reload, ModalityState.any());
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // still down
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }, 5, 5, TimeUnit.SECONDS);
+        }
+
+        private void stopProbe() {
+            ScheduledFuture<?> p = probe;
+            probe = null;
+            if (p != null) {
+                p.cancel(false);
+            }
+        }
+
+        private void dropBrowser() {
+            stopProbe();
+            if (inputListener != null) {
+                Toolkit.getDefaultToolkit().removeAWTEventListener(inputListener);
+                inputListener = null;
+            }
+            if (browser != null) {
+                Disposer.dispose(browser);
+                browser = null;
+                loaded = null;
+            }
+        }
+
+        @Override
+        public void dispose() {
+            disposed = true;
+            dropBrowser();
+        }
     }
 
     private static volatile String themeJs;
@@ -159,8 +374,11 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         if (js.isEmpty()) {
             return;
         }
+        if (browser.isDisposed()) {
+            return;
+        }
         String url = browser.getCefBrowser().getURL();
-        if (url == null || !ConsoleTarget.isLoopbackWeb(url)) {
+        if (url == null || !ConsoleTarget.onConsoleOrigin(url, CorvinSettings.get().data().consoleUrl)) {
             return;
         }
         browser.getCefBrowser().executeJavaScript(ConsoleTarget.themeScript(js, ideColors()), url, 0);
@@ -169,7 +387,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
     /** The console in the system browser, at the configured address. */
     public static void openInBrowser() {
         String url = ConsoleTarget.browserUrl(CorvinSettings.get().data().consoleUrl);
-        LOG.info("CorvinOS console: opening it in the system browser: " + url);
+        LOG.info("CorvinOS console: opening it in the system browser at " + ConsoleTarget.forLog(url));
         BrowserUtil.browse(url);
     }
 }

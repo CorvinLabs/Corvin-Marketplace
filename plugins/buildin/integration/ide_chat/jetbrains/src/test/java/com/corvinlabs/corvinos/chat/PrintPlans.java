@@ -8,21 +8,36 @@ import com.google.gson.JsonObject;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
- * Prints the same install plans as tests/print-plans.mjs, in the same order and format, for a root folder the Node script created.
- * jetbrains/test.sh diffs the two outputs: equal text means both IDEs run the same scripts.
+ * Prints the same install plans, confirmations and end-of-install decisions as tests/print-plans.mjs, in the same order and format,
+ * for a root folder the Node script created. jetbrains/test.sh diffs the two outputs: equal text means both IDEs run the same scripts
+ * and show the same texts. The "v-*" cases answer the file checks from the same fixed table as the Node script.
  */
 public final class PrintPlans {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final PrintStream OUT = new PrintStream(System.out, false, StandardCharsets.UTF_8);
 
     private PrintPlans() {
     }
 
-    private static JsonObject plan(String dir, boolean claude, boolean win) {
+    private static void out(String name, JsonObject o) {
+        OUT.println(name + "\t" + GSON.toJson(o));
+    }
+
+    private static JsonObject error(String message) {
         JsonObject o = new JsonObject();
+        o.addProperty("error", message);
+        return o;
+    }
+
+    private static JsonObject plan(String dir, boolean claude, boolean win, int port, CorvinSetup.Probe probe) {
         try {
-            CorvinSetup.Plan p = CorvinSetup.installPlan(dir, claude, win);
+            CorvinSetup.Plan p = CorvinSetup.installPlan(dir, claude, win, port, probe);
+            JsonObject o = new JsonObject();
             o.addProperty("shell", p.shell());
             JsonArray a = new JsonArray();
             p.args().forEach(a::add);
@@ -30,29 +45,116 @@ public final class PrintPlans {
             o.addProperty("display", p.display());
             o.addProperty("resumes", p.resumes());
             o.addProperty("hasCheckout", p.hasCheckout());
+            return o;
         } catch (IllegalArgumentException e) {
-            o = new JsonObject();
-            o.addProperty("error", e.getMessage());
+            return error(e.getMessage());
         }
-        return o;
+    }
+
+    private static CorvinSetup.Probe virtualProbe(String base, String sep) {
+        Set<String> files = new HashSet<>();
+        String[][] table = {
+                {"checkout", "install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"},
+                {"nomarker", "install.ps1", "install.sh", "pyproject.toml"},
+                {"foreign", "install.ps1", "install.sh", "pyproject.toml", ".git"},
+                {"partial", ".git"},
+                {"empty"},
+                {"occupied", "notes.txt"}};
+        for (String[] row : table) {
+            files.add(base + sep + row[0]);
+            for (int i = 1; i < row.length; i++) {
+                files.add(base + sep + row[0] + sep + row[i]);
+            }
+        }
+        return new CorvinSetup.Probe() {
+            @Override
+            public boolean exists(String path) {
+                return files.contains(path);
+            }
+
+            @Override
+            public boolean isEmptyDir(String path) {
+                return path.equals(base + sep + "empty");
+            }
+        };
     }
 
     public static void main(String[] args) {
         String root = args.length > 0 ? args[0] : "/tmp/corvin-plan-parity";
         String[][] dirs = {
                 {"fresh", "fresh"}, {"space", "with space"}, {"umlaut", "Übersicht äöü"}, {"apostrophe", "apos'trophe"},
-                {"checkout", "checkout"}, {"partial", "partial"}, {"empty", "empty"}, {"occupied", "occupied"},
+                {"checkout", "checkout"}, {"nomarker", "nomarker"}, {"partial", "partial"}, {"empty", "empty"}, {"occupied", "occupied"},
                 {"typographic", "‘quoted’"}};
-        PrintStream out = new PrintStream(System.out, false, StandardCharsets.UTF_8);
         for (String platform : new String[]{"linux", "win32"}) {
             boolean win = platform.equals("win32");
             for (boolean claude : new boolean[]{false, true}) {
                 String tag = platform + "/" + (claude ? "claude" : "noclaude") + "/";
                 for (String[] d : dirs) {
-                    out.println(tag + d[0] + "\t" + GSON.toJson(plan(Path.of(root, d[1]).toString(), claude, win)));
+                    out(tag + d[0], plan(Path.of(root, d[1]).toString(), claude, win, CorvinSetup.DEFAULT_PORT, CorvinSetup.REAL_PROBE));
                 }
-                out.println(tag + "relative\t" + GSON.toJson(plan("relative/dir", claude, win)));
+                out(tag + "relative", plan("relative/dir", claude, win, CorvinSetup.DEFAULT_PORT, CorvinSetup.REAL_PROBE));
             }
+        }
+        String[][] virtual = {{"win32", "C:\\Users\\Jörg O'Brien\\parity", "\\"}, {"linux", "/v/parity", "/"}};
+        List<String> vcases = List.of("fresh", "checkout", "nomarker", "foreign", "partial", "empty", "occupied");
+        for (String[] v : virtual) {
+            boolean win = v[0].equals("win32");
+            CorvinSetup.Probe probe = virtualProbe(v[1], v[2]);
+            for (boolean claude : new boolean[]{false, true}) {
+                for (int port : new int[]{8765, 8799}) {
+                    for (String c : vcases) {
+                        out("v-" + v[0] + "/" + (claude ? "claude" : "noclaude") + "/" + port + "/" + c, plan(v[1] + v[2] + c, claude, win, port, probe));
+                    }
+                }
+            }
+            for (boolean claudeMissing : new boolean[]{false, true}) {
+                for (int port : new int[]{8765, 8799}) {
+                    for (String place : new String[]{"terminal", "Run window"}) {
+                        for (String c : List.of("fresh", "checkout", "partial", "occupied")) {
+                            String name = "dialog/" + v[0] + "/" + (claudeMissing ? "noclaude" : "claude") + "/" + port + "/" + place + "/" + c;
+                            try {
+                                CorvinSetup.Dialog dl = CorvinSetup.installDialog(v[1] + v[2] + c, win, port, claudeMissing, place, probe);
+                                JsonObject o = new JsonObject();
+                                o.addProperty("title", dl.title());
+                                o.addProperty("message", dl.message());
+                                JsonArray b = new JsonArray();
+                                for (CorvinSetup.Button bt : dl.buttons()) {
+                                    JsonObject x = new JsonObject();
+                                    x.addProperty("label", bt.label());
+                                    x.addProperty("withClaudeCode", bt.withClaudeCode());
+                                    b.add(x);
+                                }
+                                o.add("buttons", b);
+                                out(name, o);
+                            } catch (IllegalArgumentException e) {
+                                out(name, error(e.getMessage()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (String platform : new String[]{"linux", "win32"}) {
+            for (Integer code : new Integer[]{0, 1, 2, 3, 4, 130, null}) {
+                for (String place : new String[]{"terminal", "Run window"}) {
+                    CorvinSetup.Ended e = CorvinSetup.installEnded(code, platform.equals("win32"), place);
+                    JsonObject o = new JsonObject();
+                    o.addProperty("kind", e.kind());
+                    o.addProperty("waitMinutes", e.waitMinutes());
+                    o.addProperty("hint", e.hint());
+                    out("ended/" + platform + "/" + code + "/" + place, o);
+                }
+            }
+        }
+        for (String url : new String[]{"http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://localhost", "https://127.0.0.1", "not a url"}) {
+            int port = CorvinSetup.portOf(url);
+            JsonObject o = new JsonObject();
+            o.addProperty("port", port);
+            JsonArray a = new JsonArray();
+            CorvinSetup.startArgs(port).forEach(a::add);
+            o.add("args", a);
+            o.addProperty("failed", CorvinSetup.startFailedHint(1, port));
+            out("start/" + url, o);
         }
         for (String platform : new String[]{"linux", "win32"}) {
             ClaudeCheck.Install c = ClaudeCheck.installCommand(platform.equals("win32"));
@@ -62,8 +164,8 @@ public final class PrintPlans {
             c.args().forEach(a::add);
             o.add("args", a);
             o.addProperty("display", c.display());
-            out.println("claude-installer/" + platform + "\t" + GSON.toJson(o));
+            OUT.println("claude-installer/" + platform + "\t" + GSON.toJson(o));
         }
-        out.flush();
+        OUT.flush();
     }
 }

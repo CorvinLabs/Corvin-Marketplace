@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.2.0";
+    public static final String CLIENT_VERSION = "0.4.0";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -510,6 +510,31 @@ public final class CorvinClient {
         return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
     }
 
+    /**
+     * The sentence for a /btw answer, or null when there is nothing to say: only a status that is set and is neither "injected" nor
+     * "queued" is reported, with its reason when the console gives one (as the VS Code host does). Never throws on an odd answer.
+     */
+    public static String btwNotice(JsonElement answer) {
+        if (answer == null || !answer.isJsonObject()) {
+            return null;
+        }
+        JsonObject r = answer.getAsJsonObject();
+        String status = plain(r.get("status"));
+        if (status == null || status.isEmpty() || status.equals("injected") || status.equals("queued")) {
+            return null;
+        }
+        String reason = plain(r.get("reason"));
+        return "Note not delivered (" + status + (reason == null || reason.isEmpty() ? "" : ": " + reason) + ").";
+    }
+
+    private static String plain(JsonElement e) {
+        if (e == null || !e.isJsonPrimitive()) {
+            return null;            // JSON null, an object or an array: not a status
+        }
+        String v = e.getAsString();
+        return v.length() > 300 ? v.substring(0, 300) : v;
+    }
+
     public String transcribe(byte[] audio, String mime, String lang) throws CorvinException {
         if (audio == null || audio.length == 0) {
             throw new CorvinException("No audio was recorded");
@@ -760,6 +785,89 @@ public final class CorvinClient {
 
     /** A file the chat's working folder holds (a generated image, a recorded voice summary, an upload). */
     public Media workdirFile(String sid, String relPath, int maxBytes) throws CorvinException {
+        HttpResponse<java.io.InputStream> r = workdirResponse(workdirPath(sid, relPath), true);
+        try (java.io.InputStream in = r.body()) {
+            long declared = r.headers().firstValueAsLong("content-length").orElse(-1);
+            if (declared > maxBytes) {
+                throw new CorvinException("This file is too large to show here", 0, "too_large");
+            }
+            byte[] data = in.readNBytes(maxBytes + 1);      // never reads more than the limit plus one byte
+            if (data.length > maxBytes) {
+                throw new CorvinException("This file is too large to show here", 0, "too_large");
+            }
+            String mime = r.headers().firstValue("content-type").orElse("application/octet-stream").split(";")[0].trim();
+            return new Media(mime, data);
+        } catch (IOException e) {
+            throw new CorvinException("The file could not be read (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /**
+     * Saves a file of the chat's working folder to {@code target}, streamed (never held in memory whole). It is written to a temporary
+     * file next to the target first and moved over it only when complete, so a stopped, failed or too large download leaves the target
+     * as it was and no partial file behind. {@code cancelled} is asked between pieces. Returns the number of bytes written.
+     */
+    public long saveWorkdirFile(String sid, String relPath, java.nio.file.Path target, long maxBytes,
+                                java.util.function.BooleanSupplier cancelled) throws CorvinException {
+        HttpResponse<java.io.InputStream> r = workdirResponse(workdirPath(sid, relPath), true);
+        java.nio.file.Path dir = target.toAbsolutePath().getParent();
+        if (dir == null) {
+            closeQuietly(r.body());
+            throw new CorvinException("There is no folder to save into", 0, "bad_target");
+        }
+        java.nio.file.Path tmp = null;
+        try (java.io.InputStream in = r.body()) {
+            long declared = r.headers().firstValueAsLong("content-length").orElse(-1);
+            if (declared > maxBytes) {
+                throw new CorvinException("This file is larger than " + maxBytes / 1024 / 1024 + " MB and was not saved", 0, "too_large");
+            }
+            // CREATE_NEW, not createTempFile: the copy gets the usual permissions of a new file (createTempFile makes it owner-only)
+            tmp = dir.resolve(".corvin-save-" + UUID.randomUUID() + ".part");
+            long total = 0;
+            byte[] buf = new byte[64 * 1024];
+            try (java.io.OutputStream out = java.nio.file.Files.newOutputStream(tmp, java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE)) {
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    if (cancelled != null && cancelled.getAsBoolean()) {
+                        throw new CorvinException("Saving was stopped", 0, "cancelled");
+                    }
+                    total += n;
+                    if (total > maxBytes) {
+                        throw new CorvinException("This file is larger than " + maxBytes / 1024 / 1024 + " MB and was not saved", 0, "too_large");
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            try {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            tmp = null;
+            return total;
+        } catch (IOException e) {
+            throw new CorvinException("The file could not be saved (" + e.getClass().getSimpleName() + ")");
+        } finally {
+            if (tmp != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // a leftover temporary file is the lesser evil
+                }
+            }
+        }
+    }
+
+    private static void closeQuietly(java.io.InputStream in) {
+        try {
+            in.close();
+        } catch (IOException ignored) {
+            // nothing to do
+        }
+    }
+
+    private static String workdirPath(String sid, String relPath) throws CorvinException {
         assertSid(sid);
         String rel = (relPath == null ? "" : relPath).replaceFirst("^/+", "");
         if (!WORKDIR_PATH.matcher(rel).matches() || List.of(rel.split("/", -1)).contains("..")) {
@@ -769,10 +877,11 @@ public final class CorvinClient {
         for (String seg : rel.split("/", -1)) {
             url.append('/').append(java.net.URLEncoder.encode(seg, StandardCharsets.UTF_8).replace("+", "%20"));
         }
-        return workdirFile(url.toString(), maxBytes, true);
+        return url.toString();
     }
 
-    private Media workdirFile(String path, int maxBytes, boolean retry) throws CorvinException {
+    /** The open answer for a workdir file (status 2xx), after one new login on 401/403; the caller closes the body. */
+    private HttpResponse<java.io.InputStream> workdirResponse(String path, boolean retry) throws CorvinException {
         Session sess = session;
         if (sess == null) {
             login();
@@ -788,32 +897,25 @@ public final class CorvinClient {
             Thread.currentThread().interrupt();
             throw new CorvinException("Interrupted", 0, "interrupted");
         }
-        try (java.io.InputStream in = r.body()) {
-            int status = r.statusCode();
-            if ((status == 401 || status == 403) && retry) {
-                synchronized (this) {
-                    if (session == sess) {
-                        login();
-                    }
-                }
-                return workdirFile(path, maxBytes, false);
-            }
-            if (status < 200 || status >= 300) {
-                throw httpError("GET", path, status, in.readNBytes(8192));
-            }
-            long declared = r.headers().firstValueAsLong("content-length").orElse(-1);
-            if (declared > maxBytes) {
-                throw new CorvinException("This file is too large to show here", 0, "too_large");
-            }
-            byte[] data = in.readNBytes(maxBytes + 1);      // never reads more than the limit plus one byte
-            if (data.length > maxBytes) {
-                throw new CorvinException("This file is too large to show here", 0, "too_large");
-            }
-            String mime = r.headers().firstValue("content-type").orElse("application/octet-stream").split(";")[0].trim();
-            return new Media(mime, data);
-        } catch (IOException e) {
-            throw new CorvinException("The file could not be read (" + e.getClass().getSimpleName() + ")");
+        int status = r.statusCode();
+        if (status >= 200 && status < 300) {
+            return r;
         }
+        byte[] body;
+        try (java.io.InputStream in = r.body()) {
+            body = in.readNBytes(8192);
+        } catch (IOException e) {
+            body = new byte[0];
+        }
+        if ((status == 401 || status == 403) && retry) {
+            synchronized (this) {
+                if (session == sess) {
+                    login();
+                }
+            }
+            return workdirResponse(path, false);
+        }
+        throw httpError("GET", path, status, body);
     }
 
     /** Background and queued tasks of one chat (view=summary): {now, tasks:[{task_id, status, ...}]}. */

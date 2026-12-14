@@ -35,14 +35,25 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.3.0.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.3.0.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.3.0.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.4.0.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.4.0.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.4.0.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`.
 
 When no CorvinOS console answers, the chat view offers **Install CorvinOS** (clones the public
-repository and runs its installer in a visible terminal, after you confirm) or **Start CorvinOS**.
-Neither store lets a plugin install other software by itself, so this is one click, not automatic.
+repository and runs its installer in a visible terminal or Run window, after you confirm) or **Start
+CorvinOS** (`corvinos-serve --port <port of the console address>`). Neither store lets a plugin install
+other software by itself, so this is one click, not automatic. Details: [ADR-0002](docs/ADR-0002-install-corvinos-from-the-ide.md).
+
+- When Claude Code is missing, Linux and macOS ask **Install** (also runs Anthropic's installer,
+  `--with-claude-code`) or **Install without Claude Code**. On Windows `install.ps1` cannot install it;
+  the setup card offers **Install Claude Code** once CorvinOS runs.
+- An existing folder is used only when it is a CorvinOS checkout (`install.sh`/`install.ps1`,
+  `pyproject.toml`, `.corvin_repo`, origin `CorvinLabs/CorvinOS`); its installer runs again on the code
+  that is there (nothing is pulled). An interrupted download is completed only without commits or
+  changes of its own.
+- Windows passes the console address's port to `install.ps1 -Port`; `install.sh` always starts the
+  console on 8765, so a different port in the address is warned about in the dialog.
 
 ## Layout
 
@@ -61,23 +72,27 @@ Neither store lets a plugin install other software by itself, so this is one cli
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.3.0.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.3.0.zip ../dist/corvinos-chat-jetbrains-0.3.0.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.4.0.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.4.0.zip ../dist/corvinos-chat-jetbrains-0.4.0.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
 ## Test
 
 ```sh
-npm install && npm test                                  # client unit + live-console E2E (Node)
+npm install && CORVIN_URL=http://127.0.0.1:<test port> npm test   # client unit + live-console E2E (Node)
 PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium, fake host
 VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
-(cd jetbrains && ./test.sh)                              # Java client against the live console
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.3.0.zip <IDE dir>
+(cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> ./test.sh)   # Java client against a test console
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.4.0.zip <IDE dir>
 ```
 
-The live tests need a running console on `127.0.0.1:8765` and create and delete their own chats.
-`CORVIN_E2E_TURN=0` skips the one model turn each suite makes.
+The live tests need a running console and create and delete their own chats. Run them only against a
+**test console** (`CORVIN_URL=http://127.0.0.1:<port>`), never against your own: a console keeps at most
+50 chats and creating one more deletes the oldest. `jetbrains/test.sh` refuses port 8765 for that reason.
+`CORVIN_E2E_TURN=0` skips the one model turn each suite makes. `tests/install-plan.test.mjs` runs the
+install scripts under sh, dash and bash (and PowerShell when `PWSH` or a portable pwsh is there) with a stub
+git, and checks their flags against a CorvinOS checkout (`CORVINOS_REPO`, skipped when none is found).
 
 ## Security
 

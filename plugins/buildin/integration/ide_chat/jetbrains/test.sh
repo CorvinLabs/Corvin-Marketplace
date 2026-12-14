@@ -21,6 +21,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/VoiceRecorder.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
@@ -49,4 +51,14 @@ if command -v node >/dev/null 2>&1; then
 else
   echo "SKIP install plan and diff model parity: node was not found"
 fi
+# Offline checks of the install-path fixes that need the IDE's own classes (the pseudo-terminal sign-in, call-site pins in ChatPanel).
+ide_cp="$(find "$IDE_HOME/lib" -maxdepth 1 -name '*.jar' | tr '\n' ':')"
+mkdir -p "$tmp/ide"
+"$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -cp "$ide_cp" -d "$tmp/ide" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/PtyRun.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/InstallFixesE2E.java"
+$JAVA -cp "$tmp/ide:$ide_cp" com.corvinlabs.corvinos.chat.InstallFixesE2E "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"
+# Offline checks of the review fixes (navigation, environment, secrets, drops, notices, save name, speech queue, streamed save).
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewFixesE2E
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

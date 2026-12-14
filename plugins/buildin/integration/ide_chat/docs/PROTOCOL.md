@@ -148,3 +148,15 @@ string literals and parsed once in the page). Both hosts validate every field.
 
 **Bare file names.** The console shortens the `file_path` of `Read`/`Edit`/`Write` cards to the file name (`_sanitize_tool_input`). `openAt` and `openDiff`
 therefore may carry `limits.py`; a host looks it up in the open folders (see ADR-0006 decision 10). For `openDiff` the hunks decide between files of the same name.
+
+
+## Attachments: what is left out (amended 2026-12-14)
+
+When a whole folder is attached (picker, Explorer/Project view, a dragged folder, or a folder that is itself named like one), files that may hold
+secrets are left out and reported in `attached.failed` with the reason "left out: may hold a secret": folders `.ssh`, `.gnupg`, `.aws`, `.azure`,
+`.kube`, `.docker`; files `.env` and `.env.*` (not `.env.example`, `.env.sample`, `.env.template`), `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`,
+`id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*` (not `*.pub`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `credentials.json`,
+`service-account*.json` (names compared without case). A single file the person picks is sent: it was chosen on purpose. In PyCharm a file
+dragged from the Project view is attached by the host (the embedded browser does not receive such a drop).
+
+`speakDone {id?}` releases the voice summary button; the hosts send it after a speech failure and for a waiting summary that was dropped.

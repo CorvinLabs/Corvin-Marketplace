@@ -133,7 +133,7 @@
             busyFix = it.action.id;
             renderCard();
             post({ type: "fix", id: it.action.id });
-            // The button stays locked while the person works in the terminal; a closed terminal must not lock it for good.
+            // The button stays locked while the person works in the terminal or Run window; a closed one must not lock it for good.
             setTimeout(() => { if (busyFix === it.action.id) { busyFix = null; renderCard(); } }, 30000);
           }
         });

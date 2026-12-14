@@ -66,7 +66,7 @@
     if (ev) meta.appendChild(el("span", "tvb-tag" + (it.claim_conflict ? " bad" : it.evidence && it.evidence.state === "ok" ? " good" : ""), ev));
     if (Array.isArray(it.labels) && it.labels.includes("ready")) {
       const r = el("span", "tvb-tag good", "Ready");
-      r.title = "implementation_ready: the decision(s) this epic implements are ready to build";
+      r.title = "Ready to implement: the decisions this work implements are ready to build";
       meta.appendChild(r);
     }
     c.appendChild(meta);

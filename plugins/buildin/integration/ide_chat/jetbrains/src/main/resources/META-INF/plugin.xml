@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <vendor url="https://github.com/CorvinLabs">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -26,13 +26,26 @@
       <li><b>Your project, set up in one click:</b> Set up project gives the open folder a knowledge base, tasks and rules for the
       assistant without touching your files, and connects the chat to it. Everything Corvin writes into the project is committed for
       you; your own edits never are.</li>
+      <li><b>The whole console in your IDE:</b> the <i>CorvinOS Console</i> tool window shows every page of the CorvinOS console, logged in,
+      in your IDE's colours and theme.</li>
+      <li><b>Tasks, knowledge and projects next to the chat:</b> the project's tasks in seven views (List, Board, Table, Timeline, Graph, Team,
+      Activity), the knowledge base with search, a graph and a reader, and every project of the console.</li>
       <li><b>Works right after the install:</b> a setup card checks Claude Code (install, sign in), voice and the project, with one
       button per open item.</li>
     </ul>
-    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm),
-    together with Claude Code if that is missing, and connects as soon as the console runs.</p>
+    <p>When CorvinOS is not installed, the tool window offers to install it from the public CorvinOS repository (after you confirm;
+    on Linux and macOS you choose whether Claude Code is installed too, on Windows the setup card offers it afterwards), and connects
+    as soon as the console runs.</p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.3.0:</p>
+  <change-notes><![CDATA[<p>0.4.0 (0.2.0 and 0.3.0 were never published; their changes ship here):</p>
+  <ul>
+    <li><b>The whole console in your IDE:</b> the <i>CorvinOS Console</i> tool window shows the real CorvinOS console, logged in, every page of it, in your IDE's colours and theme (it follows a theme change while it is open). Outside addresses open in your browser only after your click.</li>
+    <li><b>Seven views of the tasks:</b> List, Board, Table, Timeline, Graph, Team and Activity in the Tasks tab, all read-only.</li>
+    <li><b>A better knowledge graph</b> laid out in islands like the console's, always fitted to the view, with zoom and Fit.</li>
+    <li><b>A folder with its own docs/</b> can be set up: <i>Move docs/ to documentation/</i> renames it after you confirm (never a delete or an overwrite).</li>
+    <li><b>Release hardening</b> after a full adversarial review: a second quick New chat can no longer push out your oldest chat; long chats open fast; files that may hold secrets (.env, keys, .ssh) are left out when you attach a folder; the install dialog lets you choose whether Claude Code is installed too; signing in to Claude Code runs in a real terminal; a failed Claude Code install says so at once; the chat follows a theme change; many smaller fixes.</li>
+  </ul>
+  <p>0.3.0 (not published):</p>
   <ul>
     <li>Tabs next to the chat: <b>Tasks</b> (the project's initiatives, epics and tasks with progress and filters), <b>Knowledge</b> (ADRs, concepts and plans with search, a graph and a reader; each path an ADR governs opens in the editor, a folder is shown in the Project view; <i>Open file</i> opens the entry's Markdown) and <b>Projects</b> (switch, open, create one from a template in a folder you choose; the new project opens in a new window).</li>
     <li>Ids such as <code>ADR-0042</code> or <code>T-0007</code> in answers open the reader. The maximize symbol gives the chat the whole IDE window (the IDE's own <i>Maximize Tool Window</i>).</li>

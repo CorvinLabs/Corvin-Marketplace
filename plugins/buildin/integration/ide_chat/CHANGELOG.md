@@ -1,14 +1,23 @@
 # Changelog
 
-## 0.3.0
+## 0.4.0 (2026-12-14)
 
+0.3.0 was never published; everything below ships first in 0.4.0.
+
+- **Release hardening.** A full adversarial review before this release. The console tab answers only the IDE (a per-tab secret and `frame-ancestors`:
+  another web page can no longer frame a logged-in console). PyCharm's console window never opens an outside address without your click. A second
+  quick *New chat* can no longer push out your oldest chat. Long chats open fast (the last 200 messages first, the rest on request). Files that may
+  hold secrets (`.env`, keys, `.ssh` and the like) are left out when you attach a folder, and you are told. The install dialog lets you choose whether
+  Claude Code is installed too (on Windows the setup card offers it once CorvinOS runs), the port of your console address is used when starting, and
+  signing in to Claude Code runs it by its full path. Many smaller fixes: keyboard access, narrow side bars, the voice button, the task views.
+- **Needs VS Code 1.106 or newer** (the chat in the right side bar).
 - **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab (VS Code) or a tool window (PyCharm): every page of it,
   logged in, with its real behaviour. VS Code serves it through a small loopback pass-through that keeps the console's session (the console's cookie cannot live in a
   webview); the setting `corvinos.console.openIn` = `browser` opens the system browser instead. The views you use most stay native next to it.
   The console wears **your IDE's colours and theme** (dark, light, high contrast, and a theme change while it is open); the chat view follows a live theme change in PyCharm too.
 - **Seven views of the tasks, like the console.** A row of symbols in the Tasks tab switches between **List**, **Board**, **Table**, **Timeline**,
   **Graph**, **Team** and **Activity**. All read-only: they show, open and link; a task still moves with `kb task` or in the console.
-  The choice is remembered. (There is no Jira here; the Board is the console's own.)
+  The choice is remembered.
 - **Projects follows Chat** in the tab row.
 - **A better knowledge graph.** The graph is laid out like the Corvin console's: linked entries form islands (communities) with the best-connected
   entry in the middle, loose entries share one dashed island, nothing overlaps and nothing drifts off. Colour is the status (the console's hues),

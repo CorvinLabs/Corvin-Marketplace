@@ -20,10 +20,10 @@
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
-  <button type="button" role="tab" data-view="chat" aria-selected="true" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
-  <button type="button" role="tab" data-view="projects" aria-selected="false" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
-  <button type="button" role="tab" data-view="tasks" aria-selected="false" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
-  <button type="button" role="tab" data-view="kb" aria-selected="false" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
+  <button type="button" role="tab" id="tab-chat" data-view="chat" aria-selected="true" aria-controls="log" aria-label="Chat" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
+  <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
+  <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
+  <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
 </nav>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
@@ -54,6 +54,7 @@
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
 </section>
+<div id="cards">
 <section id="convert" hidden>
   <div class="cv-main">
     <span class="cv-text"><strong>This folder is not a CorvinOS project yet.</strong> <span class="muted">One click adds a knowledge base, tasks and rules; your files stay as they are.</span></span>
@@ -91,9 +92,10 @@
   </div>
 </section>
 <section id="activity" aria-live="polite" hidden></section>
+</div>
 <main id="log" aria-live="polite"></main>
 <button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
-<section id="view-tasks" class="wb-view" role="tabpanel" hidden>
+<section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
@@ -123,7 +125,7 @@
   <div id="tasks-list" class="wb-list"></div>
   <div id="tasks-host" class="tv-host" hidden></div>
 </section>
-<section id="view-kb" class="wb-view" role="tabpanel" hidden>
+<section id="view-kb" class="wb-view" role="tabpanel" aria-labelledby="tab-kb" hidden>
   <div class="wb-bar">
     <select class="wb-project" aria-label="Project"></select>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
@@ -144,7 +146,7 @@
   <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
 </section>
-<section id="view-projects" class="wb-view" role="tabpanel" hidden>
+<section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
     <button id="proj-new" type="button" class="primary">New project from a template</button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>

@@ -104,8 +104,10 @@ test("tasks: the project's board as a tree with counts, a filter and the reader 
   assert.match(await page.textContent("#tasks-summary"), /1 open.*0 doing.*0 blocked.*1 done.*50% of 2 in Demo app/s);
   assert.equal(await page.textContent("#tab-tasks-count"), "1");
   await page.fill("#tasks-filter", "cookie");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   assert.deepEqual(await page.$$eval("#tasks-list .wb-title", (n) => n.map((x) => x.textContent)), ["Demo app", "Login", "Session cookie"]);
   await page.fill("#tasks-filter", "");
+  await page.waitForTimeout(260);                     // the filter applies once typing pauses (200 ms)
   await page.click('#tasks-status [data-st="done"]');
   assert.deepEqual(await page.$$eval("#tasks-list .wb-title", (n) => n.map((x) => x.textContent)), ["Demo app", "Login", "Session cookie"]);
   await page.click('#tasks-status [data-st=""]');

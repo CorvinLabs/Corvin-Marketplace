@@ -1,0 +1,50 @@
+// One version everywhere a store, a package manager or the client reads it (the release workflow checks the tag against vscode/package.json;
+// this test makes every other place agree, so a release never ships half bumped).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => readFileSync(join(root, p), "utf8");
+const v = JSON.parse(read("vscode/package.json")).version;
+
+test("every version field is the package's version", () => {
+  assert.match(v, /^\d+\.\d+\.\d+$/);
+  const found = {
+    "package.json": JSON.parse(read("package.json")).version,
+    "package-lock.json": JSON.parse(read("package-lock.json")).version,
+    "package-lock.json packages['']": JSON.parse(read("package-lock.json")).packages[""].version,
+    "vscode/package-lock.json": JSON.parse(read("vscode/package-lock.json")).version,
+    "vscode/package-lock.json packages['']": JSON.parse(read("vscode/package-lock.json")).packages[""].version,
+    "plugin.json": JSON.parse(read("plugin.json")).version,
+    "plugin.yaml": /^version:\s*(\S+)/m.exec(read("plugin.yaml"))[1],
+    "setup.py": /version="([^"]+)"/.exec(read("setup.py"))[1],
+    "provider.py": /version = "([^"]+)"/.exec(read("provider.py"))[1],
+    "plugin.xml": /<version>([^<]+)<\/version>/.exec(read("jetbrains/src/main/resources/META-INF/plugin.xml"))[1],
+    "corvin-client.mjs CLIENT_VERSION": /CLIENT_VERSION = "([^"]+)"/.exec(read("shared/client/corvin-client.mjs"))[1],
+    "CorvinClient.java CLIENT_VERSION": /CLIENT_VERSION = "([^"]+)"/.exec(read("jetbrains/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java"))[1],
+  };
+  for (const [where, got] of Object.entries(found)) assert.equal(got, v, `${where} is ${got}, the package is ${v}`);
+});
+
+test("the changelogs and the JetBrains change notes describe this version; the README points at its packages", () => {
+  const esc = v.replace(/\./g, "\\.");
+  assert.match(read("CHANGELOG.md"), new RegExp(`^## ${esc}( |$)`, "m"));
+  assert.match(read("vscode/CHANGELOG.md"), new RegExp(`^## ${esc}( |$)`, "m"), "the workflow refuses a tag without it");
+  assert.match(read("RELEASE-NOTES.md"), new RegExp(`^## ${esc}( |$)`, "m"));
+  assert.match(read("jetbrains/src/main/resources/META-INF/plugin.xml"), new RegExp(`<change-notes><!\\[CDATA\\[<p>${esc}`));
+  const readme = read("README.md");
+  assert.ok(readme.includes(`corvinos-chat-${v}.vsix`) && readme.includes(`corvinos-chat-jetbrains-${v}.zip`));
+});
+
+test("nothing public names Jira, and no UI text carries an ADR id", () => {
+  for (const p of ["CHANGELOG.md", "vscode/CHANGELOG.md", "RELEASE-NOTES.md", "vscode/README.md", "README.md", "vscode/package.json", "jetbrains/src/main/resources/META-INF/plugin.xml"]) {
+    const s = read(p);
+    assert.doesNotMatch(s, /\bjira\b/i, p);
+  }
+  const pkg = JSON.parse(read("vscode/package.json"));
+  const texts = JSON.stringify([pkg.description, pkg.displayName, pkg.contributes]);
+  assert.doesNotMatch(texts, /\bADR-\d{4}\b/, "no ADR id in commands, settings or views");
+});

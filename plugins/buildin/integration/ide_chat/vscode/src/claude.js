@@ -55,4 +55,19 @@ function installCommand(platform = process.platform) {
   return { shell: "/bin/sh", args: ["-c", script], display: "curl -fsSL https://claude.ai/install.sh | bash" };
 }
 
-module.exports = { claudeStatus, installCommand };
+/**
+ * The terminal for "Sign in": `claude auth login` started by its ABSOLUTE path with fixed arguments, never typed into the person's
+ * shell. A typed `claude` is looked up anew by that shell: Windows cmd tries the current folder (the workspace) first, so a
+ * `claude.cmd` in a cloned repository would run, and a shell whose PATH predates the install finds nothing. Claude Code's sign-in is
+ * an interactive (Ink) program: the terminal gives it the TTY it needs. A .cmd/.bat shim goes through cmd.exe by absolute path; the
+ * one-string form is handed to Windows as the command line as it is (VS Code's shellArgs string form).
+ */
+function loginTerminal(bin, platform = process.platform, env = process.env) {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
+    const cmd = env.ComSpec || `${env.SystemRoot || "C:\\Windows"}\\System32\\cmd.exe`;
+    return { name: "Claude sign-in", shellPath: cmd, shellArgs: `/d /s /c ""${bin}" auth login"` };
+  }
+  return { name: "Claude sign-in", shellPath: bin, shellArgs: ["auth", "login"] };
+}
+
+module.exports = { claudeStatus, installCommand, loginTerminal };

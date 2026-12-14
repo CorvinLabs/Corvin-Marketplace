@@ -296,7 +296,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 #convert-log .ok { color: var(--add); }
 
 /* ---- workbench: tabs, tasks, knowledge, projects, reader (plugin ADR-0006) ---- */
-#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
 #tabs button { position: relative; display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 4px 9px 5px; font-size: 12px; white-space: nowrap; }
 #tabs button:hover:not(:disabled) { background: var(--surface); color: var(--fg); }
 #tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
@@ -305,12 +305,16 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 #tabs .tab-dot[hidden] { display: none; }
 #tabs .tab-count:empty { display: none; }
 #tabs .tab-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--fg); }
+/* narrow: symbols only (workbench.js measures whether the labels fit); every tab keeps its name as aria-label and tooltip */
 @media (max-width: 300px) { #tabs .tab-label { display: none; } }
+#tabs.compact .tab-label { display: none; }
+#tabs.compact button { padding-left: 10px; padding-right: 10px; }
 /* the chat's own parts only show in the Chat view */
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
-body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom { display: none !important; }
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #cards { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }
@@ -337,7 +341,10 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 .wb-id { flex: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .wb-mini { flex: none; font-size: 10.5px; color: var(--muted); }
 .wb-acts { flex: none; display: none; gap: 2px; }
-.wb-row:hover .wb-acts { display: inline-flex; }
+.wb-row:hover .wb-acts, .wb-row:focus-within .wb-acts { display: inline-flex; }
+.wb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.wb-notice { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
+#reader-body > .wb-notice { margin-bottom: 6px; }
 .wb-group > summary { list-style: none; }
 .wb-group > summary::-webkit-details-marker { display: none; }
 .wb-group > summary .wb-row::before { content: "▸"; color: var(--muted); font-size: 10px; width: 8px; }
@@ -393,3 +400,14 @@ button.icon.sm { width: 24px; height: 24px; }
 .kb-legend:empty { display: none; }
 .kb-key { display: inline-flex; align-items: center; gap: 4px; }
 .kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* ---- layout: the bars and the composer never shrink; the hint cards share one area that scrolls on its own, so they cannot squeeze the
+   tab row or the conversation (a narrow, short side bar with every card open left 5 px for the tabs) ---- */
+header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
+#cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
+#cards:not(:has(> section:not([hidden]))) { display: none; }
+#log { flex: 1 1 auto; min-height: 120px; }
+.wb-view, #reader { min-height: 0; }
+/* the earlier part of a long history, on request */
+button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
+button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }

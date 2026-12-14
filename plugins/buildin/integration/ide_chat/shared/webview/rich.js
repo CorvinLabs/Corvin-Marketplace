@@ -16,6 +16,22 @@
   const TEXT_SHOWN = 10000;
   const RECENT_S = 120;
   const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", ".gradle"]); // same list as the host
+  // Files that typically hold credentials or a private key are left out of a dropped FOLDER (a file dropped on its own is the person's
+  // choice). Same rule as the hosts' own folder attachments (vscode/src/attachments.js isSecretName/isSecretDir, and the JetBrains host).
+  const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]);
+  const SECRET_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", ".pgpass", "credentials.json"]);
+  const ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"]);
+  const SECRET_EXT = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+  const SECRET_LEFT_OUT = "left out: may hold a secret (attach it on its own if you mean to send it)";
+  function isSecretName(name) {
+    const n = String(name).toLowerCase();
+    if (SECRET_FILES.has(n)) return true;
+    if (n.startsWith(".env.") && !ENV_EXAMPLES.has(n)) return true;
+    if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(n) && !n.endsWith(".pub")) return true;
+    if (SECRET_EXT.some((e) => n.endsWith(e))) return true;
+    return /^service-account.*\.json$/.test(n);
+  }
+  const isSecretDir = (name) => SECRET_DIRS.has(String(name).toLowerCase());
 
   // ---- small helpers -----------------------------------------------------
   function el(tag, cls, text) {
@@ -54,10 +70,12 @@
   let reqSeq = 0;
   const waiting = new Map();
   const blobs = new Map(); // "<sid>|<path>" -> {url, mime}; revoked when the chat is redrawn
+  const retired = [];      // blob URLs of older versions of a rewritten file: an older card still shows them, so they live until clearMedia
   const inflight = new Map(); // key -> Promise: two cards for one file share one request (and one blob URL)
   function fetchMedia(path, { fresh = false } = {}) {
     const key = `${ui.state.sid}|${path}`;
-    if (fresh && blobs.has(key) && !inflight.has(key)) { URL.revokeObjectURL(blobs.get(key).url); blobs.delete(key); }   // the file may have been rewritten
+    // the file may have been rewritten: read it again, but leave the older version to the card that shows it
+    if (fresh && blobs.has(key) && !inflight.has(key)) { retired.push(blobs.get(key).url); blobs.delete(key); }
     if (blobs.has(key)) return Promise.resolve(blobs.get(key));
     if (inflight.has(key)) return inflight.get(key);
     const p = new Promise((resolve, reject) => {
@@ -84,6 +102,7 @@
   function clearMedia() {
     for (const e of blobs.values()) URL.revokeObjectURL(e.url);
     blobs.clear();
+    for (const u of retired.splice(0)) URL.revokeObjectURL(u);
     for (const [id, w] of waiting) { clearTimeout(w.timer); w.reject(new Error("The chat was redrawn.")); waiting.delete(id); }
     inflight.clear();
   }
@@ -251,7 +270,7 @@
       if (it.file.size > LIMITS.dropBytes) { skipped.push(`${it.name} (over ${LIMITS.dropBytes / 1024 / 1024} MB: use Files... to attach it)`); continue; }
       ok.push(it);
     }
-    if (skipped.length) say(`Not attached: ${skipped.slice(0, 2).join("; ")}${skipped.length > 2 ? ` (+${skipped.length - 2} more)` : ""}`);
+    if (skipped.length) say(`${toast ? `${toast} ` : ""}Not attached: ${skipped.slice(0, 2).join("; ")}${skipped.length > 2 ? ` (+${skipped.length - 2} more)` : ""}`);
     let batch = [];
     let bytes = 0;
     const flush = () => {
@@ -274,13 +293,17 @@
   // A dropped folder arrives as FileSystemEntry objects; walk it (never into .git, node_modules, ...) and fold the path into the
   // name the way the console does (src/app.ts -> src__app.ts).
   let capped = false;
+  let secrets = [];
   async function walk(entry, prefix, out) {
     if (out.length >= LIMITS.files) { capped = true; return; }
+    const flat = (prefix + entry.name).split("/").join("__");
     if (entry.isFile) {
+      if (prefix && isSecretName(entry.name)) { secrets.push(flat); return; }      // prefix: the file came out of a dropped folder
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, name: (prefix + entry.name).split("/").join("__") });
+      out.push({ file, name: flat });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
+      if (isSecretDir(entry.name)) { secrets.push(flat); return; }                    // also a dropped .ssh itself, not only one inside a folder
       const reader = entry.createReader();
       for (;;) {
         const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
@@ -292,13 +315,17 @@
   async function collect(dt) {
     const out = [];
     capped = false;
+    secrets = [];
     const entries = [...(dt.items || [])].map((i) => (typeof i.webkitGetAsEntry === "function" ? i.webkitGetAsEntry() : null)).filter(Boolean);
     if (entries.length) {
       for (const e of entries) await walk(e, "", out);
     } else {
       for (const f of dt.files || []) out.push({ file: f, name: f.name });
     }
-    if (capped) say(`Only the first ${LIMITS.files} files of the folder were attached.`);
+    const notes = [];
+    if (secrets.length) notes.push(`Not attached: ${secrets.slice(0, 3).join(", ")}${secrets.length > 3 ? ` (+${secrets.length - 3} more)` : ""} - ${SECRET_LEFT_OUT}.`);
+    if (capped) notes.push(`Only the first ${LIMITS.files} files of the folder were attached.`);
+    if (notes.length) say(notes.join(" "));
     return out;
   }
 
@@ -367,7 +394,12 @@
   actBar.append(actSum, el("span", "fold-chev"));
   actBar.lastChild.innerHTML = ui.icon("chevron");
   ui.fold(activity, "activity", actBar);
+  // The strip is drawn again every few seconds; a Cancel the person pressed stays pressed until the task ends, and the focus stays on the
+  // control it was on (a redraw used to drop both).
+  const cancelling = new Set();
   function renderActivity() {
+    const had = document.activeElement && activity.contains(document.activeElement) ? document.activeElement : null;
+    const focusTask = had && had.dataset ? had.dataset.task : null;
     activity.replaceChildren(actBar);
     const rows = [];
     if (bg.children.length) {
@@ -395,7 +427,9 @@
           x.title = "Cancel this task";
           x.setAttribute("aria-label", "Cancel this task");
           x.type = "button";
-          x.addEventListener("click", () => { x.disabled = true; post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
+          x.dataset.task = String(t.task_id);
+          x.disabled = cancelling.has(String(t.task_id));
+          x.addEventListener("click", () => { x.disabled = true; cancelling.add(String(t.task_id)); post({ type: "cancelTask", sid: tasks.sid, taskId: t.task_id }); });
           r.append(x);
         } else if (t.duration_ms) {
           r.append(el("span", "act-age", ageLabel(t.duration_ms / 1000)));
@@ -407,6 +441,13 @@
     const running = bg.open + shown.filter((t) => t.status === "pending" || t.status === "running").length;
     actSum.textContent = running ? `Background activity - ${running} running` : "Background activity";
     for (const r of rows) activity.append(r);
+    const live = new Set(shown.filter((t) => t.status === "pending" || t.status === "running").map((t) => String(t.task_id)));
+    for (const id of [...cancelling]) if (!live.has(id)) cancelling.delete(id);
+    if (had === actBar) actBar.focus({ preventScroll: true });
+    else if (focusTask) {
+      const again = [...activity.querySelectorAll(".act-cancel")].find((b) => b.dataset.task === focusTask);
+      if (again) again.focus({ preventScroll: true });
+    }
   }
   function onBgStatus(ev) {
     bg = { open: Number(ev.open) || 0, children: Array.isArray(ev.children) ? ev.children.filter((c) => c && typeof c === "object") : [] };

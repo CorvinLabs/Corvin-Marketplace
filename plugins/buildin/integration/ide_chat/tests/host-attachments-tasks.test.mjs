@@ -391,3 +391,395 @@ test("attachBuiltin hangs the built-in Corvin project on the chat, and says so w
   assert.deepEqual(chosen, ["corvin"], "nothing is attached when there is no built-in project");
   assert.ok(posts.some((m) => m.type === "info" && /no built-in Corvin project/.test(m.message)));
 });
+
+// ---- review findings 2026-12-14 (VS Code host) ------------------------------------------------------------------------------------------
+import http from "node:http";
+import pathMod from "node:path";
+import { statSync } from "node:fs";
+
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Just enough of vscode.Uri: scheme, path, fsPath, with(), joinPath, file, parse. */
+function mkUri(scheme, p, authority = "") {
+  return { scheme, authority, path: p, fsPath: p, with(ch) { return mkUri(ch.scheme ?? scheme, ch.path ?? p, ch.authority ?? authority); }, toString() { return `${scheme}://${authority}${p}`; } };
+}
+const UriStub = {
+  file: (p) => mkUri("file", pathMod.resolve(p)),
+  joinPath: (u, ...parts) => u.with({ path: pathMod.posix.join(u.path, ...parts) }),
+  parse: (s) => ({ toString: () => String(s), s: String(s) }),
+};
+function setConfig(values) {
+  vscodeStub.workspace.getConfiguration = () => ({ get: (k) => values[k], update: async () => {} });
+}
+function freshCtl(ext, extra = {}) {
+  const ctl = Object.create(ext.ChatController.prototype);
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [], extensionPath: join(root, "vscode") }, posts: [] }, extra);
+  if (!extra.post) ctl.post = (m) => ctl.posts.push(m);
+  return ctl;
+}
+
+test("finding 1: two quick New chat clicks at 49 chats create ONE chat; the second sees 50 and asks before the console would delete one", async () => {
+  const ext = loadExtension();
+  let sessions = Array.from({ length: 49 }, (_, i) => ({ sid: `s${i}`, title: `c${i}`, last_active_at: i }));
+  let creates = 0;
+  const asked = [];
+  vscodeStub.window.showWarningMessage = async (msg) => { asked.push(msg); return undefined; };   // the person says no
+  const ctl = freshCtl(ext, {
+    sid: "s0", sessions, openChat: async () => {},
+    client: {
+      listSessions: async () => { await tick(5); return sessions.slice(); },
+      createSession: async (title) => { await tick(30); creates++; const s = { sid: `n${creates}`, title, last_active_at: 1000 + creates }; sessions = [s, ...sessions]; return s; },
+    },
+  });
+  await Promise.all([ctl.onMessage({ type: "newChat" }), ctl.onMessage({ type: "newChat" }), ctl.onMessage({ type: "newChat" })]);
+  assert.equal(creates, 1, "one chat created, never two at 49");
+  assert.ok(asked.length >= 1 && asked.every((m) => /at most 50 chats/.test(m)), JSON.stringify(asked));
+  // a create that is still running counts as one more chat for any other path that counts (the init's auto-create)
+  let releaseCreate;
+  const ctl2 = freshCtl(ext, { sessions: [], client: { createSession: () => new Promise((r) => { releaseCreate = () => r({ sid: "x" }); }), listSessions: async () => [] } });
+  const p = ctl2.createChat();
+  await tick(1);
+  assert.equal(ctl2.chatCount(), 1, "a running create counts");
+  releaseCreate(); await p;
+  assert.equal(ctl2.chatCount(), 1, "afterwards it is a listed chat, counted once");
+});
+
+test("finding 2: the console tab uses corvinos.consoleUrl with no chat connected; a console that does not answer is offered, never opened blindly", async () => {
+  const ext = loadExtension();
+  const up = http.createServer((q, r) => { r.writeHead(q.url === "/v1/console/healthz" ? 200 : 404); r.end("{}"); });
+  await new Promise((r) => up.listen(0, "127.0.0.1", r));
+  const dead = http.createServer(); await new Promise((r) => dead.listen(0, "127.0.0.1", r)); const deadPort = dead.address().port; dead.close();
+  const infos = []; const opened = []; const bases = [];
+  vscodeStub.Uri = UriStub;
+  vscodeStub.window.showInformationMessage = async (m, ...b) => { infos.push([m, b]); return undefined; };
+  vscodeStub.env.openExternal = async (u) => { opened.push(String(u)); };
+  const ctl = freshCtl(ext, { client: null, ensureConsoleProxy: async (base) => { bases.push(base); throw new Error("stop: proxy not needed for this test"); } });
+  try {
+    setConfig({ consoleUrl: `http://127.0.0.1:${up.address().port}`, "console.openIn": "editor" });
+    await ctl.openConsole();
+    assert.deepEqual(bases, [`http://127.0.0.1:${up.address().port}`], "the address from the setting, not :8765");
+    setConfig({ consoleUrl: `http://127.0.0.1:${deadPort}`, "console.openIn": "editor" });
+    infos.length = 0;
+    await ctl.openConsole();
+    assert.equal(bases.length, 1, "no proxy for a console that does not answer");
+    assert.deepEqual(opened, [], "the browser is not opened blindly");
+    assert.ok(infos.some(([m, b]) => /does not answer/.test(m) && m.includes(String(deadPort)) && b.includes("Open in browser")), JSON.stringify(infos));
+    // the person takes the offer: now the browser opens, at the configured address
+    vscodeStub.window.showInformationMessage = async (m, ...b) => { infos.push([m, b]); return "Open in browser"; };
+    await ctl.openConsole();
+    assert.deepEqual(opened, [`http://127.0.0.1:${deadPort}/console/`]);
+    // an address that is not on this computer is said, nothing opens
+    setConfig({ consoleUrl: "http://example.com:8765", "console.openIn": "browser" });
+    opened.length = 0; infos.length = 0;
+    await ctl.openConsole();
+    assert.deepEqual(opened, []);
+    assert.ok(infos.some(([m]) => /this machine/.test(m)), JSON.stringify(infos));
+  } finally { up.close(); }
+});
+
+/** Runs activate() against a stand-in that records commands, listeners and the status bar item. */
+function activateHarness(ext) {
+  const h = { commands: {}, config: [], bar: null, providers: [] };
+  const disp = () => ({ dispose() {} });
+  Object.assign(vscodeStub.window, {
+    registerWebviewViewProvider: (id) => { h.providers.push(id); return disp(); },
+    createStatusBarItem: () => (h.bar = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }),
+    onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
+  });
+  vscodeStub.commands.registerCommand = (id, fn) => { h.commands[id] = fn; return disp(); };
+  Object.assign(vscodeStub.workspace, {
+    registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp,
+    onDidChangeConfiguration: (fn) => { h.config.push(fn); return disp(); },
+  });
+  vscodeStub.StatusBarAlignment = { Right: 2 };
+  vscodeStub.ConfigurationTarget = { Global: 1 };
+  const context = { subscriptions: [], extensionPath: join(root, "vscode"), globalState: { get: (_k, d) => d, update: async () => {} } };
+  h.api = ext.activate(context);
+  h.ctl = h.api.controller;
+  h.fireConfig = (key) => { for (const fn of h.config) fn({ affectsConfiguration: (k) => k === key }); };
+  return h;
+}
+
+test("finding 4: a new consoleUrl takes the open console tab off the old port: proxy closed, tab rebuilt or (console down) closed with a word", async () => {
+  const ext = loadExtension();
+  vscodeStub.Uri = UriStub;
+  const infos = [];
+  vscodeStub.window.showInformationMessage = async (m, ...b) => { infos.push(m); return undefined; };
+  const dead = http.createServer(); await new Promise((r) => dead.listen(0, "127.0.0.1", r)); const deadPort = dead.address().port; dead.close();
+  setConfig({ consoleUrl: `http://127.0.0.1:${deadPort}`, statusBar: true });
+  const h = activateHarness(ext);
+  let disposed = 0; let closed = 0;
+  const disposeCbs = [];
+  h.ctl._consolePanel = { dispose() { disposed++; for (const f of disposeCbs) f(); }, onDidDispose: (f) => disposeCbs.push(f) };
+  h.ctl._proxy = { target: "http://127.0.0.1:8765", p: { close: async () => { closed++; } } };
+  h.fireConfig("corvinos.consoleUrl");
+  for (let i = 0; i < 50 && !(disposed && closed); i++) await tick(20);
+  assert.equal(closed, 1, "the proxy to the old address is closed");
+  assert.equal(disposed, 1, "the tab that showed the old address is closed (the new one does not answer)");
+  assert.equal(h.ctl._proxy, null);
+  assert.ok(infos.some((m) => /does not answer/.test(m)), JSON.stringify(infos));
+});
+
+test("finding 5: a failed spoken summary releases the button with its id; a waiting one dropped because voice was switched off too", async () => {
+  const ext = loadExtension();
+  const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => { throw new Error("no engine"); } } });
+  setConfig({});
+  await ctl.speak("hello", 7);
+  assert.deepEqual(ctl.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 7 }], JSON.stringify(ctl.posts));
+  // voice switched off while one is prepared and another waits
+  let on = true; let release;
+  const ctl2 = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: () => new Promise((r) => { release = () => r({ mime: "audio/mpeg", data: Buffer.from("a") }); }) } });
+  Object.defineProperty(ctl2, "voiceOut", { get: () => on });
+  const first = ctl2.speak("one", 1);
+  await tick(1);
+  await ctl2.speak("two", 2);
+  on = false; release(); await first;
+  assert.deepEqual(ctl2.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 2 }]);
+});
+
+test("finding 6: the extension activates on startup (status bar visible at once) and activate() opens no connection", async () => {
+  const pkg = JSON.parse(readFileSync(join(root, "vscode/package.json"), "utf8"));
+  assert.ok(pkg.activationEvents.includes("onStartupFinished"), JSON.stringify(pkg.activationEvents));
+  const ext = loadExtension();
+  setConfig({ statusBar: true });
+  const net = await import("node:net");
+  const calls = [];
+  const realFetch = globalThis.fetch; const realConnect = net.Socket.prototype.connect;
+  globalThis.fetch = (...a) => { calls.push(["fetch", String(a[0])]); return realFetch(...a); };
+  net.Socket.prototype.connect = function (...a) { calls.push(["connect", JSON.stringify(a[0])]); return realConnect.apply(this, a); };
+  try {
+    const h = activateHarness(ext);
+    await tick(200);
+    assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
+    assert.equal(h.bar.shown, true, "the status bar item is shown");
+  } finally { globalThis.fetch = realFetch; net.Socket.prototype.connect = realConnect; }
+});
+
+test("finding 7: the right side bar needs VS Code 1.106 (secondarySidebar), and engines says so", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "vscode/package.json"), "utf8"));
+  assert.ok(pkg.contributes.viewsContainers.secondarySidebar, "the right side bar container is contributed");
+  const m = String(pkg.engines.vscode).match(/^\^(\d+)\.(\d+)\.\d+$/);
+  assert.ok(m && (Number(m[1]) > 1 || Number(m[2]) >= 106), `engines.vscode ${pkg.engines.vscode} must be at least 1.106.0 (the version that added the secondarySidebar contribution point)`);
+});
+
+test("finding 8: palette commands without a console say so instead of doing nothing; a message with no view open is shown as a notification", async () => {
+  const ext = loadExtension();
+  vscodeStub.Uri = UriStub;
+  const infos = [];
+  vscodeStub.window.showInformationMessage = async (m) => { infos.push(m); return undefined; };
+  vscodeStub.window.showErrorMessage = async (m) => { infos.push(`error: ${m}`); return undefined; };
+  vscodeStub.window.activeTextEditor = { document: { uri: UriStub.file("/tmp/x.txt") } };
+  setConfig({ statusBar: true });
+  const h = activateHarness(ext);
+  h.ctl.showChat = async () => {};
+  h.ctl.whenReady = async () => false;                    // no console answers
+  for (const id of ["corvinos.attachResources", "corvinos.attachActiveFile", "corvinos.newChat", "corvinos.toggleRecording", "corvinos.setupProject", "corvinos.checkSetup"]) {
+    infos.length = 0;
+    await h.commands[id](UriStub.file("/tmp/x.txt"));
+    assert.ok(infos.some((m) => /not connected/i.test(m)), `${id}: ${JSON.stringify(infos)}`);
+  }
+  vscodeStub.window.activeTextEditor = undefined;
+  // no view at all: what the host says is not lost
+  infos.length = 0;
+  h.ctl.view = null;
+  h.ctl.post({ type: "info", message: "The console cannot be shown." });
+  h.ctl.post({ type: "error", message: "Broken." });
+  h.ctl.post({ type: "tasks", tasks: [] });
+  assert.deepEqual(infos, ["The console cannot be shown.", "error: Broken."]);
+  // whenReady gives up at once when the console is known to be offline (no 15 s of silence)
+  const ctl = freshCtl(ext, { connState: "offline", conn: null });
+  const t0 = Date.now();
+  assert.equal(await ctl.whenReady(), false);
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+});
+
+function resolveHost(ext, folders, statImpl) {
+  vscodeStub.Uri = UriStub;
+  vscodeStub.FileType = { File: 1, Directory: 2, SymbolicLink: 64 };
+  vscodeStub.workspace.workspaceFolders = folders;
+  vscodeStub.workspace.fs = { stat: statImpl };
+  vscodeStub.workspace.findFiles = async () => [];
+  return freshCtl(ext);
+}
+
+test("finding 9: a relative path through a symbolic link that leaves the folder is refused (l -> ~/.ssh)", async (t) => {
+  if (process.platform === "win32") return t.skip("symbolic links");
+  const ext = loadExtension();
+  const d = mkdtempSync(join(tmpdir(), "ide-link-"));
+  try {
+    mkdirSync(join(d, "repo", "src"), { recursive: true });
+    mkdirSync(join(d, "secret"));
+    writeFileSync(join(d, "secret", "id_rsa"), "PRIVATE");
+    writeFileSync(join(d, "repo", "src", "ok.py"), "x");
+    symlinkSync(join(d, "secret"), join(d, "repo", "l"));
+    const folder = { name: "repo", uri: UriStub.file(join(d, "repo")) };
+    const ctl = resolveHost(ext, [folder], async (u) => { const st = statSync(u.fsPath); return { type: st.isFile() ? 1 : 2 }; });
+    const ok = await ctl.resolveFile("src/ok.py");
+    assert.equal(ok && ok.fsPath, join(d, "repo", "src", "ok.py"), "a normal relative path still opens");
+    assert.equal(await ctl.resolveFile("l/id_rsa"), null, "the link out of the folder is not followed");
+    assert.equal(await ctl.resolveFile("repo/l/id_rsa"), null, "also with the folder's name in front");
+    assert.equal(await ctl.resolveFile(join(d, "repo", "l", "id_rsa")), null, "absolute: already refused");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("finding 11: a Windows path in a remote window (C:\\\\...) matches the folder's URI path (/c:/...)", async () => {
+  const ext = loadExtension();
+  assert.equal(ext.toUriPath("C:\\Users\\me\\proj\\a.py"), "/C:/Users/me/proj/a.py");
+  assert.equal(ext.toUriPath("/home/me/a.py"), "/home/me/a.py");
+  assert.equal(ext.uriPathInside("/c:/Users/me/proj", "/C:/Users/me/proj/a.py"), true, "the drive letter's case does not matter");
+  assert.equal(ext.uriPathInside("/c:/Users/me/proj", "/C:/Users/me/project2/a.py"), false);
+  assert.equal(ext.uriPathInside("/home/me/proj", "/home/me/proj/../x"), false);
+  const remote = { name: "proj", uri: mkUri("vscode-remote", "/c:/Users/me/proj", "ssh-remote+win") };
+  const files = new Set(["/C:/Users/me/proj/src/a.py"]);
+  const ctl = resolveHost(ext, [remote], async (u) => { if (files.has(u.path)) return { type: 1 }; throw new Error("ENOENT"); });
+  const u = await ctl.resolveFile("C:\\Users\\me\\proj\\src\\a.py");
+  assert.ok(u && u.path === "/C:/Users/me/proj/src/a.py" && u.scheme === "vscode-remote", JSON.stringify(u));
+  assert.equal(await ctl.resolveFile("D:\\other\\a.py"), null);
+});
+
+test("finding 10: a folder attachment leaves known secret files out and names them; a single picked file still goes", () => {
+  const d = mkdtempSync(join(tmpdir(), "ide-sec-"));
+  try {
+    const p = join(d, "proj");
+    for (const dir of [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", "src", "keys"]) mkdirSync(join(p, dir), { recursive: true });
+    for (const dir of [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"]) writeFileSync(join(p, dir, "x"), "s");
+    const secrets = [".env", ".ENV.local", ".env.production", ".npmrc", ".pypirc", ".netrc", ".pgpass", "id_rsa", "id_rsa_work", "ID_DSA", "id_ecdsa", "id_ed25519", "id_ed25519_sk",
+      "server.pem", "tls.KEY", "a.p12", "b.pfx", "c.keystore", "d.jks", "credentials.json", "service-account.json", "service-account-prod.json"];
+    const kept = [".env.example", ".env.sample", ".env.template", "id_rsa.pub", "id_ed25519.PUB", "README.md", "credentials.json.md", "key.txt", "my.env"];
+    for (const n of secrets) writeFileSync(join(p, "keys", n), "s");
+    for (const n of kept) writeFileSync(join(p, "src", n), "k");
+    const w = A.walkFolder(p);
+    assert.deepEqual(w.files.map((f) => f.name.split("__").pop()).sort(), [...kept].sort(), "only the ordinary files");
+    const left = w.skipped.filter((s) => /secret/.test(s.error)).map((s) => s.name).sort();
+    assert.deepEqual(left, [...[".aws", ".azure", ".docker", ".gnupg", ".kube", ".ssh"].map((x) => `proj__${x}`), ...secrets.map((n) => `proj__keys__${n}`)].sort());
+    for (const n of secrets) assert.equal(A.isSecretName(n), true, n);
+    for (const n of kept) assert.equal(A.isSecretName(n), false, n);
+    const single = A.collect([join(p, "keys", ".env")]);
+    assert.deepEqual(single.items.map((i) => i.name), [".env"], "a file the person picked on its own is theirs to send");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("a secret folder the person attached ITSELF (~/.ssh, .AWS) is left out whole and named, like one inside a folder", () => {
+  const d = mkdtempSync(join(tmpdir(), "ide-sec-root-"));
+  try {
+    for (const dir of [".ssh", ".AWS"]) {
+      mkdirSync(join(d, dir));
+      writeFileSync(join(d, dir, "id_ed25519"), "s");
+      writeFileSync(join(d, dir, "config"), "s");
+      writeFileSync(join(d, dir, "known_hosts"), "s");
+    }
+    mkdirSync(join(d, "ok"));
+    writeFileSync(join(d, "ok", "a.txt"), "k");
+    const c = A.collect([join(d, ".ssh"), join(d, ".AWS"), join(d, "ok")]);
+    assert.deepEqual(c.items.map((i) => i.name), ["ok__a.txt"], "nothing of .ssh or .AWS is sent");
+    assert.deepEqual(c.skipped.map((s) => [s.name, s.error]), [[".ssh", A.SECRET_FOLDER_LEFT_OUT], [".AWS", A.SECRET_FOLDER_LEFT_OUT]]);
+    assert.deepEqual(A.walkFolder(join(d, ".ssh")).files, []);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// ---- the install path of the VS Code host (finding 1-3, 6, 9 of the install review) ----------------------------------------------------
+import { chmodSync } from "node:fs";
+const C = require(join(root, "vscode/src/claude.js"));
+
+/** A host whose PATH and HOME hold only the given fake tools (git, claude, corvinos-serve), so the machine's own installs do not answer. */
+function installHost(t, tools, settings) {
+  const d = mkdtempSync(join(tmpdir(), "ide-install-"));
+  const bin = join(d, "bin");
+  mkdirSync(bin);
+  mkdirSync(join(d, "home"));
+  for (const [name, body] of Object.entries(tools)) { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); }
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
+  process.env.PATH = bin;
+  process.env.HOME = join(d, "home");
+  const ext = loadExtension();
+  const terminals = [];
+  const asked = [];
+  let answer;
+  Object.assign(vscodeStub.window, {
+    showWarningMessage: async (msg, opts, ...buttons) => { asked.push({ msg, detail: opts && opts.detail, buttons }); return answer; },
+    createTerminal: (o) => { const term = { options: o, show() {}, sendText(x) { term.sent = x; } }; terminals.push(term); return term; },
+    onDidCloseTerminal: () => ({ dispose() {} }),
+  });
+  vscodeStub.workspace.getConfiguration = () => ({ get: (k) => settings[k] });
+  const ctl = Object.create(ext.ChatController.prototype);
+  const posts = [];
+  const waits = [];
+  Object.assign(ctl, { context: { subscriptions: [] }, setup: {}, connState: "offline", post: (m) => posts.push(m), postState() {}, refreshReadiness: async () => {},
+    waitForConsole: async (m) => { waits.push(m); } });
+  t.after(() => { process.env.PATH = saved.PATH; process.env.HOME = saved.HOME; for (const s of ctl.context.subscriptions) s.dispose?.(); rmSync(d, { recursive: true, force: true }); });
+  return { d, bin, ctl, terminals, asked, posts, waits, answer: (a) => { answer = a; } };
+}
+
+test("Sign in starts claude auth login by its ABSOLUTE path with fixed arguments in its own terminal; nothing is typed into a shell", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, { claude: "exit 0" }, {});
+  h.ctl.watchClaude = () => {};
+  await h.ctl.fix("claude_login");
+  assert.equal(h.terminals.length, 1);
+  assert.deepEqual(h.terminals[0].options, { name: "Claude sign-in", shellPath: join(h.bin, "claude"), shellArgs: ["auth", "login"] });
+  assert.equal(h.terminals[0].sent, undefined, "no sendText: a shell would look `claude` up again (cmd: in the workspace first)");
+  // Windows: a .cmd shim goes through cmd.exe by absolute path, quoted as one command line
+  assert.deepEqual(C.loginTerminal("C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd", "win32", { ComSpec: "C:\\Windows\\system32\\cmd.exe" }),
+    { name: "Claude sign-in", shellPath: "C:\\Windows\\system32\\cmd.exe", shellArgs: '/d /s /c ""C:\\Users\\John Doe\\AppData\\Roaming\\npm\\claude.cmd" auth login"' });
+  assert.deepEqual(C.loginTerminal("C:\\Users\\me\\.local\\bin\\claude.exe", "win32", {}), { name: "Claude sign-in", shellPath: "C:\\Users\\me\\.local\\bin\\claude.exe", shellArgs: ["auth", "login"] });
+});
+
+test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' offers Start", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, { git: "exit 0" }, { consoleUrl: "http://127.0.0.1:8799" });
+  const dir = join(h.d, "CorvinOS");
+  vscodeStub.workspace.getConfiguration = () => ({ get: (k) => ({ consoleUrl: "http://127.0.0.1:8799", "install.directory": dir })[k] });
+  h.answer("Install without Claude Code");
+  await h.ctl.installCorvinConfirmed();
+  assert.equal(h.asked.length, 1);
+  assert.deepEqual(h.asked[0].buttons, ["Install", "Install without Claude Code"], "Claude Code is missing: the person decides");
+  assert.match(h.asked[0].detail, /sh \.\/install\.sh --with-claude-code/);
+  assert.match(h.asked[0].detail, /The console address is set to port 8799, but the installer starts the console on 8765/);
+  assert.doesNotMatch(h.asked[0].detail, /at login/);
+  assert.equal(h.terminals.length, 1);
+  const script = h.terminals[0].options.shellArgs.at(-1);
+  assert.match(script, /sh \.\/install\.sh; echo;/, "the chosen plan: without --with-claude-code");
+  assert.equal(h.ctl.setupBusy, "installing");
+  assert.equal(h.waits.at(-1), 45);
+  // install.sh exits 2: installed, but the console is not up. corvinos-serve exists now: the card offers Start, and keeps looking.
+  writeFileSync(join(h.bin, "corvinos-serve"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(h.bin, "corvinos-serve"), 0o755);
+  h.terminals[0].exitStatus = { code: 2 };
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal(h.ctl.setupBusy, null);
+  assert.equal(h.ctl.setup.canStart, true);
+  assert.equal(h.ctl.setup.place, "terminal");
+  assert.match(h.ctl.setup.hint, /installed, but its console did not come up \(exit code 2\)\. Press Start CorvinOS/);
+  assert.equal(h.waits.at(-1), 5, "the console is still looked for");
+});
+
+test("Install: Cancel runs nothing; a failure and a closed terminal unlock the card with what happened", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, { git: "exit 0", claude: "exit 0" }, {});
+  const dir = join(h.d, "CorvinOS");
+  vscodeStub.workspace.getConfiguration = () => ({ get: (k) => ({ consoleUrl: "http://127.0.0.1:8765", "install.directory": dir })[k] });
+  h.answer(undefined);
+  await h.ctl.installCorvinConfirmed();
+  assert.deepEqual(h.asked[0].buttons, ["Install"], "Claude Code is there: no second choice");
+  assert.equal(h.terminals.length, 0);
+  h.answer("Install");
+  await h.ctl.installCorvinConfirmed();
+  h.terminals[0].exitStatus = { code: 1 };
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal(h.ctl.setupBusy, null);
+  assert.match(h.ctl.setup.hint, /The installer stopped with exit code 1\. The terminal says why/);
+  h.ctl.setupBusy = null;
+  await h.ctl.installCorvinConfirmed();
+  h.terminals[1].exitStatus = { code: undefined };
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.match(h.ctl.setup.hint, /closed before it finished/);
+});
+
+test("Start CorvinOS passes the address's port to corvinos-serve and names it when the start fails", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, {}, {});
+  const argsFile = join(h.d, "args.txt");
+  writeFileSync(join(h.bin, "corvinos-serve"), `#!/bin/sh\necho "$@" > '${argsFile}'\nexit 3\n`);
+  chmodSync(join(h.bin, "corvinos-serve"), 0o755);
+  vscodeStub.workspace.getConfiguration = () => ({ get: (k) => ({ consoleUrl: "http://127.0.0.1:8799" })[k] });
+  await h.ctl.startCorvin();
+  assert.equal(h.waits.at(-1), 3);
+  for (let i = 0; i < 50 && h.ctl.setupBusy === "starting"; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(readFileSync(argsFile, "utf8").trim(), "--no-browser --port 8799");
+  assert.equal(h.ctl.setup.hint, "CorvinOS stopped right away (exit code 3). Is port 8799 in use?");
+});
