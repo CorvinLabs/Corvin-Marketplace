@@ -603,6 +603,13 @@ public final class ChatPanel implements Disposable {
                 goOffline(e);
             }
             return;
+        } catch (RuntimeException e) {
+            // an answer of a shape nobody checked must not escape the serial pool (it swallows it) and leave the chat at "connecting"
+            LOG.warn("CorvinOS: unexpected answer while connecting", e);
+            if (token == initToken && !disposed) {
+                goOffline(new CorvinClient.CorvinException("The console returned an unreadable answer", 0, "bad_answer"));
+            }
+            return;
         }
         if (token != initToken || disposed) {
             return;
@@ -639,6 +646,15 @@ public final class ChatPanel implements Disposable {
                 return;
             }
             openChat(pick);
+        } catch (RuntimeException e) {
+            // the same for the chat's creation and opening: a terminal state with Retry, never "connecting" for good
+            LOG.warn("CorvinOS: unexpected answer while opening the chat", e);
+            info("error", "The console returned an unreadable answer");
+            if (token == initToken && !disposed) {
+                closeConn();
+                goOffline(new CorvinClient.CorvinException("The console returned an unreadable answer", 0, "bad_answer"));
+            }
+            return;
         } catch (CorvinClient.CorvinException e) {
             // The console answered the login but the chat could not be created or opened: a terminal state with Retry, never a chat
             // left at "Connecting..." for good.
@@ -2432,9 +2448,44 @@ public final class ChatPanel implements Disposable {
             attachedKey = pid == null ? null : s + ":" + pid;
             info("info", pid != null ? "This chat now works in the project \"" + pid + "\"." : "This chat now runs without a project.");
         } catch (CorvinClient.CorvinException e) {
-            info("error", "The project could not be changed: " + e.getMessage());
+            // the project's own facts go along, so the view can say why it cannot be attached (being set up, or its own reason)
+            JsonObject proj = null;
+            if (pid != null) {
+                try {
+                    for (JsonObject p : cl.listProjects()) {
+                        if (pid.equals(idOf(p))) {
+                            proj = p;
+                        }
+                    }
+                } catch (CorvinClient.CorvinException | RuntimeException ignored) {
+                    // the console text alone
+                }
+            }
+            postWithProject("error", "The project could not be changed: " + e.getMessage(), proj);
         }
         postSettings();
+    }
+
+    /** An error or info line with the project's facts (id, title, state, its own reason), as VS Code's projectFacts. */
+    private void postWithProject(String type, String text, JsonObject p) {
+        JsonObject o = msg(type);
+        o.addProperty("message", text);
+        if (p != null) {
+            JsonObject f = new JsonObject();
+            f.addProperty("id", capped(p, "id", 28));
+            f.addProperty("title", capped(p, "title", 120));
+            f.addProperty("state", capped(p, "state", 40));
+            String reason = capped(p, "reason", 400);
+            f.addProperty("reason", reason.isEmpty() ? capped(p, "state_reason", 400) : reason);
+            o.add("project", f);
+        }
+        post(o);
+    }
+
+    private static String capped(JsonObject p, String key, int max) {
+        JsonElement e = p.get(key);
+        String v = e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : "";
+        return v.length() > max ? v.substring(0, max) : v;
     }
 
     private void ensureAttached() {
@@ -2459,7 +2510,7 @@ public final class ChatPanel implements Disposable {
             cl.attachProject(pid, s);
             attachedKey = key;
         } catch (CorvinClient.CorvinException e) {
-            info("info", "The chat could not be connected to the project: " + e.getMessage());
+            postWithProject("info", "The chat could not be connected to the project: " + e.getMessage(), p);
             return;
         } catch (RuntimeException e) {
             warn("CorvinOS attach project failed", e);

@@ -132,14 +132,14 @@ test("Install and Start with an unusable console address: refused before anythin
 });
 
 // review round 5: a fake console that logs the chat in, then answers with HTTP errors
-async function fakeConsole({ whoami = 200, list = 200, create = 200, whoamiBody } = {}) {
+async function fakeConsole({ whoami = 200, list = 200, create = 200, whoamiBody, createBody } = {}) {
   const s = http.createServer((q, r) => {
     const json = (st, o) => { r.writeHead(st, { "content-type": "application/json" }); r.end(typeof o === "string" ? o : JSON.stringify(o)); };
     if (q.url.includes("healthz")) return json(200, { ok: true });
     if (q.url.startsWith("/v1/console/auth/local-login")) { r.writeHead(302, { "set-cookie": "corvin_console_sid=abc; Path=/", location: "/" }); return r.end(); }
     if (q.url.startsWith("/v1/console/auth/whoami")) return json(whoami, whoamiBody ?? (whoami === 200 ? { csrf_token: "t", tenant_id: "_default" } : { detail: "Internal Server Error" }));
     if (q.url.startsWith("/v1/console/chat/sessions") && q.method === "GET") return json(list, list === 200 ? { sessions: [] } : { detail: "Service Unavailable" });
-    if (q.url.startsWith("/v1/console/chat/sessions") && q.method === "POST") return json(create, create === 200 ? "not json" : { detail: "Service Unavailable" });
+    if (q.url.startsWith("/v1/console/chat/sessions") && q.method === "POST") return json(create, create === 200 ? (createBody ?? "not json") : { detail: "Service Unavailable" });
     return json(404, { detail: "nope" });
   });
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
@@ -193,4 +193,51 @@ test("init: the chat cannot be created (HTTP 503) or the answer is unreadable - 
       assert.ok(ctl.posts.some((m) => m.type === "error"), "the reason is said in the chat too");
     } finally { f.s.close(); rmSync(dir, { recursive: true, force: true }); }
   }
+});
+
+// review round 6, finding 1: answers of the wrong shape - the same codes as the Java client (HttpErrorsE2E runs the same table)
+test("wrong-shaped answers (the reviewer's table): bad_answer / login_failed as in Java, a null tenant logs in normally", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const { errorKindOf } = await import("../shared/client/setup.mjs");
+  const run = async (opts, call) => {
+    const f = await fakeConsole(opts);
+    try {
+      const c = new CorvinClient({ baseUrl: f.url });
+      return await call(c).then(() => null, (e) => e);
+    } finally { f.s.close(); }
+  };
+  for (const b of ['{"session":{}}', '{"session":null}', '{"session":{"sid":null}}', '{"session":"x"}', '{"session":{"sid":5}}']) {
+    const e = await run({ createBody: b }, async (c) => { await c.login(); await c.createSession("t"); });
+    assert.equal(e?.code, "bad_answer", b);
+    assert.equal(errorKindOf(e.code, e.status), "api");
+  }
+  for (const b of ['{"csrf_token":null}', '{"csrf_token":5}', "[]"]) {
+    const e = await run({ whoamiBody: b }, async (c) => { await c.login(); await c.listSessions(); });
+    assert.equal(e?.code, "login_failed", b);
+  }
+  const ok = await run({ whoamiBody: '{"csrf_token":"t","tenant_id":null}' }, async (c) => { await c.login(); await c.listSessions(); });
+  assert.equal(ok, null, "a null tenant logs in normally");
+});
+
+// review round 6, finding 2 (VS Code host): a refused attach carries the project's facts to the view
+test("ensureAttached and chooseProject send the project's state and reason with a refused attach", async () => {
+  settings = { consoleUrl: "http://127.0.0.1:9" };
+  const ctl = freshCtl();
+  const invalid = { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists.", path: "/p/demo" };
+  ctl.sid = "s1";
+  ctl.project = invalid;
+  ctl.client = {
+    attachProject: async () => { throw Object.assign(new Error("only a project in state ok can be attached"), { code: "http_409", status: 409 }); },
+    listProjects: async () => [invalid],
+    chatAttachment: async () => ({ project_id: null }),
+  };
+  await ctl.ensureAttached();
+  const info = ctl.posts.filter((m) => m.type === "info").at(-1);
+  assert.deepEqual(info.project, { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists." });
+  await ctl.chooseProject("demo");
+  const err = ctl.posts.filter((m) => m.type === "error").at(-1);
+  assert.equal(err.project.state, "invalid");
+  const M = await model();
+  assert.doesNotMatch(M.humanError(err.message, err.project), /in a moment/);
+  assert.match(M.humanError(info.message, info.project), /no longer exists/);
 });

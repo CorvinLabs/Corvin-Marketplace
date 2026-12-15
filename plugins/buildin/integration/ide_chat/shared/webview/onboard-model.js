@@ -226,7 +226,7 @@
     if (p.attachable === false) return { ok: false, reason: given || "The console does not allow attaching this project right now." };
     if (!state || state === "ok" || state === "active") return { ok: true, reason: "" };
     if (given) return { ok: false, reason: given };
-    if (/creat|pending|init|setup|scaffold|kb|build|provision/.test(state)) {
+    if (PENDING.test(state)) {
       return { ok: false, reason: `It is still being set up (${state}). It can be attached once its knowledge base is ready.` };
     }
     return { ok: false, reason: `It cannot be attached while its state is "${state}".` };
@@ -258,12 +258,28 @@
       });
   }
 
-  /** The console's own error sentences, said for a person. Anything not known is returned as it is. */
-  function humanError(message) {
+  /** A state that becomes ready on its own (the project is being created or its knowledge base is being built). */
+  const PENDING = /creat|pending|init|setup|scaffold|kb|build|provision/;
+
+  /**
+   * The console's own error sentences, said for a person. A refused attach ("only a project in state ok can be attached") is
+   * explained by the project's facts the host sends along (`project: {id, title, state, reason}`): "still being set up" ONLY when its
+   * state is one that becomes ready by itself; otherwise the project's own reason, or its state; without facts the console's text stays.
+   * Anything else is returned as it is.
+   */
+  function humanError(message, project) {
     const m = str(message);
-    if (/only a project in state \S+ can be attached/i.test(m) || /project (?:is )?not (?:in state )?ok/i.test(m)) {
-      return "This project cannot be used in a chat yet: it is still being set up (its knowledge base is not ready). Choose it again in a moment, or pick another project.";
+    if (!(/only a project in state \S+ can be attached/i.test(m) || /project (?:is )?not (?:in state )?ok/i.test(m))) return m;
+    const p = project && typeof project === "object" ? project : null;
+    const state = str(p && p.state).toLowerCase();
+    const reason = str(p && p.reason);
+    const name = str(p && (p.title || p.id));
+    const which = name ? `"${name}"` : "This project";
+    if (state && PENDING.test(state)) {
+      return `${which} cannot be used in a chat yet: it is still being set up (its knowledge base is not ready). Choose it again in a moment, or pick another project.`;
     }
+    if (reason) return `${which} cannot be used in a chat: ${reason}`;
+    if (state && state !== "ok" && state !== "active") return `${which} cannot be used in a chat while its state is "${state}". Repair or remove it in the console, or pick another project.`;
     return m;
   }
 

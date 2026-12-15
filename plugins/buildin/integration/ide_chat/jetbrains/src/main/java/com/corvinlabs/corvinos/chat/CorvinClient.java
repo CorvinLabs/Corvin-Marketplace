@@ -366,6 +366,12 @@ public final class CorvinClient {
         return new CorvinException("CorvinOS console not reachable" + where + " (" + why + ")", 0, code);
     }
 
+    /** The string value of a field, or null when it is missing, null or not a string. */
+    private static String stringOf(JsonObject o, String key) {
+        JsonElement e = o == null ? null : o.get(key);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+    }
+
     /** Localhost auto-login: cookie from the 302, CSRF token from whoami. */
     public synchronized JsonObject login() throws CorvinException {
         HttpResponse<String> r;
@@ -397,17 +403,25 @@ public final class CorvinClient {
         if (w.statusCode() < 200 || w.statusCode() > 299) {
             throw httpError("GET", "/v1/console/auth/whoami", w.statusCode(), w.body());
         }
-        JsonObject who;
+        JsonElement parsed;
+        String whoText = new String(w.body(), StandardCharsets.UTF_8).trim();
         try {
-            who = JsonParser.parseString(new String(w.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+            parsed = JsonParser.parseString(whoText);
         } catch (RuntimeException e) {
             throw new CorvinException("The console returned an unreadable answer", w.statusCode(), "bad_answer");
         }
-        if (!who.has("csrf_token")) {
+        // Gson reads leniently ("<html>" becomes a string); strict JSON (what Node's JSON.parse accepts) quotes every string
+        if (parsed != null && parsed.isJsonPrimitive() && parsed.getAsJsonPrimitive().isString() && !whoText.startsWith("\"")) {
+            throw new CorvinException("The console returned an unreadable answer", w.statusCode(), "bad_answer");
+        }
+        // The shape is checked, never assumed (a null or a number where a string belongs threw past every catch and left the chat at
+        // "connecting"): a missing or non-string CSRF token is login_failed, as in Node; a tenant that is not a string is no tenant.
+        JsonObject who = parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : new JsonObject();
+        String csrf = stringOf(who, "csrf_token");
+        if (csrf == null || csrf.isEmpty()) {
             throw new CorvinException("Login failed: no CSRF token", w.statusCode(), "login_failed");
         }
-        session = new Session(sid, who.get("csrf_token").getAsString(),
-                who.has("tenant_id") ? who.get("tenant_id").getAsString() : null);
+        session = new Session(sid, csrf, stringOf(who, "tenant_id"));
         return who;
     }
 
@@ -517,11 +531,13 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("title", title.length() > 120 ? title.substring(0, 120) : title);
         JsonElement d = send("POST", "/v1/console/chat/sessions", body, true);
-        if (!d.isJsonObject() || !d.getAsJsonObject().has("session")) {
+        // {"session":{}}, {"session":null}, {"session":{"sid":null}}, {"session":"x"}: all bad_answer, as in Node, never an unchecked crash
+        JsonElement se = d != null && d.isJsonObject() ? d.getAsJsonObject().get("session") : null;
+        JsonObject s = se != null && se.isJsonObject() ? se.getAsJsonObject() : null;
+        String newSid = s == null ? null : stringOf(s, "sid");
+        if (newSid == null || !SID.matcher(newSid).matches()) {
             throw new CorvinException("The console returned no chat id", 0, "bad_answer");
         }
-        JsonObject s = d.getAsJsonObject().getAsJsonObject("session");
-        assertSid(s.get("sid").getAsString());
         return s;
     }
 

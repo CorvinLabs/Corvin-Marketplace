@@ -23,6 +23,8 @@ public final class HttpErrorsE2E {
         }
     }
 
+    private static String createBody;
+
     private static HttpServer fake(int whoami, String whoamiBody, int list, int create) throws IOException {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/", ex -> {
@@ -42,7 +44,7 @@ public final class HttpErrorsE2E {
                 body = list == 200 ? "{\"sessions\":[]}" : "{\"detail\":\"Service Unavailable\"}";
             } else if (path.startsWith("/v1/console/chat/sessions")) {
                 status = create;
-                body = create == 200 ? "not json" : "{\"detail\":\"Service Unavailable\"}";
+                body = create == 200 ? (createBody != null ? createBody : "not json") : "{\"detail\":\"Service Unavailable\"}";
             } else {
                 status = 404;
                 body = "{\"detail\":\"nope\"}";
@@ -76,6 +78,8 @@ public final class HttpErrorsE2E {
             } catch (CorvinClient.CorvinException e) {
                 code = e.code;
                 status = e.status;
+            } catch (RuntimeException e) {
+                code = "crash " + e.getClass().getSimpleName();
             }
             check(wantCode.equals(code), what + ": code " + code + " (want " + wantCode + ")");
             check("api".equals(CorvinSetup.errorKindOf(code, status)), what + ": the view's kind is api");
@@ -99,6 +103,27 @@ public final class HttpErrorsE2E {
         };
         expect("creating a chat answers 503", 200, null, 200, 503, create, "http_503");
         expect("creating a chat answers garbage", 200, null, 200, 200, create, "bad_answer");
+        // review round 6: answers of the wrong shape (the reviewer's table). Node gives the same codes (tests/setup-sequence.test.mjs).
+        for (String b : new String[]{"{\"session\":{}}", "{\"session\":null}", "{\"session\":{\"sid\":null}}", "{\"session\":\"x\"}"}) {
+            createBody = b;
+            expect("creating a chat answers " + b, 200, null, 200, 200, create, "bad_answer");
+        }
+        createBody = null;
+        expect("whoami answers {\"csrf_token\":null}", 200, "{\"csrf_token\":null}", 200, 200, loginList, "login_failed");
+        HttpServer s = fake(200, "{\"csrf_token\":\"t\",\"tenant_id\":null}", 200, 200);
+        try {
+            CorvinClient c = new CorvinClient("http://127.0.0.1:" + s.getAddress().getPort());
+            String err = null;
+            try {
+                c.login();
+                c.listSessions();
+            } catch (CorvinClient.CorvinException | RuntimeException e) {
+                err = e.getClass().getSimpleName() + ": " + e.getMessage();
+            }
+            check(err == null, "whoami answers {\"csrf_token\":\"t\",\"tenant_id\":null}: logs in normally (" + err + ")");
+        } finally {
+            s.stop(0);
+        }
         check("api".equals(CorvinSetup.errorKindOf(null, 502)) && "unreachable".equals(CorvinSetup.errorKindOf(null, 0)),
                 "errorKindOf: an error with an HTTP status but no code is api, without either unreachable");
         System.out.println(failures == 0 ? "HttpErrorsE2E: all passed" : "HttpErrorsE2E: " + failures + " failed");

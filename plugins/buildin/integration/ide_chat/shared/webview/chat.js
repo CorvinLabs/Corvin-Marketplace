@@ -97,7 +97,7 @@
   };
   const rich = () => window.CorvinRich || null;
   // the console's own error sentences, said for a person (an attach refused while a project is being set up)
-  const human = (text) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text) : text);
+  const human = (text, project) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text, project) : text);
 
   // Foldable cards (setup check, background activity): the person's choice is remembered per card, in this view's own storage.
   function foldPref(key) { try { return localStorage.getItem(`corvinos.fold.${key}`) === "1"; } catch { return false; } }
@@ -1327,14 +1327,14 @@
         input.focus();
         break;
       case "error":
-        line("error", human(String(m.message ?? "Error")));
+        line("error", human(String(m.message ?? "Error"), m.project));
         // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
         if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }
         break;
       case "info":
         // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared
         if (!state.hostSpeakDone && /Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
-        line("muted", human(String(m.message ?? "")));
+        line("muted", human(String(m.message ?? ""), m.project));
         break;
       case "readiness": {
         // onboard.js draws the setup check; the connection row takes the Claude Code item from it (state and version)

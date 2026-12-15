@@ -213,12 +213,22 @@ test("project picker: offline the chip is disabled; the pin and Use in this chat
   assert.deepEqual(errors, []);
 });
 
-test("the console's raw attach refusal is shown as a sentence", { skip }, async (t) => {
+test("the console's raw attach refusal is shown as a sentence for a project still being set up", { skip }, async (t) => {
   const { page, send } = await open(t);
-  await send({ type: "error", message: "The project could not be changed: only a project in state ok can be attached" });
+  await send({ type: "error", message: "The project could not be changed: only a project in state ok can be attached", project: { id: "corvin", title: "Corvin", state: "kb_creating" } });
   const text = await page.textContent("#log .line.error");
-  assert.match(text, /^This project cannot be used in a chat yet: it is still being set up/);
+  assert.match(text, /^"Corvin" cannot be used in a chat yet: it is still being set up/);
   assert.doesNotMatch(text, /state ok/);
+});
+
+// review round 6, finding 2: the open folder's project is invalid - its own reason, not "choose it again in a moment"
+test("an invalid project matching the open folder: the refused attach names the project's reason", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "info", message: "The chat could not be connected to the project: only a project in state ok can be attached",
+    project: { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists." } });
+  const text = await page.textContent("#log .line.muted");
+  assert.equal(text, '"Demo app" cannot be used in a chat: The project folder /p/demo no longer exists.');
+  assert.doesNotMatch(text, /in a moment/);
 });
 
 // review round 1, finding 2 (drawn): a console that answers with an error shows a connection error, not a failed setup

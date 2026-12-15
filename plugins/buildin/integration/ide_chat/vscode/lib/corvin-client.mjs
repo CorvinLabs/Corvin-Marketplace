@@ -260,9 +260,10 @@ export class CorvinClient {
     if (!sid) throw new CorvinError(`Login failed (HTTP ${r.status}): no session cookie`, { status: r.status, code: "login_failed" });
     this.cookie = sid;
     const who = await this._request("GET", "/v1/console/auth/whoami", undefined, { retry: false });
-    if (!who?.csrf_token) throw new CorvinError("Login failed: no CSRF token", { status: 200, code: "login_failed" });
+    // the shape is checked (CorvinClient.java alike): a missing or non-string CSRF token is login_failed; a non-string tenant is none
+    if (typeof who?.csrf_token !== "string" || !who.csrf_token) throw new CorvinError("Login failed: no CSRF token", { status: 200, code: "login_failed" });
     this.csrf = who.csrf_token;
-    this.tenant = who.tenant_id;
+    this.tenant = typeof who.tenant_id === "string" ? who.tenant_id : undefined;
     return who;
   }
 
@@ -314,7 +315,9 @@ export class CorvinClient {
 
   async createSession(title = "") {
     const d = await this._request("POST", "/v1/console/chat/sessions", { title: String(title).slice(0, LIMITS.titleChars) });
-    if (!d?.session?.sid) throw new CorvinError("The console returned no chat id", { code: "bad_answer" });
+    if (!d?.session || typeof d.session !== "object" || typeof d.session.sid !== "string" || !SID_RE.test(d.session.sid)) {
+      throw new CorvinError("The console returned no chat id", { code: "bad_answer" });
+    }
     return d.session;
   }
 

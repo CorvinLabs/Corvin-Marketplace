@@ -117,7 +117,9 @@ string literals and parsed once in the page). Both hosts validate every field.
   `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
   present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. Both clients give an
   HTTP error the code `http_<status>` and an unreadable or incomplete answer `bad_answer` (also on the login's whoami), and
-  `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". When the login works but the chat
+  `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". Answers of the wrong shape are
+  checked, never assumed: a chat without a valid `session.sid` is `bad_answer`, a whoami without a string `csrf_token` is
+  `login_failed`, a non-string `tenant_id` is no tenant (identical in Node and Java; `HttpErrorsE2E` runs the table). When the login works but the chat
   cannot be created or opened, the host goes offline with that kind (Retry); a view that still gets an `error` while "connecting" after
   a run ends the Connect step as failed with Retry.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
@@ -131,7 +133,9 @@ string literals and parsed once in the page). Both hosts validate every field.
 - The project picker in the message box row reads `GET /v1/console/projects` through the `api` relay and posts the existing
   `attachProjectId {pid}` / `detachProject`. A project whose `state` is set and not `ok`/`active`, or whose `attachable` is `false`, is listed
   disabled with its `reason` (or a sentence derived from `state`); the Tasks/Knowledge pin and *Use in this chat* follow the same rule. The
-  console's raw refusal ("only a project in state ok can be attached") is shown as a sentence (`humanError`). The search field is a
+  console's raw refusal ("only a project in state ok can be attached") is shown as a sentence (`humanError`): the host sends the
+  project's facts along (`error`/`info` with `project: {id, title, state, reason}`), and the view says "still being set up" only for a
+  state that becomes ready by itself, otherwise the project's own reason or its state, and without facts the console's text. The search field is a
   combobox (`aria-controls`, `aria-activedescendant` on `proj-opt-<id>` options); Escape anywhere in the popup and focus leaving it close
   it; an open list is drawn again when the chat's project changes and closed when the chat changes.
 

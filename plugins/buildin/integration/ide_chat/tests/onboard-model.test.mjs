@@ -172,10 +172,11 @@ test("project choices: the chat's project first, the folder's next, then by titl
   assert.deepEqual(M.projectChoices(undefined), []);
 });
 
-test("the console's raw attach refusal becomes a sentence; other messages stay", () => {
-  const h = M.humanError("The project could not be changed: only a project in state ok can be attached");
-  assert.match(h, /^This project cannot be used in a chat yet: it is still being set up/);
-  assert.equal(M.humanError("Not connected to CorvinOS."), "Not connected to CorvinOS.");
+test("the console's raw attach refusal: 'being set up' only for a pending project, else its own reason or state, else the console text", () => {
+  const raw = "The project could not be changed: only a project in state ok can be attached";
+  assert.match(M.humanError(raw, { id: "corvin", title: "Corvin", state: "kb_creating" }), /^"Corvin" cannot be used in a chat yet: it is still being set up/);
+  assert.equal(M.humanError(raw), raw, "no facts: the console's own text");
+  assert.equal(M.humanError("Not connected to CorvinOS.", { state: "kb_creating" }), "Not connected to CorvinOS.");
 });
 
 test("installProgress: the download is complete when the installer and .corvin_repo are there (POSIX and Windows paths)", () => {
@@ -334,5 +335,34 @@ test("JetBrains init: an error creating or opening the chat goes offline (goOffl
   const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
   const i = src.indexOf("private void init()");
   const body = src.slice(i, src.indexOf("\n    }\n", i));
-  assert.match(body, /openChat\(pick\);\s*\} catch \(CorvinClient\.CorvinException e\) \{[\s\S]*?goOffline\(/);
+  assert.match(body, /openChat\(pick\);\s*\}(?: catch \(RuntimeException e\) \{[\s\S]*?\})? catch \(CorvinClient\.CorvinException e\) \{[\s\S]*?goOffline\(/);
+});
+
+// review round 6, finding 1 (PyCharm host): an unchecked RuntimeException while connecting or opening goes offline too
+test("JetBrains init catches RuntimeException in both phases and goes offline with bad_answer", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  const i = src.indexOf("private void init()");
+  const body = src.slice(i, src.indexOf("\n    }\n", i));
+  const caught = body.match(/catch \(RuntimeException e\) \{[\s\S]*?goOffline\(new CorvinClient\.CorvinException\("The console returned an unreadable answer", 0, "bad_answer"\)\);/g) || [];
+  assert.equal(caught.length, 2, "listSessions/login and createChat/openChat");
+});
+
+// review round 6, finding 2: an invalid project never becomes ready by itself - no "choose it again in a moment"
+test("a refused attach of an invalid, missing or stale project shows its own reason or state, never 'still being set up'", () => {
+  const raw = "The chat could not be connected to the project: only a project in state ok can be attached";
+  const invalid = M.humanError(raw, { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists." });
+  assert.equal(invalid, '"Demo app" cannot be used in a chat: The project folder /p/demo no longer exists.');
+  for (const state of ["invalid", "missing", "stale_import"]) {
+    const t = M.humanError(raw, { id: "x", state });
+    assert.doesNotMatch(t, /still being set up|in a moment/, state);
+    assert.match(t, new RegExp(`state is "${state}"`));
+  }
+});
+
+// review round 6, finding 2 (PyCharm host): the refused attach carries the project's facts too
+test("JetBrains chooseProject and ensureAttached post the project's facts with a refused attach", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  assert.match(src, /postWithProject\("error", "The project could not be changed: " \+ e\.getMessage\(\), proj\);/);
+  assert.match(src, /postWithProject\("info", "The chat could not be connected to the project: " \+ e\.getMessage\(\), p\);/);
+  assert.match(src, /f\.addProperty\("state", capped\(p, "state", 40\)\);/);
 });

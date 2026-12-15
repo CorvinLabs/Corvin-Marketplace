@@ -118,6 +118,13 @@ function editorContext() {
   };
 }
 
+/** What the view needs to explain a refused attach: the project's id, state and its own reason (strings only, capped). */
+function projectFacts(p) {
+  if (!p || typeof p !== "object") return undefined;
+  const s = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  return { id: s(p.id, 28), title: s(p.title, 120), state: s(p.state, 40), reason: s(p.reason, 400) || s(p.state_reason, 400) };
+}
+
 class ChatController {
   constructor(context) {
     this.context = context;
@@ -1440,7 +1447,9 @@ class ChatController {
       this._attachedKey = pid ? `${sid}:${pid}` : null;
       this.post({ type: "info", message: pid ? `This chat now works in the project "${pid}".` : "This chat now runs without a project." });
     } catch (e) {
-      this.post({ type: "error", message: `The project could not be changed: ${e.message}` });
+      // the project's own facts go along, so the view can say why it cannot be attached (being set up, or its own reason)
+      const proj = pid ? (await this.client.listProjects().catch(() => [])).find((p) => p && p.id === pid) : null;
+      this.post({ type: "error", message: `The project could not be changed: ${e.message}`, project: projectFacts(proj) });
     }
     await this.postSettings();
   }
@@ -1457,7 +1466,7 @@ class ChatController {
       await this.client.attachProject(pid, sid);
       this._attachedKey = key;
     } catch (e) {
-      this.post({ type: "info", message: `The chat could not be connected to the project: ${e.message}` });
+      this.post({ type: "info", message: `The chat could not be connected to the project: ${e.message}`, project: projectFacts(this.project) });
       return;
     }
     // The views follow the chat's new project at once (a folder just made a CorvinOS project showed the old project's tasks until a
