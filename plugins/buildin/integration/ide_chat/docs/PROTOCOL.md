@@ -112,7 +112,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   whose console speaks plain http, or a certificate problem) or `unreachable` (also an http:// address whose console speaks https: it
   closes the connection without an HTTP answer) by `transportCode` /
   `CorvinClient.transportCode`, compared by `PrintPlans`; an "api" answer counts as CorvinOS's console only when CorvinOS is known to be
-  installed, otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
+  installed (`corvinos-serve` found; a download alone is not enough), otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
   folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
   `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
   present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline.

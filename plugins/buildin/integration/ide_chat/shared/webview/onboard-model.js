@@ -48,8 +48,9 @@
     // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
     const errorKind = str(s && s.errorKind);
     const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
-    // CorvinOS is known to be on this computer: corvinos-serve was found, or the install folder holds a complete download
-    const installedKnown = !!(s && s.canStart) || p.serve === true || p.checkout === true;
+    // CorvinOS is known to be installed: corvinos-serve was found. A download alone is not enough (an install can fail after it), and
+    // then an "api" answer may come from another program on the port: the view must still offer Install.
+    const installedKnown = !!(s && s.canStart) || p.serve === true;
     // an "api" answer proves a CORVIN console only when CorvinOS is installed; otherwise it may be another program on that port
     const consoleUp = connected || connecting || p.consoleUp === true || (connErr && errorKind === "api" && installedKnown);
     const foreign = connErr && errorKind === "api" && !installedKnown;
@@ -128,7 +129,8 @@
     let where = "";
     if (installing || (failed && terminal)) {
       where = terminal ? `Every step is shown in the ${place} "${terminal}".` : `Every step is shown in the ${place}.`;
-      if (s && s.platform === "win32") where += " A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
+      // Windows keeps a log of every run; a failed run's hint names it already, so it is said once
+      if (s && s.platform === "win32" && !/corvinos-setup-<time>\.log/.test(hint)) where += " A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
     } else if (starting) {
       where = "The console starts in the background; it writes no terminal output.";
     }

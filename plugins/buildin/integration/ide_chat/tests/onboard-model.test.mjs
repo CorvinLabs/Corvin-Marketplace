@@ -239,8 +239,8 @@ test("an api error with CorvinOS not installed: the steps stay open, no 'not an 
   assert.match(v.help, /another program may be using this address/);
   assert.match(v.text, /not a CorvinOS console/);
   assert.deepEqual(ids(v), ["retry", "install"]);
-  // a complete download in the install folder is enough to read the answer as CorvinOS's
-  const known = M.onboardingView({ setup: { canStart: false, canInstall: true, errorKind: "api", hint: "x", progress: { checkout: true } }, conn: "offline" });
+  // corvinos-serve found: the answer is read as CorvinOS's
+  const known = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "api", hint: "x", progress: { checkout: true, serve: true } }, conn: "offline" });
   assert.equal(states(known).start, "done");
   assert.match(known.help, /not an installation problem/);
 });
@@ -305,4 +305,26 @@ test("JetBrains Install and Start check the console address first; waitForConsol
   const method = (name) => { const i = src.indexOf(`private void ${name}(`); return src.slice(i, src.indexOf("\n    }\n", i)); };
   for (const m of ["installCorvin", "startCorvin"]) assert.match(method(m), /if \(setupBusy != null \|\| !consoleAddressUsable\(\)\) \{/, m);
   assert.match(method("waitForConsole"), /catch \(CorvinClient\.CorvinException e\) \{\s*\/\/[^\n]*\n\s*setupBusy = null;\s*setupField\("errorKind", "address"\);/);
+});
+
+// review round 4, finding 1: a download without corvinos-serve (a failed install) does not prove a CorvinOS console
+test("download done but corvinos-serve missing, an api answer on the port: Install is offered and the steps are not done", () => {
+  const v = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, errorKind: "api", hint: "Login failed (HTTP 404): no session cookie",
+    progress: { checkout: true, serve: false } }, conn: "offline" });
+  assert.deepEqual(ids(v), ["retry", "install"]);
+  assert.equal(states(v).install, "todo");
+  assert.equal(states(v).start, "todo");
+  assert.doesNotMatch(v.help, /not an installation problem/);
+});
+
+// review round 4, finding 2: on Windows the failed hint already names the log; it is not said twice
+test("a failed Windows install names the log once (the real installEnded hint), a running one names it in 'where'", async () => {
+  const { installEnded } = await import("../shared/client/setup.mjs");
+  const end = installEnded({ code: 1, platform: "win32", place: "terminal" });
+  assert.equal(end.kind, "failed");
+  const v = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, terminal: "CorvinOS install", platform: "win32", hint: end.hint, progress: { checkout: true } }, conn: "offline" });
+  const all = [v.text, v.where, v.help, v.expect].join("\n");
+  assert.equal(all.split("corvinos-setup-<time>.log").length - 1, 1, all);
+  const running = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: "installing", terminal: "CorvinOS install", platform: "win32", startedAt: 1, progress: {} }, conn: "offline", now: 2 });
+  assert.match(running.where, /corvinos-setup-<time>\.log/);
 });
