@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.1</version>
+  <version>0.5.2</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,7 +25,11 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.1 (the chat is unchanged from 0.5.0):</p>
+  <change-notes><![CDATA[<p>0.5.2 (the chat is unchanged from 0.5.1):</p>
+  <ul>
+    <li><b>A sturdier Windows setup:</b> git runs with core.longpaths=true, and every setup run keeps a transcript in the temp folder that a failed run names.</li>
+  </ul>
+  <p>0.5.1 (the chat is unchanged from 0.5.0):</p>
   <ul>
     <li><b>The vendor link is the CorvinOS website</b> (corvin-labs.com), and the links in the description point to the website and the CorvinOS repository.</li>
     <li><b>Works the same on every system PyCharm runs on:</b> voice input records in whatever format Windows, macOS or Linux offers (16 to 48 kHz, mono or stereo) and says so when the microphone delivers only silence (macOS: allow the IDE under Privacy &amp; Security &gt; Microphone); Claude Code and git are found in more places; a file saved from the chat never gets a name Windows rejects.</li>

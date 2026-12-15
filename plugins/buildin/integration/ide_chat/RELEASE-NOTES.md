@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.5.2 (2026-12-15)
+
+The chat follows the side bar that is focused, and the setup on Windows is sturdier. Nothing else changes if you already run 0.5.1.
+
+- **The chat follows the side bar that is focused.** A side bar that was already showing changed no visibility, so focusing it left the chat live in the other one. The chat now takes over on focus.
+- **A sturdier Windows setup** (VS Code and PyCharm): git runs with `core.longpaths=true`, and every setup run keeps a transcript in `%TEMP%\corvinos-setup-<time>.log` that a failed run names.
+- **Automatic setup in VS Code** does not start a second installer into the same folder from a second window while an install is running.
+
 ## 0.5.1 (2026-12-14)
 
 The store pages' Resources point at the right places, and the PyCharm plugin behaves the same on every system. Nothing else changes if you already run 0.5.0.

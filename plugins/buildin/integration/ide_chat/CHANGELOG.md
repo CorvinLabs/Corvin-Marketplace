@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 (2026-12-15)
 
+- **The listing is titled "CorvinOS: The Amplifier for Claude Code", and Repository, Issues and Project Details are the CorvinOS project** ([github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)); Homepage stays [corvin-labs.com](https://corvin-labs.com/). License and Changelog come from the files in the package.
 - **The chat follows you to the side bar you open.** With both side bars showing, focusing the CorvinOS view on the left (or right) now moves the chat there; before, it stayed live in the other one until *Use the chat here* was clicked. The *Open the chat in the left/right side bar* commands do the same.
 - **A sturdier setup on Windows.** git clones and completes the download with long paths allowed, so a checkout in a deep folder (OneDrive, a long user name) no longer stops half-way. Every install run keeps a log in `%TEMP%` (`corvinos-setup-<time>.log`), also one that stops before the installer starts, and a failed run names it.
 - **One automatic setup at a time.** While the automatic setup installs or starts CorvinOS, a second VS Code window does not start another installer into the same folder.

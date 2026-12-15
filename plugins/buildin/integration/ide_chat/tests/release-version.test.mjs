@@ -63,11 +63,12 @@ test("both store descriptions link the website and the CorvinOS repository", () 
 
 test("the store pages' Resources point at the right places (VS Code Marketplace: Issues, Repository, Homepage, License, Changelog)", () => {
   const pkg = JSON.parse(read("vscode/package.json"));
-  // Homepage is the product website; Repository and Issues are where this extension's source and bug tracker live
+  // Homepage is the product website; Repository, Issues and "Project Details" (read from the repository) are the CorvinOS project
+  assert.equal(pkg.displayName, "CorvinOS: The Amplifier for Claude Code");
   assert.equal(pkg.homepage, "https://corvin-labs.com/", "Homepage is the CorvinOS website");
-  assert.equal(pkg.repository.url, "https://github.com/CorvinLabs/Corvin-Marketplace.git", "Repository is where the source is");
-  assert.equal(pkg.repository.directory, "plugins/buildin/integration/ide_chat/vscode");
-  assert.equal(pkg.bugs.url, "https://github.com/CorvinLabs/Corvin-Marketplace/issues", "Issues is the tracker of that repository");
+  assert.equal(pkg.repository.url, "https://github.com/CorvinLabs/CorvinOS.git", "Repository is the CorvinOS repository");
+  assert.equal(pkg.repository.directory, undefined, "no sub-folder: it would not exist in the CorvinOS repository");
+  assert.equal(pkg.bugs.url, "https://github.com/CorvinLabs/CorvinOS/issues", "Issues is the tracker of that repository");
   // License and Changelog are built from these files (vsce packs LICENSE as LICENSE.txt and CHANGELOG.md; the Marketplace links both)
   assert.equal(pkg.license, "Apache-2.0");
   assert.match(read("vscode/LICENSE"), /Apache License/);
