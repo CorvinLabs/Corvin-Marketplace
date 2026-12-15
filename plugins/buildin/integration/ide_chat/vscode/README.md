@@ -137,6 +137,7 @@ not attached at all.
 | `corvinos.chat.location` | `left` | Where commands and the status bar item open the chat: `left`, `right` or `editor` |
 | `corvinos.statusBar` | `true` | Show the CorvinOS item in the status bar |
 | `corvinos.consoleUrl` | `http://127.0.0.1:8765` | Local console address (this machine only) |
+| `corvinos.autoInstall` | `true` | Start, install or repair CorvinOS by itself when the extension starts and no console answers (not in Restricted Mode or a remote window) |
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 | `corvinos.console.openIn` | `editor` | Where the Console symbol opens the console: an editor tab, or the system `browser` |
 

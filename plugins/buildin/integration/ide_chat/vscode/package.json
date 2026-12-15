@@ -264,6 +264,12 @@
           "scope": "machine",
           "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
         },
+        "corvinos.autoInstall": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "When the extension starts and no CorvinOS console answers on this machine, start CorvinOS, or install and repair it, on its own. Not in Restricted Mode or in a remote window. Turn off to use the **Install CorvinOS** button instead."
+        },
         "corvinos.install.directory": {
           "type": "string",
           "default": "",

@@ -1546,18 +1546,18 @@ class ChatController {
     this.postState();
   }
 
-  async installCorvin() {
+  async installCorvin(opts = {}) {
     if (this.setupBusy) return;
     this.setupBusy = "confirming";                        // taken before the first await: a second click or command is ignored
     this.postState();
     try {
-      await this.installCorvinConfirmed();
+      await this.installCorvinConfirmed(opts);
     } finally {
       if (this.setupBusy === "confirming") { this.setupBusy = null; this.postState(); }
     }
   }
 
-  async installCorvinConfirmed() {
+  async installCorvinConfirmed({ auto = false } = {}) {
     const setup = await loadSetup();
     const { installPlan, installDialog, installEnded, setupState, defaultInstallDir, INSTALL_WAIT_MINUTES } = setup;
     const found = setupState();
@@ -1577,8 +1577,14 @@ class ChatController {
       this.postState();
       return;
     }
-    const pick = await vscode.window.showWarningMessage(dialog.title, { modal: true, detail: dialog.message }, ...dialog.buttons.map((b) => b.label));
-    const choice = dialog.buttons.find((b) => b.label === pick);
+    // Automatic setup (corvinos.autoInstall): no question, the plan is the same one the button would run; Claude Code is not installed.
+    let choice;
+    if (auto) {
+      choice = { withClaudeCode: false };
+    } else {
+      const pick = await vscode.window.showWarningMessage(dialog.title, { modal: true, detail: dialog.message }, ...dialog.buttons.map((b) => b.label));
+      choice = dialog.buttons.find((b) => b.label === pick);
+    }
     if (!choice) return;
     let plan;
     try {
@@ -1622,6 +1628,55 @@ class ChatController {
     const sub = vscode.window.onDidCloseTerminal((t) => { if (t === term) ended(t.exitStatus?.code); });
     this.context.subscriptions.push(sub, { dispose: () => clearInterval(exitWatch) });
     await this.waitForConsole(INSTALL_WAIT_MINUTES);
+  }
+
+  /**
+   * Sets CorvinOS up on its own when the extension starts and no console answers: start it when it is installed, otherwise (or when the start
+   * did not bring it up) run the installer, which also repairs a damaged checkout. Shows progress and reports a failure; never throws.
+   */
+  async autoSetup() {
+    const setup = await loadSetup();
+    const store = this.context.globalState;
+    const KEY = "corvinos.autoSetup";
+    const found = setup.setupState();
+    let base;
+    try { base = await this.consoleBase(); } catch { return; }              // a console address that is not on this machine: nothing to set up
+    const consoleUp = await this.consoleUp(base);
+    if (consoleUp && store.get(KEY)) await store.update(KEY, undefined);    // healthy again: the next failure starts counting afresh
+    for (let round = 0; round < 2; round++) {
+      const state = store.get(KEY) || {};
+      const plan = setup.autoSetupPlan({
+        enabled: cfg().get("autoInstall") !== false, trusted: vscode.workspace.isTrusted, remote: !!vscode.env.remoteName,
+        consoleUp: round === 0 ? consoleUp : false, serve: round === 0 ? found.serve : null, git: found.git, state: round === 0 ? state : { attempts: 1, lastAttemptAt: 0 },
+      });
+      if (plan.action === "none") return;
+      if (plan.action === "blocked") {
+        this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry." };
+        vscode.window.showWarningMessage("CorvinOS could not be set up automatically: git was not found. Install git, then run \"CorvinOS: Install CorvinOS\".");
+        return;
+      }
+      if (this.setupBusy) return;
+      await store.update(KEY, { attempts: (state.attempts || 0) + (round === 0 ? 1 : 0), lastAttemptAt: Date.now() });
+      if (plan.action === "start") await this.startCorvin();
+      else await this.installCorvin({ auto: true });
+      const ok = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: plan.action === "start" ? "CorvinOS: starting the console" : "CorvinOS: setting up (first start can take several minutes)", cancellable: true },
+        async (progress, token) => {
+          const until = Date.now() + (plan.action === "start" ? setup.START_WAIT_MINUTES : setup.INSTALL_WAIT_MINUTES) * 60_000;
+          while (Date.now() < until && !token.isCancellationRequested) {
+            if (this.connState === "connected" || await this.consoleUp(base)) return true;
+            if (!this.setupBusy) break;                                      // the start or the installer ended without a console
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          return this.connState === "connected" || (await this.consoleUp(base));
+        },
+      );
+      if (ok) { await store.update(KEY, undefined); return; }
+      if (plan.action === "install") break;
+    }
+    const hint = this.setup?.hint || "The console did not come up.";
+    const pick = await vscode.window.showErrorMessage(`CorvinOS could not be set up automatically. ${hint}`, "Open CorvinOS chat");
+    if (pick === "Open CorvinOS chat") await this.showChat();
   }
 
   async startCorvin() {
@@ -1975,6 +2030,13 @@ function activate(context) {
   const syncBar = () => (cfg().get("statusBar") === false ? bar.hide() : bar.show());
   syncBar();
   context.subscriptions.push(bar, vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.statusBar")) syncBar(); }));
+  // Sets CorvinOS up by itself when no console answers (setting corvinos.autoInstall). Never in extension tests; never blocks activation.
+  if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
+    const t = setTimeout(() => {
+      ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
+    }, 3000);
+    context.subscriptions.push({ dispose: () => clearTimeout(t) });
+  }
   // Exposed for the extension's own integration tests.
   return { controller: ctl };
 }

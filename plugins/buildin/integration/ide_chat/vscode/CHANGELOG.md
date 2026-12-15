@@ -2,8 +2,9 @@
 
 ## 0.5.1 (2026-12-14)
 
-The store page's Resources point at the right places. The chat itself is unchanged from 0.5.0.
+The store page's Resources point at the right places, and CorvinOS sets itself up when the extension starts.
 
+- **CorvinOS sets itself up when the extension starts.** VS Code has no hook that runs at install time, so the first start is the earliest moment: three seconds after startup, when no console answers on this machine, the extension starts CorvinOS if it is installed, and otherwise (or when starting did not help) runs the same installer as the **Install CorvinOS** button, which also repairs a damaged checkout. Progress shows as a notification, a failure is reported, nothing is installed twice (a running console, Restricted Mode, a remote window and a recent failed attempt all stop it; it gives up after three attempts for six hours). Claude Code is not installed this way. Turn it off with `corvinos.autoInstall`.
 - **Resources on the store pages point at the right places.** On the VS Code Marketplace *Homepage* is now the CorvinOS website ([corvin-labs.com](https://corvin-labs.com/)) instead of a folder on GitHub; *Repository* and *Issues* stay with this extension's source and tracker; *License* and *Changelog* come from the files in the package. On the JetBrains page the vendor link is the website too.
 - **A file saved from the chat never gets a name Windows rejects** (`CON`, `NUL`, `COM1`, a trailing dot or space); the JetBrains plugin follows the same rule.
 

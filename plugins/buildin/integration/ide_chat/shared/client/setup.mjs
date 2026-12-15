@@ -342,3 +342,27 @@ export function setupState(platform = process.platform) {
     claude: findExecutable("claude", platform),
   };
 }
+
+export const AUTO_SETUP_MAX_ATTEMPTS = 3;
+export const AUTO_SETUP_RETRY_HOURS = 6;
+
+/**
+ * What the extension does on its own when it starts (VS Code has no post-install hook, so the first activation is the earliest moment).
+ * Pure: the host gathers the facts, this decides. Idempotent by construction: a running console, a switched-off setting, an untrusted or
+ * remote window and a recent failed attempt all end in "none", so a second activation never starts a second install.
+ * `state` is what the host stored: { attempts, lastAttemptAt } (cleared once the console answers).
+ */
+export function autoSetupPlan({ enabled = true, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
+  state = {}, now = Date.now(), triedInstall = false } = {}) {
+  if (!enabled) return { action: "none", reason: "disabled" };
+  if (consoleUp) return { action: "none", reason: "running" };
+  if (!trusted) return { action: "none", reason: "untrusted-workspace" };
+  if (remote) return { action: "none", reason: "remote-window" };
+  const attempts = Number(state.attempts) || 0;
+  const last = Number(state.lastAttemptAt) || 0;
+  if (attempts >= AUTO_SETUP_MAX_ATTEMPTS && now - last < AUTO_SETUP_RETRY_HOURS * 3_600_000) return { action: "none", reason: "gave-up-for-now" };
+  if (attempts > 0 && now - last < 60_000) return { action: "none", reason: "attempt-in-progress" };
+  if (serve && !triedInstall) return { action: "start", reason: "installed-not-running" };
+  if (git) return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
+  return { action: "blocked", reason: "git-missing" };
+}
