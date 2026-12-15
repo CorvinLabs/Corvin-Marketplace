@@ -233,7 +233,7 @@ test("ensureAttached and chooseProject send the project's state and reason with 
   };
   await ctl.ensureAttached();
   const info = ctl.posts.filter((m) => m.type === "info").at(-1);
-  assert.deepEqual(info.project, { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists." });
+  assert.deepEqual(info.project, { id: "demo", title: "Demo app", state: "invalid", reason: "The project folder /p/demo no longer exists.", stale: false });
   await ctl.chooseProject("demo");
   const err = ctl.posts.filter((m) => m.type === "error").at(-1);
   assert.equal(err.project.state, "invalid");

@@ -122,7 +122,7 @@ function editorContext() {
 function projectFacts(p) {
   if (!p || typeof p !== "object") return undefined;
   const s = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
-  return { id: s(p.id, 28), title: s(p.title, 120), state: s(p.state, 40), reason: s(p.reason, 400) || s(p.state_reason, 400) };
+  return { id: s(p.id, 28), title: s(p.title, 120), state: s(p.state, 40), reason: s(p.reason, 400) || s(p.state_reason, 400), stale: p.stale === true };
 }
 
 class ChatController {

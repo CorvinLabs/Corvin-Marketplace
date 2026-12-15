@@ -365,4 +365,28 @@ test("JetBrains chooseProject and ensureAttached post the project's facts with a
   assert.match(src, /postWithProject\("error", "The project could not be changed: " \+ e\.getMessage\(\), proj\);/);
   assert.match(src, /postWithProject\("info", "The chat could not be connected to the project: " \+ e\.getMessage\(\), p\);/);
   assert.match(src, /f\.addProperty\("state", capped\(p, "state", 40\)\);/);
+  assert.match(src, /f\.addProperty\("stale", /, "the stale flag goes along (review round 7)");
+});
+
+// review round 7: the project's own reason comes first, also for a "pending" state (a stale import never finishes)
+test("refused attach: the reason first - a stale import, Corvin's built-in project, an import in progress, a bare pending", () => {
+  const raw = "The chat could not be connected to the project: only a project in state ok can be attached";
+  const STALE = "The import did not finish and is not running any more. Repair in Settings removes the unfinished import.";
+  const stale = M.humanError(raw, { id: "shop", title: "shop", state: "pending", stale: true, reason: STALE });
+  assert.equal(stale, `"shop" cannot be used in a chat: ${STALE}`);
+  assert.doesNotMatch(stale, /still being set up|in a moment|yet/);
+  // the same facts without the stale flag (an older host): still the console's reason, never "choose it again in a moment"
+  assert.match(M.humanError(raw, { id: "shop", title: "shop", state: "pending", reason: STALE }), /The import did not finish/);
+  assert.equal(M.attachability({ id: "shop", state: "pending", stale: true, reason: STALE }).reason, STALE, "the picker says the same");
+  // Corvin's built-in project before its knowledge base exists (core: state pending + this reason)
+  const builtin = M.humanError(raw, { id: "corvin", title: "Corvin", state: "pending",
+    reason: "Corvin's knowledge base has not been created yet; it appears after the Knowledge Graph plugin is enabled" });
+  assert.equal(builtin, '"Corvin" cannot be used in a chat yet: Corvin\'s knowledge base has not been created yet; it appears after the Knowledge Graph plugin is enabled.');
+  // an import that runs: its short reason, with "yet"
+  assert.equal(M.humanError(raw, { id: "shop", title: "shop", state: "pending", reason: "Being imported" }), '"shop" cannot be used in a chat yet: Being imported.');
+  // a reason that only repeats the state says nothing: the state's sentence instead
+  assert.match(M.humanError(raw, { id: "shop", title: "shop", state: "pending", reason: "pending" }), /still being set up/);
+  assert.match(M.attachability({ id: "shop", state: "pending", reason: "pending" }).reason, /still being set up/);
+  // a state the core change may use for the built-in project: kb_creating (pending) vs kb_missing without a reason
+  assert.match(M.humanError(raw, { id: "corvin", title: "Corvin", state: "kb_creating" }), /still being set up/);
 });

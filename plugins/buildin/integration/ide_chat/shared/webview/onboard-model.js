@@ -220,13 +220,14 @@
   /** Whether the console lets a chat attach this project; `reason` says why not, in a sentence. Fields are read defensively. */
   function attachability(p) {
     if (!p || typeof p !== "object") return { ok: false, reason: "Unknown project." };
+    // (a reason that only repeats the state, e.g. "pending", says nothing: it is replaced by a sentence derived from the state)
     if (p.attachable === true) return { ok: true, reason: "" };
     const state = str(p.state).toLowerCase();
     const given = str(p.reason) || str(p.state_reason) || str(p.attach_reason);
     if (p.attachable === false) return { ok: false, reason: given || "The console does not allow attaching this project right now." };
     if (!state || state === "ok" || state === "active") return { ok: true, reason: "" };
-    if (given) return { ok: false, reason: given };
-    if (PENDING.test(state)) {
+    if (given && given.toLowerCase() !== state) return { ok: false, reason: given };
+    if (PENDING.test(state) && p.stale !== true) {
       return { ok: false, reason: `It is still being set up (${state}). It can be attached once its knowledge base is ready.` };
     }
     return { ok: false, reason: `It cannot be attached while its state is "${state}".` };
@@ -275,10 +276,17 @@
     const reason = str(p && p.reason);
     const name = str(p && (p.title || p.id));
     const which = name ? `"${name}"` : "This project";
-    if (state && PENDING.test(state)) {
+    // The project's own reason comes first, as in attachability() and the picker: the console knows why (a stale import is "pending"
+    // but never finishes; Corvin's built-in project waits for the Knowledge Graph plugin). A reason that only repeats the state says
+    // nothing and is skipped. "yet" only where it will become ready by itself (pending, not stale).
+    const pending = !!state && PENDING.test(state) && p.stale !== true;
+    if (reason && reason.toLowerCase() !== state) {
+      const said = /[.!?]$/.test(reason) ? reason : `${reason}.`;
+      return `${which} cannot be used in a chat${pending ? " yet" : ""}: ${said}`;
+    }
+    if (pending) {
       return `${which} cannot be used in a chat yet: it is still being set up (its knowledge base is not ready). Choose it again in a moment, or pick another project.`;
     }
-    if (reason) return `${which} cannot be used in a chat: ${reason}`;
     if (state && state !== "ok" && state !== "active") return `${which} cannot be used in a chat while its state is "${state}". Repair or remove it in the console, or pick another project.`;
     return m;
   }

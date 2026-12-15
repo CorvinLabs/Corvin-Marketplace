@@ -2477,6 +2477,8 @@ public final class ChatPanel implements Disposable {
             f.addProperty("state", capped(p, "state", 40));
             String reason = capped(p, "reason", 400);
             f.addProperty("reason", reason.isEmpty() ? capped(p, "state_reason", 400) : reason);
+            JsonElement st = p.get("stale");
+            f.addProperty("stale", st != null && st.isJsonPrimitive() && st.getAsJsonPrimitive().isBoolean() && st.getAsBoolean());
             o.add("project", f);
         }
         post(o);
