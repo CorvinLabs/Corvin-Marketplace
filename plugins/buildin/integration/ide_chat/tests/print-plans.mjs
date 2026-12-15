@@ -132,6 +132,11 @@ const TRANSPORT = {
   "tls-cert": failed("DEPTH_ZERO_SELF_SIGNED_CERT"),
   "connect-timeout": failed("UND_ERR_CONNECT_TIMEOUT"),
   "request-timeout": Object.assign(new Error("timeout"), { name: "TimeoutError" }),
+  // Node's happy-eyeballs: ::1 timed out first (the AggregateError's own code), 127.0.0.1 refused - Java reports a ConnectException
+  "aggregate-timeout-refused": Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new AggregateError(
+    [Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" }), Object.assign(new Error("ECONNREFUSED"), { code: "ECONNREFUSED" })], ""), { code: "ETIMEDOUT" }) }),
+  "connect-etimedout": failed("ETIMEDOUT"),
+  "headers-timeout": failed("UND_ERR_HEADERS_TIMEOUT"),
 };
 for (const [k, e] of Object.entries(TRANSPORT)) out(`transport/${k}`, { code: transportCode(e), kind: errorKindOf(transportCode(e)) });
 for (const c of ["", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500", "bad_answer"]) out(`error-kind/${c}`, { kind: errorKindOf(c || null) });

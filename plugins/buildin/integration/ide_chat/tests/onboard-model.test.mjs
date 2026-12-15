@@ -265,7 +265,7 @@ test("transport errors: timeouts and TLS are told apart from 'nothing answers', 
   const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
   for (const [e, want] of [[fetchFailed("ECONNREFUSED"), "unreachable"], [fetchFailed("ENOTFOUND"), "unreachable"], [fetchFailed("ERR_SSL_WRONG_VERSION_NUMBER"), "tls"],
     [fetchFailed("EPROTO"), "tls"], [fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID"), "tls"], [fetchFailed("DEPTH_ZERO_SELF_SIGNED_CERT"), "tls"],
-    [fetchFailed("UND_ERR_CONNECT_TIMEOUT"), "timeout"], [fetchFailed("UND_ERR_HEADERS_TIMEOUT"), "timeout"], [timeout, "timeout"],
+    [fetchFailed("UND_ERR_CONNECT_TIMEOUT"), "unreachable"], [fetchFailed("ETIMEDOUT"), "unreachable"], [fetchFailed("UND_ERR_HEADERS_TIMEOUT"), "timeout"], [timeout, "timeout"],
     [Object.assign(new Error("x"), { name: "AbortError" }), "timeout"], [null, "unreachable"]]) {
     assert.equal(transportCode(e), want, JSON.stringify(e?.cause?.code ?? e?.name ?? e));
   }
@@ -439,4 +439,43 @@ test("both hosts tag every hint with hintKind (precheck / run / connection)", ()
   assert.match(jb, /setupHint\("Installing needs git\. Install git first, then retry\.", "precheck"\);/);
   assert.match(jb, /setupHint\(end\.hint\(\), "run"\);/);
   assert.match(jb, /s\.addProperty\("hintKind", err == null \|\| "unreachable"\.equals\(err\.code\) \? "precheck" : "connection"\);/);
+});
+
+// review round 9: Node's happy-eyeballs AggregateError carries the FIRST attempt's code (ETIMEDOUT for ::1 on Windows) - a refused
+// attempt among its errors means nothing runs here, never "timeout"
+test("an AggregateError ETIMEDOUT with a refused attempt is unreachable (synthetic and a real net connect)", async () => {
+  const { transportCode } = await import("../shared/client/corvin-client.mjs");
+  const attempt = (code) => Object.assign(new Error(code), { code });
+  const aggr = Object.assign(new AggregateError([attempt("ETIMEDOUT"), attempt("ECONNREFUSED")], ""), { code: "ETIMEDOUT" });
+  assert.equal(transportCode(Object.assign(new TypeError("fetch failed"), { cause: aggr })), "unreachable");
+  // the real thing: two addresses for one name, the first silent (a black hole), the second refused at once
+  const net = await import("node:net");
+  const closed = net.createServer();
+  await new Promise((r) => closed.listen(0, "127.0.0.1", r));
+  const port = closed.address().port;
+  await new Promise((r) => closed.close(r));
+  const lookup = (_h, _o, cb) => cb(null, [{ address: "10.255.255.1", family: 4 }, { address: "127.0.0.1", family: 4 }]);
+  const err = await new Promise((resolve) => {
+    const s = net.connect({ host: "localhost", port, lookup, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 100 });
+    s.on("error", resolve);
+    s.on("connect", () => { s.destroy(); resolve(null); });
+  });
+  assert.ok(err, "the connect failed");
+  const codes = [err.code, ...(err.errors || []).map((x) => x.code)];
+  assert.ok(codes.includes("ECONNREFUSED"), JSON.stringify(codes));
+  assert.equal(transportCode(Object.assign(new TypeError("fetch failed"), { cause: err })), "unreachable", JSON.stringify(codes));
+});
+
+// review round 9 (PyCharm): a failed login while reconnecting reports "offline" with its reason, and the host goes offline with it
+test("JetBrains ChatConnection goes offline on any failed reconnect login and ChatPanel shows its reason", () => {
+  const cc = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatConnection.java"), "utf8");
+  const i = cc.indexOf("client.login();", cc.indexOf('onState.accept("reconnecting");'));
+  const body = cc.slice(i, cc.indexOf("synchronized (this)", i));
+  assert.match(body, /catch \(CorvinClient\.CorvinException e\) \{[\s\S]*?lastLoginError = e;\s*onState\.accept\("offline"\);/);
+  assert.match(body, /catch \(RuntimeException e\) \{[\s\S]*?onState\.accept\("offline"\);/);
+  assert.doesNotMatch(body, /"unreachable"\.equals/, "not only for unreachable");
+  const panel = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  assert.match(panel, /goOffline\(me\.lastLoginError\(\)\);/);
+  const client = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java"), "utf8");
+  assert.match(client, /x instanceof java\.net\.ConnectException \|\| x instanceof java\.net\.http\.HttpConnectTimeoutException/);
 });

@@ -803,7 +803,7 @@ public final class ChatPanel implements Disposable {
                             runSerial(() -> {
                                 ChatConnection me = self.get();
                                 if (conn == me && me != null && !me.connected() && !"offline".equals(connState)) {
-                                    goOffline(null);
+                                    goOffline(me.lastLoginError());
                                 }
                             });
                         }

@@ -189,6 +189,9 @@ public final class PrintPlans {
         transport.put("tls-cert", new javax.net.ssl.SSLHandshakeException("PKIX path building failed"));
         transport.put("connect-timeout", new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"));
         transport.put("request-timeout", new java.net.http.HttpTimeoutException("request timed out"));
+        transport.put("aggregate-timeout-refused", new java.io.IOException(new java.net.ConnectException("Connection refused")));
+        transport.put("connect-etimedout", new java.net.ConnectException("Connection timed out"));
+        transport.put("headers-timeout", new java.net.http.HttpTimeoutException("request timed out"));
         for (var e : transport.entrySet()) {
             JsonObject o = new JsonObject();
             String code = CorvinClient.transportCode(e.getValue());

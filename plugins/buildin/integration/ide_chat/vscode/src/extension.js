@@ -494,10 +494,11 @@ class ChatController {
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
         if (ev.type === "done" && ev.attached) this.reloadHistory(sid);
       },
-      onState: (st) => {
+      onState: (st, err) => {
         if (this.conn !== conn) return;
         if (st === "offline") {
-          if (this.connState !== "offline") this.goOffline(null);
+          // the reason the reconnect's login failed: unreachable -> Start/Install; an error answer -> the connection error with Retry
+          if (this.connState !== "offline") this.goOffline(err ?? null);
           return;
         }
         // While offline the connection keeps retrying in the background; the card stays until it connects.

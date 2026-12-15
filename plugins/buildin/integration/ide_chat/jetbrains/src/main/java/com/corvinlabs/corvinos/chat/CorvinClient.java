@@ -338,16 +338,25 @@ public final class CorvinClient {
      * The exception and its causes are walked. Mirrors transportCode in shared/client/corvin-client.mjs (PrintPlans compares them).
      */
     public static String transportCode(Throwable e) {
+        // the same order as Node: refused / no route first, then TLS, then a console that took the connection and did not answer in
+        // time; a connect that timed out is a connect that never happened ("unreachable"), as Node's ETIMEDOUT / UND_ERR_CONNECT_TIMEOUT
         int i = 0;
         for (Throwable x = e; x != null && i < 6; x = x.getCause(), i++) {
-            if (x instanceof java.net.http.HttpTimeoutException || x instanceof java.net.SocketTimeoutException) {
-                return "timeout";
+            if (x instanceof java.net.ConnectException || x instanceof java.net.http.HttpConnectTimeoutException
+                    || x instanceof java.net.NoRouteToHostException || x instanceof java.net.UnknownHostException) {
+                return "unreachable";
             }
         }
         i = 0;
         for (Throwable x = e; x != null && i < 6; x = x.getCause(), i++) {
             if (x instanceof javax.net.ssl.SSLException) {
                 return "tls";
+            }
+        }
+        i = 0;
+        for (Throwable x = e; x != null && i < 6; x = x.getCause(), i++) {
+            if (x instanceof java.net.http.HttpTimeoutException || x instanceof java.net.SocketTimeoutException) {
+                return "timeout";
             }
         }
         return "unreachable";

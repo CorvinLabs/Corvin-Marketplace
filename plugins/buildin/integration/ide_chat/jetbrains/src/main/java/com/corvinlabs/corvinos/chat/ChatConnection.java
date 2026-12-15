@@ -21,6 +21,12 @@ public final class ChatConnection {
     private final ScheduledExecutorService scheduler;
     private final Consumer<JsonObject> onEvent;
     private final Consumer<String> onState;
+    /** Why the last login during a reconnect failed; the host shows it when the connection reports "offline". */
+    private volatile CorvinClient.CorvinException lastLoginError;
+
+    public CorvinClient.CorvinException lastLoginError() {
+        return lastLoginError;
+    }
     private final Runnable onGone;
 
     private WebSocket ws;
@@ -154,14 +160,13 @@ public final class ChatConnection {
             try {
                 client.login();
             } catch (CorvinClient.CorvinException e) {
-                if ("unreachable".equals(e.code)) {
-                    onState.accept("offline");
-                } else {
-                    JsonObject err = new JsonObject();
-                    err.addProperty("type", "error");
-                    err.addProperty("message", e.getMessage());
-                    onEvent.accept(err);
-                }
+                // the console is gone (unreachable) or answers with an error: either way the chat cannot reconnect by itself, so the
+                // view goes to its offline state (Start/Install, or the connection error with Retry) with the reason (lastLoginError)
+                lastLoginError = e;
+                onState.accept("offline");
+            } catch (RuntimeException e) {
+                lastLoginError = new CorvinClient.CorvinException("The console returned an unreadable answer", 0, "bad_answer");
+                onState.accept("offline");
             }
         }
         synchronized (this) {

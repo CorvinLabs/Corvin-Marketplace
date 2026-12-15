@@ -109,7 +109,8 @@ string literals and parsed once in the page). Both hosts validate every field.
   platform, progress: {checkout, serve, consoleUp}}` (`errorKind` "api": a console answered but refused or failed the chat's login or
   request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
   a start or install resets it to "unreachable"; the hosts derive it with `errorKindOf` / `CorvinSetup.errorKindOf` from the client's code,
-  where a request without an HTTP answer is `timeout` (→ "api"), `tls` (→ "address": the TLS handshake failed, i.e. an https:// address
+  where a request without an HTTP answer is `timeout` (→ "api": only a console that took the connection and did not answer in time; a
+  connect that was refused or timed out is `unreachable`, every attempt of Node's happy-eyeballs AggregateError is read), `tls` (→ "address": the TLS handshake failed, i.e. an https:// address
   whose console speaks plain http, or a certificate problem) or `unreachable` (also an http:// address whose console speaks https: it
   closes the connection without an HTTP answer) by `transportCode` /
   `CorvinClient.transportCode`, compared by `PrintPlans`; an "api" answer counts as CorvinOS's console only when CorvinOS is known to be
@@ -124,7 +125,8 @@ string literals and parsed once in the page). Both hosts validate every field.
   `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". Answers of the wrong shape are
   checked, never assumed: a chat without a valid `session.sid` is `bad_answer`, a whoami without a string `csrf_token` is
   `login_failed`, a non-string `tenant_id` is no tenant (identical in Node and Java; `HttpErrorsE2E` runs the table). When the login works but the chat
-  cannot be created or opened, the host goes offline with that kind (Retry); a view that still gets an `error` while "connecting" after
+  cannot be created or opened, the host goes offline with that kind (Retry); when the console stops (or answers with an error) while a
+  chat is connected, the reconnect's login reports "offline" with its error and the host goes offline with it (Start/Install, or Retry); a view that still gets an `error` while "connecting" after
   a run ends the Connect step as failed with Retry.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =

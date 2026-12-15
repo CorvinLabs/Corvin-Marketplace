@@ -241,3 +241,58 @@ test("ensureAttached and chooseProject send the project's state and reason with 
   assert.doesNotMatch(M.humanError(err.message, err.project), /in a moment/);
   assert.match(M.humanError(info.message, info.project), /no longer exists/);
 });
+
+// review round 9: a connected chat whose console stops reaches the offline view with Start, never "reconnecting" for good
+test("the console stops while a chat is connected: the reconnect's login fails unreachable, the host goes offline and Start is offered", async () => {
+  const { CorvinClient, ChatConnection } = await import("../shared/client/corvin-client.mjs");
+  const net = await import("node:net");
+  const { mkdirSync, chmodSync } = await import("node:fs");
+  // a port where nothing listens any more (the console was stopped)
+  const gone = net.createServer();
+  await new Promise((r) => gone.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${gone.address().port}`;
+  await new Promise((r) => gone.close(r));
+  // corvinos-serve is installed (a stand-in on PATH): the view can offer Start
+  const dir = mkdtempSync(join(tmpdir(), "corvin-stop-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const serve = join(bin, process.platform === "win32" ? "corvinos-serve.cmd" : "corvinos-serve");
+  writeFileSync(serve, process.platform === "win32" ? "@echo off\r\n" : "#!/bin/sh\nexit 0\n");
+  chmodSync(serve, 0o755);
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${process.platform === "win32" ? ";" : ":"}${oldPath}`;
+  settings = { consoleUrl: url, "install.directory": join(dir, "CorvinOS") };
+  const ctl = freshCtl();
+  ctl.connState = "connected";
+  try {
+    const states = [];
+    // what fetch throws on Windows for http://localhost:<port> with no console: happy-eyeballs tried ::1 (timed out, the
+    // AggregateError's own code) and 127.0.0.1 (refused). Taken from a REAL connect: a black-hole address first, then the closed port.
+    const lookup = (_h, _o, cb) => cb(null, [{ address: "10.255.255.1", family: 4 }, { address: "127.0.0.1", family: 4 }]);
+    const real = await new Promise((resolve) => {
+      const sock = net.connect({ host: "localhost", port: Number(new URL(url).port), lookup, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 100 });
+      sock.on("error", resolve);
+      sock.on("connect", () => { sock.destroy(); resolve(null); });
+    });
+    assert.ok(real && Array.isArray(real.errors), "a real AggregateError");
+    const fetchImpl = async () => { throw Object.assign(new TypeError("fetch failed"), { cause: real }); };
+    const conn = new ChatConnection(new CorvinClient({ baseUrl: url, fetchImpl }), "s1", { onState: (st, err) => { states.push(st); if (st === "offline") ctl.goOffline(err ?? null); } });
+    conn.attempt = 2;                       // a few failed reconnects: the login is tried (what tells whether the console is gone)
+    await conn._closed(1006);
+    conn.closed = true;
+    clearTimeout(conn._timer);
+    await tick(50);
+    assert.deepEqual(states, ["reconnecting", "offline"]);
+    const st = lastState(ctl);
+    assert.equal(st.conn, "offline");
+    assert.equal(st.setup.errorKind, "unreachable");
+    assert.equal(st.setup.canStart, true);
+    const M = await model();
+    const v = M.onboardingView({ setup: st.setup, conn: "offline" });
+    assert.equal(v.actions[0].id, "start", JSON.stringify(v.actions));
+    assert.equal(v.connectionError, false);
+  } finally {
+    process.env.PATH = oldPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -35,13 +35,25 @@ const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
  * walked. Mirrored by CorvinClient.transportCode (tests/print-plans.mjs and PrintPlans compare them).
  */
 export function transportCode(e) {
-  const chain = [];
-  for (let x = e, i = 0; x && typeof x === "object" && i < 6; x = x.cause, i++) chain.push(x);
-  const names = chain.map((x) => String(x.name ?? ""));
-  const codes = chain.map((x) => String(x.code ?? ""));
-  if (names.some((n) => n === "TimeoutError" || n === "AbortError")
-    || codes.some((c) => /^(UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT|ETIMEDOUT)$/.test(c))) return "timeout";
+  // The error, its causes and - for Node's happy-eyeballs AggregateError - every attempt: on Windows `localhost` tries ::1 first, which
+  // times out (ETIMEDOUT, the code the AggregateError itself carries), then 127.0.0.1 is refused. That is "nothing runs here".
+  const all = [];
+  const walk = (x, depth) => {
+    if (!x || typeof x !== "object" || depth > 6 || all.length > 32 || all.includes(x)) return;
+    all.push(x);
+    if (Array.isArray(x.errors)) for (const y of x.errors) walk(y, depth + 1);
+    walk(x.cause, depth + 1);
+  };
+  walk(e, 0);
+  const names = all.map((x) => String(x.name ?? ""));
+  const codes = all.map((x) => String(x.code ?? ""));
+  // any attempt that was refused or found no route: nothing answers (a connect timeout alone says the same)
+  if (codes.some((c) => /^(ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL|ENOTFOUND|EAI_AGAIN)$/.test(c))) return "unreachable";
   if (codes.some((c) => /^(ERR_SSL_|ERR_TLS_|EPROTO$|CERT_|UNABLE_TO_VERIFY|DEPTH_ZERO_SELF_SIGNED|SELF_SIGNED_CERT)/.test(c))) return "tls";
+  // only a console that took the connection and then did not answer in time is a "timeout" (CorvinClient.java alike): our own request
+  // timeout, or the server's headers/body that never came. ETIMEDOUT and UND_ERR_CONNECT_TIMEOUT are connects that never happened.
+  if (names.some((n) => n === "TimeoutError" || n === "AbortError")
+    || codes.some((c) => /^UND_ERR_(HEADERS|BODY)_TIMEOUT$/.test(c))) return "timeout";
   return "unreachable";
 }
 
@@ -567,8 +579,9 @@ export class ChatConnection {
         await this.client.login();
       } catch (e) {
         if (this.closed) return;
-        if (e.code === "unreachable") this.onState("offline");
-        else this.onEvent({ type: "error", message: e.message });
+        // the console is gone (unreachable) or answers with an error: either way the chat cannot reconnect by itself, so the view goes
+        // to its offline state (Start/Install, or the connection error with Retry) with the reason; the retries continue meanwhile
+        this.onState("offline", e);
       }
     }
     if (this.closed) return;
