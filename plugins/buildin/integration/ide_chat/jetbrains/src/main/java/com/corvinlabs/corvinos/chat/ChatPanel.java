@@ -151,6 +151,9 @@ public final class ChatPanel implements Disposable {
     private volatile String sid;
     private volatile JsonArray sessions = new JsonArray();
     private volatile String connState = "connecting";
+    /** What the last check of the console's web interface found (ConsoleReady facts); null = not asked yet. */
+    private volatile ConsoleReady.Verdict consoleUi;
+    private ScheduledFuture<?> uiPoll;
     private volatile boolean transcribing;
     private final SpeakQueue speech = new SpeakQueue(AppExecutorUtil.getAppExecutorService(), this::post,
             () -> CorvinSettings.get().data().voiceOut);
@@ -563,6 +566,8 @@ public final class ChatPanel implements Disposable {
         o.addProperty("voiceIn", voiceIn);
         o.addProperty("includeContext", d.includeContext);
         o.addProperty("consoleUrl", d.consoleUrl == null ? "" : d.consoleUrl);
+        ConsoleReady.Verdict ui = consoleUi;
+        o.add("consoleUi", ui == null ? JsonNull.INSTANCE : ui.toJson());
         if ("offline".equals(connState) && setup != null) {
             JsonObject s = setup.deepCopy();
             s.addProperty("busy", setupBusy);
@@ -591,6 +596,7 @@ public final class ChatPanel implements Disposable {
         readinessGen.incrementAndGet();     // a check for the old console must not post or attach after this
         closeConn();
         connState = "connecting";
+        consoleUi = null;                   // "ready" is said only after the web interface was asked for again
         postState();
         CorvinClient c;
         JsonArray list;
@@ -670,6 +676,7 @@ public final class ChatPanel implements Disposable {
         postState();
         postContext();
         refreshReadiness();
+        checkConsoleUi();
         for (Runnable r : pendingActions) {
             pendingActions.remove(r);
             r.run();
@@ -702,6 +709,63 @@ public final class ChatPanel implements Disposable {
         setup = s;
         refreshProgress(false);
         postState();
+        checkConsoleUi();                   // a console that answers but whose chat API is gone is told apart from one that is not there
+    }
+
+    /**
+     * Asks the console whether it REALLY serves (ConsoleReady: /v1/console/healthz 200 AND /console/ 200 text/html) and remembers the answer
+     * for the view. While the web interface is missing it is asked again every 3 s, so the view recovers by itself.
+     */
+    private ConsoleReady.Verdict probeConsole(HttpClient http) throws InterruptedException {
+        String base;
+        try {
+            base = CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+        } catch (CorvinClient.CorvinException e) {
+            return ConsoleReady.classify(null, null, null, "");
+        }
+        ConsoleReady.Verdict v = ConsoleReady.probe(http, base);
+        noteConsoleUi(v);
+        return v;
+    }
+
+    private void noteConsoleUi(ConsoleReady.Verdict v) {
+        ConsoleReady.Verdict before = consoleUi;
+        consoleUi = v;
+        if (v.unavailable()) {
+            if (uiPoll == null && !disposed) {
+                uiPoll = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(this::checkConsoleUi, 3, 3, TimeUnit.SECONDS);
+            }
+        } else {
+            ScheduledFuture<?> p = uiPoll;
+            uiPoll = null;
+            if (p != null) {
+                p.cancel(false);
+            }
+        }
+        if (!v.equals(before)) {
+            postState();
+        }
+    }
+
+    /** The check, off the UI thread; when the web interface came back and the chat is offline, it connects. */
+    private void checkConsoleUi() {
+        if (disposed) {
+            return;
+        }
+        pool("Checking the console", () -> {
+            HttpClient http = ConsoleReady.client();
+            try {
+                ConsoleReady.Verdict before = consoleUi;
+                ConsoleReady.Verdict v = probeConsole(http);
+                if (before != null && before.unavailable() && v.ready() && "offline".equals(connState) && setupBusy == null && !disposed) {
+                    runSerial(this::init);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                http.shutdownNow();
+            }
+        });
     }
 
     private String createChat() throws CorvinClient.CorvinException {
@@ -2760,7 +2824,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         long until = System.currentTimeMillis() + maxMinutes * 60_000L;
-        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).proxy(HttpClient.Builder.NO_PROXY).build();
+        HttpClient http = ConsoleReady.client();
         poll = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
             if (disposed) {
                 cancelPoll();
@@ -2774,11 +2838,8 @@ public final class ChatPanel implements Disposable {
             }
             boolean up = false;
             try {
-                HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(base + "/v1/console/healthz"))
-                        .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.discarding());
-                up = r.statusCode() == 200;
-            } catch (IOException ignored) {
-                // not up yet
+                // the full check (healthz AND /console/): something of CorvinOS answers - ready or not, the view says which
+                up = !probeConsole(http).state().equals("down");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -2998,6 +3059,11 @@ public final class ChatPanel implements Disposable {
         PANELS.remove(this);
         tasks.stop();
         cancelPoll();
+        ScheduledFuture<?> ui = uiPoll;
+        uiPoll = null;
+        if (ui != null) {
+            ui.cancel(false);
+        }
         // timers of the IDE's shared scheduler hold this panel (and so the plugin's class loader) until they run: ended here, so an
         // uninstall or update can unload the plugin at once
         for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer}) {

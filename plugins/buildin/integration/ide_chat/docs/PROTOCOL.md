@@ -132,6 +132,25 @@ string literals and parsed once in the page). Both hosts validate every field.
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
   `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five
   steps, the clock, the "where is the output" line and the buttons; the hosts send no sentences of their own besides `hint`.
+- **Ready means the console serves (`consoleUi`).** Host → view `state` also carries `consoleUi`: `null` = the web interface was not asked
+  for yet, else `{state: "ready"|"ui_unavailable"|"down", kind, status, reason, next}`. A console that answers `/v1/console/healthz` is not
+  thereby ready: the host asks `GET /console/` too (`shared/client/console-ready.mjs` `probeConsole` / `classifyConsole`, mirrored by
+  `ConsoleReady.java`; `tests/print-console-ready.mjs` and `PrintConsoleReady` are diffed by `jetbrains/test.sh`). **ready** = healthz 200
+  AND `/console/` 200 `text/html` (redirects followed). **ui_unavailable** = something of CorvinOS answers but the web interface does not:
+  `kind` is `page_missing` (404: API-only mode or not mounted), `build_failed` (503: started without its built web interface),
+  `page_wrong_type`, `page_error`, `page_unreachable` (timeout), or `not_mounted` (`/v1/console/healthz` is not 200 but the gateway's
+  `/healthz` is: the console failed to import and was left out of the gateway); `reason` and `next` are the sentences (the real reason and the
+  next step), made by the host, never by the view. **down** = nothing answers (or what answers is no console). The check runs at every
+  trigger that used to ask healthz only: the 3-s wait poll after Start/Install, the Open console command, autoSetup's start decision and its
+  wait loop, every chat init (after connecting, and after a failed connect) and, while `ui_unavailable`, every 3 s until it serves (a host
+  that finds it served while the chat is offline connects). `onboardingView` then shows "The console answers but its web interface is not
+  available" with `reason`, `next` and Retry - also while the chat is connected - and never "CorvinOS is ready" or a finished Connect step
+  without an explicit `ready`. A console that answers without its web interface is not started a second time. VS Code's console tab shows
+  the same message (and polls) instead of an iframe; JetBrains' console tool window does the same when the page loads with HTTP 4xx/5xx.
+- **Connection dots.** The connection row is two tiny dots (`#conn-bar`, in the header): Claude Code and the Corvin console, no text. Each
+  is `role="img"` with the sentence as `aria-label` and `title`. Green (`ok`) = really working (the console's dot needs the chat connected
+  AND `consoleUi.state === "ready"`), amber (`warn`) = connecting/reconnecting or answering without its web interface, red (`todo`) =
+  offline/deleted/missing, grey (`unknown`) = not known yet (including a connected chat whose web interface was not yet checked).
 - View → host: `installCorvin {repair: true}` (Repair: the installer again on the code that is there; the host runs the same confirmed
   install), `showInstaller` (VS Code shows the "CorvinOS install" terminal, JetBrains activates the Run window).
 - `readiness` items: the `claude` item carries `version` (from `claude --version`), which the connection row shows next to the console's

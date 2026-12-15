@@ -412,7 +412,7 @@ function setConfig(values) {
 }
 function freshCtl(ext, extra = {}) {
   const ctl = Object.create(ext.ChatController.prototype);
-  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [], extensionPath: join(root, "vscode") }, posts: [] }, extra);
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [], extensionPath: join(root, "vscode") }, posts: [], consoleUi: null, sessions: [], sid: null, recorder: { active: false }, connState: "connected", voiceIn: true }, extra);
   if (!extra.post) ctl.post = (m) => ctl.posts.push(m);
   return ctl;
 }
@@ -445,7 +445,7 @@ test("finding 1: two quick New chat clicks at 49 chats create ONE chat; the seco
 
 test("finding 2: the console tab uses corvinos.consoleUrl with no chat connected; a console that does not answer is offered, never opened blindly", async () => {
   const ext = loadExtension();
-  const up = http.createServer((q, r) => { r.writeHead(q.url === "/v1/console/healthz" ? 200 : 404); r.end("{}"); });
+  const up = http.createServer((q, r) => { r.writeHead(q.url === "/v1/console/healthz" || q.url === "/console/" ? 200 : 404, { "content-type": q.url === "/console/" ? "text/html" : "application/json" }); r.end("{}"); });
   await new Promise((r) => up.listen(0, "127.0.0.1", r));
   const dead = http.createServer(); await new Promise((r) => dead.listen(0, "127.0.0.1", r)); const deadPort = dead.address().port; dead.close();
   const infos = []; const opened = []; const bases = [];

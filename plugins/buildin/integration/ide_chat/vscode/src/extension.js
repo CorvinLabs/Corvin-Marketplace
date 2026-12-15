@@ -22,6 +22,8 @@ let clientModule;
 let setupModule;
 const loadClient = () => (clientModule ??= import("../lib/corvin-client.mjs"));
 const loadSetup = () => (setupModule ??= import("../lib/setup.mjs"));
+let readyModule;
+const loadReady = () => (readyModule ??= import("../lib/console-ready.mjs"));
 // Where this host runs the installer: the setup card and the shared install texts name it.
 const INSTALL_PLACE = "terminal";
 const REPAIR_NO_CHECKOUT = "Repair runs the installer in the install folder (setting corvinos.install.directory), and that folder holds no CorvinOS download. Nothing was changed.";
@@ -134,6 +136,8 @@ class ChatController {
     this.sid = null;
     this.sessions = [];
     this.connState = "connecting";
+    this.consoleUi = null;           // what the last check of the console's web interface found (console-ready.mjs facts); null = not asked yet
+    this._uiPoll = null;
     this.recorder = new Recorder();
     this.transcribing = false;
     this.speaking = false;
@@ -188,6 +192,7 @@ class ChatController {
       includeContext: this.includeContext,
       speakDone: true,                     // every summary that brings no audio is released with speakDone (the view needs no text fallback)
       consoleUrl: String(cfg().get("consoleUrl") || ""),
+      consoleUi: this.consoleUi,
       // the onboarding view: what the card offers, what runs now (since when, where) and how far the setup has come
       setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy,
         ...(this.setupRun ? { terminal: this.setupRun.terminal, platform: this.setupRun.platform } : {}),   // a failed run still names its terminal
@@ -334,6 +339,7 @@ class ChatController {
     const gen = this.dropConnection();
     this._initGen = gen;
     this.connState = "connecting";
+    this.consoleUi = null;                 // "ready" is said only after the web interface was asked for again
     this.postState();
     const { CorvinClient } = await loadClient();
     try {
@@ -382,6 +388,7 @@ class ChatController {
     this.postState();
     this.postContext();
     this.refreshReadiness();
+    this.checkConsoleUi();
   }
 
   /** Shows the setup card: install, start or retry. */
@@ -408,6 +415,7 @@ class ChatController {
     };
     await this.refreshProgress(false).catch(() => {});
     this.postState();
+    this.checkConsoleUi();                  // a console that answers but whose chat API is gone is told apart from one that is not there
   }
 
   /** Chats the console holds as far as this window knows: the listed ones plus every create still running (it will be one more). */
@@ -897,9 +905,44 @@ class ChatController {
     return validateBaseUrl(cfg().get("consoleUrl"));
   }
 
-  /** True when the console answers its health check (2.5 s). */
+  /**
+   * Asks the console whether it REALLY serves (console-ready.mjs): /v1/console/healthz 200 AND GET /console/ 200 text/html, else why not.
+   * The answer is remembered (this.consoleUi) and shown by the chat view; while the web interface is missing it is asked again every
+   * 3 s, so the view recovers by itself the moment it serves.
+   */
+  async probeConsole(base) {
+    const { probeConsole, consoleUiFacts } = await loadReady();
+    const v = await probeConsole(base);
+    this.noteConsoleUi(consoleUiFacts(v));
+    return v;
+  }
+
+  /** True when something of CorvinOS answers at `base` (its web interface or not: the verdict is this.consoleUi). Never starts a second console on a port that answers. */
   async consoleUp(base) {
-    return fetch(`${base}/v1/console/healthz`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false);
+    return (await this.probeConsole(base)).state !== "down";
+  }
+
+  noteConsoleUi(facts) {
+    const changed = JSON.stringify(facts) !== JSON.stringify(this.consoleUi);
+    this.consoleUi = facts;
+    if (facts && facts.state === "ui_unavailable") {
+      if (!this._uiPoll) {
+        this._uiPoll = setInterval(() => { this.checkConsoleUi().catch(() => {}); }, 3000);
+      }
+    } else if (this._uiPoll) {
+      clearInterval(this._uiPoll);
+      this._uiPoll = null;
+    }
+    if (changed) this.postState();
+  }
+
+  /** Asks about the console at the setting's address; when the web interface came back and the chat is not connected, connects it. */
+  async checkConsoleUi() {
+    let base;
+    try { base = await this.consoleBase(); } catch { return; }
+    const was = this.consoleUi && this.consoleUi.state;
+    const v = await this.probeConsole(base);
+    if (was === "ui_unavailable" && v.state === "ready" && this.connState === "offline" && !this.setupBusy) this.init().catch(() => {});
   }
 
   /** Says why the console is not shown and OFFERS the browser; nothing is opened unless the person asks. A notification, so it shows without a chat view. */
@@ -936,15 +979,22 @@ class ChatController {
     // After a wait: a newer open owns the tab (stop); the setting moved on without one yet (start again on the setting's address).
     const outdated = async () => stale() || (await this.consoleBase().catch(() => null)) !== base || stale();
     const again = () => (stale() ? undefined : this._openConsole(gen));
-    const up = await this.consoleUp(base);
+    const probe = await this.probeConsole(base);
+    const up = probe.state !== "down";
     if (await outdated()) return again();
+    if (probe.state === "ui_unavailable") {
+      // The console answers but serves no web interface: the tab says why instead of an iframe with a "Not Found" page, and opens the
+      // console by itself the moment /console/ serves (a poll every 3 s). The browser is not offered either: it would show the same page.
+      this._showConsoleUnavailable(base, probe);
+      return;
+    }
     if (!up) {
       this._dropConsoleTab();          // a tab left on an address that does not answer is closed, not left dead
       await this.offerBrowser(base, `The CorvinOS console does not answer at ${base}. Start CorvinOS (or check the setting corvinos.consoleUrl), then open the console again.`);
       return;
     }
     if (cfg().get("console.openIn") === "browser") { await vscode.env.openExternal(vscode.Uri.parse(`${base}/console/`)); return; }
-    if (this._consolePanel && this._proxy && this._proxy.target === base) {
+    if (this._consolePanel && this._proxy && this._proxy.target === base && !this._consoleMessage) {
       this._consolePanel.reveal(this._consolePanel.viewColumn ?? vscode.ViewColumn.Active);
       return;
     }
@@ -969,17 +1019,61 @@ class ChatController {
       // address that does not answer), an address change later does not bring it back.
       panel.onDidDispose(() => {
         if (this._consolePanel === panel) this._consolePanel = null;
+        this._clearConsoleWait();
+        this._consoleMessage = false;
         if (!this._droppingTab) this._consoleWanted = 0;
         this.closeConsoleProxy();
       });
       panel.webview.onDidReceiveMessage(async (m) => {
         if (m && m.type === "external") await vscode.env.openExternal(vscode.Uri.parse(`${await this.consoleBase().catch(() => base)}/console/`));
+        if (m && m.type === "retry") this.openConsole().catch(() => {});
       });
     } else {
       panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Active);
     }
     const nonce = crypto.randomBytes(16).toString("base64");
+    this._clearConsoleWait();
+    this._consoleMessage = false;
     panel.webview.html = consoleHtml(nonce, frame, ext.toString(true));   // a tab that showed an older address loads the new one here
+  }
+
+  _clearConsoleWait() {
+    clearInterval(this._consoleWait);
+    this._consoleWait = null;
+  }
+
+  /**
+   * The console tab while the console answers but its web interface is not served: the reason and the next step (never an iframe that
+   * would show "Not Found"), Retry, and a poll every 3 s that opens the real console as soon as /console/ serves.
+   */
+  _showConsoleUnavailable(base, probe) {
+    let panel = this._consolePanel;
+    if (!panel) {
+      panel = vscode.window.createWebviewPanel("corvinos.console", "CorvinOS Console", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      this._consolePanel = panel;
+      panel.onDidDispose(() => {
+        if (this._consolePanel === panel) this._consolePanel = null;
+        this._clearConsoleWait();
+        this._consoleMessage = false;
+        if (!this._droppingTab) this._consoleWanted = 0;
+        this.closeConsoleProxy();
+      });
+      panel.webview.onDidReceiveMessage((m) => { if (m && m.type === "retry") this.openConsole().catch(() => {}); });
+    } else {
+      panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Active);
+    }
+    this._consoleMessage = true;
+    panel.webview.html = consoleUnavailableHtml(crypto.randomBytes(16).toString("base64"), probe);
+    this._clearConsoleWait();
+    this._consoleWait = setInterval(async () => {
+      if (this._consolePanel !== panel || !this._consoleMessage) { this._clearConsoleWait(); return; }
+      try {
+        const now = await this.probeConsole(await this.consoleBase());
+        if (this._consolePanel !== panel || !this._consoleMessage) return;
+        if (now.state === "ready") { this._clearConsoleWait(); await this.openConsole(); }
+        else if (now.state === "ui_unavailable" && now.kind !== probe.kind) panel.webview.html = consoleUnavailableHtml(crypto.randomBytes(16).toString("base64"), now);
+      } catch { /* the next tick asks again */ }
+    }, 3000);
   }
 
   /** Closes the console tab because its address is unusable (not because the person closed it): a later corrected address reopens it. */
@@ -1583,7 +1677,7 @@ class ChatController {
         this.postState();
         return;
       }
-      const ok = await fetch(`${base}/v1/console/healthz`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false);
+      const ok = await this.consoleUp(base);      // the full check: something of CorvinOS answers (ready or not, the view says which)
       await this.refreshProgress(ok).catch(() => {});
       if (ok) {
         clearInterval(this._poll);
@@ -1780,7 +1874,8 @@ class ChatController {
         async (progress, token) => {
           const until = Date.now() + waitMs;
           while (Date.now() < until && !token.isCancellationRequested) {
-            if (this.connState === "connected" || await this.consoleUp(base)) return true;
+            const answers = await this.consoleUp(base);
+            if (this.connState === "connected" || answers) return true;
             if (!this.setupBusy) break;                                      // the start or the installer ended without a console
             await new Promise((r) => setTimeout(r, 2000));
           }
@@ -2024,6 +2119,8 @@ class ChatController {
     this.recorder.dispose();
     clearTimeout(this._ctxTimer);
     clearTimeout(this._urlTimer);
+    clearInterval(this._uiPoll);
+    this._clearConsoleWait();
     this._consolePanel?.dispose();
     this.closeConsoleProxy();
   }
@@ -2055,6 +2152,20 @@ window.addEventListener("message",(e)=>{if(e.source===f.contentWindow&&e.data&&e
 f.addEventListener("load",send);
 const mo=new MutationObserver(send);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});mo.observe(document.body,{attributes:true,attributeFilter:["class"]});</script>
 </body></html>`;
+}
+
+/** The console tab's page while the console answers but serves no web interface: the sentence, the next step, Retry. */
+function consoleUnavailableHtml(nonce, probe) {
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const csp = `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">
+<style nonce="${nonce}">body{font:13px var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:32px;max-width:640px;line-height:1.5}
+h2{font-size:15px;margin:0 0 10px}p{margin:0 0 10px}.next{color:var(--vscode-descriptionForeground)}button{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;border-radius:4px;padding:5px 14px;cursor:pointer}</style></head>
+<body><h2 id="title">The console answers but its web interface is not available</h2>
+<p id="reason">${esc(probe.reason)}</p><p class="next" id="next">${esc(probe.next)}</p>
+<p class="next">This tab opens the console by itself as soon as it serves its web interface.</p>
+<button id="retry" type="button">Retry</button>
+<script nonce="${nonce}">const api=acquireVsCodeApi();document.getElementById("retry").onclick=()=>api.postMessage({type:"retry"});</script></body></html>`;
 }
 
 function activate(context) {

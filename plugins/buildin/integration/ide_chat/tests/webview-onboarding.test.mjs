@@ -81,7 +81,10 @@ test("onboarding: a fresh computer, then an automatic install step by step, with
   await send({ type: "state", conn: "connecting", setup: null, ...SESS });
   assert.equal(await page.textContent("#setup-title"), "Connecting the chat");
   assert.equal((await steps(page)).connect, "active");
-  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  await send({ type: "state", conn: "connected", consoleUi: null, setup: null, ...SESS });
+  assert.equal(await page.textContent("#setup-title"), "Checking the console", "connected is not ready until the web interface was asked for");
+  assert.notEqual((await steps(page)).connect, "done");
+  await send({ type: "state", conn: "connected", consoleUi: { state: "ready", kind: "ready", status: 200, reason: "", next: "" }, setup: null, ...SESS });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
   assert.ok(Object.values(await steps(page)).every((s) => s === "done"));
   assert.equal(await page.isVisible("#setup-elapsed"), false, "the clock stops");
@@ -123,20 +126,81 @@ test("onboarding: the steps and the buttons fit a narrow side bar (260 px) witho
   assert.ok(b, "Show the terminal is in view");
 });
 
-test("connected: the row names Claude Code (version, ready) and the Corvin console (address, connected)", { skip }, async (t) => {
+const dot = (page, id) => page.evaluate((i) => { const e = document.querySelector(`#conn-bar [data-id="${i}"]`); return e && { cls: e.className, state: e.dataset.state, role: e.getAttribute("role"), label: e.getAttribute("aria-label"), title: e.title, text: e.textContent }; }, id);
+const READY = { state: "ready", kind: "ready", status: 200, reason: "", next: "" };
+
+test("connected: two tiny dots, no text - Claude Code and the Corvin console; the words are the tooltip and the accessible name", { skip }, async (t) => {
   const { page, send, errors } = await open(t);
-  await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", setup: null, ...SESS });
+  await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", consoleUi: READY, setup: null, ...SESS });
   assert.equal(await page.isVisible("#conn-bar"), true);
   assert.equal(await page.isVisible("#status"), false, "the header does not repeat a bare Connected");
-  assert.match(await page.textContent('#conn-bar [data-id="claude"]'), /Claude Code\s*checking\.\.\./);
-  assert.match(await page.textContent('#conn-bar [data-id="console"]'), /Corvin console\s*127\.0\.0\.1:8765 · connected/);
+  assert.equal(await page.$$eval("#conn-bar > *", (e) => e.length), 2, "exactly two dots");
+  assert.equal((await page.textContent("#conn-bar")).trim(), "", "no text in the row");
+  const size = await page.$eval('#conn-bar [data-id="console"]', (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+  assert.ok(size[0] <= 10 && size[1] <= 10, `tiny (${size})`);
+  // grey while the host has not reported Claude Code yet
+  let c = await dot(page, "claude");
+  assert.equal(c.state, "unknown"); assert.equal(c.role, "img");
+  assert.equal(c.label, "Claude Code: checking..."); assert.equal(c.title, c.label);
+  // green: Claude Code ready + the console served
   await send({ type: "readiness", items: [{ id: "claude", label: "Claude Code", state: "ok", detail: "is ready.", version: "2.1.3" }], workspace: { name: "", path: null } });
-  assert.match(await page.textContent('#conn-bar [data-id="claude"]'), /Claude Code\s*2\.1\.3 · ready/);
-  assert.ok(await page.evaluate(() => document.querySelector('#conn-bar [data-id="claude"]').classList.contains("ok")));
-  assert.ok(await page.evaluate(() => document.querySelector('#conn-bar [data-id="console"]').classList.contains("ok")));
+  c = await dot(page, "claude");
+  assert.equal(c.state, "ok"); assert.equal(c.label, "Claude Code: 2.1.3 · ready"); assert.match(c.cls, /\bok\b/);
+  const k = await dot(page, "console");
+  assert.equal(k.state, "ok"); assert.equal(k.role, "img");
+  assert.equal(k.label, "Corvin console: 127.0.0.1:8765 · connected, web interface served."); assert.equal(k.title, k.label);
+  // the dot colours differ per state (theme variables, not fixed)
+  const colour = (id) => page.$eval(`#conn-bar [data-id="${id}"]`, (e) => getComputedStyle(e).backgroundColor);
+  assert.equal(await page.isVisible("#conn-bar"), true);
   await send({ type: "state", conn: "reconnecting", setup: null, ...SESS });
-  assert.equal(await page.isVisible("#conn-bar"), false);
+  assert.equal(await page.isVisible("#conn-bar"), true, "the dots stay while reconnecting");
+  assert.equal((await dot(page, "console")).state, "warn");
   assert.equal(await page.textContent("#status"), "Reconnecting...");
+  assert.deepEqual(errors, []);
+  void colour;
+});
+
+test("dots: each colour state with its accessible name (green, amber, red, grey)", { skip }, async (t) => {
+  const { page, send, errors } = await open(t);
+  const col = (id) => page.$eval(`#conn-bar [data-id="${id}"]`, (e) => getComputedStyle(e).backgroundColor);
+  const NOUI = { state: "ui_unavailable", kind: "page_missing", status: 404, reason: "The console answers, but its web interface is not available. /console/ answered \"Not Found\" (HTTP 404).", next: "Restart the console." };
+  const cases = [
+    [{ conn: "connected", consoleUi: READY }, "ok", /connected, web interface served/],
+    [{ conn: "connected", consoleUi: NOUI }, "warn", /answering, web interface not available.*Not Found/],
+    [{ conn: "connected", consoleUi: null }, "unknown", /checking the web interface/],
+    [{ conn: "connecting", consoleUi: null }, "warn", /connecting/],
+    [{ conn: "offline", consoleUi: null, setup: { canStart: true, canInstall: true, progress: {} } }, "todo", /not reachable/],
+  ];
+  const seen = {};
+  for (const [msg, state, re] of cases) {
+    await send({ type: "state", consoleUrl: "http://127.0.0.1:8765", setup: null, ...SESS, ...msg });
+    const k = await dot(page, "console");
+    assert.equal(k.state, state, JSON.stringify(msg));
+    assert.match(k.label, re);
+    assert.equal(k.text, "");
+    seen[state] = await col("console");
+  }
+  assert.equal(new Set(Object.values(seen)).size, 4, `four distinct colours: ${JSON.stringify(seen)}`);
+  assert.deepEqual(errors, []);
+});
+
+test("connected but /console/ is not served: the onboarding view says so, 'ready' is never shown, the connect step is not done, Retry is offered", { skip }, async (t) => {
+  const { page, send, posted, errors } = await open(t);
+  const NOUI = { state: "ui_unavailable", kind: "build_failed", status: 503, reason: "The console answers, but its web interface is not available. The console started without its built web interface (HTTP 503, \"build failed\").", next: "Rebuild the web interface, restart the console, then press Retry." };
+  await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", consoleUi: NOUI, setup: null, ...SESS });
+  assert.equal(await page.isVisible("#setup"), true);
+  const text = await page.textContent("#setup");
+  assert.match(text, /The console answers but its web interface is not available/);
+  assert.match(text, /HTTP 503/);
+  assert.match(text, /Rebuild the web interface/);
+  assert.doesNotMatch(text, /CorvinOS is ready/);
+  assert.notEqual((await steps(page)).connect, "done");
+  assert.deepEqual(await visibleButtons(page), ["Retry"]);
+  await page.click("#setup-retry");
+  assert.equal((await posted("retry")).length, 1, "Retry reaches the host");
+  // it serves now: the view says ready, not before
+  await send({ type: "state", conn: "connected", consoleUi: READY, setup: null, ...SESS });
+  assert.equal(await page.isVisible("#setup"), false);
   assert.deepEqual(errors, []);
 });
 
@@ -306,7 +370,7 @@ test("JetBrains-shaped messages: after a successful Install the ready card close
   await send({ type: "state", conn: "offline", setup: run });
   assert.equal(await page.getAttribute("#setup", "aria-busy"), "true");
   await send({ type: "state", conn: "connecting", sid: null, sessions: [] });                       // no setup key
-  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }] });  // no setup key
+  await send({ type: "state", conn: "connected", consoleUi: { state: "ready", kind: "ready", status: 200, reason: "", next: "" }, sid: "s1", sessions: [{ sid: "s1", title: "A" }] });  // no setup key
   assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
   assert.equal(await page.isVisible("#setup-elapsed"), false, "no install clock on the ready card");
   assert.equal(await page.getAttribute("#setup", "aria-busy"), "false");
@@ -341,7 +405,7 @@ test("after a Start, an error while the chat is opened ends 'Connecting the chat
   assert.equal((await posted("retry")).length, 1);
   // the host connects on Retry: the error is gone, the steps finish
   await send({ type: "state", conn: "connecting", setup: null });
-  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  await send({ type: "state", conn: "connected", consoleUi: { state: "ready", kind: "ready", status: 200, reason: "", next: "" }, setup: null, ...SESS });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
   assert.deepEqual(errors, []);
 });

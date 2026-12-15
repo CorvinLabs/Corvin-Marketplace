@@ -32,9 +32,18 @@
    * @param {number} a.now           ms
    * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
    */
-  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false, connectError = "" } = {}) {
+  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false, connectError = "", consoleUi } = {}) {
     const s = setup && typeof setup === "object" ? setup : null;
     const offline = conn === "offline";
+    // What the host found out about the console's web interface (state.consoleUi, see shared/client/console-ready.mjs): undefined / null = the host
+    // does not report it, or has not asked yet; { state: ready | ui_unavailable | down, kind, status, reason, next } = asked.
+    const ui = consoleUi && typeof consoleUi === "object" ? consoleUi : null;
+    const runBusy = !!(s && (s.busy === "installing" || s.busy === "starting" || s.busy === "confirming"));
+    // A console that answers but does not serve its page is NOT ready, however the chat connected: its own view, whatever else is going on.
+    if (ui && ui.state === "ui_unavailable" && !runBusy && conn !== "gone") return uiUnavailableView(ui, s, conn);
+    // The chat is connected but the web interface was not (yet) found served - not asked, a host that does not report it, or the console went
+    // away again: "ready" is said only on an explicit ready.
+    if (conn === "connected" && !(ui && ui.state === "ready") && ran) return pendingUiView();
     if (!s && !ran) return null;
     if (!offline && !ran) return null;
     const p = s && s.progress && typeof s.progress === "object" ? s.progress : {};
@@ -188,6 +197,31 @@
     return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected };
   }
 
+  /** The console answers (or the gateway does) but /console/ does not serve its web interface: the reason and the next step come from the host. */
+  function uiUnavailableView(ui, s, conn) {
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "start" ? "failed" : x.id === "connect" ? "todo" : "done", detail: "" }));
+    steps.find((x) => x.id === "start").detail = "the web interface is not served";
+    const actions = [{ id: "retry", label: "Retry", primary: true }];
+    const terminal = str(s && s.terminal);
+    return {
+      title: "The console answers but its web interface is not available",
+      text: str(ui.reason) || "The console answers, but /console/ does not serve its web interface.",
+      steps, elapsed: "", expect: "", where: "", actions, help: str(ui.next), busy: null, failed: true, connectionError: true, done: false,
+      uiUnavailable: true, terminal: terminal && conn === "offline" ? terminal : "",
+    };
+  }
+
+  /** The chat is connected, the check of /console/ is still running. */
+  function pendingUiView() {
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "connect" ? "active" : "done", detail: "" }));
+    steps.find((x) => x.id === "connect").detail = "checking the web interface";
+    return {
+      title: "Checking the console",
+      text: "The chat is connected. Checking that the console serves its web interface...",
+      steps, elapsed: "", expect: "", where: "", actions: [], help: "", busy: null, failed: false, connectionError: false, done: false,
+    };
+  }
+
   /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
   function displayAddress(url) {
     const u = str(url).trim();
@@ -208,10 +242,19 @@
    * @param {string} a.consoleUrl the host's console address setting
    * @param {object|null} a.claude the readiness item with id "claude" (state ok|warn|todo, version), null before the check ran
    */
-  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null } = {}) {
+  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null, consoleUi } = {}) {
     const addr = displayAddress(consoleUrl);
-    const consoleState = conn === "connected" ? "ok" : conn === "offline" || conn === "gone" ? "todo" : "warn";
+    const ui = consoleUi && typeof consoleUi === "object" ? consoleUi : null;
     const consoleWord = { connected: "connected", connecting: "connecting...", reconnecting: "reconnecting...", offline: "not reachable", gone: "chat deleted" }[conn] || conn;
+    // Green only when it REALLY works: the chat is connected AND the web interface is served. Answering without a web interface is amber, not
+    // green; offline and a deleted chat are red; connecting and a check that is still running are amber / grey.
+    let consoleState;
+    let word = consoleWord;
+    if (ui && ui.state === "ui_unavailable") { consoleState = "warn"; word = "answering, web interface not available"; }
+    else if (conn === "offline" || conn === "gone") consoleState = "todo";
+    else if (conn !== "connected") consoleState = "warn";
+    else if (ui && ui.state === "ready") { consoleState = "ok"; word = "connected, web interface served"; }
+    else { consoleState = "unknown"; word = "connected, checking the web interface..."; }
     const items = [];
     let cState = "unknown";
     let cWord = "checking...";
@@ -221,10 +264,12 @@
       else if (claude.state === "todo") { cState = "todo"; cWord = /signed in/.test(str(claude.detail)) ? "not signed in" : "not installed"; }
       else { cState = "warn"; cWord = "state unknown"; }
     }
+    // the dots carry no text: the sentence is the tooltip (title) and the accessible name (aria-label) of each dot
     items.push({ id: "claude", label: "Claude Code", state: cState, detail: cWord,
-      title: claude && claude.detail ? `Claude Code ${str(claude.detail)}` : "Claude Code: the chat runs on it" });
-    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: addr ? `${addr} · ${consoleWord}` : consoleWord,
-      title: addr ? `The CorvinOS console at ${addr}: ${consoleWord}` : `The CorvinOS console: ${consoleWord}` });
+      title: `Claude Code: ${cWord}` + (claude && claude.detail && cState !== "ok" ? ` (${str(claude.detail)})` : "") });
+    const consoleDetail = addr ? `${addr} · ${word}` : word;
+    const why = ui && ui.state === "ui_unavailable" && str(ui.reason) ? ` ${str(ui.reason)}` : "";
+    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: consoleDetail, title: `Corvin console: ${consoleDetail}.${why}` });
     return items;
   }
 

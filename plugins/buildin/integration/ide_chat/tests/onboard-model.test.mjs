@@ -74,7 +74,7 @@ test("after the console answered: connecting, then ready with a Close button (on
   const connecting = M.onboardingView({ setup: null, conn: "connecting", ran: true });
   assert.equal(connecting.title, "Connecting the chat");
   assert.deepEqual(states(connecting), { check: "done", download: "done", install: "done", start: "done", connect: "active" });
-  const ready = M.onboardingView({ setup: null, conn: "connected", ran: true });
+  const ready = M.onboardingView({ setup: null, conn: "connected", ran: true, consoleUi: { state: "ready" } });
   assert.equal(ready.title, "CorvinOS is ready");
   assert.equal(ready.done, true);
   assert.ok(ready.steps.every((s) => s.state === "done"));
@@ -116,18 +116,70 @@ test("formatElapsed", () => {
   assert.equal(M.formatElapsed(-5), "0 s");
 });
 
-test("connection row: Claude Code with version and the console with its address", () => {
-  const items = M.connectionItems({ conn: "connected", consoleUrl: "http://127.0.0.1:8765/", claude: { state: "ok", version: "2.1.3" } });
+const READY = { state: "ready", kind: "ready", status: 200, reason: "", next: "" };
+const NOUI = { state: "ui_unavailable", kind: "page_missing", status: 404, reason: "The console answers, but its web interface is not available. /console/ answered \"Not Found\".", next: "Restart the console." };
+
+test("connection dots: Claude Code and the console, each one state and one sentence (tooltip + accessible name)", () => {
+  const items = M.connectionItems({ conn: "connected", consoleUrl: "http://127.0.0.1:8765/", claude: { state: "ok", version: "2.1.3" }, consoleUi: READY });
   assert.deepEqual(items.map((i) => [i.id, i.label, i.state, i.detail]), [
     ["claude", "Claude Code", "ok", "2.1.3 · ready"],
-    ["console", "Corvin console", "ok", "127.0.0.1:8765 · connected"],
+    ["console", "Corvin console", "ok", "127.0.0.1:8765 · connected, web interface served"],
   ]);
+  assert.equal(items[0].title, "Claude Code: 2.1.3 · ready");
+  assert.equal(items[1].title, "Corvin console: 127.0.0.1:8765 · connected, web interface served.");
   const early = M.connectionItems({ conn: "reconnecting", consoleUrl: "https://user:pw@corvin.example:9443/x", claude: null });
   assert.deepEqual(early.map((i) => [i.state, i.detail]), [["unknown", "checking..."], ["warn", "corvin.example:9443 · reconnecting..."]]);
-  const signedOut = M.connectionItems({ conn: "connected", claude: { state: "todo", detail: "is installed but not signed in." } });
+  const signedOut = M.connectionItems({ conn: "connected", claude: { state: "todo", detail: "is installed but not signed in." }, consoleUi: READY });
   assert.equal(signedOut[0].detail, "not signed in");
   assert.equal(M.connectionItems({ claude: { state: "todo", detail: "is not installed." } })[0].detail, "not installed");
   assert.equal(M.connectionItems({ claude: { state: "warn" } })[0].detail, "state unknown");
+});
+
+test("console dot: green only when the chat is connected AND the web interface is served", () => {
+  const dot = (a) => M.connectionItems({ consoleUrl: "http://127.0.0.1:8765", ...a })[1];
+  assert.equal(dot({ conn: "connected", consoleUi: READY }).state, "ok");
+  // the chat works (healthz 200) but /console/ is a 404: amber, with the reason in the sentence, never green
+  const bad = dot({ conn: "connected", consoleUi: NOUI });
+  assert.equal(bad.state, "warn");
+  assert.match(bad.title, /answering, web interface not available/);
+  assert.match(bad.title, /"Not Found"/);
+  assert.equal(dot({ conn: "connected", consoleUi: null }).state, "unknown", "connected but not asked yet: grey, not green");
+  assert.equal(dot({ conn: "connected" }).state, "unknown", "a host that does not report the check cannot show green");
+  assert.equal(dot({ conn: "connected", consoleUi: { state: "down" } }).state, "unknown");
+  assert.equal(dot({ conn: "connecting" }).state, "warn");
+  assert.equal(dot({ conn: "reconnecting" }).state, "warn");
+  assert.equal(dot({ conn: "offline" }).state, "todo");
+  assert.equal(dot({ conn: "gone" }).state, "todo");
+  assert.equal(dot({ conn: "offline", consoleUi: NOUI }).state, "warn", "the gateway answers but the console is not loaded: amber, not 'not reachable'");
+});
+
+test("onboarding: a console that answers without its web interface is never 'ready'", () => {
+  // the chat connected (healthz and the chat API work) but /console/ is a 404
+  const v = M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: NOUI });
+  assert.equal(v.title, "The console answers but its web interface is not available");
+  assert.match(v.text, /Not Found/);
+  assert.equal(v.help, "Restart the console.");
+  assert.equal(v.done, false);
+  assert.notEqual(v.title, "CorvinOS is ready");
+  assert.deepEqual(v.actions.map((a) => a.id), ["retry"]);
+  const st = Object.fromEntries(v.steps.map((x) => [x.id, x.state]));
+  assert.notEqual(st.connect, "done");
+  assert.equal(st.start, "failed");
+  // shown even when no setup ran in this view and the chat is connected
+  assert.ok(M.onboardingView({ conn: "connected", setup: null, ran: false, consoleUi: NOUI }));
+  // offline with a chat-API error (the console failed to import): the same specific state instead of "cannot connect"
+  const off = M.onboardingView({ conn: "offline", setup: { errorKind: "api", hint: "Login failed (HTTP 404)", hintKind: "connection" }, consoleUi: { ...NOUI, kind: "not_mounted", reason: "The CorvinOS gateway answers, but the console is not loaded." } });
+  assert.equal(off.title, "The console answers but its web interface is not available");
+  assert.match(off.text, /gateway answers/);
+  // a setup run in progress keeps its own view
+  assert.equal(M.onboardingView({ conn: "offline", setup: { busy: "installing", startedAt: 1 }, consoleUi: NOUI }).title, "Installing CorvinOS");
+  // connected and served: ready; connected and not yet asked: "Checking", not ready
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: READY }).title, "CorvinOS is ready");
+  const pending = M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: null });
+  assert.equal(pending.title, "Checking the console");
+  assert.equal(pending.done, false);
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: false, consoleUi: null }), null);
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: true }).title, "Checking the console", "a host that does not report the check cannot say ready");
 });
 
 test("Claude Code version: the webview model and the VS Code host read it the same way", () => {
@@ -221,10 +273,10 @@ test("JetBrains waitForConsole refreshes the onboarding progress on every tick, 
   const start = src.indexOf("private void waitForConsole(");
   assert.ok(start > 0);
   const body = src.slice(start, src.indexOf("\n    }\n", start));
-  const caught = body.indexOf("catch (IOException");
+  const caught = body.indexOf("probeConsole(http)");
   const refresh = body.indexOf("refreshProgress(");
   assert.ok(caught > 0 && refresh > 0);
-  assert.ok(refresh > caught, "refreshProgress runs after the fetch's catch blocks, so a down console (IOException) still updates the steps");
+  assert.ok(refresh > caught, "refreshProgress runs after the probe (which answers \"down\" instead of throwing), so a down console still updates the steps");
   assert.match(body.slice(refresh), /^refreshProgress\(up\)\)\s*\{\s*postState\(\);/);
   // and both hosts name the error kind the model reads
   assert.match(src, /addProperty\("errorKind", CorvinSetup\.errorKindOf\(/);
