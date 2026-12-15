@@ -260,7 +260,7 @@ export class CorvinClient {
     if (!sid) throw new CorvinError(`Login failed (HTTP ${r.status}): no session cookie`, { status: r.status, code: "login_failed" });
     this.cookie = sid;
     const who = await this._request("GET", "/v1/console/auth/whoami", undefined, { retry: false });
-    if (!who?.csrf_token) throw new CorvinError("Login failed: no CSRF token", { code: "login_failed" });
+    if (!who?.csrf_token) throw new CorvinError("Login failed: no CSRF token", { status: 200, code: "login_failed" });
     this.csrf = who.csrf_token;
     this.tenant = who.tenant_id;
     return who;
@@ -293,10 +293,18 @@ export class CorvinClient {
       try { raw = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
       const structured = raw && typeof raw === "object" && typeof raw.message === "string" && raw.message ? { message: String(raw.message ?? "").slice(0, 400), reason_class: String(raw.reason_class ?? "").slice(0, 60) } : undefined;
       const text = typeof raw === "string" ? raw : String(raw?.message ?? JSON.stringify(raw)).slice(0, 300);
-      throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, detail: structured });
+      // http_<status>: the console answered with an error (CorvinClient.java uses the same codes)
+      throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, code: `http_${r.status}`, detail: structured });
     }
     if (raw) return r;
-    return r.status === 204 ? null : r.json();
+    if (r.status === 204) return null;
+    const bodyText = await r.text();
+    if (!bodyText) return {};
+    try {
+      return JSON.parse(bodyText);
+    } catch {
+      throw new CorvinError("The console returned an unreadable answer", { status: r.status, code: "bad_answer" });
+    }
   }
 
   async listSessions() {
@@ -306,7 +314,7 @@ export class CorvinClient {
 
   async createSession(title = "") {
     const d = await this._request("POST", "/v1/console/chat/sessions", { title: String(title).slice(0, LIMITS.titleChars) });
-    if (!d?.session?.sid) throw new CorvinError("The console returned no chat id");
+    if (!d?.session?.sid) throw new CorvinError("The console returned no chat id", { code: "bad_answer" });
     return d.session;
   }
 
@@ -467,7 +475,7 @@ export class CorvinClient {
       if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new CorvinError("The speech audio did not arrive in time", { code: "timeout" });
       throw e;
     }
-    if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio");
+    if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
     return { mime, data };
   }
 

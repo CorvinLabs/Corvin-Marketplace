@@ -115,7 +115,11 @@ string literals and parsed once in the page). Both hosts validate every field.
   installed (`corvinos-serve` found; a download alone is not enough), otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
   folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
   `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
-  present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline.
+  present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. Both clients give an
+  HTTP error the code `http_<status>` and an unreadable or incomplete answer `bad_answer` (also on the login's whoami), and
+  `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". When the login works but the chat
+  cannot be created or opened, the host goes offline with that kind (Retry); a view that still gets an `error` while "connecting" after
+  a run ends the Connect step as failed with Retry.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
   `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five

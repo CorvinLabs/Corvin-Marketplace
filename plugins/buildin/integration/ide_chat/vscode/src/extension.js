@@ -362,7 +362,13 @@ class ChatController {
       }
       await this.openChat(sid, gen);
     } catch (e) {
-      if (gen === this._gen) this.post({ type: "error", message: e.message });
+      // The console answered the login but the chat could not be created or opened (an HTTP error, an unreadable answer): a terminal
+      // state with Retry, never a chat left at "Connecting..." for good.
+      if (gen === this._gen) {
+        this.post({ type: "error", message: e.message });
+        this.dropConnection();
+        await this.goOffline(e.code || e.status ? e : Object.assign(e, { code: "bad_answer" }));
+      }
       return;
     }
     this.voiceIn = !!(await detect(cfg().get("voice.inputDevice")));
@@ -388,7 +394,7 @@ class ChatController {
         : err.message,
       // "unreachable": no console answers (a setup question); "api": a console refused or failed the chat's login or request, or answered
       // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting is unusable or its TLS handshake failed
-      errorKind: errorKindOf(err?.code),
+      errorKind: errorKindOf(err?.code, err?.status),
     };
     await this.refreshProgress(false).catch(() => {});
     this.postState();

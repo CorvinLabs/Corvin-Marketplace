@@ -26,6 +26,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PlatformFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/HttpErrorsE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
 export LC_ALL=C.UTF-8
@@ -68,4 +69,6 @@ $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewFixesE2E
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewRound2E2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
 # Cross-platform behaviour (Windows, macOS, Linux): the recorder's formats and silence check, the Save dialog's file name, where tools are searched, shortcuts.
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PlatformFixesE2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
+# HTTP errors and unreadable answers of a real fake console (the JDK's HttpServer): the same codes as the Node client, read as "api".
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.HttpErrorsE2E
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

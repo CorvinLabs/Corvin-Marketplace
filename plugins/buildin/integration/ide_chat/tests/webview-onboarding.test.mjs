@@ -314,3 +314,24 @@ test("JetBrains-shaped messages: after a successful Install the ready card close
   assert.equal(await page.isVisible("#setup"), true);
   assert.deepEqual(errors, []);
 });
+
+// review round 5, finding 2 (view): an error while the chat is opened after a run ends the "Connecting the chat" step
+test("after a Start, an error while the chat is opened ends 'Connecting the chat' with Retry instead of an endless spinner", { skip }, async (t) => {
+  const { page, send, errors, posted } = await open(t);
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: "starting", startedAt: Date.now(), progress: {} } });
+  await send({ type: "state", conn: "connecting", setup: null });
+  assert.equal(await page.textContent("#setup-title"), "Connecting the chat");
+  await send({ type: "error", message: "POST /v1/console/chat/sessions failed: HTTP 503" });
+  assert.equal(await page.textContent("#setup-title"), "The chat could not be opened");
+  assert.equal((await steps(page)).connect, "failed");
+  assert.equal(await page.getAttribute('#setup-steps [data-step="connect"]', "aria-current"), null, "nothing in progress any more");
+  assert.match(await page.textContent("#setup-text"), /HTTP 503/);
+  assert.deepEqual(await visibleButtons(page), ["Retry"]);
+  await page.click("#setup-retry");
+  assert.equal((await posted("retry")).length, 1);
+  // the host connects on Retry: the error is gone, the steps finish
+  await send({ type: "state", conn: "connecting", setup: null });
+  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
+  assert.deepEqual(errors, []);
+});

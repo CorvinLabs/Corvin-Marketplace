@@ -130,3 +130,67 @@ test("Install and Start with an unusable console address: refused before anythin
     clearInterval(ctl._poll);
   }
 });
+
+// review round 5: a fake console that logs the chat in, then answers with HTTP errors
+async function fakeConsole({ whoami = 200, list = 200, create = 200, whoamiBody } = {}) {
+  const s = http.createServer((q, r) => {
+    const json = (st, o) => { r.writeHead(st, { "content-type": "application/json" }); r.end(typeof o === "string" ? o : JSON.stringify(o)); };
+    if (q.url.includes("healthz")) return json(200, { ok: true });
+    if (q.url.startsWith("/v1/console/auth/local-login")) { r.writeHead(302, { "set-cookie": "corvin_console_sid=abc; Path=/", location: "/" }); return r.end(); }
+    if (q.url.startsWith("/v1/console/auth/whoami")) return json(whoami, whoamiBody ?? (whoami === 200 ? { csrf_token: "t", tenant_id: "_default" } : { detail: "Internal Server Error" }));
+    if (q.url.startsWith("/v1/console/chat/sessions") && q.method === "GET") return json(list, list === 200 ? { sessions: [] } : { detail: "Service Unavailable" });
+    if (q.url.startsWith("/v1/console/chat/sessions") && q.method === "POST") return json(create, create === 200 ? "not json" : { detail: "Service Unavailable" });
+    return json(404, { detail: "nope" });
+  });
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  return { s, url: `http://127.0.0.1:${s.address().port}` };
+}
+const model = async () => {
+  const box = {};
+  new Function("window", (await import("node:fs")).readFileSync(join(root, "shared/webview/onboard-model.js"), "utf8"))(box);
+  return box.CorvinOnboardModel;
+};
+
+// review round 5, finding 1: HTTP errors and unreadable answers have codes, and a running console's 500 is never "did not come up"
+test("a real client against a console answering 500 (sessions, whoami) or garbage: http_<status> / bad_answer, kind api, Retry only", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const { errorKindOf } = await import("../shared/client/setup.mjs");
+  const M = await model();
+  for (const [opts, want] of [[{ list: 500 }, "http_500"], [{ list: 503 }, "http_503"], [{ whoami: 500 }, "http_500"], [{ whoami: 200, whoamiBody: "<html>" }, "bad_answer"]]) {
+    const f = await fakeConsole(opts);
+    try {
+      const c = new CorvinClient({ baseUrl: f.url });
+      const e = await c.login().then(() => c.listSessions()).then(() => null, (x) => x);
+      assert.ok(e, JSON.stringify(opts));
+      assert.equal(e.code, want, JSON.stringify(opts));
+      assert.equal(errorKindOf(e.code, e.status), "api");
+      const v = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: e.message, errorKind: errorKindOf(e.code, e.status),
+        progress: { checkout: true, serve: true } }, conn: "offline" });
+      assert.equal(v.title, "The chat cannot connect to CorvinOS", JSON.stringify(opts));
+      assert.deepEqual(v.actions.map((a) => a.id), ["retry"], "no Start (it would collide with the running console), no Repair");
+      assert.ok(!v.steps.some((x) => x.id !== "connect" && x.state === "failed"));
+    } finally { f.s.close(); }
+  }
+  // the safety net: an error without a code but with an HTTP status is a console that answered
+  assert.equal(errorKindOf(undefined, 502), "api");
+  assert.equal(errorKindOf(undefined, 0), "unreachable");
+});
+
+// review round 5, finding 2 (VS Code host): login and the list work, creating the chat fails - a terminal offline state with Retry
+test("init: the chat cannot be created (HTTP 503) or the answer is unreadable - the host goes offline with kind api, never stays connecting", { timeout: 20000 }, async () => {
+  for (const create of [503, 200]) {
+    const f = await fakeConsole({ create });
+    const dir = mkdtempSync(join(tmpdir(), "corvin-init-"));
+    settings = { consoleUrl: f.url, "install.directory": join(dir, "CorvinOS") };
+    const ctl = freshCtl();
+    try {
+      await ctl.init();
+      const st = lastState(ctl);
+      assert.equal(ctl.connState, "offline", `create ${create}: not left at connecting`);
+      assert.equal(st.conn, "offline");
+      assert.equal(st.setup.errorKind, "api", `create ${create}`);
+      assert.match(st.setup.hint, create === 503 ? /HTTP 503|Service Unavailable/ : /unreadable answer/);
+      assert.ok(ctl.posts.some((m) => m.type === "error"), "the reason is said in the chat too");
+    } finally { f.s.close(); rmSync(dir, { recursive: true, force: true }); }
+  }
+});

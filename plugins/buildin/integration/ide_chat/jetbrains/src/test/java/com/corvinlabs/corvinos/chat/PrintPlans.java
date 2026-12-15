@@ -196,10 +196,15 @@ public final class PrintPlans {
             o.addProperty("kind", CorvinSetup.errorKindOf(code));
             out("transport/" + e.getKey(), o);
         }
-        for (String c : new String[]{"", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500"}) {
+        for (String c : new String[]{"", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500", "bad_answer"}) {
             JsonObject o = new JsonObject();
             o.addProperty("kind", CorvinSetup.errorKindOf(c.isEmpty() ? null : c));
             out("error-kind/" + c, o);
+        }
+        for (int st : new int[]{0, 404, 502}) {
+            JsonObject o = new JsonObject();
+            o.addProperty("kind", CorvinSetup.errorKindOf(null, st));
+            out("error-kind-status/" + st, o);
         }
         OUT.flush();
     }

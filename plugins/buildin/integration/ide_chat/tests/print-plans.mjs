@@ -134,5 +134,6 @@ const TRANSPORT = {
   "request-timeout": Object.assign(new Error("timeout"), { name: "TimeoutError" }),
 };
 for (const [k, e] of Object.entries(TRANSPORT)) out(`transport/${k}`, { code: transportCode(e), kind: errorKindOf(transportCode(e)) });
-for (const c of ["", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500"]) out(`error-kind/${c}`, { kind: errorKindOf(c || null) });
+for (const c of ["", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500", "bad_answer"]) out(`error-kind/${c}`, { kind: errorKindOf(c || null) });
+for (const st of [0, 404, 502]) out(`error-kind-status/${st}`, { kind: errorKindOf(null, st) });
 console.log(lines.join("\n"));

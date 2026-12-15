@@ -986,7 +986,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
    * @param {number} a.now           ms
    * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
    */
-  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false } = {}) {
+  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false, connectError = "" } = {}) {
     const s = setup && typeof setup === "object" ? setup : null;
     const offline = conn === "offline";
     if (!s && !ran) return null;
@@ -997,6 +997,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const hint = str(s && s.hint);
     const connected = conn === "connected";
     const connecting = !offline && !connected;      // the console answered; the chat is opening
+    // the host reported an error while the chat was being opened (an older host stays at "connecting" after it): not "in progress"
+    const openFailed = connecting && !!str(connectError);
     // The host's error kind: "api" = a console answered but refused or failed the chat's login or request, "address" = the address
     // setting is not usable. Neither is a setup problem (Start or Install would not change it, a busy port would make Start fail), so
     // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
@@ -1026,7 +1028,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       state.install = serve || consoleUp ? "done" : "todo";
       state.start = consoleUp ? "done" : starting ? "active" : "todo";
     }
-    state.connect = connected ? "done" : connecting ? "active" : connErr ? "failed" : "todo";
+    state.connect = connected ? "done" : openFailed ? "failed" : connecting ? "active" : connErr ? "failed" : "todo";
     if (failed && state.check === "done") {
       const first = STEPS.find((x) => state[x.id] !== "done");
       if (first) state[first.id] = "failed";
@@ -1041,7 +1043,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
     let title;
     let text;
-    if (connErr) {
+    if (openFailed) {
+      title = "The chat could not be opened";
+      text = `The console answered, but opening the chat failed.\n${str(connectError)}`;
+    } else if (connErr) {
       title = "The chat cannot connect to CorvinOS";
       text = errorKind === "address"
         ? "The console address in the settings cannot be used."
@@ -1091,7 +1096,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
     const canRepair = serve && !!(s && s.canInstall) && p.checkout === true;
     const actions = [];
-    if (connErr) {
+    if (openFailed) {
+      actions.push({ id: "retry", label: "Retry", primary: true });
+    } else if (connErr) {
       actions.push({ id: "retry", label: "Retry", primary: true });
       if (foreign) actions.push({ id: "install", label: "Install CorvinOS", disabled: !(s && s.canInstall) });
     } else if (offline && !busy) {
@@ -1120,7 +1127,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
           ? "Start CorvinOS tries the console once more; the reason it stopped is named above."
           : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
-    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr, done: connected };
+    if (openFailed) help = "This is not an installation problem. The message above names the reason; press Retry once it is fixed.";
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected };
   }
 
   /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
@@ -1524,6 +1532,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     consoleUrl: "",
     claude: null,
     ran: false,                 // this view saw a start or an install running: the steps are finished on "connecting" and "connected"
+    connectError: "",           // an error the host reported while the chat was being opened after such a run
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -2529,7 +2538,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   let readyTimer = null;
   const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
   function renderSetup() {
-    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran }) : null;
+    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError }) : null;
     if (!v) {
       setupBox.hidden = true;
       clearInterval(setupTick);
@@ -2662,6 +2671,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     switch (m.type) {
       case "state": {
+        if (typeof m.conn === "string" && m.conn !== state.conn) state.connectError = "";   // a new connection state ends an earlier error
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
@@ -2768,6 +2778,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         break;
       case "error":
         line("error", human(String(m.message ?? "Error")));
+        // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
+        if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }
         break;
       case "info":
         // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared

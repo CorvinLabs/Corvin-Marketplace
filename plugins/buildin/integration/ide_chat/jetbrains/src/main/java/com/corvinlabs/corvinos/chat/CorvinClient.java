@@ -393,14 +393,18 @@ public final class CorvinClient {
             throw new CorvinException("Login failed (HTTP " + r.statusCode() + "): no session cookie", r.statusCode(), "login_failed");
         }
         HttpResponse<byte[]> w = exchange(request("/v1/console/auth/whoami", sid).GET().build());
+        // the same codes as the Node client: an HTTP error is http_<status>, an unreadable answer bad_answer, no CSRF token login_failed
+        if (w.statusCode() < 200 || w.statusCode() > 299) {
+            throw httpError("GET", "/v1/console/auth/whoami", w.statusCode(), w.body());
+        }
         JsonObject who;
         try {
             who = JsonParser.parseString(new String(w.body(), StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (RuntimeException e) {
-            throw new CorvinException("Login failed: unreadable whoami (HTTP " + w.statusCode() + ")", w.statusCode(), "login_failed");
+            throw new CorvinException("The console returned an unreadable answer", w.statusCode(), "bad_answer");
         }
-        if (w.statusCode() != 200 || !who.has("csrf_token")) {
-            throw new CorvinException("Login failed: no CSRF token (HTTP " + w.statusCode() + ")", w.statusCode(), "login_failed");
+        if (!who.has("csrf_token")) {
+            throw new CorvinException("Login failed: no CSRF token", w.statusCode(), "login_failed");
         }
         session = new Session(sid, who.get("csrf_token").getAsString(),
                 who.has("tenant_id") ? who.get("tenant_id").getAsString() : null);
@@ -485,7 +489,7 @@ public final class CorvinClient {
         }
         return new CorvinException(structured != null && !detail.isEmpty() ? detail
                 : method + " " + path + " failed: HTTP " + status + (detail.isEmpty() ? "" : " (" + detail + ")"),
-                status, "", structured);
+                status, "http_" + status, structured);
     }
 
     private JsonElement send(String method, String path, Object body, boolean retry) throws CorvinException {
@@ -497,7 +501,7 @@ public final class CorvinClient {
         try {
             return JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
-            throw new CorvinException("The console returned an unreadable answer");
+            throw new CorvinException("The console returned an unreadable answer", 0, "bad_answer");
         }
     }
 
@@ -514,7 +518,7 @@ public final class CorvinClient {
         body.addProperty("title", title.length() > 120 ? title.substring(0, 120) : title);
         JsonElement d = send("POST", "/v1/console/chat/sessions", body, true);
         if (!d.isJsonObject() || !d.getAsJsonObject().has("session")) {
-            throw new CorvinException("The console returned no chat id");
+            throw new CorvinException("The console returned no chat id", 0, "bad_answer");
         }
         JsonObject s = d.getAsJsonObject().getAsJsonObject("session");
         assertSid(s.get("sid").getAsString());
@@ -596,7 +600,7 @@ public final class CorvinClient {
             JsonObject o = JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8)).getAsJsonObject();
             return o.has("text") && !o.get("text").isJsonNull() ? o.get("text").getAsString() : "";
         } catch (RuntimeException e) {
-            throw new CorvinException("The console returned an unreadable transcript");
+            throw new CorvinException("The console returned an unreadable transcript", 0, "bad_answer");
         }
     }
 
@@ -616,7 +620,7 @@ public final class CorvinClient {
                 HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
         String mime = r.headers().firstValue("content-type").orElse("audio/mpeg").split(";")[0].trim();
         if (!mime.startsWith("audio/") || r.body().length == 0) {
-            throw new CorvinException("The console returned no audio");
+            throw new CorvinException("The console returned no audio", 0, "bad_answer");
         }
         return new Audio(mime, r.body());
     }
@@ -812,7 +816,7 @@ public final class CorvinClient {
                     }
                 }
             } catch (RuntimeException e) {
-                throw new CorvinException("The console returned an unreadable answer");
+                throw new CorvinException("The console returned an unreadable answer", 0, "bad_answer");
             }
         }
         return stored;

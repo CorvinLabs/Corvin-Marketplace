@@ -483,7 +483,15 @@ public final class CorvinSetup {
 
     /** The onboarding view's error kind for a connection error code. Mirrors errorKindOf in shared/client/setup.mjs. */
     public static String errorKindOf(String code) {
-        if (code == null || code.isEmpty() || "unreachable".equals(code)) {
+        return errorKindOf(code, 0);
+    }
+
+    /** {@code status}: an error without a code that carries an HTTP status came from a console that answered ("api"). */
+    public static String errorKindOf(String code, int status) {
+        if (code == null || code.isEmpty()) {
+            return status > 0 ? "api" : "unreachable";
+        }
+        if ("unreachable".equals(code)) {
             return "unreachable";
         }
         if ("bad_url".equals(code) || "not_loopback".equals(code) || "tls".equals(code)) {

@@ -227,7 +227,7 @@ test("JetBrains waitForConsole refreshes the onboarding progress on every tick, 
   assert.match(body.slice(refresh), /^refreshProgress\(up\)\)\s*\{\s*postState\(\);/);
   // and both hosts name the error kind the model reads
   assert.match(src, /addProperty\("errorKind", CorvinSetup\.errorKindOf\(/);
-  assert.match(readFileSync(join(root, "vscode/src/extension.js"), "utf8"), /errorKind: errorKindOf\(err\?\.code\)/);
+  assert.match(readFileSync(join(root, "vscode/src/extension.js"), "utf8"), /errorKind: errorKindOf\(err\?\.code, err\?\.status\)/);
 });
 
 // review round 2, finding 2: an "api" answer with nothing of CorvinOS installed may be another program on the port
@@ -268,7 +268,7 @@ test("transport errors: timeouts and TLS are told apart from 'nothing answers', 
     [Object.assign(new Error("x"), { name: "AbortError" }), "timeout"], [null, "unreachable"]]) {
     assert.equal(transportCode(e), want, JSON.stringify(e?.cause?.code ?? e?.name ?? e));
   }
-  assert.deepEqual(["unreachable", undefined, "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused"].map(errorKindOf),
+  assert.deepEqual(["unreachable", undefined, "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused"].map((c) => errorKindOf(c)),
     ["unreachable", "unreachable", "address", "address", "address", "api", "api", "api"]);
 });
 
@@ -327,4 +327,12 @@ test("a failed Windows install names the log once (the real installEnded hint), 
   assert.equal(all.split("corvinos-setup-<time>.log").length - 1, 1, all);
   const running = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: "installing", terminal: "CorvinOS install", platform: "win32", startedAt: 1, progress: {} }, conn: "offline", now: 2 });
   assert.match(running.where, /corvinos-setup-<time>\.log/);
+});
+
+// review round 5, finding 2 (PyCharm host): a failure to create or open the chat after the login ends offline, never at "connecting"
+test("JetBrains init: an error creating or opening the chat goes offline (goOffline) instead of only posting an error", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  const i = src.indexOf("private void init()");
+  const body = src.slice(i, src.indexOf("\n    }\n", i));
+  assert.match(body, /openChat\(pick\);\s*\} catch \(CorvinClient\.CorvinException e\) \{[\s\S]*?goOffline\(/);
 });

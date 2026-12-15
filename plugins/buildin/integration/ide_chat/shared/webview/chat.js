@@ -82,6 +82,7 @@
     consoleUrl: "",
     claude: null,
     ran: false,                 // this view saw a start or an install running: the steps are finished on "connecting" and "connected"
+    connectError: "",           // an error the host reported while the chat was being opened after such a run
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -1087,7 +1088,7 @@
   let readyTimer = null;
   const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
   function renderSetup() {
-    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran }) : null;
+    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError }) : null;
     if (!v) {
       setupBox.hidden = true;
       clearInterval(setupTick);
@@ -1220,6 +1221,7 @@
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     switch (m.type) {
       case "state": {
+        if (typeof m.conn === "string" && m.conn !== state.conn) state.connectError = "";   // a new connection state ends an earlier error
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
@@ -1326,6 +1328,8 @@
         break;
       case "error":
         line("error", human(String(m.message ?? "Error")));
+        // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
+        if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }
         break;
       case "info":
         // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared

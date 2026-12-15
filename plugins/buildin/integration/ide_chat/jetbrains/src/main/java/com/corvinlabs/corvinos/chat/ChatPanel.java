@@ -640,7 +640,15 @@ public final class ChatPanel implements Disposable {
             }
             openChat(pick);
         } catch (CorvinClient.CorvinException e) {
+            // The console answered the login but the chat could not be created or opened: a terminal state with Retry, never a chat
+            // left at "Connecting..." for good.
             info("error", e.getMessage());
+            if (token == initToken && !disposed) {
+                closeConn();
+                goOffline(e.code == null || e.code.isEmpty() && e.status == 0
+                        ? new CorvinClient.CorvinException(e.getMessage(), 0, "bad_answer") : e);
+            }
+            return;
         }
         voiceIn = VoiceRecorder.available();
         postState();
@@ -671,7 +679,7 @@ public final class ChatPanel implements Disposable {
         s.addProperty("hint", hint);
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
-        s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code));
+        s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code, err == null ? 0 : err.status));
         setup = s;
         refreshProgress(false);
         postState();
