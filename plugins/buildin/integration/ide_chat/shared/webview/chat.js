@@ -80,6 +80,7 @@
     // Onboarding (setup view) and the connection row: the host's setup facts, its console address and the Claude Code check.
     setup: null,
     consoleUrl: "",
+    consoleUi: undefined,     // the host's check of the console's web interface: undefined = not reported, null = not asked yet
     claude: null,
     ran: false,                 // this view saw a start or an install running: the steps are finished on "connecting" and "connected"
     connectError: "",           // an error the host reported while the chat was being opened after such a run
@@ -1058,26 +1059,22 @@
   setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
   setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
 
-  // The connection row: Claude Code (version, ready) and the Corvin console (address, connected), each with its own dot.
+  // The connection dots: Claude Code and the Corvin console, one tiny dot each. No text: the sentence is the dot's tooltip and its accessible
+  // name. Green = really working (the console's dot also needs its web interface served), amber = connecting / answering without its web
+  // interface, red = offline or missing, grey = not known yet.
   function renderConnBar() {
     if (!connBar || !model) return;
-    const items = model.connectionItems({ conn: state.conn, consoleUrl: state.consoleUrl, claude: state.claude });
-    connBar.hidden = state.conn !== "connected";
+    const items = model.connectionItems({ conn: state.conn, consoleUrl: state.consoleUrl, claude: state.claude, consoleUi: state.consoleUi });
+    connBar.hidden = false;
     connBar.textContent = "";
     for (const it of items) {
       const d = document.createElement("span");
-      d.className = `cb-item ${it.state}`;
+      d.className = `cb-dot ${it.state}`;
       d.dataset.id = it.id;
+      d.dataset.state = it.state;
+      d.setAttribute("role", "img");
+      d.setAttribute("aria-label", it.title);
       d.title = it.title;
-      const dot = document.createElement("span");
-      dot.className = "cb-dot";
-      dot.setAttribute("aria-hidden", "true");
-      const name = document.createElement("strong");
-      name.textContent = it.label;
-      const det = document.createElement("span");
-      det.className = "cb-detail";
-      det.textContent = it.detail;
-      d.append(dot, name, det);
       connBar.appendChild(d);
     }
   }
@@ -1088,7 +1085,7 @@
   let readyTimer = null;
   const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
   function renderSetup() {
-    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError }) : null;
+    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError, consoleUi: state.consoleUi }) : null;
     if (!v) {
       setupBox.hidden = true;
       clearInterval(setupTick);
@@ -1249,6 +1246,12 @@
         if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
         else if (state.conn !== "offline") state.setup = null;
         if (typeof m.consoleUrl === "string") state.consoleUrl = m.consoleUrl.slice(0, 300);
+        if ("consoleUi" in m) {
+          const u = m.consoleUi;
+          state.consoleUi = u && typeof u === "object"
+            ? { state: String(u.state || "").slice(0, 20), kind: String(u.kind || "").slice(0, 40), status: Number(u.status) || 0, reason: String(u.reason || "").slice(0, 600), next: String(u.next || "").slice(0, 400) }
+            : null;
+        }
         if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;
         // a failed run ends the onboarding run; the view keeps showing the failure while offline
         if (state.conn === "offline" && state.setup && !state.setup.busy && state.setup.hint) state.ran = false;

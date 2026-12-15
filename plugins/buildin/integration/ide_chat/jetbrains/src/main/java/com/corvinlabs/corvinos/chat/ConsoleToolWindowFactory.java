@@ -245,6 +245,13 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                 @Override
                 public void onLoadEnd(CefBrowser cb, CefFrame frame, int httpStatusCode) {
                     if (frame.isMain()) {
+                        // a page the console did not serve (404 API-only mode / not mounted, 503 build failed) is Chromium showing the console's
+                        // error body: the reason is asked for and said, never a "Not Found" page left in the window
+                        if (httpStatusCode >= 400) {
+                            LOG.info("CorvinOS console: the console page answered HTTP " + httpStatusCode);
+                            ApplicationManager.getApplication().invokeLater(View.this::consoleDown, ModalityState.any());
+                            return;
+                        }
                         applyTheme(b);          // also after every navigation: the console reloads itself after its login redirect
                     }
                 }
@@ -297,19 +304,21 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             return CorvinSettings.get().data().consoleUrl;
         }
 
-        /** The console did not answer: a sentence instead of Chromium's error page, and a new try every five seconds while it is shown. */
+        /**
+         * The console did not load (it does not answer, or it answers without its web interface): a sentence instead of Chromium's error
+         * page, naming the real reason and the next step (ConsoleReady), and a new check every five seconds while it is shown; the page is
+         * loaded again the moment the console serves /console/.
+         */
         private void consoleDown() {
             if (disposed || browser == null || loaded == null) {
                 return;
             }
-            showNote("The CorvinOS console at " + ConsoleTarget.browserUrl(currentBase()) + " does not answer. Start it, or wait:"
-                    + " this window tries again every 5 seconds.", true);
+            showNote("The CorvinOS console at " + ConsoleTarget.browserUrl(currentBase()) + " is not available yet. Checking...", true);
             if (probe != null) {
                 return;
             }
             String startedOn = loaded;
-            HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
-                    .proxy(HttpClient.Builder.NO_PROXY).build();
+            HttpClient http = ConsoleReady.client();
             probeHttp = http;
             probe = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
                 if (disposed || !toolWindow.isVisible()) {
@@ -322,19 +331,26 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                     ApplicationManager.getApplication().invokeLater(this::reload, ModalityState.any());
                     return;
                 }
-                String health = now.replaceFirst("/console/$", "") + "/v1/console/healthz";
                 try {
-                    HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(health)).timeout(Duration.ofSeconds(3)).GET().build(),
-                            HttpResponse.BodyHandlers.discarding());
-                    if (r.statusCode() == 200) {
+                    ConsoleReady.Verdict v = ConsoleReady.probe(http, now.replaceFirst("/console/$", ""));
+                    if (v.ready()) {
                         ApplicationManager.getApplication().invokeLater(this::reload, ModalityState.any());
+                    } else {
+                        String text = v.unavailable()
+                                ? v.reason() + " " + v.next() + " This window opens the console by itself as soon as it serves its web interface."
+                                : "The CorvinOS console at " + ConsoleTarget.browserUrl(base) + " does not answer. Start it, or wait: this window tries again every 5 seconds.";
+                        ApplicationManager.getApplication().invokeLater(() -> {
+                            if (!disposed && probe != null) {
+                                showNote(text, true);
+                            }
+                        }, ModalityState.any());
                     }
-                } catch (IOException | RuntimeException ignored) {
+                } catch (RuntimeException ignored) {
                     // still down
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-            }, 5, 5, TimeUnit.SECONDS);
+            }, 0, 5, TimeUnit.SECONDS);
         }
 
         private void stopProbe() {

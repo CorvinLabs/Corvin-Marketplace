@@ -219,16 +219,15 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 #setup .setup-row + .su-steps { margin-top: 10px; }
 #setup p.su-note[hidden] { display: none; }
 #setup .setup-row button[hidden] { display: none; }
-/* the connection row: Claude Code and the Corvin console, each with its own state */
-#conn-bar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 12px 4px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+/* the connection dots: Claude Code and the Corvin console, one tiny dot each (the words are the tooltip and the accessible name) */
+#conn-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 2px; }
 #conn-bar[hidden] { display: none; }
-.cb-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
-.cb-item strong { font-weight: 600; color: var(--fg); }
-.cb-detail { overflow: hidden; text-overflow: ellipsis; }
-.cb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-.cb-item.ok .cb-dot { background: var(--add); }
-.cb-item.warn .cb-dot { background: var(--accent); }
-.cb-item.todo .cb-dot { background: var(--error); }
+#conn-bar + #status { margin-left: 0; }
+.cb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.cb-dot.ok { background: var(--add); }
+.cb-dot.warn { background: var(--accent); }
+.cb-dot.todo { background: var(--error); }
+.cb-dot.unknown { background: var(--muted); opacity: .6; }
 /* the project picker in the composer row */
 .proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
 .proj-chip .svg { width: 12px; height: 12px; flex: none; }

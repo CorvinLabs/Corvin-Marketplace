@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
 "$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -cp "$gson" -d "$tmp" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinClient.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/ConsoleReady.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ChatConnection.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/Attachments.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/DiffModel.java" \
@@ -28,7 +29,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/HttpErrorsE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
-  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java"
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintConsoleReady.java"
 export LC_ALL=C.UTF-8
 JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
 
@@ -50,6 +52,14 @@ if command -v node >/dev/null 2>&1; then
     echo "PASS diff model: $(wc -l < "$tmp/diff-node.txt") cases are byte-identical in Node and Java"
   else
     echo "FAIL diff model differs between Node and Java:"; head -c 3000 "$tmp/diff-diff.txt"; exit 1
+  fi
+  # The console-readiness verdict (healthz AND /console/) must decide and say the same in both IDEs.
+  node "$here/../tests/print-console-ready.mjs" > "$tmp/ready-node.txt"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintConsoleReady > "$tmp/ready-java.txt"
+  if diff "$tmp/ready-node.txt" "$tmp/ready-java.txt" > "$tmp/ready-diff.txt"; then
+    echo "PASS console readiness: $(wc -l < "$tmp/ready-node.txt") cases are byte-identical in Node and Java"
+  else
+    echo "FAIL console readiness differs between Node and Java:"; head -c 3000 "$tmp/ready-diff.txt"; exit 1
   fi
 else
   echo "SKIP install plan and diff model parity: node was not found"
