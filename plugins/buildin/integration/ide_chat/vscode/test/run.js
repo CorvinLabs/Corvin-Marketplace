@@ -6,6 +6,14 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+// On Windows `code` is code.cmd, and Node starts a .cmd only through a shell (EINVAL since Node 18.20): each argument is quoted for
+// cmd.exe then. The Electron binary (VSCODE_BIN=...\Code.exe) and every other platform are started directly.
+function run(cmd, argv, opts) {
+  if (process.platform !== "win32" || /\.exe$/i.test(cmd)) return spawnSync(cmd, argv, opts);
+  const q = (a) => (/[\s"&|<>^()]/.test(a) ? `"${String(a).replace(/"/g, '""')}"` : a);
+  return spawnSync([cmd, ...argv].map(q).join(" "), [], { ...opts, shell: true });
+}
+
 const bin = process.env.VSCODE_BIN || "code";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
 // CORVIN_URL points the extension at another console (its machine-scoped setting is written into the throw-away profile);
@@ -21,10 +29,10 @@ const vsix = process.env.VSIX ? path.resolve(process.env.VSIX) : null;
 const cli = process.env.VSCODE_CLI || "code";
 const headless = !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux" ? ["--ozone-platform=headless"] : [];
 if (vsix) {
-  const inst = spawnSync(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--install-extension", vsix, "--force"],
+  const inst = run(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--install-extension", vsix, "--force"],
     { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
   if (inst.status !== 0) { console.error("[run] the .vsix could not be installed"); process.exit(inst.status ?? 1); }
-  const listed = spawnSync(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--list-extensions", "--show-versions"], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+  const listed = run(cli, ["--user-data-dir", path.join(tmp, "user"), "--extensions-dir", path.join(tmp, "ext"), "--list-extensions", "--show-versions"], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
   console.log(`[run] installed from the package: ${(listed.stdout || "").split("\n").filter((l) => /corvin/i.test(l)).join(", ") || "NOTHING"}`);
 }
 const standIn = path.join(tmp, "stand-in");
@@ -45,6 +53,6 @@ const args = [
   "--disable-gpu", "--new-window",
 ];
 if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux") args.push("--ozone-platform=headless");
-const r = spawnSync(bin, args, { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+const r = run(bin, args, { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(r.status ?? 1);
