@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const RAW = "https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/";
 
-test("a savings percentage is only ever stated as "up to" and as a measurement of our own", () => {
+test("a savings percentage is only ever stated as up to and as a measurement of our own", () => {
   const pkg = JSON.parse(read("vscode/package.json"));
   assert.doesNotMatch(pkg.description, /\d+\s*%/, "the short description names no percentage");
   for (const [name, s] of [["vscode/README.md", read("vscode/README.md")],
