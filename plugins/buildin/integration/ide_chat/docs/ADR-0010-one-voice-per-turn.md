@@ -1,4 +1,4 @@
-# ADR-0009 - One voice per turn: the client that sent the turn speaks it
+# ADR-0010 - One voice per turn: the client that sent the turn speaks it
 
 Status: accepted (2026-12-15). Decision record: Corvin-Knowledge ADR-2349 (`kb show ADR-2349`).
 

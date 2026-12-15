@@ -1,4 +1,4 @@
-// The voice summary of one turn is played by exactly ONE client, whichever clients watch the chat (plugin ADR-0009).
+// The voice summary of one turn is played by exactly ONE client, whichever clients watch the chat (plugin ADR-0010).
 // Real parts: the console (a sandbox console, CORVIN_URL, started by core/console/tests/voice_sandbox_console.py with a scripted
 // turn and counted synthesis), the console SPA in a real Chromium (the same page a browser tab or the editor tab's iframe shows),
 // the IDE chat webview in a second Chromium page, driven by the real VS Code host class (ChatController) with a stubbed `vscode`.

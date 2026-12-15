@@ -1,6 +1,6 @@
 plugin_id: ide_chat
 plugin_type: context_retriever
-version: 0.5.3
+version: 0.5.4
 display_name: IDE Chat (VS Code and PyCharm)
 description: "The CorvinOS chat inside VS Code and JetBrains IDEs such as PyCharm: streaming answers, a spoken voice summary of every answer, all slash commands, editor context, tool calls with diffs, one-click Corvin project setup. Thin clients of the local console's chat and voice API; this plugin ships the two IDE packages (dist/) and their source. Nothing runs inside CorvinOS."
 origin: vetted

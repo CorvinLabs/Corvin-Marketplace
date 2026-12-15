@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.4 (2026-12-15)
 
-The Marketplace page leads with what the extension does.
+The console is only "ready" when its web interface serves, the connection row is two dots, one voice per turn, and the Marketplace page leads with what the extension does.
 
+- **"Ready" means the console's web interface serves.** The chat and the console tab call the console ready only when its health check answers 200 AND `/console/` serves the web interface (200, `text/html`). Otherwise the chat names a specific state with the reason (for example "the console is up but its web interface is not served") and a Retry button, in the Console tab and in the PyCharm tool window alike.
+- **The connection row is two status dots.** Claude Code and the Corvin console, no text; green only when ready, with the words in the tooltip and the accessibility label.
+- **One voice per turn.** The chat speaks a turn's summary only through the console's per-turn claim, so the chat, the console tab and the console in the editor never speak the same answer twice. A console that does not know the claim yet (older builds) is still spoken to exactly once, with no silence.
 - **A shorter start of the page.** One sentence and three points (voice summary, lower model costs, Infinite Session), then the CorvinOS video (a preview picture that opens it on YouTube) and a VS Code screenshot. The VS Code page shows only VS Code screenshots; the PyCharm ones stay in `docs/screenshots/` for the JetBrains page.
 - **"Up to 60 % lower model costs" stated as a measurement of our own.** One short footnote says it was measured on our own installation and that your savings depend on your work; the same in the JetBrains description.
 - **Settings and commands moved to the reference** (`docs/VSCODE-REFERENCE.md`); they are still in VS Code's Settings UI and Command Palette.

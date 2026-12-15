@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.5.3";
+    public static final String CLIENT_VERSION = "0.5.4";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -86,6 +86,8 @@ public final class CorvinClient {
     }
 
     private volatile Session session;
+    /** Set when the console rejected the voice claim fields (it predates them): speak without them from then on. */
+    private volatile boolean claimUnsupported;
 
     public CorvinClient(String baseUrl) throws CorvinException {
         this.baseUrl = validateBaseUrl(baseUrl);
@@ -635,7 +637,7 @@ public final class CorvinClient {
     }
 
     /**
-     * With a turn id (the console's {@code result.turn_id}) the console lets ONE client of the chat speak the turn (plugin ADR-0009):
+     * With a turn id (the console's {@code result.turn_id}) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
      * the answer is {@code null} when another client speaks it - nothing was synthesised and this client stays silent.
      */
     public Audio tts(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
@@ -647,15 +649,33 @@ public final class CorvinClient {
         body.addProperty("text", t.length() > 50_000 ? t.substring(0, 50_000) : t);
         body.addProperty("lang", lang != null && LANG.matcher(lang).matches() ? lang : "de");
         // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
-        if (sid != null && SID.matcher(sid).matches()) {
+        boolean named = sid != null && SID.matcher(sid).matches();
+        if (named) {
             body.addProperty("sid", sid);
-            if (turnId != null && TURN.matcher(turnId).matches()) {
-                body.addProperty("turn_id", turnId);
-                body.addProperty("origin", origin);
+        }
+        HttpResponse<byte[]> r = null;
+        boolean fellBack = false;
+        if (named && !claimUnsupported && turnId != null && TURN.matcher(turnId).matches()) {
+            JsonObject claimed = body.deepCopy();
+            claimed.addProperty("turn_id", turnId);
+            claimed.addProperty("origin", origin);
+            try {
+                r = raw("POST", "/v1/console/voice/tts",
+                        HttpRequest.BodyPublishers.ofString(gson.toJson(claimed), StandardCharsets.UTF_8), "application/json", true);
+            } catch (CorvinException e) {
+                // A console that predates the claim rejects the unknown fields (HTTP 422, extra=forbid): speak without them, as
+                // before, and remember it, so there is neither silence nor a rejected request per turn.
+                if (e.status != 422) {
+                    throw e;
+                }
+                fellBack = true;
             }
         }
-        HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/tts",
-                HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+        if (r == null) {
+            r = raw("POST", "/v1/console/voice/tts",
+                    HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+            claimUnsupported |= fellBack;   // only once the plain request worked: the claim fields were the problem
+        }
         if (r.statusCode() == 204 && "other".equals(r.headers().firstValue("x-corvin-voice-owner").orElse(""))) {
             return null;
         }

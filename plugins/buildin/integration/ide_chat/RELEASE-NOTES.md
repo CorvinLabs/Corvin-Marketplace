@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.5.4 (2026-12-15)
+
+The console is only "ready" when its web interface serves, the connection row is two dots, and every answer is spoken once (VS Code and PyCharm).
+
+- **"Ready" means the console's web interface serves.** The chat and the console tab call the console ready only when its health check answers 200 AND `/console/` serves the web interface (200, `text/html`). Otherwise the chat names a specific state with the reason (for example "the console is up but its web interface is not served") and a Retry button, in the Console tab and in the PyCharm tool window alike.
+- **The connection row is two status dots.** Claude Code and the Corvin console, no text; green only when ready, with the words in the tooltip and the accessibility label.
+- **One voice per turn.** The chat speaks a turn's summary only through the console's per-turn claim, so the chat, the console tab and the console in the editor never speak the same answer twice. A console that does not know the claim yet (older builds) is still spoken to exactly once, with no silence.
+- **A shorter Marketplace page** that leads with the value; "up to 60 % lower model costs" is stated as our own measurement.
+
 ## 0.5.3 (2026-12-15)
 
 An onboarding view for the first setup, both connections in sight, and the chat's project chosen in the chat (VS Code and PyCharm).

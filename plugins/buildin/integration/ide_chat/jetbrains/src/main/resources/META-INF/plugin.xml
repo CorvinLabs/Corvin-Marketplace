@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.3</version>
+  <version>0.5.4</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,7 +25,13 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.3:</p>
+  <change-notes><![CDATA[<p>0.5.4:</p>
+  <ul>
+    <li><b>"Ready" means the console's web interface serves.</b> The tool window calls the console ready only when its health check answers and its web interface is served; otherwise it names the state and the reason and offers Retry.</li>
+    <li><b>The connection row is two status dots</b> (Claude Code and the Corvin console), with the words in the tooltip.</li>
+    <li><b>One voice per turn.</b> A turn's summary is spoken by one client only, through the console's per-turn claim; an older console is still spoken to once.</li>
+  </ul>
+  <p>0.5.3:</p>
   <ul>
     <li><b>A clear onboarding view while CorvinOS is set up.</b> On a new installation the chat shows what happens instead of a one-line card: five steps (check this computer, download, install, start the console, connect the chat) with their live state, the time since the setup started, where the installer's output is (the terminal or Run window, and on Windows the log in %TEMP%), and what to do when it fails: <i>Install CorvinOS</i> or <i>Start CorvinOS</i> again, <i>Repair (run the installer again)</i>, <i>Show the terminal</i>. VS Code opens the chat for the automatic first installation, so the view is in sight; PyCharm shows the same view for its <i>Install CorvinOS</i> button.</li>
     <li><b>Both connections in sight.</b> Two small status dots in the header (Claude Code and the Corvin console; green only when the console really serves its web interface, with the words in the tooltip), instead of a single green "Connected".</li>

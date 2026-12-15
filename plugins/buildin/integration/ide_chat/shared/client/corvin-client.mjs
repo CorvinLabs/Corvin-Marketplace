@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.5.3";
+export const CLIENT_VERSION = "0.5.4";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -476,7 +476,7 @@ export class CorvinClient {
 
   /**
    * Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them.
-   * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0009):
+   * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
    * the answer is `null` when another client speaks it - nothing was synthesised and this client stays silent.
    */
   async tts(text, lang = "de", sid, claim) {
@@ -485,11 +485,22 @@ export class CorvinClient {
     const safeLang = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/.test(lang) ? lang : "de";
     // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
     const named = sid && SID_RE.test(sid);
-    const body = {
-      text: t, lang: safeLang, ...(named ? { sid } : {}),
-      ...(named && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId) ? { turn_id: claim.turnId, origin: claim.origin === true } : {}),
-    };
-    const r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+    const claimed = named && !this._claimUnsupported && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId);
+    const body = { text: t, lang: safeLang, ...(named ? { sid } : {}) };
+    let r;
+    let fellBack = false;
+    if (claimed) {
+      try {
+        r = await this._request("POST", "/v1/console/voice/tts", { ...body, turn_id: claim.turnId, origin: claim.origin === true }, { raw: true, timeoutMs: 90_000 });
+      } catch (e) {
+        // A console that predates the claim rejects the unknown fields (HTTP 422, extra=forbid): speak without them, as before, and
+        // remember it, so there is neither silence nor a rejected request per turn.
+        if (e?.status !== 422) throw e;
+        fellBack = true;
+      }
+    }
+    r ??= await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+    if (fellBack) this._claimUnsupported = true;   // only once the plain request worked: the claim fields were the problem
     if (r.status === 204 && r.headers.get("x-corvin-voice-owner") === "other") return null;   // another client speaks this turn
     const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
     let data;

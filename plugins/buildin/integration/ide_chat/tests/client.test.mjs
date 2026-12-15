@@ -138,3 +138,55 @@ test("the attachment block accepts any name the console stores, in any language,
   const block = withAttachments("hi", [{ path: "attachments/Übersicht.pdf", size: 2048, mime: "application/pdf" }, { path: "attachments/../x", size: 1, mime: "a/b" }, { path: "attachments/b.txt", size: 1024, mime: "x\ny" }]);
   assert.equal(block, "[Files in the session workdir — read them with the Read or Bash tool]\n- attachments/Übersicht.pdf (2.0 KB, application/pdf)\n- attachments/b.txt (1.0 KB, application/octet-stream)\n\nhi");
 });
+
+// A console that predates the voice claim (ADR-2349) rejects the unknown turn_id/origin fields with 422 (its TtsRequest is extra=forbid):
+// the IDE must then speak as before, once, and stop sending the fields. A newer console answers 204 + owner "other" to a refused claim.
+function ttsStub({ knowsClaim, refuse = false }) {
+  const seen = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if (!knowsClaim && ("turn_id" in body || "origin" in body)) return new Response(JSON.stringify({ detail: [{ type: "extra_forbidden" }] }), { status: 422, headers: { "content-type": "application/json" } });
+    if (refuse && body.turn_id) return new Response(null, { status: 204, headers: { "x-corvin-voice-owner": "other" } });
+    return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/ogg" } });
+  };
+  return { fetchImpl, seen };
+}
+
+test("speech against a console without the voice claim: one retry without the fields, then none are sent again, and the audio plays", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const { fetchImpl, seen } = ttsStub({ knowsClaim: false });
+  const c = new CorvinClient({ fetchImpl });
+  c.cookie = "x"; c.csrf = "y";
+  const claim = { turnId: "t-1", origin: true };
+  const a = await c.tts("hello", "en", "abc123", claim);
+  assert.equal(a.mime, "audio/ogg");
+  assert.equal(a.data.length, 3);
+  assert.deepEqual(seen.map((b) => "turn_id" in b), [true, false], "first with the claim, the retry without");
+  const b = await c.tts("again", "en", "abc123", { turnId: "t-2", origin: true });
+  assert.ok(b);
+  assert.deepEqual(seen.slice(2).map((x) => "turn_id" in x), [false], "the next turn does not send the claim at all");
+});
+
+test("speech against a console with the voice claim: a refused claim is silence (null), a granted one plays", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const refused = ttsStub({ knowsClaim: true, refuse: true });
+  const c = new CorvinClient({ fetchImpl: refused.fetchImpl });
+  c.cookie = "x"; c.csrf = "y";
+  assert.equal(await c.tts("hello", "en", "abc123", { turnId: "t-1", origin: false }), null);
+  assert.equal(refused.seen.length, 1, "no retry on a refusal");
+  assert.equal(refused.seen[0].origin, false);
+  const granted = ttsStub({ knowsClaim: true });
+  const d = new CorvinClient({ fetchImpl: granted.fetchImpl });
+  d.cookie = "x"; d.csrf = "y";
+  assert.ok(await d.tts("hello", "en", "abc123", { turnId: "t-1", origin: true }));
+  assert.deepEqual(granted.seen[0], { text: "hello", lang: "en", sid: "abc123", turn_id: "t-1", origin: true });
+});
+
+test("a 422 that is not about the claim is not swallowed: the plain request fails the same way and the claim stays on", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const c = new CorvinClient({ fetchImpl: async () => new Response("{}", { status: 422 }) });
+  c.cookie = "x"; c.csrf = "y";
+  await assert.rejects(c.tts("hello", "en", "abc123", { turnId: "t-1", origin: true }), (e) => e.status === 422);
+  assert.notEqual(c._claimUnsupported, true);
+});
