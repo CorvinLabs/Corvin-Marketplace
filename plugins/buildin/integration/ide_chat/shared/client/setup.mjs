@@ -109,8 +109,16 @@ const SAFE_CONFIG = "^(core\\.(repositoryformatversion|filemode|bare|logallrefup
  * no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
  */
 function hardenedGit(win) {
-  return `git -c core.fsmonitor= -c core.hooksPath=${win ? "NUL" : "/dev/null"} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false`;
+  return `git -c core.fsmonitor= -c core.hooksPath=${win ? "NUL" : "/dev/null"} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false${win ? ` ${LONG_PATHS}` : ""}`;
 }
+
+// Windows: git refuses a path over 260 characters unless core.longpaths is set, and a checkout in a deep folder (OneDrive, a long user
+// name) has files past it - the clone or the download stops half-way. Set for every git command that writes the checkout.
+const LONG_PATHS = "-c core.longpaths=true";
+// Windows: every run keeps a log (git's and the installer's lines, every message) in %TEMP%, also when it stops before install.ps1 or
+// its terminal is closed: what the terminal showed is otherwise gone. A transcript that cannot start (a policy) does not stop the install.
+const TRANSCRIPT = "try { Start-Transcript -Path (Join-Path $env:TEMP ('corvinos-setup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')) -ErrorAction Stop | Out-Null } catch { }";
+const LOG_HINT = "A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
 
 function isEmptyDir(p) {
   try { return statSync(p).isDirectory() && readdirSync(p).length === 0; } catch { return false; }
@@ -162,6 +170,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     const git = hardenedGit(true);
     const originCheck = `$u = ${git} -C ${q} remote get-url origin 2>$null; if (-not ("$u" -match '${ORIGIN_PS}')) { ${say(OTHER_REPO)}; exit 1 }`;
     const steps = [
+      TRANSCRIPT,
       // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
       "$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'",
       "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
@@ -190,7 +199,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
         steps.push(`${git} -C ${q} reset --hard FETCH_HEAD`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("The download could not be completed.")}; exit $LASTEXITCODE }`);
       } else {
-        steps.push(`git clone --depth 1 ${url} ${q}`);
+        steps.push(`git ${LONG_PATHS} clone --depth 1 ${url} ${q}`);
         steps.push(`if ($LASTEXITCODE -ne 0) { ${say("git clone failed. See the lines above.")}; exit $LASTEXITCODE }`);
       }
     }
@@ -202,7 +211,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     steps.push(run);
     steps.push("exit $LASTEXITCODE");
     const shown = [];
-    if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 ${url} HEAD; git -C ${q} reset --hard FETCH_HEAD` : `git clone --depth 1 ${url} ${q}`);
+    if (!hasCheckout) shown.push(partialClone ? `git -C ${q} fetch --depth 1 ${url} HEAD; git -C ${q} reset --hard FETCH_HEAD` : `git ${LONG_PATHS} clone --depth 1 ${url} ${q}`);
     shown.push(`Set-Location -LiteralPath ${q}`, run);
     return {
       target, hasCheckout, resumes,
@@ -316,7 +325,8 @@ export function installEnded({ code, platform = process.platform, place = "termi
   if (code === consoleDownExit(platform)) {
     return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). Press Start CorvinOS; the ${place} names the reason.` };
   }
-  return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, then press Install again.` };
+  const log = platform === "win32" ? ` ${LOG_HINT}` : "";
+  return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, then press Install again.${log}` };
 }
 
 /**
@@ -350,7 +360,9 @@ export const AUTO_SETUP_RETRY_HOURS = 6;
  * What the extension does on its own when it starts (VS Code has no post-install hook, so the first activation is the earliest moment).
  * Pure: the host gathers the facts, this decides. Idempotent by construction: a running console, a switched-off setting, an untrusted or
  * remote window and a recent failed attempt all end in "none", so a second activation never starts a second install.
- * `state` is what the host stored: { attempts, lastAttemptAt } (cleared once the console answers).
+ * `state` is what the host stored: { attempts, lastAttemptAt, runningUntil } (cleared once the console answers). `runningUntil` is set
+ * while a start or an install runs and is shared by every window (globalState): a second window opened during a 20-minute install starts
+ * no second installer in the same folder. It ends by itself if the window that ran it was closed.
  */
 export function autoSetupPlan({ enabled = true, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
   state = {}, now = Date.now(), triedInstall = false } = {}) {
@@ -362,6 +374,7 @@ export function autoSetupPlan({ enabled = true, trusted = true, remote = false, 
   const last = Number(state.lastAttemptAt) || 0;
   if (attempts >= AUTO_SETUP_MAX_ATTEMPTS && now - last < AUTO_SETUP_RETRY_HOURS * 3_600_000) return { action: "none", reason: "gave-up-for-now" };
   if (attempts > 0 && now - last < 60_000) return { action: "none", reason: "attempt-in-progress" };
+  if ((Number(state.runningUntil) || 0) > now) return { action: "none", reason: "attempt-in-progress" };
   if (serve && !triedInstall) return { action: "start", reason: "installed-not-running" };
   if (git) return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
   return { action: "blocked", reason: "git-missing" };

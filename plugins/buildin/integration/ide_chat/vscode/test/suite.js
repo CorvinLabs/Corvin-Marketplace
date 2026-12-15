@@ -65,8 +65,10 @@ async function run() {
   await waitFor(() => ctl.surfaces.size >= 3, 30000, "the right side bar view to resolve");
   await waitFor(() => ctl.view !== ctl.panel && ctl.conn?.connected && ctl.sid === sid, 30000, "the right view to take the chat over");
   console.log(`[e2e] the right side bar view resolved (${ctl.surfaces.size} surfaces) and is live`);
+  // the left side bar is showing already, so focusing it changes no visibility: the focus itself moves the chat there
   await vscode.commands.executeCommand("corvinos.chat.focus");
-  await waitFor(() => ctl.conn?.connected && ctl.sid === sid, 30000, "the chat to stay connected in the left view");
+  await waitFor(() => ctl.view && ctl.view.viewType === "corvinos.chat" && ctl.conn?.connected && ctl.sid === sid, 30000, "the left view to take the chat over");
+  console.log("[e2e] focusing the left side bar while the right one is live moves the chat to the left");
 
   const os = require("os");
   const tmpd = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-att-"));

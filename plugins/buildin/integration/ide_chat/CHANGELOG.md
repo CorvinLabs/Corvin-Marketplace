@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The chat follows you to the side bar you open.** With both side bars showing, focusing the CorvinOS view on the left (or right) now moves the chat there; before, it stayed live in the other one until *Use the chat here* was clicked. The *Open the chat in the left/right side bar* commands do the same.
+- **A sturdier setup on Windows.** git clones and completes the download with long paths allowed, so a checkout in a deep folder (OneDrive, a long user name) no longer stops half-way. Every install run keeps a log in `%TEMP%` (`corvinos-setup-<time>.log`), also one that stops before the installer starts, and a failed run names it.
+- **One automatic setup at a time.** While the automatic setup installs or starts CorvinOS, a second VS Code window does not start another installer into the same folder.
+
 ## 0.5.1 (2026-12-14)
 
 The store pages' Resources point at the right places, and the PyCharm plugin behaves the same on every system. The chat itself is unchanged from 0.5.0.

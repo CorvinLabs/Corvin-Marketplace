@@ -1032,6 +1032,9 @@
     $("set-setup").hidden = m.folderIsProject === true || m.hasFolder === false;
   }
   $("moved-here").addEventListener("click", () => post({ type: "useHere" }));
+  // The person came to this chat (clicked into it, or opened its side bar while it was already showing): it takes the chat over. A side bar
+  // that was already visible changes no visibility, so without this the chat stayed in the other one until "Use the chat here" was clicked.
+  window.addEventListener("focus", () => { if (document.body.classList.contains("moved")) post({ type: "useHere" }); });
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
   setupRetry.addEventListener("click", () => post({ type: "retry" }));

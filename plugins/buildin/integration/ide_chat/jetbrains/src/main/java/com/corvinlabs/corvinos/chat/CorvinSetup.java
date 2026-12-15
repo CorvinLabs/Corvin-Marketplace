@@ -162,8 +162,17 @@ public final class CorvinSetup {
      * and no credential helper runs. (A defence in depth: the resume check refuses such a config before git touches the folder.)
      */
     private static String hardenedGit(boolean win) {
-        return "git -c core.fsmonitor= -c core.hooksPath=" + (win ? "NUL" : "/dev/null") + " -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false";
+        return "git -c core.fsmonitor= -c core.hooksPath=" + (win ? "NUL" : "/dev/null") + " -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false"
+                + (win ? " " + LONG_PATHS : "");
     }
+
+    // Windows: git refuses a path over 260 characters unless core.longpaths is set, and a checkout in a deep folder (OneDrive, a long user
+    // name) has files past it - the clone or the download stops half-way. Set for every git command that writes the checkout.
+    private static final String LONG_PATHS = "-c core.longpaths=true";
+    // Windows: every run keeps a log (git's and the installer's lines, every message) in %TEMP%, also when it stops before install.ps1 or
+    // its terminal is closed. A transcript that cannot start (a policy) does not stop the install. Mirrors setup.mjs.
+    private static final String TRANSCRIPT = "try { Start-Transcript -Path (Join-Path $env:TEMP ('corvinos-setup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')) -ErrorAction Stop | Out-Null } catch { }";
+    private static final String LOG_HINT = "A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
 
     /** What to run and what to tell the person first. {@code command} is the shell followed by its arguments. */
     public record Plan(String target, boolean hasCheckout, boolean resumes, String shell, List<String> args, String display) {
@@ -252,6 +261,7 @@ public final class CorvinSetup {
             String git = hardenedGit(true);
             String originCheck = "$u = " + git + " -C " + q + " remote get-url origin 2>$null; if (-not (\"$u\" -match '" + ORIGIN_PS + "')) { " + say(OTHER_REPO, true) + "; exit 1 }";
             List<String> steps = new ArrayList<>();
+            steps.add(TRANSCRIPT);
             // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
             steps.add("$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'");
             steps.add("[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12");
@@ -282,7 +292,7 @@ public final class CorvinSetup {
                     steps.add(git + " -C " + q + " reset --hard FETCH_HEAD");
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("The download could not be completed.", true) + "; exit $LASTEXITCODE }");
                 } else {
-                    steps.add("git clone --depth 1 " + url + " " + q);
+                    steps.add("git " + LONG_PATHS + " clone --depth 1 " + url + " " + q);
                     steps.add("if ($LASTEXITCODE -ne 0) { " + say("git clone failed. See the lines above.", true) + "; exit $LASTEXITCODE }");
                 }
             }
@@ -296,7 +306,7 @@ public final class CorvinSetup {
             List<String> shown = new ArrayList<>();
             if (!hasCheckout) {
                 shown.add(partialClone ? "git -C " + q + " fetch --depth 1 " + url + " HEAD; git -C " + q + " reset --hard FETCH_HEAD"
-                        : "git clone --depth 1 " + url + " " + q);
+                        : "git " + LONG_PATHS + " clone --depth 1 " + url + " " + q);
             }
             shown.add("Set-Location -LiteralPath " + q);
             shown.add(run);
@@ -430,7 +440,8 @@ public final class CorvinSetup {
         if (code == consoleDownExit(win)) {
             return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). Press Start CorvinOS; the " + place + " names the reason.");
         }
-        return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, then press Install again.");
+        return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, then press Install again."
+                + (win ? " " + LOG_HINT : ""));
     }
 
     /**

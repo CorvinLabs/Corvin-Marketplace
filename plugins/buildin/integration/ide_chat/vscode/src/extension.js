@@ -267,12 +267,19 @@ class ChatController {
       this.openInEditor();
       return;
     }
-    const id = place === "right" ? "corvinos.chatRight.focus" : "corvinos.chat.focus";
+    let type = place === "right" ? "corvinos.chatRight" : "corvinos.chat";
     try {
-      await vscode.commands.executeCommand(id);
+      await vscode.commands.executeCommand(`${type}.focus`);
     } catch {
       // the right side bar needs a newer VS Code: fall back to the left view, which every version has
+      type = "corvinos.chat";
       await vscode.commands.executeCommand("corvinos.chat.focus");
+    }
+    // A side bar that was already showing changes no visibility, so nothing else would move the chat there: the asked-for place takes it over.
+    const surface = [...this.surfaces].find((s) => s.viewType === type);
+    if (surface && surface !== this.view) {
+      this.takeOver(surface);
+      this.init().catch((e) => this.post({ type: "error", message: e.message }));
     }
   }
 
@@ -1656,13 +1663,16 @@ class ChatController {
         return;
       }
       if (this.setupBusy) return;
-      await store.update(KEY, { attempts: (state.attempts || 0) + (round === 0 ? 1 : 0), lastAttemptAt: Date.now() });
+      const waitMs = (plan.action === "start" ? setup.START_WAIT_MINUTES : setup.INSTALL_WAIT_MINUTES) * 60_000;
+      // runningUntil: every other window sees the run (globalState is shared) and starts no second installer into the same folder.
+      const attempt = { attempts: (state.attempts || 0) + (round === 0 ? 1 : 0), lastAttemptAt: Date.now() };
+      await store.update(KEY, { ...attempt, runningUntil: Date.now() + waitMs });
       if (plan.action === "start") await this.startCorvin();
       else await this.installCorvin({ auto: true });
       const ok = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: plan.action === "start" ? "CorvinOS: starting the console" : "CorvinOS: setting up (first start can take several minutes)", cancellable: true },
         async (progress, token) => {
-          const until = Date.now() + (plan.action === "start" ? setup.START_WAIT_MINUTES : setup.INSTALL_WAIT_MINUTES) * 60_000;
+          const until = Date.now() + waitMs;
           while (Date.now() < until && !token.isCancellationRequested) {
             if (this.connState === "connected" || await this.consoleUp(base)) return true;
             if (!this.setupBusy) break;                                      // the start or the installer ended without a console
@@ -1672,6 +1682,7 @@ class ChatController {
         },
       );
       if (ok) { await store.update(KEY, undefined); return; }
+      await store.update(KEY, attempt);                                     // ended without a console: no longer running
       if (plan.action === "install") break;
     }
     const hint = this.setup?.hint || "The console did not come up.";

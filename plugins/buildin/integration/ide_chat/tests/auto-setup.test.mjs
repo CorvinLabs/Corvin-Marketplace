@@ -24,3 +24,9 @@ test("after the maximum of attempts it waits, then tries again", () => {
 });
 test("a start that did not help moves on to the installer", () =>
   assert.deepEqual(autoSetupPlan({ ...base, serve: "/x/corvinos-serve", triedInstall: true }).action, "install"));
+test("an install another window started is running (runningUntil, shared by every window): no second installer", () => {
+  // the first-minute guard has passed, the 20-minute install is still going
+  assert.equal(autoSetupPlan({ ...base, state: { attempts: 1, lastAttemptAt: NOW - 20 * 60_000, runningUntil: NOW + 25 * 60_000 } }).reason, "attempt-in-progress");
+  // a window that was closed mid-run leaves a mark that ends by itself
+  assert.equal(autoSetupPlan({ ...base, state: { attempts: 1, lastAttemptAt: NOW - 50 * 60_000, runningUntil: NOW - 5 * 60_000 } }).action, "install");
+});

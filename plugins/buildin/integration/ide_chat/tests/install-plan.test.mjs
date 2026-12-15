@@ -611,7 +611,7 @@ test("every git command that runs in an existing folder carries the hardening; t
     const nul = plan.shell === "/bin/sh" ? "/dev/null" : "NUL";
     const inDir = script.match(/git(?: -c [^ ]+)* -C /g) || [];
     assert.ok(inDir.length > 0);
-    for (const m of inDir) assert.equal(m, `git -c core.fsmonitor= -c core.hooksPath=${nul} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false -C `, script);
+    for (const m of inDir) assert.equal(m, `git -c core.fsmonitor= -c core.hooksPath=${nul} -c core.sshCommand=ssh -c credential.helper= -c core.quotePath=false${plan.shell === "/bin/sh" ? "" : " -c core.longpaths=true"} -C `, script);
     assert.doesNotMatch(script, /fetch[^;]* origin/);
   }
   assert.match(plans[0].args.at(-1), /fetch --depth 1 'https:\/\/github\.com\/CorvinLabs\/CorvinOS\.git' HEAD/);
@@ -751,4 +751,23 @@ test("I1 on Windows: a real PowerShell with a real git never overwrites untracke
     assert.equal(noIndex.code, 0, noIndex.out);
     assert.match(noIndex.out, /PSINSTALLER RAN Port=8765/);
   } finally { rmSync(s.sb.d, { recursive: true, force: true }); }
+});
+
+// Windows hardening: a checkout in a deep folder clones past 260 characters, and every run leaves a log, also one that stops before
+// install.ps1 (an installer terminal that showed something and was closed left nothing behind).
+test("windows plans: long paths for every git that writes the checkout, a transcript first, the log named on failure", () => {
+  const empty = { exists: () => false, isEmptyDir: () => false };
+  const fresh = installPlan({ dir: "C:\\Users\\a\\CorvinOS", platform: "win32", probe: empty });
+  const script = fresh.args.at(-1);
+  assert.ok(script.startsWith("try { Start-Transcript -Path (Join-Path $env:TEMP ('corvinos-setup-"), script.slice(0, 120));
+  assert.match(script, /git -c core\.longpaths=true clone --depth 1 /);
+  assert.match(fresh.display, /git -c core\.longpaths=true clone --depth 1 /, "the confirmation shows what runs");
+  const partial = { exists: (p) => /\\.git$/.test(p) || p === "C:\\Users\\a\\CorvinOS", isEmptyDir: () => false };
+  const resume = installPlan({ dir: "C:\\Users\\a\\CorvinOS", platform: "win32", probe: partial }).args.at(-1);
+  assert.match(resume, /core\.longpaths=true -C '[^']+' fetch --depth 1 /);
+  assert.match(resume, /core\.longpaths=true -C '[^']+' reset --hard FETCH_HEAD/);
+  const posix = installPlan({ dir: "/home/a/CorvinOS", platform: "linux", probe: empty }).args.at(-1);
+  assert.doesNotMatch(posix, /longpaths|Transcript/);
+  assert.match(installEnded({ code: 1, platform: "win32" }).hint, /A log of the run is kept in %TEMP%\\corvinos-setup-<time>\.log\.$/);
+  assert.doesNotMatch(installEnded({ code: 1, platform: "linux" }).hint, /corvinos-setup/);
 });
