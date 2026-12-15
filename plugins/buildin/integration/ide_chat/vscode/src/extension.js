@@ -399,6 +399,9 @@ class ChatController {
       hint: !err || err.code === "unreachable"
         ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
         : err.message,
+      // what the hint is about: "precheck" (nothing ran: git missing, the folder or the address refused), "run" (a start or install
+      // ended without a console), "connection" (a console answered with an error; errorKind says which). Identical in ChatPanel.java.
+      hintKind: (!err || err.code === "unreachable") ? "precheck" : "connection",
       // "unreachable": no console answers (a setup question); "api": a console refused or failed the chat's login or request, or answered
       // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting is unusable or its TLS handshake failed
       errorKind: errorKindOf(err?.code, err?.status),
@@ -1566,7 +1569,7 @@ class ChatController {
     } catch (e) {
       // no poll can ever find a console at this address: the run must not stay busy waiting for one
       this.setupBusy = null;
-      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)` };
+      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)`, hintKind: "precheck" };
       this.postState();
       return;
     }
@@ -1575,7 +1578,7 @@ class ChatController {
         clearInterval(this._poll);
         this._poll = null;
         this.setupBusy = null;
-        this.setup = { ...this.setup, hint: "The console did not come up. Check the terminal output, then retry." };
+        this.setup = { ...this.setup, hint: "The console did not come up. Check the terminal output, then retry.", hintKind: "run" };
         this.postState();
         return;
       }
@@ -1623,7 +1626,7 @@ class ChatController {
   async refreshSetup(hint) {
     const { setupState } = await loadSetup();
     const found = setupState();
-    this.setup = { ...this.setup, canStart: !!found.serve, canInstall: !!found.git, place: INSTALL_PLACE, hint };
+    this.setup = { ...this.setup, canStart: !!found.serve, canInstall: !!found.git, place: INSTALL_PLACE, hint, hintKind: "run" };
     this.postState();
   }
 
@@ -1637,7 +1640,7 @@ class ChatController {
       validateBaseUrl(cfg().get("consoleUrl"));
       return true;
     } catch (e) {
-      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)` };
+      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)`, hintKind: "precheck" };
       this.postState();
       return false;
     }
@@ -1660,7 +1663,7 @@ class ChatController {
     const { installPlan, installDialog, installEnded, setupState, defaultInstallDir, INSTALL_WAIT_MINUTES } = setup;
     const found = setupState();
     if (!found.git) {
-      this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry." };
+      this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry.", hintKind: "precheck" };
       this.postState();
       return;
     }
@@ -1671,7 +1674,7 @@ class ChatController {
     try {
       dialog = installDialog({ dir, port, claudeMissing: !found.claude, place: INSTALL_PLACE });
     } catch (e) {
-      this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)` };
+      this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)`, hintKind: "precheck" };
       this.postState();
       return;
     }
@@ -1688,7 +1691,7 @@ class ChatController {
     try {
       plan = installPlan({ dir, port, withClaudeCode: choice.withClaudeCode });
     } catch (e) {
-      this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)` };
+      this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)`, hintKind: "precheck" };
       this.postState();
       return;
     }
@@ -1723,7 +1726,7 @@ class ChatController {
       }
       clearInterval(this._poll);
       this._poll = null;
-      this.setup = { ...this.setup, hint: end.hint };
+      this.setup = { ...this.setup, hint: end.hint, hintKind: "run" };
       this.postState();
     };
     const exitWatch = setInterval(() => { if (term.exitStatus) ended(term.exitStatus.code); }, 1500);
@@ -1753,7 +1756,7 @@ class ChatController {
       });
       if (plan.action === "none") return;
       if (plan.action === "blocked") {
-        this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry." };
+        this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then retry.", hintKind: "precheck" };
         vscode.window.showWarningMessage("CorvinOS could not be set up automatically: git was not found. Install git, then run \"CorvinOS: Install CorvinOS\".");
         return;
       }
@@ -1812,14 +1815,14 @@ class ChatController {
         clearInterval(this._poll);
         this._poll = null;
         this.setupBusy = null;
-        this.setup = { ...this.setup, hint: msg };
+        this.setup = { ...this.setup, hint: msg, hintKind: "run" };
         this.postState();
       };
       child.on("error", (e) => failed(`CorvinOS could not be started: ${e.message}`));
       child.on("exit", (code) => { if (code) failed(startFailedHint(code, port)); });
       child.unref();
     } catch (e) {
-      this.setup = { ...this.setup, hint: `CorvinOS could not be started: ${e.message}` };
+      this.setup = { ...this.setup, hint: `CorvinOS could not be started: ${e.message}`, hintKind: "run" };
       this.postState();
       return;
     }

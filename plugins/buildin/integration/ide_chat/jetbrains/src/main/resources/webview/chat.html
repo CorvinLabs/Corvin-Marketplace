@@ -1015,7 +1015,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
     const installing = busy === "installing";
     const starting = busy === "starting";
-    const failed = offline && !busy && !!hint && !connErr;
+    // The host says what its hint is about (hintKind): "run" = a start or install ended without a console (a failed step);
+    // "precheck" = nothing ran (git missing, the install folder or the address refused); "connection" = a console answered with an
+    // error (errorKind). A host without hintKind (before 0.5.3) only set hints after runs and for git: read as "run".
+    const hintKind = str(s && s.hintKind) || "run";
+    const precheck = offline && !busy && !!hint && !connErr && hintKind === "precheck";
+    const failed = offline && !busy && !!hint && !connErr && hintKind === "run";
 
     const state = {};
     state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
@@ -1035,7 +1040,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: state[x.id], detail: "" }));
     const step = (id) => steps.find((x) => x.id === id);
-    if (state.check === "failed") step("check").detail = "git was not found";
+    if (state.check === "failed" || (precheck && state.check !== "done")) step("check").detail = "git was not found";
     if (s && str(s.target) && (installing || state.download !== "done")) step("download").detail = str(s.target);
     if (state.install === "active") step("install").detail = "uv, Python packages, Node.js and the console build";
     if (state.start === "active") step("start").detail = "corvinos-serve";
@@ -1120,6 +1125,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         : foreign
           ? "CorvinOS was not found on this computer, and another program may be using this address. Choose a free address in the settings or stop that program, then install CorvinOS."
           : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; press Retry once it is fixed.";
+    } else if (precheck) {
+      help = !(s && s.canInstall) && !serve
+        ? "Install git, then press Retry."
+        : serve
+          ? "Fix the setting named above, then press Start CorvinOS."
+          : "Choose another install folder in the settings, then press Install CorvinOS.";
     } else if (failed) {
       help = canRepair
         ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."

@@ -104,7 +104,8 @@ string literals and parsed once in the page). Both hosts validate every field.
 ## Onboarding view, connection row, project picker (0.5.3)
 
 - Host → view `state` carries `consoleUrl` (the console address setting, shown in the connection row) and, while offline, `setup`:
-  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, errorKind: "unreachable"|"api"|"address", terminal,
+  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, hintKind: "precheck"|"run"|"connection",
+  errorKind: "unreachable"|"api"|"address", terminal,
   platform, progress: {checkout, serve, consoleUp}}` (`errorKind` "api": a console answered but refused or failed the chat's login or
   request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
   a start or install resets it to "unreachable"; the hosts derive it with `errorKindOf` / `CorvinSetup.errorKindOf` from the client's code,
@@ -115,7 +116,10 @@ string literals and parsed once in the page). Both hosts validate every field.
   installed (`corvinos-serve` found; a download alone is not enough), otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
   folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
   `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
-  present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. Both clients give an
+  present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. `hintKind` says what
+  the hint is about: "precheck" (nothing ran: git missing, the install folder or the address refused - the welcome stays, no step fails,
+  the help says what to fix), "run" (a start or install ended without a console - the step that did not finish fails), "connection" (a
+  console answered with an error, see `errorKind`); a host without it is read as "run". Both clients give an
   HTTP error the code `http_<status>` and an unreadable or incomplete answer `bad_answer` (also on the login's whoami), and
   `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". Answers of the wrong shape are
   checked, never assumed: a chat without a valid `session.sid` is `bad_answer`, a whoami without a string `csrf_token` is

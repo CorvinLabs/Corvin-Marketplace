@@ -390,3 +390,53 @@ test("refused attach: the reason first - a stale import, Corvin's built-in proje
   // a state the core change may use for the built-in project: kb_creating (pending) vs kb_missing without a reason
   assert.match(M.humanError(raw, { id: "corvin", title: "Corvin", state: "kb_creating" }), /still being set up/);
 });
+
+// review round 8: a hint from a check before anything ran is not a failed install
+test("precheck hints (git missing, install folder refused) keep the welcome, fail no step and say what to do; a run failure still fails", () => {
+  const git = M.onboardingView({ setup: { canStart: false, canInstall: false, busy: null, hintKind: "precheck",
+    hint: "Installing needs git. Install git first, then retry.", progress: {} }, conn: "offline" });
+  assert.equal(git.title, "Welcome to CorvinOS");
+  assert.equal(git.failed, false);
+  assert.ok(!git.steps.some((x) => x.state === "failed"), "no step failed");
+  assert.equal(git.steps[0].detail, "git was not found");
+  assert.match(git.text, /Installing needs git/);
+  assert.equal(git.help, "Install git, then press Retry.");
+  assert.doesNotMatch(git.help, /continues where the installer stopped/);
+  assert.equal(git.actions.find((a) => a.id === "install").disabled, true);
+
+  const folder = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, hintKind: "precheck",
+    hint: "/home/u/CorvinOS exists and is not a CorvinOS checkout. Choose another directory in the install directory setting. (setting: corvinos.install.directory)",
+    progress: {} }, conn: "offline" });
+  assert.equal(folder.title, "Welcome to CorvinOS");
+  assert.ok(!folder.steps.some((x) => x.state === "failed"), "Download is not marked failed");
+  assert.equal(folder.help, "Choose another install folder in the settings, then press Install CorvinOS.");
+  assert.doesNotMatch(folder.help + folder.text, /press Install again|continues where/);
+  assert.deepEqual(folder.actions.map((a) => a.id), ["install", "retry"]);
+
+  const run = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, hintKind: "run",
+    hint: "The installer stopped with exit code 1. The terminal says why (git, network, proxy, disk); fix that, then press Install again.", progress: { checkout: true } }, conn: "offline" });
+  assert.equal(run.title, "CorvinOS could not be installed");
+  assert.equal(states(run).install, "failed");
+  assert.match(run.help, /continues where the installer stopped/);
+});
+
+// review round 8: both hosts say what each hint is about
+test("both hosts tag every hint with hintKind (precheck / run / connection)", () => {
+  const vs = readFileSync(join(root, "vscode/src/extension.js"), "utf8");
+  const jb = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  // VS Code: every assignment of setup.hint carries a hintKind
+  const vsHints = vs.split("\n").filter((l) => /this\.setup = \{ \.\.\.this\.setup.*\bhint\b/.test(l));
+  assert.ok(vsHints.length >= 9, `found ${vsHints.length}`);
+  for (const l of vsHints) assert.match(l, /hintKind: "(precheck|run)"/, l.trim());
+  assert.match(vs, /hint: "Installing needs git\. Install git first, then retry\.", hintKind: "precheck"/);
+  assert.match(vs, /corvinos\.install\.directory\)`, hintKind: "precheck"/);
+  assert.match(vs, /hint: end\.hint, hintKind: "run"/);
+  assert.match(vs, /hintKind: \(!err \|\| err\.code === "unreachable"\) \? "precheck" : "connection"/);
+  // JetBrains: every setupHint call names its kind, goOffline sets it
+  const calls = jb.split("\n").filter((l) => /setupHint\(/.test(l) && !/private void setupHint/.test(l) && !/^\s*setupHint\(hint\);$/.test(l));
+  assert.ok(calls.length >= 9, `found ${calls.length}`);
+  for (const l of calls) assert.match(l, /, "(precheck|run)"\);$/, l.trim());
+  assert.match(jb, /setupHint\("Installing needs git\. Install git first, then retry\.", "precheck"\);/);
+  assert.match(jb, /setupHint\(end\.hint\(\), "run"\);/);
+  assert.match(jb, /s\.addProperty\("hintKind", err == null \|\| "unreachable"\.equals\(err\.code\) \? "precheck" : "connection"\);/);
+});

@@ -693,6 +693,9 @@ public final class ChatPanel implements Disposable {
                 ? (git == null && serve == null ? "Installing needs git. Install git first, then retry." : "")
                 : err.getMessage();
         s.addProperty("hint", hint);
+        // what the hint is about, as in VS Code: "precheck" (nothing ran), "run" (a start or install ended without a console),
+        // "connection" (a console answered with an error; errorKind says which)
+        s.addProperty("hintKind", err == null || "unreachable".equals(err.code) ? "precheck" : "connection");
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
         s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code, err == null ? 0 : err.status));
@@ -2753,7 +2756,7 @@ public final class ChatPanel implements Disposable {
             // no poll can ever find a console at this address: the run must not stay busy waiting for one
             setupBusy = null;
             setupField("errorKind", "address");
-            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
         long until = System.currentTimeMillis() + maxMinutes * 60_000L;
@@ -2766,7 +2769,7 @@ public final class ChatPanel implements Disposable {
             if (System.currentTimeMillis() > until) {
                 cancelPoll();
                 setupBusy = null;
-                setupHint("The console did not come up. Check the output, then retry.");
+                setupHint("The console did not come up. Check the output, then retry.", "run");
                 return;
             }
             boolean up = false;
@@ -2842,6 +2845,11 @@ public final class ChatPanel implements Disposable {
         setup = next;
     }
 
+    private void setupHint(String hint, String kind) {
+        setupField("hintKind", kind);
+        setupHint(hint);
+    }
+
     private void setupHint(String hint) {
         setupField("hint", hint);
         postState();
@@ -2856,7 +2864,7 @@ public final class ChatPanel implements Disposable {
     private void refreshSetup(String hint) {
         setupField("canStart", findTool("corvinos-serve") != null);
         setupField("canInstall", findTool("git") != null);
-        setupHint(hint);
+        setupHint(hint, "run");
     }
 
     /**
@@ -2869,7 +2877,7 @@ public final class ChatPanel implements Disposable {
             return true;
         } catch (CorvinClient.CorvinException e) {
             setupField("errorKind", "address");
-            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return false;
         }
     }
@@ -2879,7 +2887,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         if (findTool("git") == null) {
-            setupHint("Installing needs git. Install git first, then retry.");
+            setupHint("Installing needs git. Install git first, then retry.", "precheck");
             return;
         }
         boolean claudeMissing = findTool("claude") == null;
@@ -2892,7 +2900,7 @@ public final class ChatPanel implements Disposable {
         try {
             dialog = CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE, CorvinSetup.REAL_PROBE);
         } catch (IllegalArgumentException e) {
-            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
         List<String> options = new ArrayList<>();
@@ -2908,7 +2916,7 @@ public final class ChatPanel implements Disposable {
         try {
             plan = CorvinSetup.installPlan(target, dialog.buttons().get(choice[0]).withClaudeCode(), win, port, CorvinSetup.REAL_PROBE);
         } catch (IllegalArgumentException e) {
-            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
         setupBusy = "installing";
@@ -2933,7 +2941,7 @@ public final class ChatPanel implements Disposable {
                 default -> {
                     cancelPoll();
                     setupBusy = null;
-                    setupHint(end.hint());
+                    setupHint(end.hint(), "run");
                 }
             }
         });
@@ -2968,11 +2976,11 @@ public final class ChatPanel implements Disposable {
                 if (pr.exitValue() != 0 && "starting".equals(setupBusy)) {
                     cancelPoll();
                     setupBusy = null;
-                    setupHint(CorvinSetup.startFailedHint(pr.exitValue(), port));
+                    setupHint(CorvinSetup.startFailedHint(pr.exitValue(), port), "run");
                 }
             });
         } catch (IOException e) {
-            setupHint("CorvinOS could not be started: " + e.getMessage());
+            setupHint("CorvinOS could not be started: " + e.getMessage(), "run");
             return;
         }
         setupBusy = "starting";
