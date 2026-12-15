@@ -668,8 +668,7 @@ public final class ChatPanel implements Disposable {
         s.addProperty("hint", hint);
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
-        s.addProperty("errorKind", err == null || "unreachable".equals(err.code) ? "unreachable"
-                : "bad_url".equals(err.code) || "not_loopback".equals(err.code) ? "address" : "api");
+        s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code));
         setup = s;
         refreshProgress(false);
         postState();
@@ -1096,7 +1095,20 @@ public final class ChatPanel implements Disposable {
             }
             case "api" -> relayApi(m);
             case "openFolder" -> openFolder(str(m, "path", 1000));
-            case "installCorvin" -> installCorvin();
+            case "installCorvin" -> {
+                // Repair runs the installer on the install folder: only when it holds the CorvinOS download (else a second copy is cloned)
+                String dir = CorvinSettings.get().data().installDirectory;
+                if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()
+                        && !CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE)) {
+                    info("info", "Repair runs the installer in the install folder (Settings | Tools | CorvinOS Chat), and that folder holds no"
+                            + " CorvinOS download. Nothing was changed.");
+                    if (refreshProgress(false)) {
+                        postState();
+                    }
+                } else {
+                    installCorvin();
+                }
+            }
             case "startCorvin" -> startCorvin();
             case "showInstaller" -> showInstaller();
             default -> {
@@ -2706,6 +2718,7 @@ public final class ChatPanel implements Disposable {
             }
             if (up) {
                 cancelPoll();
+                setupBusy = null;   // the run is over: what init() meets now is a connection error, never a run still "starting"
                 runSerial(this::init);
             }
         }, 3, 3, TimeUnit.SECONDS);

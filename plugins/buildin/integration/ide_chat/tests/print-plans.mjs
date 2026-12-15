@@ -120,4 +120,19 @@ for (const [platform, base, sep] of VIRTUAL) {
 const { installCommand, versionOf } = createRequire(import.meta.url)("../vscode/src/claude.js");
 for (const platform of ["linux", "win32"]) add(`claude-installer/${platform}`, () => installCommand(platform));
 for (const v of ["2.1.3 (Claude Code)", "claude v1.0.44", "1.2.3-beta.1 (Claude Code)", "no version", "", "  10.20 \n"]) out(`claude-version/${JSON.stringify(v)}`, { version: versionOf(v) });
+// review round 2: how a request that got no HTTP answer is classed, and the view's error kind for each code (Java builds the same cases
+// from its own exception types in PrintPlans)
+const { transportCode } = await import("../shared/client/corvin-client.mjs");
+const { errorKindOf } = await import("../shared/client/setup.mjs");
+const failed = (code) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) });
+const TRANSPORT = {
+  refused: failed("ECONNREFUSED"),
+  "tls-version": failed("ERR_SSL_WRONG_VERSION_NUMBER"),
+  "tls-handshake": failed("EPROTO"),
+  "tls-cert": failed("DEPTH_ZERO_SELF_SIGNED_CERT"),
+  "connect-timeout": failed("UND_ERR_CONNECT_TIMEOUT"),
+  "request-timeout": Object.assign(new Error("timeout"), { name: "TimeoutError" }),
+};
+for (const [k, e] of Object.entries(TRANSPORT)) out(`transport/${k}`, { code: transportCode(e), kind: errorKindOf(transportCode(e)) });
+for (const c of ["", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500"]) out(`error-kind/${c}`, { kind: errorKindOf(c || null) });
 console.log(lines.join("\n"));

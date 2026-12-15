@@ -48,7 +48,11 @@
     // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
     const errorKind = str(s && s.errorKind);
     const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
-    const consoleUp = connected || connecting || p.consoleUp === true || (connErr && errorKind === "api");
+    // CorvinOS is known to be on this computer: corvinos-serve was found, or the install folder holds a complete download
+    const installedKnown = !!(s && s.canStart) || p.serve === true || p.checkout === true;
+    // an "api" answer proves a CORVIN console only when CorvinOS is installed; otherwise it may be another program on that port
+    const consoleUp = connected || connecting || p.consoleUp === true || (connErr && errorKind === "api" && installedKnown);
+    const foreign = connErr && errorKind === "api" && !installedKnown;
     const serve = !!(s && s.canStart) || p.serve === true;
     const checkout = p.checkout === true || serve;
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
@@ -86,7 +90,9 @@
       title = "The chat cannot connect to CorvinOS";
       text = errorKind === "address"
         ? "The console address in the settings cannot be used."
-        : "The CorvinOS console answered, but it refused or failed the chat's request.";
+        : foreign
+          ? "Something answered at the console address, but not a CorvinOS console the chat can use."
+          : "The chat's request to the CorvinOS console failed (refused, an error, or no answer in time).";
     } else if (connected) {
       title = "CorvinOS is ready";
       text = "The console is running and this chat is connected.";
@@ -127,14 +133,18 @@
       where = "The console starts in the background; it writes no terminal output.";
     }
 
+    const canRepair = serve && !!(s && s.canInstall) && p.checkout === true;
     const actions = [];
     if (connErr) {
       actions.push({ id: "retry", label: "Retry", primary: true });
+      if (foreign) actions.push({ id: "install", label: "Install CorvinOS", disabled: !(s && s.canInstall) });
     } else if (offline && !busy) {
       // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
       if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
       else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
-      if (serve && s && s.canInstall) actions.push({ id: "repair", label: "Repair (run the installer again)" });
+      // Repair runs the installer on the install folder the host uses: only when that folder holds the download. Someone who installed
+      // CorvinOS elsewhere (corvinos-serve on PATH, nothing in ~/CorvinOS) would otherwise get a second copy cloned.
+      if (canRepair) actions.push({ id: "repair", label: "Repair (run the installer again)" });
       actions.push({ id: "retry", label: "Retry" });
     }
     if (offline && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
@@ -144,11 +154,15 @@
     if (connErr) {
       help = errorKind === "address"
         ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765), then press Retry."
-        : "This is not an installation problem: starting or installing CorvinOS again would not change it. The console's own log names the reason; press Retry once it is fixed.";
+        : foreign
+          ? "CorvinOS was not found on this computer, and another program may be using this address. Choose a free address in the settings or stop that program, then install CorvinOS."
+          : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; press Retry once it is fixed.";
     } else if (failed) {
-      help = serve
+      help = canRepair
         ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
-        : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
+        : serve
+          ? "Start CorvinOS tries the console once more; the reason it stopped is named above."
+          : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
     return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr, done: connected };
   }

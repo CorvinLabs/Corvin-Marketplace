@@ -480,4 +480,15 @@ public final class CorvinSetup {
         String sep = win ? "\\" : "/";
         return probe.exists(target + sep + (win ? "install.ps1" : "install.sh")) && probe.exists(target + sep + ".corvin_repo");
     }
+
+    /** The onboarding view's error kind for a connection error code. Mirrors errorKindOf in shared/client/setup.mjs. */
+    public static String errorKindOf(String code) {
+        if (code == null || code.isEmpty() || "unreachable".equals(code)) {
+            return "unreachable";
+        }
+        if ("bad_url".equals(code) || "not_loopback".equals(code) || "tls".equals(code)) {
+            return "address";
+        }
+        return "api";
+    }
 }

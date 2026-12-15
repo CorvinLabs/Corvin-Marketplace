@@ -182,6 +182,25 @@ public final class PrintPlans {
             o.addProperty("version", ClaudeCheck.versionOf(v));
             out("claude-version/" + GSON.toJson(v), o);
         }
+        java.util.Map<String, Throwable> transport = new java.util.LinkedHashMap<>();
+        transport.put("refused", new java.net.ConnectException("Connection refused"));
+        transport.put("tls-version", new javax.net.ssl.SSLException("Unsupported or unrecognized SSL message"));
+        transport.put("tls-handshake", new java.io.IOException(new javax.net.ssl.SSLHandshakeException("Remote host terminated the handshake")));
+        transport.put("tls-cert", new javax.net.ssl.SSLHandshakeException("PKIX path building failed"));
+        transport.put("connect-timeout", new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"));
+        transport.put("request-timeout", new java.net.http.HttpTimeoutException("request timed out"));
+        for (var e : transport.entrySet()) {
+            JsonObject o = new JsonObject();
+            String code = CorvinClient.transportCode(e.getValue());
+            o.addProperty("code", code);
+            o.addProperty("kind", CorvinSetup.errorKindOf(code));
+            out("transport/" + e.getKey(), o);
+        }
+        for (String c : new String[]{"", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500"}) {
+            JsonObject o = new JsonObject();
+            o.addProperty("kind", CorvinSetup.errorKindOf(c.isEmpty() ? null : c));
+            out("error-kind/" + c, o);
+        }
         OUT.flush();
     }
 }

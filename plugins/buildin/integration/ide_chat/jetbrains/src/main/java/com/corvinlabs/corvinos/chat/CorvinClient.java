@@ -331,13 +331,47 @@ public final class CorvinClient {
         send("POST", "/v1/console/projects/detach", body, true);
     }
 
+    /**
+     * What kind of failure a request that got no HTTP answer was: "timeout" (the console took too long: a connection error, not
+     * "nothing runs here"), "tls" (the address speaks another protocol: http vs https, a certificate) or "unreachable" (nothing answers).
+     * The exception and its causes are walked. Mirrors transportCode in shared/client/corvin-client.mjs (PrintPlans compares them).
+     */
+    public static String transportCode(Throwable e) {
+        int i = 0;
+        for (Throwable x = e; x != null && i < 6; x = x.getCause(), i++) {
+            if (x instanceof java.net.http.HttpTimeoutException || x instanceof java.net.SocketTimeoutException) {
+                return "timeout";
+            }
+        }
+        i = 0;
+        for (Throwable x = e; x != null && i < 6; x = x.getCause(), i++) {
+            if (x instanceof javax.net.ssl.SSLException) {
+                return "tls";
+            }
+        }
+        return "unreachable";
+    }
+
+    private static CorvinException transportError(Throwable e, String where) {
+        String code = transportCode(e);
+        String why = e.getClass().getSimpleName();
+        if ("timeout".equals(code)) {
+            return new CorvinException("The CorvinOS console" + where + " did not answer in time (" + why + ").", 0, code);
+        }
+        if ("tls".equals(code)) {
+            return new CorvinException("The console address" + where + " does not speak the expected protocol (" + why
+                    + "). Check http:// or https:// in the address.", 0, code);
+        }
+        return new CorvinException("CorvinOS console not reachable" + where + " (" + why + ")", 0, code);
+    }
+
     /** Localhost auto-login: cookie from the 302, CSRF token from whoami. */
     public synchronized JsonObject login() throws CorvinException {
         HttpResponse<String> r;
         try {
             r = http.send(request("/v1/console/auth/local-login", null).GET().build(), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
-            throw new CorvinException("CorvinOS console not reachable at " + baseUrl + " (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+            throw transportError(e, " at " + baseUrl);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CorvinException("Interrupted", 0, "interrupted");
@@ -376,7 +410,7 @@ public final class CorvinClient {
         try {
             return http.send(req, HttpResponse.BodyHandlers.ofByteArray());
         } catch (IOException e) {
-            throw new CorvinException("CorvinOS console not reachable (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+            throw transportError(e, "");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CorvinException("Interrupted", 0, "interrupted");
@@ -921,7 +955,7 @@ public final class CorvinClient {
             r = http.send(request(path, sess.cookie()).timeout(Duration.ofSeconds(120)).GET().build(),
                     HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException e) {
-            throw new CorvinException("CorvinOS console not reachable (" + e.getClass().getSimpleName() + ")", 0, "unreachable");
+            throw transportError(e, "");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CorvinException("Interrupted", 0, "interrupted");

@@ -24,6 +24,7 @@ const loadClient = () => (clientModule ??= import("../lib/corvin-client.mjs"));
 const loadSetup = () => (setupModule ??= import("../lib/setup.mjs"));
 // Where this host runs the installer: the setup card and the shared install texts name it.
 const INSTALL_PLACE = "terminal";
+const REPAIR_NO_CHECKOUT = "Repair runs the installer in the install folder (setting corvinos.install.directory), and that folder holds no CorvinOS download. Nothing was changed.";
 let diffModule;
 const loadDiff = () => (diffModule ??= import("../lib/diffmodel.mjs"));
 const BEFORE_SCHEME = "corvinos-before";
@@ -373,7 +374,7 @@ class ChatController {
   /** Shows the setup card: install, start or retry. */
   async goOffline(err) {
     this.connState = "offline";
-    const { setupState } = await loadSetup();
+    const { setupState, errorKindOf } = await loadSetup();
     const found = setupState();
     // A start or an install that has just begun has no poll yet (it is being set up a few awaits later): it is not ended by this.
     const justStarted = (this.setupBusy === "installing" || this.setupBusy === "starting") && this.setupRun && Date.now() - this.setupRun.startedAt < 60_000;
@@ -385,9 +386,9 @@ class ChatController {
       hint: !err || err.code === "unreachable"
         ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
         : err.message,
-      // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
-      // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
-      errorKind: !err || err.code === "unreachable" ? "unreachable" : err.code === "bad_url" || err.code === "not_loopback" ? "address" : "api",
+      // "unreachable": no console answers (a setup question); "api": a console refused or failed the chat's login or request, or answered
+      // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting (or its http/https) is unusable
+      errorKind: errorKindOf(err?.code),
     };
     await this.refreshProgress(false).catch(() => {});
     this.postState();
@@ -768,6 +769,11 @@ class ChatController {
         break;
       }
       case "installCorvin":
+        if (m.repair === true && !(await this.repairPossible())) {
+          this.post({ type: "info", message: REPAIR_NO_CHECKOUT });
+          await this.refreshProgress(false).catch(() => {});
+          break;
+        }
         await this.installCorvin();
         break;
       case "startCorvin":
@@ -1555,9 +1561,22 @@ class ChatController {
       if (ok) {
         clearInterval(this._poll);
         this._poll = null;
+        // The run is over: the console answers. Whatever init() meets now (a refused login, a 500) is a connection error, and a
+        // still-"starting" run would lock the view on Starting with no buttons (goOffline spares a run of the last minute).
+        this.setupBusy = null;
         await this.init();
       }
     }, 3000);
+  }
+
+  /**
+   * Repair runs the installer on the install folder (corvinos.install.directory, default ~/CorvinOS): only when that folder holds the
+   * CorvinOS download. Someone who installed CorvinOS elsewhere would otherwise get a second copy cloned there.
+   */
+  async repairPossible() {
+    const { installProgress, defaultInstallDir } = await loadSetup();
+    const dir = String(cfg().get("install.directory") || "").trim() || defaultInstallDir();
+    return installProgress({ dir }).checkout;
   }
 
   /** Re-reads how far the setup has come (download complete, corvinos-serve installed, console answering); posts only a change. */

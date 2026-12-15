@@ -95,7 +95,7 @@ test("a failed install: the step that did not finish is failed, Install resumes,
 });
 
 test("installed but the console does not come up: Start tries again, Repair runs the installer again", () => {
-  const v = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?" }, conn: "offline" });
+  const v = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true, serve: true } }, conn: "offline" });
   assert.equal(v.title, "CorvinOS did not come up");
   assert.deepEqual(states(v), { check: "done", download: "done", install: "done", start: "failed", connect: "todo" });
   assert.deepEqual(ids(v), ["start", "repair", "retry"]);
@@ -205,7 +205,7 @@ test("a console that answers but refuses the chat (api) or an unusable address: 
   assert.ok(!addr.steps.some((s) => s.id !== "connect" && s.state === "failed"));
   assert.match(addr.help, /Correct the console address/);
   // "unreachable" (or no kind, an older host) stays the setup question
-  const down = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "unreachable", hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?" }, conn: "offline" });
+  const down = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "unreachable", hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true } }, conn: "offline" });
   assert.equal(down.failed, true);
   assert.deepEqual(ids(down), ["start", "repair", "retry"]);
   // a run that starts after a connection error is shown as the run
@@ -226,6 +226,67 @@ test("JetBrains waitForConsole refreshes the onboarding progress on every tick, 
   assert.ok(refresh > caught, "refreshProgress runs after the fetch's catch blocks, so a down console (IOException) still updates the steps");
   assert.match(body.slice(refresh), /^refreshProgress\(up\)\)\s*\{\s*postState\(\);/);
   // and both hosts name the error kind the model reads
-  assert.match(src, /addProperty\("errorKind"/);
-  assert.match(readFileSync(join(root, "vscode/src/extension.js"), "utf8"), /errorKind: !err \|\| err\.code === "unreachable"/);
+  assert.match(src, /addProperty\("errorKind", CorvinSetup\.errorKindOf\(/);
+  assert.match(readFileSync(join(root, "vscode/src/extension.js"), "utf8"), /errorKind: errorKindOf\(err\?\.code\)/);
+});
+
+// review round 2, finding 2: an "api" answer with nothing of CorvinOS installed may be another program on the port
+test("an api error with CorvinOS not installed: the steps stay open, no 'not an installation problem', Install is offered", () => {
+  const v = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, errorKind: "api", hint: "Login failed (HTTP 404): no session cookie", progress: {} }, conn: "offline" });
+  assert.equal(v.connectionError, true);
+  assert.deepEqual(states(v), { check: "done", download: "todo", install: "todo", start: "todo", connect: "failed" });
+  assert.doesNotMatch(v.help, /not an installation problem/);
+  assert.match(v.help, /another program may be using this address/);
+  assert.match(v.text, /not a CorvinOS console/);
+  assert.deepEqual(ids(v), ["retry", "install"]);
+  // a complete download in the install folder is enough to read the answer as CorvinOS's
+  const known = M.onboardingView({ setup: { canStart: false, canInstall: true, errorKind: "api", hint: "x", progress: { checkout: true } }, conn: "offline" });
+  assert.equal(states(known).start, "done");
+  assert.match(known.help, /not an installation problem/);
+});
+
+// review round 2, finding 3: Repair only where the installer would run on the existing download
+test("Repair is offered only when the install folder holds the download; corvinos-serve elsewhere gets no Repair and no data promise", () => {
+  const elsewhere = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?",
+    progress: { serve: true, checkout: false } }, conn: "offline" });
+  assert.deepEqual(ids(elsewhere), ["start", "retry"]);
+  assert.doesNotMatch(elsewhere.help, /Repair|keeps your data/);
+  const here = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "x", progress: { serve: true, checkout: true } }, conn: "offline" });
+  assert.deepEqual(ids(here), ["start", "repair", "retry"]);
+  assert.match(here.help, /keeps your data/);
+});
+
+// review round 2, finding 4: TLS and timeouts are not "nothing answers"
+test("transport errors: timeouts and TLS are told apart from 'nothing answers', and map to a connection error kind", async () => {
+  const { transportCode } = await import("../shared/client/corvin-client.mjs");
+  const { errorKindOf } = await import("../shared/client/setup.mjs");
+  const fetchFailed = (code) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) });
+  const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+  for (const [e, want] of [[fetchFailed("ECONNREFUSED"), "unreachable"], [fetchFailed("ENOTFOUND"), "unreachable"], [fetchFailed("ERR_SSL_WRONG_VERSION_NUMBER"), "tls"],
+    [fetchFailed("EPROTO"), "tls"], [fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID"), "tls"], [fetchFailed("DEPTH_ZERO_SELF_SIGNED_CERT"), "tls"],
+    [fetchFailed("UND_ERR_CONNECT_TIMEOUT"), "timeout"], [fetchFailed("UND_ERR_HEADERS_TIMEOUT"), "timeout"], [timeout, "timeout"],
+    [Object.assign(new Error("x"), { name: "AbortError" }), "timeout"], [null, "unreachable"]]) {
+    assert.equal(transportCode(e), want, JSON.stringify(e?.cause?.code ?? e?.name ?? e));
+  }
+  assert.deepEqual(["unreachable", undefined, "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused"].map(errorKindOf),
+    ["unreachable", "unreachable", "address", "address", "address", "api", "api", "api"]);
+});
+
+test("the client turns a TLS failure and a timeout into their own codes (a real local server)", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const net = await import("node:net");
+  // https to a plain-TCP listener that answers with plain text: the TLS handshake fails
+  const srv = net.createServer((c) => { c.on("error", () => {}); c.end("HTTP/1.1 200 OK\r\n\r\nplain"); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const c = new CorvinClient({ baseUrl: `https://127.0.0.1:${srv.address().port}` });
+    await assert.rejects(c.login(), (e) => e.code === "tls" && /expected protocol/.test(e.message));
+  } finally { srv.close(); }
+  // a listener that never answers: the client's fetch times out
+  const mute = net.createServer((c) => { c.on("error", () => {}); });
+  await new Promise((r) => mute.listen(0, "127.0.0.1", r));
+  try {
+    const c = new CorvinClient({ baseUrl: `http://127.0.0.1:${mute.address().port}`, fetchImpl: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(300) }) });
+    await assert.rejects(c.login(), (e) => e.code === "timeout" && /did not answer in time/.test(e.message));
+  } finally { mute.close(); }
 });

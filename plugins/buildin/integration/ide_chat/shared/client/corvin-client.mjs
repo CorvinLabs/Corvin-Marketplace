@@ -27,6 +27,32 @@ export const LIMITS = Object.freeze({
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+/**
+ * What kind of failure a request that got no HTTP answer was: "timeout" (the console took too long: it may be busy, so this is a
+ * connection error, not "nothing runs here"), "tls" (the address speaks another protocol than expected: http vs https, a certificate
+ * problem - the address is the thing to fix) or "unreachable" (nothing answers: the setup question). The error and its causes are
+ * walked. Mirrored by CorvinClient.transportCode (tests/print-plans.mjs and PrintPlans compare them).
+ */
+export function transportCode(e) {
+  const chain = [];
+  for (let x = e, i = 0; x && typeof x === "object" && i < 6; x = x.cause, i++) chain.push(x);
+  const names = chain.map((x) => String(x.name ?? ""));
+  const codes = chain.map((x) => String(x.code ?? ""));
+  if (names.some((n) => n === "TimeoutError" || n === "AbortError")
+    || codes.some((c) => /^(UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT|ETIMEDOUT)$/.test(c))) return "timeout";
+  if (codes.some((c) => /^(ERR_SSL_|ERR_TLS_|EPROTO$|CERT_|UNABLE_TO_VERIFY|DEPTH_ZERO_SELF_SIGNED|SELF_SIGNED_CERT)/.test(c))) return "tls";
+  return "unreachable";
+}
+
+/** The CorvinError for a request that got no HTTP answer, by its transport code. */
+function transportError(e, where) {
+  const code = transportCode(e);
+  const why = e?.cause?.code ?? e?.code ?? e?.message ?? String(e);
+  if (code === "timeout") return new CorvinError(`The CorvinOS console${where} did not answer in time (${why}).`, { code });
+  if (code === "tls") return new CorvinError(`The console address${where} does not speak the expected protocol (${why}). Check http:// or https:// in the address.`, { code });
+  return new CorvinError(`CorvinOS console not reachable${where} (${why})`, { code });
+}
+
 export class CorvinError extends Error {
   constructor(message, { status, code, detail } = {}) {
     super(message);
@@ -219,7 +245,7 @@ export class CorvinClient {
         headers: this._headers(),
       });
     } catch (e) {
-      throw new CorvinError(`CorvinOS console not reachable at ${this.baseUrl} (${e.cause?.code ?? e.message})`, { code: "unreachable" });
+      throw transportError(e, ` at ${this.baseUrl}`);
     }
     if (r.status === 403) {
       throw new CorvinError("The console refused the local login (CORVIN_LOCAL_AUTOLOGIN=0, or not a loopback address)", { status: 403, code: "login_refused" });
@@ -254,7 +280,7 @@ export class CorvinClient {
       r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
     } catch (e) {
       if (e?.name === "TimeoutError") throw new CorvinError(`${method} ${path} did not answer in ${Math.round(timeoutMs / 1000)} s`, { code: "timeout" });
-      throw new CorvinError(`CorvinOS console not reachable (${e.cause?.code ?? e.message})`, { code: "unreachable" });
+      throw transportError(e, "");
     }
     if ((r.status === 401 || r.status === 403) && retry) {
       this.cookie = null;

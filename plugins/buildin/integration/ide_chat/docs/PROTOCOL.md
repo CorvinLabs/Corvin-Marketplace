@@ -107,7 +107,11 @@ string literals and parsed once in the page). Both hosts validate every field.
   `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, errorKind: "unreachable"|"api"|"address", terminal,
   platform, progress: {checkout, serve, consoleUp}}` (`errorKind` "api": a console answered but refused or failed the chat's login or
   request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
-  a start or install resets it to "unreachable"), plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
+  a start or install resets it to "unreachable"; the hosts derive it with `errorKindOf` / `CorvinSetup.errorKindOf` from the client's code,
+  where a request without an HTTP answer is `timeout` (→ "api"), `tls` (→ "address") or `unreachable` by `transportCode` /
+  `CorvinClient.transportCode`, compared by `PrintPlans`; an "api" answer counts as CorvinOS's console only when CorvinOS is known to be
+  installed, otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
+  folder holds the download), plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
   `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five

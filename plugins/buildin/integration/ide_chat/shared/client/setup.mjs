@@ -392,3 +392,14 @@ export function installProgress({ dir, platform = process.platform, probe = real
   const checkout = probe.exists(at(win ? "install.ps1" : "install.sh")) && probe.exists(at(".corvin_repo"));
   return { target, checkout, serve: !!serve };
 }
+
+/**
+ * The onboarding view's error kind for a connection error code: "unreachable" (no error, or nothing answers: the setup question),
+ * "address" (the address setting is unusable: bad_url, not_loopback, tls) or "api" (a console answered, or took too long: timeout,
+ * login_refused, login_failed, an HTTP error). Mirrored by CorvinSetup.errorKindOf.
+ */
+export function errorKindOf(code) {
+  if (!code || code === "unreachable") return "unreachable";
+  if (code === "bad_url" || code === "not_loopback" || code === "tls") return "address";
+  return "api";
+}
