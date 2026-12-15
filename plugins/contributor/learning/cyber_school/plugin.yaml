@@ -1,0 +1,19 @@
+# The manifest the CorvinOS host reads for this plugin. Edit it together with provider.py.
+plugin_id: cyber-school
+plugin_type: web_surface         # hosts a sandboxed panel; `corvin plugin types` lists it as wired and called
+version: 0.1.0
+display_name: Cyber-School
+description: "Learning helper for a school pupil (grades 5-10): a sandboxed panel to set grade and interests, ask a question, attach own media and get a ready prompt for the chat, where a helper skill explains at the pupil's level and CorvinTV can make a narrated video on request."
+origin: community
+boot_layer: installed
+locality: local
+network_egress: none             # the panel is sandboxed and makes no request
+pii_risk: medium                 # the panel keeps a learner profile of a minor (grade, interests) in the browser only
+requires_consent: false
+audit_required: true
+console_panel:
+  label: Cyber-School
+  route: cyber-school
+  icon: BookOpen
+  group: marketplace
+  # no element_kind: the plugin shows as the generic plugin inspector until the console mounts sandboxed custom panels
