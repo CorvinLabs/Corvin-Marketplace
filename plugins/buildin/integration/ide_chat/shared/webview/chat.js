@@ -56,6 +56,11 @@
   const setupInstall = $("setup-install");
   const setupStart = $("setup-start");
   const setupRetry = $("setup-retry");
+  const setupRepair = $("setup-repair");
+  const setupShow = $("setup-show");
+  const setupClose = $("setup-close");
+  const connBar = $("conn-bar");
+  const model = window.CorvinOnboardModel;
 
   const state = {
     conn: "connecting",
@@ -72,6 +77,11 @@
     asked: false,
     speakSeq: 0,
     hostSpeakDone: false,       // the host said (state.speakDone) or showed that it sends speakDone; then no text fallback
+    // Onboarding (setup view) and the connection row: the host's setup facts, its console address and the Claude Code check.
+    setup: null,
+    consoleUrl: "",
+    claude: null,
+    ran: false,                 // this view saw a start or an install running: the steps are finished on "connecting" and "connected"
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -85,6 +95,8 @@
     fold: (...a) => fold(...a),
   };
   const rich = () => window.CorvinRich || null;
+  // the console's own error sentences, said for a person (an attach refused while a project is being set up)
+  const human = (text) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text) : text);
 
   // Foldable cards (setup check, background activity): the person's choice is remembered per card, in this view's own storage.
   function foldPref(key) { try { return localStorage.getItem(`corvinos.fold.${key}`) === "1"; } catch { return false; } }
@@ -817,6 +829,9 @@
     statusEl.textContent = labels[state.conn] ?? state.conn;
     statusEl.dataset.conn = state.conn;
     const live = state.conn === "connected";
+    // connected: the row below names both connections (Claude Code and the console), so the header does not repeat "Connected"
+    statusEl.hidden = live && !!connBar;
+    renderConnBar();
     sendBtn.disabled = !live && !state.busy;
     micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
     micBtn.classList.toggle("recording", state.recording);
@@ -1038,25 +1053,104 @@
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
   setupRetry.addEventListener("click", () => post({ type: "retry" }));
+  setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
+  setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
+  setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
 
-  function renderSetup(setup) {
-    if (!setup || typeof setup !== "object" || state.conn === "connected") {
+  // The connection row: Claude Code (version, ready) and the Corvin console (address, connected), each with its own dot.
+  function renderConnBar() {
+    if (!connBar || !model) return;
+    const items = model.connectionItems({ conn: state.conn, consoleUrl: state.consoleUrl, claude: state.claude });
+    connBar.hidden = state.conn !== "connected";
+    connBar.textContent = "";
+    for (const it of items) {
+      const d = document.createElement("span");
+      d.className = `cb-item ${it.state}`;
+      d.dataset.id = it.id;
+      d.title = it.title;
+      const dot = document.createElement("span");
+      dot.className = "cb-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const name = document.createElement("strong");
+      name.textContent = it.label;
+      const det = document.createElement("span");
+      det.className = "cb-detail";
+      det.textContent = it.detail;
+      d.append(dot, name, det);
+      connBar.appendChild(d);
+    }
+  }
+
+  // The onboarding view: what is being set up, step by step, how long it has run, where the output is and what to do when it failed.
+  // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
+  let setupTick = null;
+  let readyTimer = null;
+  const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  function renderSetup() {
+    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran }) : null;
+    if (!v) {
       setupBox.hidden = true;
+      clearInterval(setupTick);
+      setupTick = null;
       return;
     }
     setupBox.hidden = false;
-    let text;
-    // The host names where the installer runs (VS Code: the terminal; JetBrains: the Run window).
-    if (setup.busy === "installing") text = `Installing CorvinOS in the ${typeof setup.place === "string" && setup.place ? setup.place : "terminal"}. The chat connects by itself when the console is up.`;
-    else if (setup.busy === "starting") text = "Starting CorvinOS...";
-    else if (setup.canStart) text = "CorvinOS is installed but its console is not running.";
-    else text = "CorvinOS was not found on this computer. Install it to use the chat.";
-    if (typeof setup.hint === "string" && setup.hint) text += `\n${setup.hint}`;
-    setupText.textContent = text;
-    setupInstall.hidden = !!setup.canStart;
-    setupInstall.disabled = !setup.canInstall || !!setup.busy;
-    setupStart.hidden = !setup.canStart;
-    setupStart.disabled = !!setup.busy;
+    setupBox.classList.toggle("failed", v.failed);
+    setupBox.classList.toggle("done", v.done);
+    setupBox.setAttribute("aria-busy", String(!!v.busy));
+    $("setup-title").textContent = v.title;
+    setupText.textContent = v.text;
+    const steps = $("setup-steps");
+    steps.textContent = "";
+    for (const st of v.steps) {
+      const li = document.createElement("div");
+      li.setAttribute("role", "listitem");
+      li.className = `su-step ${st.state}`;
+      li.dataset.step = st.id;
+      li.dataset.state = st.state;
+      if (st.state === "active") li.setAttribute("aria-current", "step");
+      const mark = document.createElement("span");
+      mark.className = "su-mark";
+      mark.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "su-label";
+      label.textContent = st.label;
+      const word = document.createElement("span");
+      word.className = "su-state";
+      word.textContent = { done: "done", active: "in progress", failed: "failed", todo: "" }[st.state] || "";
+      li.append(mark, label);
+      if (st.detail) {
+        const d = document.createElement("span");
+        d.className = "su-detail";
+        d.textContent = st.detail;
+        li.appendChild(d);
+      }
+      li.appendChild(word);
+      steps.appendChild(li);
+    }
+    const el = $("setup-elapsed");
+    el.hidden = !v.elapsed;
+    el.textContent = v.elapsed ? `${v.elapsed}` : "";
+    el.title = v.elapsed ? "Time since the setup started" : "";
+    for (const [id, text] of [["setup-expect", v.expect], ["setup-where", v.where], ["setup-help", v.help]]) {
+      $(id).hidden = !text;
+      $(id).textContent = text || "";
+    }
+    const wanted = new Map(v.actions.map((a) => [a.id, a]));
+    for (const [id, b] of Object.entries(ACTION_BUTTONS)) {
+      const a = wanted.get(id);
+      b.hidden = !a;
+      if (!a) continue;
+      b.textContent = a.label;
+      b.disabled = !!a.disabled;
+      b.classList.toggle("primary", !!a.primary);
+    }
+    // the clock runs while something runs; it stops by itself when the view goes away
+    if (v.busy && !setupTick) setupTick = setInterval(() => renderSetup(), 1000);
+    if (!v.busy && setupTick) { clearInterval(setupTick); setupTick = null; }
+    // ready: the finished steps stay a moment, then the view makes room for the chat
+    if (!v.done) { clearTimeout(readyTimer); readyTimer = null; }
+    else if (!readyTimer) readyTimer = setTimeout(() => { readyTimer = null; state.ran = false; renderSetup(); }, 8000);
   }
   // A middle click must not open the page in a new browser window.
   document.addEventListener("auxclick", (e) => e.preventDefault());
@@ -1148,7 +1242,12 @@
           }
         }
         if (state.sid) chatSel.value = state.sid;
-        renderSetup(m.setup);
+        if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
+        if (typeof m.consoleUrl === "string") state.consoleUrl = m.consoleUrl.slice(0, 300);
+        if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;
+        // a failed run ends the onboarding run; the view keeps showing the failure while offline
+        if (state.conn === "offline" && state.setup && !state.setup.busy && state.setup.hint) state.ran = false;
+        renderSetup();
         // the connection is gone: the answer row is closed (marked interrupted), so the next answer gets a row of its own below the next question
         if (state.conn !== "connected" && state.conn !== "connecting" && (state.busy || state.current)) abandonTurn(true);
         updateControls();
@@ -1223,13 +1322,20 @@
         input.focus();
         break;
       case "error":
-        line("error", String(m.message ?? "Error"));
+        line("error", human(String(m.message ?? "Error")));
         break;
       case "info":
         // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared
         if (!state.hostSpeakDone && /Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
-        line("muted", String(m.message ?? ""));
+        line("muted", human(String(m.message ?? "")));
         break;
+      case "readiness": {
+        // onboard.js draws the setup check; the connection row takes the Claude Code item from it (state and version)
+        const c = Array.isArray(m.items) ? m.items.find((i) => i && i.id === "claude") : null;
+        state.claude = c && typeof c === "object" ? { state: String(c.state || ""), version: typeof c.version === "string" ? c.version.slice(0, 40) : "", detail: String(c.detail || "").slice(0, 300) } : null;
+        renderConnBar();
+        break;
+      }
       default:
         if (rich()) rich().handle(m);
         break;

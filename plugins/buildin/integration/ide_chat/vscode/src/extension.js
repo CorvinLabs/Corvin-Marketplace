@@ -135,6 +135,9 @@ class ChatController {
     this._gen = 0;
     this.setup = null;
     this.setupBusy = null;
+    this.setupRun = null;           // the run the onboarding view shows: { startedAt, auto, terminal, platform, target }
+    this.setupProgress = null;      // { checkout, serve, consoleUp }: file facts, refreshed while a setup runs
+    this._installTerm = null;
     this._poll = null;
     this.panel = null;              // the editor-tab surface, when open
     this.surfaces = new Set();      // every webview that exists: the left view, the right view, the editor tab
@@ -176,7 +179,11 @@ class ChatController {
       voiceIn: this.voiceIn,
       includeContext: this.includeContext,
       speakDone: true,                     // every summary that brings no audio is released with speakDone (the view needs no text fallback)
-      setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy } : null,
+      consoleUrl: String(cfg().get("consoleUrl") || ""),
+      // the onboarding view: what the card offers, what runs now (since when, where) and how far the setup has come
+      setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy,
+        ...(this.setupRun ? { terminal: this.setupRun.terminal, platform: this.setupRun.platform } : {}),   // a failed run still names its terminal
+        ...(this.setupBusy ? this.setupRun : {}), progress: this.setupProgress ?? {} } : null,
       ...extra,
     });
   }
@@ -368,7 +375,9 @@ class ChatController {
     this.connState = "offline";
     const { setupState } = await loadSetup();
     const found = setupState();
-    if (!this._poll) this.setupBusy = null;
+    // A start or an install that has just begun has no poll yet (it is being set up a few awaits later): it is not ended by this.
+    const justStarted = (this.setupBusy === "installing" || this.setupBusy === "starting") && this.setupRun && Date.now() - this.setupRun.startedAt < 60_000;
+    if (!this._poll && !justStarted) this.setupBusy = null;
     this.setup = {
       canStart: !!found.serve,
       canInstall: !!found.git,
@@ -377,6 +386,7 @@ class ChatController {
         ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
         : err.message,
     };
+    await this.refreshProgress(false).catch(() => {});
     this.postState();
   }
 
@@ -720,6 +730,12 @@ class ChatController {
       }
       case "retry":
         await this.init();
+        break;
+      case "showInstaller":
+        // the onboarding view's "Show the terminal": the installer's own terminal, while it exists
+        if (this._installTerm && !this._installTerm.exitStatus) this._installTerm.show();
+        else if (this._installTerm && vscode.window.terminals.includes(this._installTerm)) this._installTerm.show();
+        else this.post({ type: "info", message: "The installer's terminal is closed. Install CorvinOS again to see its output." });
         break;
       case "checkSetup":
         await this.refreshReadiness();
@@ -1233,6 +1249,7 @@ class ChatController {
     } else {
       items.push({ id: "claude", label: "Claude Code", state: "ok", detail: "is ready." });
     }
+    if (st.version) items[items.length - 1].version = st.version;     // the connection row names it (Claude Code 2.1.3 · ready)
     try {
       const v = await this.client.api("GET", "/v1/console/voice/status");
       const ready = (group) => Object.values(v?.[group] ?? {}).some((x) => x && x.ready === true);
@@ -1531,12 +1548,24 @@ class ChatController {
         return;
       }
       const ok = await fetch(`${base}/v1/console/healthz`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false);
+      await this.refreshProgress(ok).catch(() => {});
       if (ok) {
         clearInterval(this._poll);
         this._poll = null;
         await this.init();
       }
     }, 3000);
+  }
+
+  /** Re-reads how far the setup has come (download complete, corvinos-serve installed, console answering); posts only a change. */
+  async refreshProgress(consoleUp = false) {
+    const { installProgress, setupState, defaultInstallDir } = await loadSetup();
+    const dir = String(cfg().get("install.directory") || "").trim() || defaultInstallDir();
+    const p = installProgress({ dir, serve: setupState().serve });
+    const next = { checkout: p.checkout, serve: p.serve, consoleUp: !!consoleUp };
+    const prev = this.setupProgress;
+    this.setupProgress = next;
+    if (!prev || prev.checkout !== next.checkout || prev.serve !== next.serve || prev.consoleUp !== next.consoleUp) this.postState();
   }
 
   /** The port of `corvinos.consoleUrl` (the installer and corvinos-serve are told to use it). */
@@ -1603,7 +1632,10 @@ class ChatController {
     }
     const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args, ...installerWhere() });
     term.show();
+    this._installTerm = term;
     this.setupBusy = "installing";
+    this.setupRun = { startedAt: Date.now(), auto, terminal: "CorvinOS install", platform: process.platform, target: plan.target };
+    await this.refreshProgress(false).catch(() => {});
     this.postState();
     // A failed installer leaves its terminal OPEN (onDidCloseTerminal only fires when the person closes it) and a successful one often
     // closes it at once, so the process's own exit status is watched: installEnded (shared with the JetBrains host) decides.
@@ -1667,8 +1699,15 @@ class ChatController {
       // runningUntil: every other window sees the run (globalState is shared) and starts no second installer into the same folder.
       const attempt = { attempts: (state.attempts || 0) + (round === 0 ? 1 : 0), lastAttemptAt: Date.now() };
       await store.update(KEY, { ...attempt, runningUntil: Date.now() + waitMs });
-      if (plan.action === "start") await this.startCorvin();
-      else await this.installCorvin({ auto: true });
+      this._autoRun = true;
+      // A first installation takes minutes: the chat opens, so its onboarding view shows every step while it runs.
+      if (plan.action === "install") await this.showChat().catch(() => {});
+      try {
+        if (plan.action === "start") await this.startCorvin();
+        else await this.installCorvin({ auto: true });
+      } finally {
+        this._autoRun = false;
+      }
       const ok = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: plan.action === "start" ? "CorvinOS: starting the console" : "CorvinOS: setting up (first start can take several minutes)", cancellable: true },
         async (progress, token) => {
@@ -1721,6 +1760,7 @@ class ChatController {
       return;
     }
     this.setupBusy = "starting";
+    this.setupRun = { startedAt: Date.now(), auto: !!this._autoRun, terminal: "", platform: process.platform };
     this.postState();
     await this.waitForConsole(START_WAIT_MINUTES);
   }

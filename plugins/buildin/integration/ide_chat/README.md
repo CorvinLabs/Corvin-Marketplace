@@ -20,6 +20,9 @@ CorvinOS; the plugins relay, render and record.
 | Voice output (answers read aloud) | yes | yes |
 | Note to a running answer (`/btw`), stop an answer | yes | yes |
 | Install CorvinOS / Start CorvinOS when no console runs | yes | yes |
+| Onboarding view while CorvinOS is set up: steps with live state, elapsed time, where the output is, Install / Start again, Repair | yes (also for the automatic first setup) | yes (for the Install / Start buttons; PyCharm has no automatic setup) |
+| Connection row: Claude Code (version, ready) and the Corvin console (address, connected) | yes | yes |
+| Project picker in the message box row: search, the chat's project marked, projects that cannot be attached yet shown disabled with the reason | yes | yes (same webview) |
 | Voice summary on from the first start | yes | yes |
 | All console slash commands, with a command list as you type | yes | yes |
 | Setup card: Claude Code installed and signed in, voice ready | yes | yes |
@@ -35,9 +38,9 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.5.2.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.5.2.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.5.2.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.5.3.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.5.3.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.5.3.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
@@ -56,6 +59,10 @@ other software by itself, so this is one click, not automatic. Details: [ADR-000
   `pyproject.toml`, `.corvin_repo`, origin `CorvinLabs/CorvinOS`); its installer runs again on the code
   that is there (nothing is pulled). An interrupted download is completed only without commits or
   changes of its own.
+- While a start or an install runs, the chat shows an onboarding view: the steps *check this computer*, *download*, *install*,
+  *start the console* and *connect the chat* with their live state (read from the install folder, `corvinos-serve` and the console's
+  health check, every 3 s), the time since the run started, where the output is (the terminal or Run window "CorvinOS install";
+  on Windows also the log in `%TEMP%`), and after a failure *Install CorvinOS* or *Start CorvinOS* again, *Repair (run the installer again)* and *Show the terminal*.
 - Windows passes the console address's port to `install.ps1 -Port`; `install.sh` always starts the
   console on 8765, so a different port in the address is warned about in the dialog.
 
@@ -76,8 +83,8 @@ other software by itself, so this is one click, not automatic. Details: [ADR-000
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.5.2.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.5.2.zip ../dist/corvinos-chat-jetbrains-0.5.2.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.5.3.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.5.3.zip ../dist/corvinos-chat-jetbrains-0.5.3.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -88,7 +95,7 @@ npm install && CORVIN_URL=http://127.0.0.1:<test port> npm test   # client unit 
 PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium, fake host
 VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> ./test.sh)   # Java client against a test console
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.2.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.3.zip <IDE dir>
 ```
 
 The live tests need a running console and create and delete their own chats. Run them only against a

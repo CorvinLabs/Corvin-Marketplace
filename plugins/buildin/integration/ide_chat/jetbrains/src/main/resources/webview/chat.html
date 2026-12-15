@@ -199,7 +199,66 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 #onboard { border: 1px solid var(--border); }
 #setup[hidden], #onboard[hidden], #wizard[hidden] { display: none; }
 #setup p { margin: 0 0 8px; white-space: pre-wrap; }
+#setup .setup-row { margin-bottom: 2px; }
 .setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* onboarding: the steps of a first setup, each with its own mark; theme colours only */
+#setup.failed { border-color: var(--error-line); }
+#setup.done { border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.su-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.su-head strong { flex: 1; min-width: 0; font-size: 13.5px; }
+.su-elapsed { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.su-elapsed[hidden] { display: none; }
+.su-steps { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.su-step { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+.su-step .su-label { flex: none; }
+.su-step .su-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .85; }
+.su-step .su-state { margin-left: auto; flex: none; font-size: 11px; }
+.su-mark { flex: none; position: relative; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.su-step.done { color: var(--fg); }
+.su-step.done .su-mark { background: var(--add); border-color: var(--add); }
+.su-step.active { color: var(--fg); font-weight: 600; }
+.su-step.active .su-mark { border-color: var(--accent); border-top-color: transparent; animation: su-spin 1s linear infinite; }
+.su-step.active .su-state { color: var(--accent); font-weight: 400; }
+.su-step.failed { color: var(--error); }
+.su-step.failed .su-mark { background: var(--error); border-color: var(--error); }
+@keyframes su-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .su-step.active .su-mark { animation: none; border-top-color: var(--accent); } }
+#setup p.su-note { margin: 0 0 6px; font-size: 11.5px; }
+#setup .setup-row + .su-steps { margin-top: 10px; }
+#setup p.su-note[hidden] { display: none; }
+#setup .setup-row button[hidden] { display: none; }
+/* the connection row: Claude Code and the Corvin console, each with its own state */
+#conn-bar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 12px 4px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+#conn-bar[hidden] { display: none; }
+.cb-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.cb-item strong { font-weight: 600; color: var(--fg); }
+.cb-detail { overflow: hidden; text-overflow: ellipsis; }
+.cb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.cb-item.ok .cb-dot { background: var(--add); }
+.cb-item.warn .cb-dot { background: var(--accent); }
+.cb-item.todo .cb-dot { background: var(--error); }
+/* the project picker in the composer row */
+.proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
+.proj-chip .svg { width: 12px; height: 12px; flex: none; }
+.proj-chip .pc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chip.set { color: var(--fg); border-color: var(--accent-line); }
+#proj-pop { margin: 4px 12px 0; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); box-shadow: 0 -4px 14px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 4px; max-height: 300px; }
+#proj-pop[hidden] { display: none; }
+#proj-pop-filter { background: var(--bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12px; }
+#proj-pop-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.pp-item { display: flex; flex-direction: column; align-items: stretch; text-align: left; width: 100%; background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; }
+.pp-item:hover:not(:disabled), .pp-item.sel { background: var(--surface-2); }
+.pp-item[aria-selected="true"] { background: var(--accent-soft); }
+.pp-item:disabled, .pp-item[aria-disabled="true"] { opacity: 1; cursor: default; color: var(--muted); }
+.pp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pp-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tag { flex: none; font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.pp-item[aria-selected="true"] .pp-tag.cur { background: var(--accent); color: var(--accent-fg); }
+.pp-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-why { font-size: 10.5px; color: var(--muted); white-space: normal; }
+.pp-foot { display: flex; gap: 10px; padding: 2px 4px 0; }
+.pp-foot button.link { margin-left: 0; font-size: 11px; }
+.pp-empty { padding: 6px 8px; font-size: 12px; }
 .ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
 .ob-row .ob-text { flex: 1; min-width: 0; }
 .ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -322,7 +381,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 /* the chat's own parts only show in the Chat view */
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
-body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
+body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
 body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
@@ -422,6 +481,8 @@ button.icon.sm { width: 24px; height: 24px; }
 header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 #cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
 #cards:not(:has(> section:not([hidden]))) { display: none; }
+/* offline the chat cannot be used anyway: the onboarding view may take most of the height so its steps and buttons show whole */
+#cards:has(> #setup:not([hidden])) { max-height: 75vh; }
 #log { flex: 1 1 0; min-height: 120px; }
 .wb-view, #reader { min-height: 0; }
 /* the earlier part of a long history, on request */
@@ -700,6 +761,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<div id="conn-bar" role="group" aria-label="Connections" hidden></div>
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" id="tab-chat" data-view="chat" aria-selected="true" aria-controls="log" aria-label="Chat" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
   <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
@@ -764,13 +826,21 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     <div id="wizard-log" aria-live="polite"></div>
   </div>
 </section>
-<section id="setup" hidden>
+<section id="setup" hidden aria-labelledby="setup-title">
+  <div class="su-head"><strong id="setup-title">Welcome to CorvinOS</strong><span id="setup-elapsed" class="su-elapsed" role="timer" aria-live="off" hidden></span></div>
   <p id="setup-text"></p>
   <div class="setup-row">
     <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
     <button id="setup-start" type="button">Start CorvinOS</button>
+    <button id="setup-repair" type="button" hidden>Repair (run the installer again)</button>
+    <button id="setup-show" type="button" hidden>Show the terminal</button>
     <button id="setup-retry" type="button">Retry</button>
+    <button id="setup-close" type="button" hidden>Close</button>
   </div>
+  <div id="setup-steps" class="su-steps" role="list" aria-label="Setup steps"></div>
+  <p id="setup-expect" class="muted su-note" hidden></p>
+  <p id="setup-where" class="muted su-note" hidden></p>
+  <p id="setup-help" class="muted su-note" hidden></p>
 </section>
 <section id="activity" aria-live="polite" hidden></section>
 </div>
@@ -866,13 +936,254 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <span class="ctx-sep" aria-hidden="true"></span>
   <button id="ctx-toggle" type="button" class="icon sm on" aria-pressed="true" title="Editor context is sent with every message: the active file and your selection. Click to switch it off." aria-label="Editor context"><span data-icon="file-code"></span></button>
   <button id="ctx-label" type="button" class="ctx-chip" hidden title="Open this file in the editor"></button>
+  <button id="proj-chip" type="button" class="ctx-chip proj-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="proj-pop" title="The project this chat works in: click to choose another"><span data-icon="projects"></span><span class="pc-text">No project</span></button>
 </div>
+<section id="proj-pop" hidden aria-label="Choose the project of this chat">
+  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
+  <div id="proj-pop-list" role="listbox" aria-label="Projects"></div>
+  <div class="pp-foot">
+    <button id="proj-pop-none" type="button" class="link">No project for this chat</button>
+    <button id="proj-pop-manage" type="button" class="link">Manage projects</button>
+  </div>
+</section>
 <footer>
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
   <button id="mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
   <button id="send" type="button" class="primary icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </footer>
+<script nonce="{{NONCE}}">// What the chat view shows while CorvinOS is set up, which connections it names once it runs, and which projects the chat can be
+// attached to. Pure functions, no DOM: chat.js, onboard.js and workbench.js draw what this returns, and tests/onboard-model.test.mjs
+// loads this file on its own (node --test). The hosts (VS Code, JetBrains) only send facts; every sentence the person reads is made here.
+(function (root) {
+  "use strict";
+
+  const STEPS = [
+    { id: "check", label: "Check this computer" },
+    { id: "download", label: "Download CorvinOS" },
+    { id: "install", label: "Install CorvinOS" },
+    { id: "start", label: "Start the console" },
+    { id: "connect", label: "Connect the chat" },
+  ];
+
+  /** "4 s", "2 min 05 s", "1 h 03 min". */
+  function formatElapsed(ms) {
+    const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (s < 60) return `${s} s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} min ${String(s % 60).padStart(2, "0")} s`;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  }
+
+  const str = (v) => (typeof v === "string" ? v : "");
+
+  /**
+   * The onboarding view: null when there is nothing to show (connected and no setup ran in this view).
+   * @param {object} a
+   * @param {object|null} a.setup    the host's setup facts (state.setup): canStart, canInstall, busy, place, hint, startedAt, auto, terminal,
+   *                                 platform, target, progress { checkout, serve, consoleUp }
+   * @param {string} a.conn          connecting | connected | reconnecting | offline | gone
+   * @param {number} a.now           ms
+   * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
+   */
+  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false } = {}) {
+    const s = setup && typeof setup === "object" ? setup : null;
+    const offline = conn === "offline";
+    if (!s && !ran) return null;
+    if (!offline && !ran) return null;
+    const p = s && s.progress && typeof s.progress === "object" ? s.progress : {};
+    const busy = s && (s.busy === "installing" || s.busy === "starting" || s.busy === "confirming") ? s.busy : null;
+    const place = str(s && s.place) || "terminal";
+    const hint = str(s && s.hint);
+    const connected = conn === "connected";
+    const connecting = !offline && !connected;      // the console answered; the chat is opening
+    const consoleUp = connected || connecting || p.consoleUp === true;
+    const serve = !!(s && s.canStart) || p.serve === true;
+    const checkout = p.checkout === true || serve;
+    const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
+    const installing = busy === "installing";
+    const starting = busy === "starting";
+    const failed = offline && !busy && !!hint;
+
+    const state = {};
+    state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
+    if (installing) {
+      state.download = checkout ? "done" : "active";
+      state.install = consoleUp ? "done" : checkout ? "active" : "todo";
+      state.start = consoleUp ? "done" : "todo";
+    } else {
+      state.download = checkout || consoleUp ? "done" : "todo";
+      state.install = serve || consoleUp ? "done" : "todo";
+      state.start = consoleUp ? "done" : starting ? "active" : "todo";
+    }
+    state.connect = connected ? "done" : connecting ? "active" : "todo";
+    if (failed && state.check === "done") {
+      const first = STEPS.find((x) => state[x.id] !== "done");
+      if (first) state[first.id] = "failed";
+    }
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: state[x.id], detail: "" }));
+    const step = (id) => steps.find((x) => x.id === id);
+    if (state.check === "failed") step("check").detail = "git was not found";
+    if (s && str(s.target) && (installing || state.download !== "done")) step("download").detail = str(s.target);
+    if (state.install === "active") step("install").detail = "uv, Python packages, Node.js and the console build";
+    if (state.start === "active") step("start").detail = "corvinos-serve";
+    if (state.connect === "active") step("connect").detail = "opening a chat";
+
+    let title;
+    let text;
+    if (connected) {
+      title = "CorvinOS is ready";
+      text = "The console is running and this chat is connected.";
+    } else if (connecting) {
+      title = "Connecting the chat";
+      text = "The console answered. The chat is being opened.";
+    } else if (installing) {
+      title = s && s.auto ? "Setting up CorvinOS" : "Installing CorvinOS";
+      text = `Installing CorvinOS in the ${place}. The chat connects by itself when the console is up.`;
+    } else if (starting) {
+      title = "Starting CorvinOS";
+      text = "Starting CorvinOS...";
+    } else if (busy === "confirming") {
+      title = "Install CorvinOS";
+      text = "Confirm the installation in the dialog.";
+    } else if (serve) {
+      title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
+      text = "CorvinOS is installed but its console is not running.";
+    } else {
+      title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
+      text = "CorvinOS was not found on this computer. Install it to use the chat.";
+    }
+    // a failed run: the host's own sentence says what happened and what to press; it replaces the general one instead of repeating it
+    if (offline && hint) text = failed && (serve || state.check === "done") ? hint : `${text}\n${hint}`;
+
+    const startedAt = Number(s && s.startedAt) || 0;
+    const elapsed = (installing || starting) && startedAt > 0 && now >= startedAt ? formatElapsed(now - startedAt) : "";
+    let expect = "";
+    if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
+    else if (starting) expect = "Starting usually takes less than a minute.";
+
+    const terminal = str(s && s.terminal);
+    let where = "";
+    if (installing || (failed && terminal)) {
+      where = terminal ? `Every step is shown in the ${place} "${terminal}".` : `Every step is shown in the ${place}.`;
+      if (s && s.platform === "win32") where += " A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
+    } else if (starting) {
+      where = "The console starts in the background; it writes no terminal output.";
+    }
+
+    const actions = [];
+    if (offline && !busy) {
+      // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
+      if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
+      else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
+      if (serve && s && s.canInstall) actions.push({ id: "repair", label: "Repair (run the installer again)" });
+      actions.push({ id: "retry", label: "Retry" });
+    }
+    if (offline && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    if (connected) actions.push({ id: "dismiss", label: "Close" });
+
+    let help = "";
+    if (failed) {
+      help = serve
+        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
+        : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
+    }
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, done: connected };
+  }
+
+  /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
+  function displayAddress(url) {
+    const u = str(url).trim();
+    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#]+)/i.exec(u);
+    return m ? m[1] : u;
+  }
+
+  /** "2.1.3 (Claude Code)" -> "2.1.3"; "" when the text names no version. */
+  function claudeVersion(text) {
+    const m = /(?:^|\s)v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?=\s|$|\))/.exec(str(text));
+    return m ? m[1] : "";
+  }
+
+  /**
+   * The two connections the chat depends on, for the status row: Claude Code (from the readiness item "claude") and the Corvin console.
+   * @param {object} a
+   * @param {string} a.conn
+   * @param {string} a.consoleUrl the host's console address setting
+   * @param {object|null} a.claude the readiness item with id "claude" (state ok|warn|todo, version), null before the check ran
+   */
+  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null } = {}) {
+    const addr = displayAddress(consoleUrl);
+    const consoleState = conn === "connected" ? "ok" : conn === "offline" || conn === "gone" ? "todo" : "warn";
+    const consoleWord = { connected: "connected", connecting: "connecting...", reconnecting: "reconnecting...", offline: "not reachable", gone: "chat deleted" }[conn] || conn;
+    const items = [];
+    let cState = "unknown";
+    let cWord = "checking...";
+    if (claude && typeof claude === "object") {
+      const v = str(claude.version);
+      if (claude.state === "ok") { cState = "ok"; cWord = v ? `${v} · ready` : "ready"; }
+      else if (claude.state === "todo") { cState = "todo"; cWord = /signed in/.test(str(claude.detail)) ? "not signed in" : "not installed"; }
+      else { cState = "warn"; cWord = "state unknown"; }
+    }
+    items.push({ id: "claude", label: "Claude Code", state: cState, detail: cWord,
+      title: claude && claude.detail ? `Claude Code ${str(claude.detail)}` : "Claude Code: the chat runs on it" });
+    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: addr ? `${addr} · ${consoleWord}` : consoleWord,
+      title: addr ? `The CorvinOS console at ${addr}: ${consoleWord}` : `The CorvinOS console: ${consoleWord}` });
+    return items;
+  }
+
+  /** Whether the console lets a chat attach this project; `reason` says why not, in a sentence. Fields are read defensively. */
+  function attachability(p) {
+    if (!p || typeof p !== "object") return { ok: false, reason: "Unknown project." };
+    if (p.attachable === true) return { ok: true, reason: "" };
+    const state = str(p.state).toLowerCase();
+    const given = str(p.reason) || str(p.state_reason) || str(p.attach_reason);
+    if (p.attachable === false) return { ok: false, reason: given || "The console does not allow attaching this project right now." };
+    if (!state || state === "ok" || state === "active") return { ok: true, reason: "" };
+    if (given) return { ok: false, reason: given };
+    if (/creat|pending|init|setup|scaffold|kb|build|provision/.test(state)) {
+      return { ok: false, reason: `It is still being set up (${state}). It can be attached once its knowledge base is ready.` };
+    }
+    return { ok: false, reason: `It cannot be attached while its state is "${state}".` };
+  }
+
+  /**
+   * The projects for the picker in the chat: the chat's project first, then the open folder's, then by title; filtered by a search text
+   * (title, id or folder). Each entry says whether it can be attached and why not.
+   */
+  function projectChoices(projects, { attached = null, folder = null, filter = "" } = {}) {
+    const list = (Array.isArray(projects) ? projects : []).filter((p) => p && typeof p.id === "string" && /^[a-z0-9][a-z0-9-]{0,27}$/.test(p.id));
+    const q = str(filter).trim().toLowerCase();
+    const rank = (p) => (p.id === attached ? 0 : p.id === folder ? 1 : 2);
+    return list
+      .filter((p) => !q || [p.title, p.id, p.display_path, p.path].some((v) => str(v).toLowerCase().includes(q)))
+      .sort((a, b) => rank(a) - rank(b) || str(a.title || a.id).localeCompare(str(b.title || b.id)))
+      .map((p) => {
+        const a = attachability(p);
+        return {
+          id: p.id,
+          title: str(p.title) || p.id,
+          path: str(p.display_path) || str(p.path),
+          current: p.id === attached,
+          folder: p.id === folder,
+          attachable: a.ok,
+          reason: a.reason,
+          readOnly: str(p.assistant_access) === "read",
+        };
+      });
+  }
+
+  /** The console's own error sentences, said for a person. Anything not known is returned as it is. */
+  function humanError(message) {
+    const m = str(message);
+    if (/only a project in state \S+ can be attached/i.test(m) || /project (?:is )?not (?:in state )?ok/i.test(m)) {
+      return "This project cannot be used in a chat yet: it is still being set up (its knowledge base is not ready). Choose it again in a moment, or pick another project.";
+    }
+    return m;
+  }
+
+  root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
 (function (root) {
@@ -1155,6 +1466,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const setupInstall = $("setup-install");
   const setupStart = $("setup-start");
   const setupRetry = $("setup-retry");
+  const setupRepair = $("setup-repair");
+  const setupShow = $("setup-show");
+  const setupClose = $("setup-close");
+  const connBar = $("conn-bar");
+  const model = window.CorvinOnboardModel;
 
   const state = {
     conn: "connecting",
@@ -1171,6 +1487,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     asked: false,
     speakSeq: 0,
     hostSpeakDone: false,       // the host said (state.speakDone) or showed that it sends speakDone; then no text fallback
+    // Onboarding (setup view) and the connection row: the host's setup facts, its console address and the Claude Code check.
+    setup: null,
+    consoleUrl: "",
+    claude: null,
+    ran: false,                 // this view saw a start or an install running: the steps are finished on "connecting" and "connected"
   };
   // rich.js (attachments, media, background tasks) builds on these; it loads right after this file.
   window.CorvinChatUi = {
@@ -1184,6 +1505,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     fold: (...a) => fold(...a),
   };
   const rich = () => window.CorvinRich || null;
+  // the console's own error sentences, said for a person (an attach refused while a project is being set up)
+  const human = (text) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text) : text);
 
   // Foldable cards (setup check, background activity): the person's choice is remembered per card, in this view's own storage.
   function foldPref(key) { try { return localStorage.getItem(`corvinos.fold.${key}`) === "1"; } catch { return false; } }
@@ -1916,6 +2239,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     statusEl.textContent = labels[state.conn] ?? state.conn;
     statusEl.dataset.conn = state.conn;
     const live = state.conn === "connected";
+    // connected: the row below names both connections (Claude Code and the console), so the header does not repeat "Connected"
+    statusEl.hidden = live && !!connBar;
+    renderConnBar();
     sendBtn.disabled = !live && !state.busy;
     micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
     micBtn.classList.toggle("recording", state.recording);
@@ -2137,25 +2463,104 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
   setupRetry.addEventListener("click", () => post({ type: "retry" }));
+  setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
+  setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
+  setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
 
-  function renderSetup(setup) {
-    if (!setup || typeof setup !== "object" || state.conn === "connected") {
+  // The connection row: Claude Code (version, ready) and the Corvin console (address, connected), each with its own dot.
+  function renderConnBar() {
+    if (!connBar || !model) return;
+    const items = model.connectionItems({ conn: state.conn, consoleUrl: state.consoleUrl, claude: state.claude });
+    connBar.hidden = state.conn !== "connected";
+    connBar.textContent = "";
+    for (const it of items) {
+      const d = document.createElement("span");
+      d.className = `cb-item ${it.state}`;
+      d.dataset.id = it.id;
+      d.title = it.title;
+      const dot = document.createElement("span");
+      dot.className = "cb-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const name = document.createElement("strong");
+      name.textContent = it.label;
+      const det = document.createElement("span");
+      det.className = "cb-detail";
+      det.textContent = it.detail;
+      d.append(dot, name, det);
+      connBar.appendChild(d);
+    }
+  }
+
+  // The onboarding view: what is being set up, step by step, how long it has run, where the output is and what to do when it failed.
+  // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
+  let setupTick = null;
+  let readyTimer = null;
+  const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  function renderSetup() {
+    const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran }) : null;
+    if (!v) {
       setupBox.hidden = true;
+      clearInterval(setupTick);
+      setupTick = null;
       return;
     }
     setupBox.hidden = false;
-    let text;
-    // The host names where the installer runs (VS Code: the terminal; JetBrains: the Run window).
-    if (setup.busy === "installing") text = `Installing CorvinOS in the ${typeof setup.place === "string" && setup.place ? setup.place : "terminal"}. The chat connects by itself when the console is up.`;
-    else if (setup.busy === "starting") text = "Starting CorvinOS...";
-    else if (setup.canStart) text = "CorvinOS is installed but its console is not running.";
-    else text = "CorvinOS was not found on this computer. Install it to use the chat.";
-    if (typeof setup.hint === "string" && setup.hint) text += `\n${setup.hint}`;
-    setupText.textContent = text;
-    setupInstall.hidden = !!setup.canStart;
-    setupInstall.disabled = !setup.canInstall || !!setup.busy;
-    setupStart.hidden = !setup.canStart;
-    setupStart.disabled = !!setup.busy;
+    setupBox.classList.toggle("failed", v.failed);
+    setupBox.classList.toggle("done", v.done);
+    setupBox.setAttribute("aria-busy", String(!!v.busy));
+    $("setup-title").textContent = v.title;
+    setupText.textContent = v.text;
+    const steps = $("setup-steps");
+    steps.textContent = "";
+    for (const st of v.steps) {
+      const li = document.createElement("div");
+      li.setAttribute("role", "listitem");
+      li.className = `su-step ${st.state}`;
+      li.dataset.step = st.id;
+      li.dataset.state = st.state;
+      if (st.state === "active") li.setAttribute("aria-current", "step");
+      const mark = document.createElement("span");
+      mark.className = "su-mark";
+      mark.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "su-label";
+      label.textContent = st.label;
+      const word = document.createElement("span");
+      word.className = "su-state";
+      word.textContent = { done: "done", active: "in progress", failed: "failed", todo: "" }[st.state] || "";
+      li.append(mark, label);
+      if (st.detail) {
+        const d = document.createElement("span");
+        d.className = "su-detail";
+        d.textContent = st.detail;
+        li.appendChild(d);
+      }
+      li.appendChild(word);
+      steps.appendChild(li);
+    }
+    const el = $("setup-elapsed");
+    el.hidden = !v.elapsed;
+    el.textContent = v.elapsed ? `${v.elapsed}` : "";
+    el.title = v.elapsed ? "Time since the setup started" : "";
+    for (const [id, text] of [["setup-expect", v.expect], ["setup-where", v.where], ["setup-help", v.help]]) {
+      $(id).hidden = !text;
+      $(id).textContent = text || "";
+    }
+    const wanted = new Map(v.actions.map((a) => [a.id, a]));
+    for (const [id, b] of Object.entries(ACTION_BUTTONS)) {
+      const a = wanted.get(id);
+      b.hidden = !a;
+      if (!a) continue;
+      b.textContent = a.label;
+      b.disabled = !!a.disabled;
+      b.classList.toggle("primary", !!a.primary);
+    }
+    // the clock runs while something runs; it stops by itself when the view goes away
+    if (v.busy && !setupTick) setupTick = setInterval(() => renderSetup(), 1000);
+    if (!v.busy && setupTick) { clearInterval(setupTick); setupTick = null; }
+    // ready: the finished steps stay a moment, then the view makes room for the chat
+    if (!v.done) { clearTimeout(readyTimer); readyTimer = null; }
+    else if (!readyTimer) readyTimer = setTimeout(() => { readyTimer = null; state.ran = false; renderSetup(); }, 8000);
   }
   // A middle click must not open the page in a new browser window.
   document.addEventListener("auxclick", (e) => e.preventDefault());
@@ -2247,7 +2652,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
           }
         }
         if (state.sid) chatSel.value = state.sid;
-        renderSetup(m.setup);
+        if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
+        if (typeof m.consoleUrl === "string") state.consoleUrl = m.consoleUrl.slice(0, 300);
+        if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;
+        // a failed run ends the onboarding run; the view keeps showing the failure while offline
+        if (state.conn === "offline" && state.setup && !state.setup.busy && state.setup.hint) state.ran = false;
+        renderSetup();
         // the connection is gone: the answer row is closed (marked interrupted), so the next answer gets a row of its own below the next question
         if (state.conn !== "connected" && state.conn !== "connecting" && (state.busy || state.current)) abandonTurn(true);
         updateControls();
@@ -2322,13 +2732,20 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         input.focus();
         break;
       case "error":
-        line("error", String(m.message ?? "Error"));
+        line("error", human(String(m.message ?? "Error")));
         break;
       case "info":
         // fallback for a host without speakDone only: a host with it may be reporting an OLDER summary while a newer one is prepared
         if (!state.hostSpeakDone && /Speech output failed/i.test(String(m.message ?? ""))) setSpeaking(false);
-        line("muted", String(m.message ?? ""));
+        line("muted", human(String(m.message ?? "")));
         break;
+      case "readiness": {
+        // onboard.js draws the setup check; the connection row takes the Claude Code item from it (state and version)
+        const c = Array.isArray(m.items) ? m.items.find((i) => i && i.id === "claude") : null;
+        state.claude = c && typeof c === "object" ? { state: String(c.state || ""), version: typeof c.version === "string" ? c.version.slice(0, 40) : "", detail: String(c.detail || "").slice(0, 300) } : null;
+        renderConnBar();
+        break;
+      }
       default:
         if (rich()) rich().handle(m);
         break;
@@ -5117,7 +5534,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
     });
   }
-  const errText = (e) => (e && (e.message || (e.detail && e.detail.message))) || String(e || "failed");
+  const model = window.CorvinOnboardModel;
+  const human = (t) => (model ? model.humanError(t) : t);
+  const errText = (e) => human((e && (e.message || (e.detail && e.detail.message))) || String(e || "failed"));
+  /** Whether the chat can be attached to a project (its state), and why not; a project without state fields is attachable. */
+  const canAttach = (p) => (model ? model.attachability(p) : { ok: true, reason: "" });
 
   // ---- context: which project, what the host can do ---------------------------------------------------------------------------
   const ctx = { attached: null, folder: null, caps: {}, projects: [], pid: null, chosen: false, sep: "/" };
@@ -5143,12 +5564,15 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
     const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
+    const shown = ctx.projects.find((p) => p.id === ctx.pid);
+    const able = shown ? canAttach(shown) : { ok: true, reason: "" };
     for (const b of document.querySelectorAll(".wb-pin")) {
       b.setAttribute("aria-pressed", String(pinned));
       b.classList.toggle("on", pinned);
-      b.disabled = pinned || !ctx.pid;
-      b.title = pinned ? "This is the project the chat works in" : "Use this project in the chat";
+      b.disabled = pinned || !ctx.pid || !able.ok;
+      b.title = pinned ? "This is the project the chat works in" : able.ok ? "Use this project in the chat" : `This project cannot be used in the chat yet. ${able.reason}`;
     }
+    renderChip();
   }
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
@@ -5159,6 +5583,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   for (const b of document.querySelectorAll(".wb-pin")) {
     b.addEventListener("click", () => {
       if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
+      const shown = ctx.projects.find((p) => p.id === ctx.pid);
+      if (shown && !canAttach(shown).ok) return;
       ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
       post({ type: "attachProjectId", pid: ctx.pid });
     });
@@ -6072,6 +6498,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));
       if (ctx.folder && ctx.folder.id === p.id) head.append(el("span", "pill", "this folder"));
       if (p.state && p.state !== "ok" && p.state !== "active") head.append(el("span", "pill st-blocked", p.state));
+      const able = canAttach(p);
       card.appendChild(head);
       card.appendChild(el("div", "muted wb-card-path", `${p.template || ""}${p.template ? " · " : ""}${p.display_path || p.path || ""}`));
       const acts = el("div", "wb-card-acts");
@@ -6079,9 +6506,14 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         btn("", "Tasks", "Show this project's tasks", () => { ctx.pid = p.id; ctx.chosen = true; fillProjectSelects(); show("tasks"); }),
         btn("", "Knowledge", "Show this project's knowledge base", () => { ctx.pid = p.id; ctx.chosen = true; kbState.selected = null; fillProjectSelects(); show("kb"); }),
       );
-      if (!(ctx.attached && ctx.attached.id === p.id)) acts.append(btn("", "Use in this chat", "The chat works in this project from now on", () => post({ type: "attachProjectId", pid: p.id })));
+      if (!(ctx.attached && ctx.attached.id === p.id)) {
+        const use = btn("", "Use in this chat", able.ok ? "The chat works in this project from now on" : `This project cannot be used in the chat yet. ${able.reason}`, () => post({ type: "attachProjectId", pid: p.id }));
+        use.disabled = !able.ok;
+        acts.append(use);
+      }
       if (typeof p.path === "string" && p.path && !(ctx.folder && ctx.folder.id === p.id)) acts.append(btn("", "Open folder", "Open the project's folder in this IDE", () => post({ type: "openFolder", path: p.path })));
       card.appendChild(acts);
+      if (!able.ok && able.reason) card.appendChild(el("div", "muted wb-card-path", able.reason));
       list.appendChild(card);
     }
   }
@@ -6149,6 +6581,103 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   });
 
+  // ---- project picker in the chat (the composer row) ------------------------------------------------------------------------
+  // The chat's project in one click, also with many projects: a search field, the chat's project first and marked, the open folder's
+  // next; a project the console cannot attach yet (still being set up) is listed disabled with the reason instead of failing.
+  const chip = $("proj-chip");
+  const pop = $("proj-pop");
+  const popList = $("proj-pop-list");
+  const popFilter = $("proj-pop-filter");
+  let popSel = -1;
+  function renderChip() {
+    if (!chip) return;
+    const t = chip.querySelector(".pc-text");
+    const a = ctx.attached;
+    const known = a && ctx.projects.find((p) => p.id === a.id);
+    t.textContent = a ? (known ? known.title || known.id : a.title || a.id) : "No project";
+    chip.classList.toggle("set", !!a);
+    chip.title = a ? `This chat works in the project "${t.textContent}". Click to choose another.` : "This chat runs without a project. Click to choose one.";
+  }
+  function popItems() { return [...popList.querySelectorAll(".pp-item")]; }
+  function renderPop() {
+    if (!model) return;
+    const items = model.projectChoices(ctx.projects, { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id, filter: popFilter.value });
+    popList.textContent = "";
+    popSel = -1;
+    if (!items.length) {
+      popList.appendChild(el("div", "muted pp-empty", ctx.projects.length ? "No project matches." : "No projects yet. Create one under Projects."));
+    }
+    for (const it of items) {
+      const b = el("button", "pp-item");
+      b.type = "button";
+      b.setAttribute("role", "option");
+      b.dataset.pid = it.id;
+      b.setAttribute("aria-selected", String(it.current));
+      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.disabled = true; }
+      const top = el("span", "pp-top");
+      top.append(el("span", "pp-title", it.title));
+      if (it.current) top.append(el("span", "pp-tag cur", "this chat"));
+      if (it.folder) top.append(el("span", "pp-tag", "this folder"));
+      if (it.readOnly) top.append(el("span", "pp-tag", "read only"));
+      b.append(top, el("span", "pp-sub", it.path ? `${it.id} · ${it.path}` : it.id));
+      if (!it.attachable) b.append(el("span", "pp-why", it.reason));
+      b.title = it.attachable ? (it.current ? "The project this chat works in" : `Use "${it.title}" in this chat`) : it.reason;
+      b.addEventListener("click", () => choose(it));
+      popList.appendChild(b);
+    }
+    $("proj-pop-none").hidden = !ctx.attached;
+  }
+  function choose(it) {
+    if (!it.attachable) return;
+    closePop();
+    if (it.current) return;
+    ctx.chosen = false;
+    post({ type: "attachProjectId", pid: it.id });
+  }
+  async function openPop() {
+    pop.hidden = false;
+    chip.setAttribute("aria-expanded", "true");
+    popFilter.value = "";
+    renderPop();
+    popFilter.focus();
+    try {
+      await loadProjects();
+      if (!pop.hidden) renderPop();
+    } catch (e) {
+      if (pop.hidden) return;
+      popList.textContent = "";
+      popList.appendChild(el("div", "wb-err pp-empty", `Could not read the projects: ${errText(e)}`));
+    }
+  }
+  function closePop() {
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    chip.setAttribute("aria-expanded", "false");
+  }
+  if (chip && pop) {
+    chip.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) openPop(); else closePop(); });
+    popFilter.addEventListener("input", renderPop);
+    popFilter.addEventListener("keydown", (e) => {
+      const items = popItems().filter((b) => !b.disabled);
+      if (e.key === "Escape") { closePop(); chip.focus(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!items.length) return;
+        popSel = (popSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items.forEach((b, i) => b.classList.toggle("sel", i === popSel));
+        items[popSel].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const b = items[popSel >= 0 ? popSel : 0];
+        if (b) b.click();
+      }
+    });
+    $("proj-pop-none").addEventListener("click", () => { closePop(); post({ type: "detachProject" }); });
+    $("proj-pop-manage").addEventListener("click", () => { closePop(); show("projects"); });
+    document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== chip) closePop(); });
+    renderChip();
+  }
+
   // ---- full screen ------------------------------------------------------------------------------------------------------------
   const fsBtn = $("fullscreen");
   if (fsBtn) fsBtn.addEventListener("click", () => post({ type: "fullscreen" }));
@@ -6158,6 +6687,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
+    if (m.type === "state" && typeof m.conn === "string" && chip) {
+      // the picker reads the console's projects: usable only while the chat is connected
+      chip.disabled = m.conn !== "connected";
+      if (chip.disabled) closePop();
+    }
     if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
       const p = pending.get(m.id);
       if (!p) return;

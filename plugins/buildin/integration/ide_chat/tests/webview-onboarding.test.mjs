@@ -1,0 +1,222 @@
+// The onboarding view while CorvinOS is set up, the connection row once it runs, and the project picker in the message box row - in a
+// real Chromium with a fake host (no IDE, no console, no network), the same harness as webview-project-pin.test.mjs. The pure logic
+// behind them is tested without a browser in onboard-model.test.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+let chromium = null;
+try {
+  chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium;
+} catch { /* skipped below */ }
+const skip = !chromium && "playwright not available (set PLAYWRIGHT_DIR)";
+const template = readFileSync(join(root, "vscode/media/chat.html"), "utf8");
+
+async function open(t, fix = {}, { width = 440, height = 700 } = {}) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width, height } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript((fix) => {
+    window.__posted = [];
+    window.__fix = fix;
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => {
+      window.__posted.push(m);
+      if (m.type !== "api") return;
+      const key = `${m.method} ${m.path}`;
+      const f = window.__fix[key];
+      const reply = f === undefined
+        ? { type: "apiResult", id: m.id, ok: false, error: { message: `no fixture for ${key}` } }
+        : { type: "apiResult", id: m.id, ok: true, data: f };
+      setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: reply })), 5);
+    } });
+  }, fix);
+  const body = template.split("{{NONCE}}").join("n1").split("{{THEME_CSS}}").join("");
+  await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body }));
+  await page.goto("http://corvin.test/");
+  const send = (msg) => page.evaluate((m) => window.dispatchEvent(new MessageEvent("message", { data: m })), msg);
+  const posted = (type) => page.evaluate((ty) => window.__posted.filter((m) => m.type === ty), type);
+  return { page, send, errors, posted };
+}
+
+const steps = (page) => page.$$eval("#setup-steps .su-step", (els) => Object.fromEntries(els.map((e) => [e.dataset.step, e.dataset.state])));
+const visibleButtons = (page) => page.$$eval("#setup .setup-row button", (bs) => bs.filter((b) => !b.hidden && b.offsetParent !== null).map((b) => b.textContent));
+const SESS = { sid: "s1", sessions: [{ sid: "s1", title: "A chat" }] };
+
+test("onboarding: a fresh computer, then an automatic install step by step, with a running clock and where the terminal is", { skip }, async (t) => {
+  const { page, send, errors, posted } = await open(t);
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null, progress: {} } });
+  assert.equal(await page.textContent("#setup-title"), "Welcome to CorvinOS");
+  assert.deepEqual(await steps(page), { check: "done", download: "todo", install: "todo", start: "todo", connect: "todo" });
+  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS", "Retry"]);
+
+  const startedAt = Date.now() - 65_000;
+  const run = { canStart: false, canInstall: true, busy: "installing", place: "terminal", terminal: "CorvinOS install", auto: true, startedAt, target: "/home/u/CorvinOS" };
+  await send({ type: "state", conn: "offline", setup: { ...run, progress: {} } });
+  assert.equal(await page.textContent("#setup-title"), "Setting up CorvinOS");
+  assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./);
+  assert.deepEqual(await steps(page), { check: "done", download: "active", install: "todo", start: "todo", connect: "todo" });
+  assert.equal(await page.getAttribute('#setup-steps [data-step="download"]', "aria-current"), "step");
+  assert.match(await page.textContent('#setup-steps [data-step="download"]'), /\/home\/u\/CorvinOS/);
+  assert.match(await page.textContent("#setup-where"), /terminal "CorvinOS install"/);
+  assert.match(await page.textContent("#setup-expect"), /5 to 15 minutes/);
+  assert.deepEqual(await visibleButtons(page), ["Show the terminal"]);
+  const t1 = await page.textContent("#setup-elapsed");
+  assert.match(t1, /^1 min 0\d s$/);
+  await page.waitForTimeout(1300);
+  assert.notEqual(await page.textContent("#setup-elapsed"), t1, "the clock ticks while the setup runs");
+  await page.click("#setup-show");
+  assert.equal((await posted("showInstaller")).length, 1);
+
+  await send({ type: "state", conn: "offline", setup: { ...run, progress: { checkout: true } } });
+  assert.deepEqual(await steps(page), { check: "done", download: "done", install: "active", start: "todo", connect: "todo" });
+  await send({ type: "state", conn: "offline", setup: { ...run, progress: { checkout: true, serve: true, consoleUp: true } } });
+  assert.deepEqual(await steps(page), { check: "done", download: "done", install: "done", start: "done", connect: "todo" });
+  // the console answered: the host connects (no setup any more), the view finishes the steps and says it is ready
+  await send({ type: "state", conn: "connecting", setup: null, ...SESS });
+  assert.equal(await page.textContent("#setup-title"), "Connecting the chat");
+  assert.equal((await steps(page)).connect, "active");
+  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
+  assert.ok(Object.values(await steps(page)).every((s) => s === "done"));
+  assert.equal(await page.isVisible("#setup-elapsed"), false, "the clock stops");
+  assert.deepEqual(await visibleButtons(page), ["Close"]);
+  await page.click("#setup-close");
+  assert.equal(await page.isVisible("#setup"), false);
+  assert.deepEqual(errors, []);
+});
+
+test("onboarding: a failed install names the failed step and offers Install again, Show the terminal; a console that does not come up offers Repair", { skip }, async (t) => {
+  const { page, send, errors, posted } = await open(t);
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null, place: "Run window", terminal: "CorvinOS install",
+    hint: "The installer stopped with exit code 1. The Run window says why (git, network, proxy, disk); fix that, then press Install again.", progress: { checkout: true } } });
+  assert.equal(await page.textContent("#setup-title"), "CorvinOS could not be installed");
+  assert.equal((await steps(page)).install, "failed");
+  assert.ok(await page.evaluate(() => document.getElementById("setup").classList.contains("failed")));
+  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS", "Show the Run window", "Retry"]);
+  assert.match(await page.textContent("#setup-help"), /continues where the installer stopped/);
+  await page.click("#setup-install");
+  assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin" });
+
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true, serve: true } } });
+  assert.equal(await page.textContent("#setup-title"), "CorvinOS did not come up");
+  assert.equal((await steps(page)).start, "failed");
+  assert.deepEqual(await visibleButtons(page), ["Start CorvinOS", "Repair (run the installer again)", "Retry"]);
+  await page.click("#setup-repair");
+  assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin", repair: true });
+  await page.click("#setup-start");
+  assert.equal((await posted("startCorvin")).length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test("onboarding: the steps and the buttons fit a narrow side bar (260 px) without spilling sideways", { skip }, async (t) => {
+  const { page, send } = await open(t, {}, { width: 260, height: 640 });
+  await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing", terminal: "CorvinOS install", startedAt: Date.now(), target: "/home/someone/with/a/very/long/path/CorvinOS", progress: {} } });
+  const over = await page.evaluate(() => [...document.querySelectorAll("#setup, #setup *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).map((e) => e.id || e.className));
+  assert.deepEqual(over, []);
+  const b = await page.evaluate(() => { const r = document.getElementById("setup-show").getBoundingClientRect(); return r.bottom <= window.innerHeight && r.width > 0; });
+  assert.ok(b, "Show the terminal is in view");
+});
+
+test("connected: the row names Claude Code (version, ready) and the Corvin console (address, connected)", { skip }, async (t) => {
+  const { page, send, errors } = await open(t);
+  await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", setup: null, ...SESS });
+  assert.equal(await page.isVisible("#conn-bar"), true);
+  assert.equal(await page.isVisible("#status"), false, "the header does not repeat a bare Connected");
+  assert.match(await page.textContent('#conn-bar [data-id="claude"]'), /Claude Code\s*checking\.\.\./);
+  assert.match(await page.textContent('#conn-bar [data-id="console"]'), /Corvin console\s*127\.0\.0\.1:8765 · connected/);
+  await send({ type: "readiness", items: [{ id: "claude", label: "Claude Code", state: "ok", detail: "is ready.", version: "2.1.3" }], workspace: { name: "", path: null } });
+  assert.match(await page.textContent('#conn-bar [data-id="claude"]'), /Claude Code\s*2\.1\.3 · ready/);
+  assert.ok(await page.evaluate(() => document.querySelector('#conn-bar [data-id="claude"]').classList.contains("ok")));
+  assert.ok(await page.evaluate(() => document.querySelector('#conn-bar [data-id="console"]').classList.contains("ok")));
+  await send({ type: "state", conn: "reconnecting", setup: null, ...SESS });
+  assert.equal(await page.isVisible("#conn-bar"), false);
+  assert.equal(await page.textContent("#status"), "Reconnecting...");
+  assert.deepEqual(errors, []);
+});
+
+const PROJECTS = { projects: [
+  { id: "corvin", title: "Corvin", state: "kb_creating" },
+  { id: "demo", title: "Demo app", path: "/p/demo", state: "ok" },
+  { id: "other", title: "Other project", assistant_access: "read" },
+  ...Array.from({ length: 30 }, (_, i) => ({ id: `p${String(i).padStart(2, "0")}`, title: `Project ${String(i).padStart(2, "0")}`, state: "ok" })),
+] };
+
+test("project picker: the chat's project marked and first, one click attaches, a project still being set up is disabled with the reason", { skip }, async (t) => {
+  const { page, send, errors, posted } = await open(t, { "GET /v1/console/projects": PROJECTS });
+  await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", setup: null, ...SESS });
+  await send({ type: "wbContext", attached: { id: "demo", title: "Demo app" }, folder: null, sep: "/" });
+  assert.equal(await page.isVisible("#proj-chip"), true);
+  assert.equal(await page.textContent("#proj-chip .pc-text"), "Demo app");
+  await page.click("#proj-chip");
+  await page.waitForFunction(() => document.querySelectorAll("#proj-pop-list .pp-item").length > 30);
+  const first = await page.$eval("#proj-pop-list .pp-item", (b) => ({ pid: b.dataset.pid, sel: b.getAttribute("aria-selected"), text: b.textContent }));
+  assert.deepEqual([first.pid, first.sel], ["demo", "true"]);
+  assert.match(first.text, /this chat/);
+  const corvin = await page.$eval('#proj-pop-list [data-pid="corvin"]', (b) => ({ disabled: b.disabled, why: b.querySelector(".pp-why")?.textContent }));
+  assert.equal(corvin.disabled, true);
+  assert.match(corvin.why, /still being set up/);
+  await page.click('#proj-pop-list [data-pid="corvin"]', { force: true });
+  assert.equal((await posted("attachProjectId")).length, 0, "a disabled project is never attached");
+  assert.match(await page.textContent('#proj-pop-list [data-pid="other"]'), /read only/);
+  // many projects: the search narrows the list, Enter takes the first match
+  await page.fill("#proj-pop-filter", "project 2");
+  assert.equal(await page.locator("#proj-pop-list .pp-item").count(), 10);
+  await page.press("#proj-pop-filter", "Enter");
+  assert.deepEqual((await posted("attachProjectId")).at(-1), { type: "attachProjectId", pid: "p20" });
+  assert.equal(await page.isVisible("#proj-pop"), false, "the list closes after a choice");
+  // the host confirms: the chip follows
+  await send({ type: "wbContext", attached: { id: "p20", title: "Project 20" }, folder: null, sep: "/" });
+  assert.equal(await page.textContent("#proj-chip .pc-text"), "Project 20");
+  await page.click("#proj-chip");
+  await page.click('#proj-pop-list [data-pid="other"]');
+  assert.deepEqual((await posted("attachProjectId")).at(-1), { type: "attachProjectId", pid: "other" });
+  await page.click("#proj-chip");
+  await page.click("#proj-pop-none");
+  assert.equal((await posted("detachProject")).length, 1);
+  await page.click("#proj-chip");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible("#proj-pop"), false);
+  assert.deepEqual(errors, []);
+});
+
+test("project picker: offline the chip is disabled; the pin and Use in this chat refuse a project that cannot be attached", { skip }, async (t) => {
+  const { page, send, errors } = await open(t, {
+    "GET /v1/console/projects": PROJECTS,
+    "GET /v1/console/task-tracking/items?scope=project:corvin": { items: [] },
+  });
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true }, ...SESS });
+  assert.equal(await page.isDisabled("#proj-chip"), true);
+  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  assert.equal(await page.isDisabled("#proj-chip"), false);
+  await send({ type: "wbContext", attached: null, folder: null, sep: "/" });
+  await page.click('#tabs [data-view="tasks"]');
+  await page.waitForFunction(() => document.querySelector("#view-tasks .wb-project").options.length > 0);
+  await page.selectOption("#view-tasks .wb-project", "corvin");
+  const pin = await page.$eval("#view-tasks .wb-pin", (b) => ({ disabled: b.disabled, title: b.title }));
+  assert.equal(pin.disabled, true);
+  assert.match(pin.title, /cannot be used in the chat yet/);
+  await page.click('#tabs [data-view="projects"]');
+  await page.waitForSelector("#proj-list .wb-card");
+  const use = await page.evaluate(() => {
+    const card = [...document.querySelectorAll("#proj-list .wb-card")].find((c) => c.querySelector(".wb-id")?.textContent === "corvin");
+    const b = [...card.querySelectorAll("button")].find((x) => x.textContent === "Use in this chat");
+    return { disabled: b.disabled, note: card.textContent };
+  });
+  assert.equal(use.disabled, true);
+  assert.match(use.note, /still being set up/);
+  assert.deepEqual(errors, []);
+});
+
+test("the console's raw attach refusal is shown as a sentence", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "error", message: "The project could not be changed: only a project in state ok can be attached" });
+  const text = await page.textContent("#log .line.error");
+  assert.match(text, /^This project cannot be used in a chat yet: it is still being set up/);
+  assert.doesNotMatch(text, /state ok/);
+});

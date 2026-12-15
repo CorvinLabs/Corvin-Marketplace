@@ -191,7 +191,66 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 #onboard { border: 1px solid var(--border); }
 #setup[hidden], #onboard[hidden], #wizard[hidden] { display: none; }
 #setup p { margin: 0 0 8px; white-space: pre-wrap; }
+#setup .setup-row { margin-bottom: 2px; }
 .setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* onboarding: the steps of a first setup, each with its own mark; theme colours only */
+#setup.failed { border-color: var(--error-line); }
+#setup.done { border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.su-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.su-head strong { flex: 1; min-width: 0; font-size: 13.5px; }
+.su-elapsed { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.su-elapsed[hidden] { display: none; }
+.su-steps { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.su-step { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+.su-step .su-label { flex: none; }
+.su-step .su-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .85; }
+.su-step .su-state { margin-left: auto; flex: none; font-size: 11px; }
+.su-mark { flex: none; position: relative; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.su-step.done { color: var(--fg); }
+.su-step.done .su-mark { background: var(--add); border-color: var(--add); }
+.su-step.active { color: var(--fg); font-weight: 600; }
+.su-step.active .su-mark { border-color: var(--accent); border-top-color: transparent; animation: su-spin 1s linear infinite; }
+.su-step.active .su-state { color: var(--accent); font-weight: 400; }
+.su-step.failed { color: var(--error); }
+.su-step.failed .su-mark { background: var(--error); border-color: var(--error); }
+@keyframes su-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .su-step.active .su-mark { animation: none; border-top-color: var(--accent); } }
+#setup p.su-note { margin: 0 0 6px; font-size: 11.5px; }
+#setup .setup-row + .su-steps { margin-top: 10px; }
+#setup p.su-note[hidden] { display: none; }
+#setup .setup-row button[hidden] { display: none; }
+/* the connection row: Claude Code and the Corvin console, each with its own state */
+#conn-bar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 12px 4px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+#conn-bar[hidden] { display: none; }
+.cb-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.cb-item strong { font-weight: 600; color: var(--fg); }
+.cb-detail { overflow: hidden; text-overflow: ellipsis; }
+.cb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.cb-item.ok .cb-dot { background: var(--add); }
+.cb-item.warn .cb-dot { background: var(--accent); }
+.cb-item.todo .cb-dot { background: var(--error); }
+/* the project picker in the composer row */
+.proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
+.proj-chip .svg { width: 12px; height: 12px; flex: none; }
+.proj-chip .pc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chip.set { color: var(--fg); border-color: var(--accent-line); }
+#proj-pop { margin: 4px 12px 0; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); box-shadow: 0 -4px 14px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 4px; max-height: 300px; }
+#proj-pop[hidden] { display: none; }
+#proj-pop-filter { background: var(--bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12px; }
+#proj-pop-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.pp-item { display: flex; flex-direction: column; align-items: stretch; text-align: left; width: 100%; background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; }
+.pp-item:hover:not(:disabled), .pp-item.sel { background: var(--surface-2); }
+.pp-item[aria-selected="true"] { background: var(--accent-soft); }
+.pp-item:disabled, .pp-item[aria-disabled="true"] { opacity: 1; cursor: default; color: var(--muted); }
+.pp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pp-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tag { flex: none; font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.pp-item[aria-selected="true"] .pp-tag.cur { background: var(--accent); color: var(--accent-fg); }
+.pp-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-why { font-size: 10.5px; color: var(--muted); white-space: normal; }
+.pp-foot { display: flex; gap: 10px; padding: 2px 4px 0; }
+.pp-foot button.link { margin-left: 0; font-size: 11px; }
+.pp-empty { padding: 6px 8px; font-size: 12px; }
 .ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
 .ob-row .ob-text { flex: 1; min-width: 0; }
 .ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -314,7 +373,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 /* the chat's own parts only show in the Chat view */
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
-body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert,
+body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
 body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
@@ -414,6 +473,8 @@ button.icon.sm { width: 24px; height: 24px; }
 header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 #cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
 #cards:not(:has(> section:not([hidden]))) { display: none; }
+/* offline the chat cannot be used anyway: the onboarding view may take most of the height so its steps and buttons show whole */
+#cards:has(> #setup:not([hidden])) { max-height: 75vh; }
 #log { flex: 1 1 0; min-height: 120px; }
 .wb-view, #reader { min-height: 0; }
 /* the earlier part of a long history, on request */

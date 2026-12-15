@@ -1,5 +1,5 @@
 // Is Claude Code installed and signed in? The CorvinOS chat runs on it, so the chat view checks this
-// before anything else. Only two facts leave this file: installed (bool) and loggedIn (bool).
+// before anything else. Only three facts leave this file: installed (bool), loggedIn (bool) and the version `claude --version` prints.
 // `claude auth status` also prints the account's e-mail address and organisation; those are never
 // read, stored or sent anywhere.
 "use strict";
@@ -28,6 +28,12 @@ function run(bin, args, ms) {
   });
 }
 
+/** "2.1.3 (Claude Code)" -> "2.1.3"; "" when the text names no version (mirrors ClaudeCheck.versionOf and onboard-model.js). */
+function versionOf(text) {
+  const m = /(?:^|\s)v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?=\s|$|\))/.exec(String(text || ""));
+  return m ? m[1] : "";
+}
+
 /** @param {(name: string) => string | null} find resolves an executable on PATH and the user bin directories */
 async function claudeStatus(find) {
   const bin = find("claude");
@@ -36,15 +42,16 @@ async function claudeStatus(find) {
   // `unknown`: it is there but did not answer in time (a network wait, a prompt) - neither "not installed" nor "signed out".
   if (v.timedOut) return { installed: true, loggedIn: false, unknown: true };
   if (v.err) return { installed: false, loggedIn: false, broken: true };
+  const version = versionOf(v.stdout);
   const a = await run(bin, ["auth", "status"], 20_000);
-  if (a.timedOut) return { installed: true, loggedIn: false, unknown: true };
+  if (a.timedOut) return { installed: true, loggedIn: false, unknown: true, version };
   let loggedIn;
   try {
     loggedIn = JSON.parse(a.stdout).loggedIn === true;
   } catch {
     loggedIn = !a.err; // older CLIs print text: signed in means exit code 0
   }
-  return { installed: true, loggedIn };
+  return { installed: true, loggedIn, version };
 }
 
 /**
@@ -84,4 +91,4 @@ function loginTerminal(bin, platform = process.platform, env = process.env) {
   return { name: "Claude sign-in", shellPath: bin, shellArgs: ["auth", "login"], ...where };
 }
 
-module.exports = { claudeStatus, installCommand, loginTerminal };
+module.exports = { claudeStatus, installCommand, loginTerminal, versionOf };

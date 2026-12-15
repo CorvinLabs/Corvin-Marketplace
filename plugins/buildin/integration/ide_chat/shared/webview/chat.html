@@ -19,6 +19,7 @@
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
+<div id="conn-bar" role="group" aria-label="Connections" hidden></div>
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" id="tab-chat" data-view="chat" aria-selected="true" aria-controls="log" aria-label="Chat" title="Chat"><span data-icon="chat"></span><span class="tab-label">Chat</span><span class="tab-dot" hidden></span></button>
   <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
@@ -83,13 +84,21 @@
     <div id="wizard-log" aria-live="polite"></div>
   </div>
 </section>
-<section id="setup" hidden>
+<section id="setup" hidden aria-labelledby="setup-title">
+  <div class="su-head"><strong id="setup-title">Welcome to CorvinOS</strong><span id="setup-elapsed" class="su-elapsed" role="timer" aria-live="off" hidden></span></div>
   <p id="setup-text"></p>
   <div class="setup-row">
     <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
     <button id="setup-start" type="button">Start CorvinOS</button>
+    <button id="setup-repair" type="button" hidden>Repair (run the installer again)</button>
+    <button id="setup-show" type="button" hidden>Show the terminal</button>
     <button id="setup-retry" type="button">Retry</button>
+    <button id="setup-close" type="button" hidden>Close</button>
   </div>
+  <div id="setup-steps" class="su-steps" role="list" aria-label="Setup steps"></div>
+  <p id="setup-expect" class="muted su-note" hidden></p>
+  <p id="setup-where" class="muted su-note" hidden></p>
+  <p id="setup-help" class="muted su-note" hidden></p>
 </section>
 <section id="activity" aria-live="polite" hidden></section>
 </div>
@@ -185,13 +194,23 @@
   <span class="ctx-sep" aria-hidden="true"></span>
   <button id="ctx-toggle" type="button" class="icon sm on" aria-pressed="true" title="Editor context is sent with every message: the active file and your selection. Click to switch it off." aria-label="Editor context"><span data-icon="file-code"></span></button>
   <button id="ctx-label" type="button" class="ctx-chip" hidden title="Open this file in the editor"></button>
+  <button id="proj-chip" type="button" class="ctx-chip proj-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="proj-pop" title="The project this chat works in: click to choose another"><span data-icon="projects"></span><span class="pc-text">No project</span></button>
 </div>
+<section id="proj-pop" hidden aria-label="Choose the project of this chat">
+  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
+  <div id="proj-pop-list" role="listbox" aria-label="Projects"></div>
+  <div class="pp-foot">
+    <button id="proj-pop-none" type="button" class="link">No project for this chat</button>
+    <button id="proj-pop-manage" type="button" class="link">Manage projects</button>
+  </div>
+</section>
 <footer>
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
   <button id="mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
   <button id="send" type="button" class="primary icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </footer>
+<script nonce="{{NONCE}}">{{ONBOARD_MODEL_JS}}</script>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
 <script nonce="{{NONCE}}">{{SLASH_JS}}</script>
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>

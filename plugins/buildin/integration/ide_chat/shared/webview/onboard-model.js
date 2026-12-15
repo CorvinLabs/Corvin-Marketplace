@@ -1,0 +1,231 @@
+// What the chat view shows while CorvinOS is set up, which connections it names once it runs, and which projects the chat can be
+// attached to. Pure functions, no DOM: chat.js, onboard.js and workbench.js draw what this returns, and tests/onboard-model.test.mjs
+// loads this file on its own (node --test). The hosts (VS Code, JetBrains) only send facts; every sentence the person reads is made here.
+(function (root) {
+  "use strict";
+
+  const STEPS = [
+    { id: "check", label: "Check this computer" },
+    { id: "download", label: "Download CorvinOS" },
+    { id: "install", label: "Install CorvinOS" },
+    { id: "start", label: "Start the console" },
+    { id: "connect", label: "Connect the chat" },
+  ];
+
+  /** "4 s", "2 min 05 s", "1 h 03 min". */
+  function formatElapsed(ms) {
+    const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (s < 60) return `${s} s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} min ${String(s % 60).padStart(2, "0")} s`;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  }
+
+  const str = (v) => (typeof v === "string" ? v : "");
+
+  /**
+   * The onboarding view: null when there is nothing to show (connected and no setup ran in this view).
+   * @param {object} a
+   * @param {object|null} a.setup    the host's setup facts (state.setup): canStart, canInstall, busy, place, hint, startedAt, auto, terminal,
+   *                                 platform, target, progress { checkout, serve, consoleUp }
+   * @param {string} a.conn          connecting | connected | reconnecting | offline | gone
+   * @param {number} a.now           ms
+   * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
+   */
+  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false } = {}) {
+    const s = setup && typeof setup === "object" ? setup : null;
+    const offline = conn === "offline";
+    if (!s && !ran) return null;
+    if (!offline && !ran) return null;
+    const p = s && s.progress && typeof s.progress === "object" ? s.progress : {};
+    const busy = s && (s.busy === "installing" || s.busy === "starting" || s.busy === "confirming") ? s.busy : null;
+    const place = str(s && s.place) || "terminal";
+    const hint = str(s && s.hint);
+    const connected = conn === "connected";
+    const connecting = !offline && !connected;      // the console answered; the chat is opening
+    const consoleUp = connected || connecting || p.consoleUp === true;
+    const serve = !!(s && s.canStart) || p.serve === true;
+    const checkout = p.checkout === true || serve;
+    const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
+    const installing = busy === "installing";
+    const starting = busy === "starting";
+    const failed = offline && !busy && !!hint;
+
+    const state = {};
+    state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
+    if (installing) {
+      state.download = checkout ? "done" : "active";
+      state.install = consoleUp ? "done" : checkout ? "active" : "todo";
+      state.start = consoleUp ? "done" : "todo";
+    } else {
+      state.download = checkout || consoleUp ? "done" : "todo";
+      state.install = serve || consoleUp ? "done" : "todo";
+      state.start = consoleUp ? "done" : starting ? "active" : "todo";
+    }
+    state.connect = connected ? "done" : connecting ? "active" : "todo";
+    if (failed && state.check === "done") {
+      const first = STEPS.find((x) => state[x.id] !== "done");
+      if (first) state[first.id] = "failed";
+    }
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: state[x.id], detail: "" }));
+    const step = (id) => steps.find((x) => x.id === id);
+    if (state.check === "failed") step("check").detail = "git was not found";
+    if (s && str(s.target) && (installing || state.download !== "done")) step("download").detail = str(s.target);
+    if (state.install === "active") step("install").detail = "uv, Python packages, Node.js and the console build";
+    if (state.start === "active") step("start").detail = "corvinos-serve";
+    if (state.connect === "active") step("connect").detail = "opening a chat";
+
+    let title;
+    let text;
+    if (connected) {
+      title = "CorvinOS is ready";
+      text = "The console is running and this chat is connected.";
+    } else if (connecting) {
+      title = "Connecting the chat";
+      text = "The console answered. The chat is being opened.";
+    } else if (installing) {
+      title = s && s.auto ? "Setting up CorvinOS" : "Installing CorvinOS";
+      text = `Installing CorvinOS in the ${place}. The chat connects by itself when the console is up.`;
+    } else if (starting) {
+      title = "Starting CorvinOS";
+      text = "Starting CorvinOS...";
+    } else if (busy === "confirming") {
+      title = "Install CorvinOS";
+      text = "Confirm the installation in the dialog.";
+    } else if (serve) {
+      title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
+      text = "CorvinOS is installed but its console is not running.";
+    } else {
+      title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
+      text = "CorvinOS was not found on this computer. Install it to use the chat.";
+    }
+    // a failed run: the host's own sentence says what happened and what to press; it replaces the general one instead of repeating it
+    if (offline && hint) text = failed && (serve || state.check === "done") ? hint : `${text}\n${hint}`;
+
+    const startedAt = Number(s && s.startedAt) || 0;
+    const elapsed = (installing || starting) && startedAt > 0 && now >= startedAt ? formatElapsed(now - startedAt) : "";
+    let expect = "";
+    if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
+    else if (starting) expect = "Starting usually takes less than a minute.";
+
+    const terminal = str(s && s.terminal);
+    let where = "";
+    if (installing || (failed && terminal)) {
+      where = terminal ? `Every step is shown in the ${place} "${terminal}".` : `Every step is shown in the ${place}.`;
+      if (s && s.platform === "win32") where += " A log of the run is kept in %TEMP%\\corvinos-setup-<time>.log.";
+    } else if (starting) {
+      where = "The console starts in the background; it writes no terminal output.";
+    }
+
+    const actions = [];
+    if (offline && !busy) {
+      // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
+      if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
+      else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
+      if (serve && s && s.canInstall) actions.push({ id: "repair", label: "Repair (run the installer again)" });
+      actions.push({ id: "retry", label: "Retry" });
+    }
+    if (offline && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    if (connected) actions.push({ id: "dismiss", label: "Close" });
+
+    let help = "";
+    if (failed) {
+      help = serve
+        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
+        : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
+    }
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, done: connected };
+  }
+
+  /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
+  function displayAddress(url) {
+    const u = str(url).trim();
+    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#]+)/i.exec(u);
+    return m ? m[1] : u;
+  }
+
+  /** "2.1.3 (Claude Code)" -> "2.1.3"; "" when the text names no version. */
+  function claudeVersion(text) {
+    const m = /(?:^|\s)v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?=\s|$|\))/.exec(str(text));
+    return m ? m[1] : "";
+  }
+
+  /**
+   * The two connections the chat depends on, for the status row: Claude Code (from the readiness item "claude") and the Corvin console.
+   * @param {object} a
+   * @param {string} a.conn
+   * @param {string} a.consoleUrl the host's console address setting
+   * @param {object|null} a.claude the readiness item with id "claude" (state ok|warn|todo, version), null before the check ran
+   */
+  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null } = {}) {
+    const addr = displayAddress(consoleUrl);
+    const consoleState = conn === "connected" ? "ok" : conn === "offline" || conn === "gone" ? "todo" : "warn";
+    const consoleWord = { connected: "connected", connecting: "connecting...", reconnecting: "reconnecting...", offline: "not reachable", gone: "chat deleted" }[conn] || conn;
+    const items = [];
+    let cState = "unknown";
+    let cWord = "checking...";
+    if (claude && typeof claude === "object") {
+      const v = str(claude.version);
+      if (claude.state === "ok") { cState = "ok"; cWord = v ? `${v} · ready` : "ready"; }
+      else if (claude.state === "todo") { cState = "todo"; cWord = /signed in/.test(str(claude.detail)) ? "not signed in" : "not installed"; }
+      else { cState = "warn"; cWord = "state unknown"; }
+    }
+    items.push({ id: "claude", label: "Claude Code", state: cState, detail: cWord,
+      title: claude && claude.detail ? `Claude Code ${str(claude.detail)}` : "Claude Code: the chat runs on it" });
+    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: addr ? `${addr} · ${consoleWord}` : consoleWord,
+      title: addr ? `The CorvinOS console at ${addr}: ${consoleWord}` : `The CorvinOS console: ${consoleWord}` });
+    return items;
+  }
+
+  /** Whether the console lets a chat attach this project; `reason` says why not, in a sentence. Fields are read defensively. */
+  function attachability(p) {
+    if (!p || typeof p !== "object") return { ok: false, reason: "Unknown project." };
+    if (p.attachable === true) return { ok: true, reason: "" };
+    const state = str(p.state).toLowerCase();
+    const given = str(p.reason) || str(p.state_reason) || str(p.attach_reason);
+    if (p.attachable === false) return { ok: false, reason: given || "The console does not allow attaching this project right now." };
+    if (!state || state === "ok" || state === "active") return { ok: true, reason: "" };
+    if (given) return { ok: false, reason: given };
+    if (/creat|pending|init|setup|scaffold|kb|build|provision/.test(state)) {
+      return { ok: false, reason: `It is still being set up (${state}). It can be attached once its knowledge base is ready.` };
+    }
+    return { ok: false, reason: `It cannot be attached while its state is "${state}".` };
+  }
+
+  /**
+   * The projects for the picker in the chat: the chat's project first, then the open folder's, then by title; filtered by a search text
+   * (title, id or folder). Each entry says whether it can be attached and why not.
+   */
+  function projectChoices(projects, { attached = null, folder = null, filter = "" } = {}) {
+    const list = (Array.isArray(projects) ? projects : []).filter((p) => p && typeof p.id === "string" && /^[a-z0-9][a-z0-9-]{0,27}$/.test(p.id));
+    const q = str(filter).trim().toLowerCase();
+    const rank = (p) => (p.id === attached ? 0 : p.id === folder ? 1 : 2);
+    return list
+      .filter((p) => !q || [p.title, p.id, p.display_path, p.path].some((v) => str(v).toLowerCase().includes(q)))
+      .sort((a, b) => rank(a) - rank(b) || str(a.title || a.id).localeCompare(str(b.title || b.id)))
+      .map((p) => {
+        const a = attachability(p);
+        return {
+          id: p.id,
+          title: str(p.title) || p.id,
+          path: str(p.display_path) || str(p.path),
+          current: p.id === attached,
+          folder: p.id === folder,
+          attachable: a.ok,
+          reason: a.reason,
+          readOnly: str(p.assistant_access) === "read",
+        };
+      });
+  }
+
+  /** The console's own error sentences, said for a person. Anything not known is returned as it is. */
+  function humanError(message) {
+    const m = str(message);
+    if (/only a project in state \S+ can be attached/i.test(m) || /project (?:is )?not (?:in state )?ok/i.test(m)) {
+      return "This project cannot be used in a chat yet: it is still being set up (its knowledge base is not ready). Choose it again in a moment, or pick another project.";
+    }
+    return m;
+  }
+
+  root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
+})(typeof window !== "undefined" ? window : globalThis);

@@ -101,6 +101,24 @@ VS Code delivers these with `postMessage`; JetBrains injects `window.corvinHostP
 (JBCefJSQuery) and dispatches `MessageEvent`s into the page (a message over 512 KB, for example a picture, is handed over in pieces as JSON
 string literals and parsed once in the page). Both hosts validate every field.
 
+## Onboarding view, connection row, project picker (0.5.3)
+
+- Host → view `state` carries `consoleUrl` (the console address setting, shown in the connection row) and, while offline, `setup`:
+  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, terminal, platform, progress: {checkout, serve,
+  consoleUp}}`, plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
+  `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
+  directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
+  `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five
+  steps, the clock, the "where is the output" line and the buttons; the hosts send no sentences of their own besides `hint`.
+- View → host: `installCorvin {repair: true}` (Repair: the installer again on the code that is there; the host runs the same confirmed
+  install), `showInstaller` (VS Code shows the "CorvinOS install" terminal, JetBrains activates the Run window).
+- `readiness` items: the `claude` item carries `version` (from `claude --version`), which the connection row shows next to the console's
+  address once connected.
+- The project picker in the message box row reads `GET /v1/console/projects` through the `api` relay and posts the existing
+  `attachProjectId {pid}` / `detachProject`. A project whose `state` is set and not `ok`/`active`, or whose `attachable` is `false`, is listed
+  disabled with its `reason` (or a sentence derived from `state`); the Tasks/Knowledge pin and *Use in this chat* follow the same rule. The
+  console's raw refusal ("only a project in state ok can be attached") is shown as a sentence (`humanError`).
+
 ## Settings area and the chat's project
 
 - View → host: `settingsOpen` (the page opened its Settings area), `setLocation {where: "left"|"right"|"editor"}` (VS Code moves the chat

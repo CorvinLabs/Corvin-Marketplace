@@ -159,6 +159,14 @@ public final class PrintPlans {
             o.addProperty("failed", CorvinSetup.startFailedHint(1, port));
             out("start/" + url, o);
         }
+        for (String[] v : virtual) {
+            CorvinSetup.Probe probe = virtualProbe(v[1], v[2]);
+            for (String c : vcases) {
+                JsonObject o = new JsonObject();
+                o.addProperty("checkout", CorvinSetup.checkoutPresent(v[1] + v[2] + c, v[0].equals("win32"), probe));
+                out("progress/" + v[0] + "/" + c, o);
+            }
+        }
         for (String platform : new String[]{"linux", "win32"}) {
             ClaudeCheck.Install c = ClaudeCheck.installCommand(platform.equals("win32"));
             JsonObject o = new JsonObject();
@@ -168,6 +176,11 @@ public final class PrintPlans {
             o.add("args", a);
             o.addProperty("display", c.display());
             OUT.println("claude-installer/" + platform + "\t" + GSON.toJson(o));
+        }
+        for (String v : new String[]{"2.1.3 (Claude Code)", "claude v1.0.44", "1.2.3-beta.1 (Claude Code)", "no version", "", "  10.20 \n"}) {
+            JsonObject o = new JsonObject();
+            o.addProperty("version", ClaudeCheck.versionOf(v));
+            out("claude-version/" + GSON.toJson(v), o);
         }
         OUT.flush();
     }

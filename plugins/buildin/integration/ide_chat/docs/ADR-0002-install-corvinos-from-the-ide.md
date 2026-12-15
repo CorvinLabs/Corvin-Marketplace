@@ -1,6 +1,13 @@
 # ADR-0002 — Installing CorvinOS from the IDE is one confirmed click, never automatic
 
-**Status:** accepted (2026-12-13), amended 2026-12-14 (install review) · plugin `integration/ide_chat`
+**Status:** accepted (2026-12-13), amended 2026-12-14 (install review), amended 2026-12-15 (onboarding view) · plugin `integration/ide_chat`
+
+**Amendment 2026-12-15 (0.5.3):** the setup card is an onboarding view. It shows the steps check, download, install, start the
+console and connect the chat with a live state derived from file facts the host re-reads every 3 s (install directory, `corvinos-serve`,
+the health check), the time since the run started, where the output is (terminal / Run window "CorvinOS install", on Windows the log in
+`%TEMP%`), and after a failure Repair (the installer again, confirmed as before) and Show the terminal. VS Code's automatic first install
+opens the chat so the view is in sight; JetBrains has no automatic setup and shows the view for its Install / Start buttons. Nothing about
+what runs or what is asked first changes. Protocol: `docs/PROTOCOL.md` § Onboarding view.
 
 ## Context
 

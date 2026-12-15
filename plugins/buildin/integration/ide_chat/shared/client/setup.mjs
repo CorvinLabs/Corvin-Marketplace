@@ -379,3 +379,16 @@ export function autoSetupPlan({ enabled = true, trusted = true, remote = false, 
   if (git) return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
   return { action: "blocked", reason: "git-missing" };
 }
+
+/**
+ * How far a setup has come, as file facts the onboarding view turns into steps: `checkout` = the download is complete (the installer and
+ * the .corvin_repo marker are in the install directory), `serve` = corvinos-serve is installed (found on PATH or in the user bin folder).
+ * Mirrored by CorvinSetup.installProgress. Reads only whether two files exist; runs and changes nothing.
+ */
+export function installProgress({ dir, platform = process.platform, probe = realProbe, serve = null } = {}) {
+  const target = dir || defaultInstallDir();
+  const win = platform === "win32";
+  const at = (name) => `${target}${win ? "\\" : "/"}${name}`;
+  const checkout = probe.exists(at(win ? "install.ps1" : "install.sh")) && probe.exists(at(".corvin_repo"));
+  return { target, checkout, serve: !!serve };
+}

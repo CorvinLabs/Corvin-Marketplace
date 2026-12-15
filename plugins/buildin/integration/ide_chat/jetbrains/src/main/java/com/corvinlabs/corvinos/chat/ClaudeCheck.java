@@ -16,13 +16,25 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Is Claude Code installed and signed in? The CorvinOS chat runs on it. Only two facts leave this
- * class: installed and loggedIn. `claude auth status` also prints the account's e-mail address and
+ * Is Claude Code installed and signed in? The CorvinOS chat runs on it. Only three facts leave this
+ * class: installed, loggedIn and the version {@code claude --version} prints. `claude auth status` also prints the account's e-mail address and
  * organisation; those are never read, stored or sent anywhere.
  */
 public final class ClaudeCheck {
     /** `unknown`: Claude Code is there but did not answer in time (a network wait, a prompt): neither "not installed" nor "signed out". */
-    public record Status(boolean installed, boolean loggedIn, boolean broken, boolean unknown) {
+    public record Status(boolean installed, boolean loggedIn, boolean broken, boolean unknown, String version) {
+        public Status(boolean installed, boolean loggedIn, boolean broken, boolean unknown) {
+            this(installed, loggedIn, broken, unknown, "");
+        }
+    }
+
+    private static final java.util.regex.Pattern VERSION =
+            java.util.regex.Pattern.compile("(?:^|\\s)v?(\\d+\\.\\d+(?:\\.\\d+)?(?:[-+][0-9A-Za-z.-]+)?)(?=\\s|$|\\))");
+
+    /** "2.1.3 (Claude Code)" -> "2.1.3"; "" when the text names no version. Mirrors versionOf in vscode/src/claude.js. */
+    public static String versionOf(String text) {
+        java.util.regex.Matcher m = VERSION.matcher(text == null ? "" : text);
+        return m.find() ? m.group(1) : "";
     }
 
     private ClaudeCheck() {
@@ -156,9 +168,10 @@ public final class ClaudeCheck {
         if (v.exit() != 0) {
             return new Status(false, false, true, false);
         }
+        String version = versionOf(v.out());
         Result a = run(bin, env, readers, 20, "auth", "status");
         if (a.timedOut()) {
-            return new Status(true, false, false, true);
+            return new Status(true, false, false, true, version);
         }
         boolean in;
         try {
@@ -167,7 +180,7 @@ public final class ClaudeCheck {
         } catch (RuntimeException e) {
             in = a.exit() == 0; // older CLIs print text: signed in means exit code 0
         }
-        return new Status(true, in, false, false);
+        return new Status(true, in, false, false, version);
     }
 
     /** What to run (the shell, then its arguments) and what to show the person first. */

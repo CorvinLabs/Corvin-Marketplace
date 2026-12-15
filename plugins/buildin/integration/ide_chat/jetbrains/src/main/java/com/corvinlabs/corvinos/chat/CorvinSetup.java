@@ -470,4 +470,14 @@ public final class CorvinSetup {
             return "occupied";
         }
     }
+
+    /**
+     * Whether the download of a setup is complete: the installer and the .corvin_repo marker are in the install directory. Mirrors
+     * installProgress in shared/client/setup.mjs (the onboarding view turns it into the Download step). Reads, never writes.
+     */
+    public static boolean checkoutPresent(String dir, boolean win, Probe probe) {
+        String target = dir == null || dir.isBlank() ? defaultInstallDir() : dir;
+        String sep = win ? "\\" : "/";
+        return probe.exists(target + sep + (win ? "install.ps1" : "install.sh")) && probe.exists(target + sep + ".corvin_repo");
+    }
 }

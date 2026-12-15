@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.2</version>
+  <version>0.5.3</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,7 +25,13 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.2 (the chat is unchanged from 0.5.1):</p>
+  <change-notes><![CDATA[<p>0.5.3:</p>
+  <ul>
+    <li><b>A clear onboarding view while CorvinOS is set up.</b> On a new installation the chat shows what happens instead of a one-line card: five steps (check this computer, download, install, start the console, connect the chat) with their live state, the time since the setup started, where the installer's output is (the terminal or Run window, and on Windows the log in %TEMP%), and what to do when it fails: <i>Install CorvinOS</i> or <i>Start CorvinOS</i> again, <i>Repair (run the installer again)</i>, <i>Show the terminal</i>. VS Code opens the chat for the automatic first installation, so the view is in sight; PyCharm shows the same view for its <i>Install CorvinOS</i> button.</li>
+    <li><b>Both connections in sight.</b> Once connected, a row under the header names Claude Code (its version, ready or not) and the Corvin console (its address, connected), instead of a single green "Connected".</li>
+    <li><b>Choose the chat's project in the chat.</b> A project button in the message box row opens a searchable list of the console's projects: the chat's project first and marked, the open folder's next, one click attaches it. A project the console cannot attach yet (for example Corvin's built-in project while its knowledge base is still being created) is listed disabled with the reason, and the Tasks/Knowledge pin and <i>Use in this chat</i> follow the same rule. If the console still refuses an attach, the chat says so in a plain sentence instead of the raw error.</li>
+  </ul>
+  <p>0.5.2 (the chat is unchanged from 0.5.1):</p>
   <ul>
     <li><b>A sturdier Windows setup:</b> git runs with core.longpaths=true, and every setup run keeps a transcript in the temp folder that a failed run names.</li>
   </ul>

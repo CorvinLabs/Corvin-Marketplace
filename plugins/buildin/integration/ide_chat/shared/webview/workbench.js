@@ -42,7 +42,11 @@
       setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
     });
   }
-  const errText = (e) => (e && (e.message || (e.detail && e.detail.message))) || String(e || "failed");
+  const model = window.CorvinOnboardModel;
+  const human = (t) => (model ? model.humanError(t) : t);
+  const errText = (e) => human((e && (e.message || (e.detail && e.detail.message))) || String(e || "failed"));
+  /** Whether the chat can be attached to a project (its state), and why not; a project without state fields is attachable. */
+  const canAttach = (p) => (model ? model.attachability(p) : { ok: true, reason: "" });
 
   // ---- context: which project, what the host can do ---------------------------------------------------------------------------
   const ctx = { attached: null, folder: null, caps: {}, projects: [], pid: null, chosen: false, sep: "/" };
@@ -68,12 +72,15 @@
     }
     // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
     const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
+    const shown = ctx.projects.find((p) => p.id === ctx.pid);
+    const able = shown ? canAttach(shown) : { ok: true, reason: "" };
     for (const b of document.querySelectorAll(".wb-pin")) {
       b.setAttribute("aria-pressed", String(pinned));
       b.classList.toggle("on", pinned);
-      b.disabled = pinned || !ctx.pid;
-      b.title = pinned ? "This is the project the chat works in" : "Use this project in the chat";
+      b.disabled = pinned || !ctx.pid || !able.ok;
+      b.title = pinned ? "This is the project the chat works in" : able.ok ? "Use this project in the chat" : `This project cannot be used in the chat yet. ${able.reason}`;
     }
+    renderChip();
   }
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
@@ -84,6 +91,8 @@
   for (const b of document.querySelectorAll(".wb-pin")) {
     b.addEventListener("click", () => {
       if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
+      const shown = ctx.projects.find((p) => p.id === ctx.pid);
+      if (shown && !canAttach(shown).ok) return;
       ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
       post({ type: "attachProjectId", pid: ctx.pid });
     });
@@ -997,6 +1006,7 @@
       if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));
       if (ctx.folder && ctx.folder.id === p.id) head.append(el("span", "pill", "this folder"));
       if (p.state && p.state !== "ok" && p.state !== "active") head.append(el("span", "pill st-blocked", p.state));
+      const able = canAttach(p);
       card.appendChild(head);
       card.appendChild(el("div", "muted wb-card-path", `${p.template || ""}${p.template ? " · " : ""}${p.display_path || p.path || ""}`));
       const acts = el("div", "wb-card-acts");
@@ -1004,9 +1014,14 @@
         btn("", "Tasks", "Show this project's tasks", () => { ctx.pid = p.id; ctx.chosen = true; fillProjectSelects(); show("tasks"); }),
         btn("", "Knowledge", "Show this project's knowledge base", () => { ctx.pid = p.id; ctx.chosen = true; kbState.selected = null; fillProjectSelects(); show("kb"); }),
       );
-      if (!(ctx.attached && ctx.attached.id === p.id)) acts.append(btn("", "Use in this chat", "The chat works in this project from now on", () => post({ type: "attachProjectId", pid: p.id })));
+      if (!(ctx.attached && ctx.attached.id === p.id)) {
+        const use = btn("", "Use in this chat", able.ok ? "The chat works in this project from now on" : `This project cannot be used in the chat yet. ${able.reason}`, () => post({ type: "attachProjectId", pid: p.id }));
+        use.disabled = !able.ok;
+        acts.append(use);
+      }
       if (typeof p.path === "string" && p.path && !(ctx.folder && ctx.folder.id === p.id)) acts.append(btn("", "Open folder", "Open the project's folder in this IDE", () => post({ type: "openFolder", path: p.path })));
       card.appendChild(acts);
+      if (!able.ok && able.reason) card.appendChild(el("div", "muted wb-card-path", able.reason));
       list.appendChild(card);
     }
   }
@@ -1074,6 +1089,103 @@
     }
   });
 
+  // ---- project picker in the chat (the composer row) ------------------------------------------------------------------------
+  // The chat's project in one click, also with many projects: a search field, the chat's project first and marked, the open folder's
+  // next; a project the console cannot attach yet (still being set up) is listed disabled with the reason instead of failing.
+  const chip = $("proj-chip");
+  const pop = $("proj-pop");
+  const popList = $("proj-pop-list");
+  const popFilter = $("proj-pop-filter");
+  let popSel = -1;
+  function renderChip() {
+    if (!chip) return;
+    const t = chip.querySelector(".pc-text");
+    const a = ctx.attached;
+    const known = a && ctx.projects.find((p) => p.id === a.id);
+    t.textContent = a ? (known ? known.title || known.id : a.title || a.id) : "No project";
+    chip.classList.toggle("set", !!a);
+    chip.title = a ? `This chat works in the project "${t.textContent}". Click to choose another.` : "This chat runs without a project. Click to choose one.";
+  }
+  function popItems() { return [...popList.querySelectorAll(".pp-item")]; }
+  function renderPop() {
+    if (!model) return;
+    const items = model.projectChoices(ctx.projects, { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id, filter: popFilter.value });
+    popList.textContent = "";
+    popSel = -1;
+    if (!items.length) {
+      popList.appendChild(el("div", "muted pp-empty", ctx.projects.length ? "No project matches." : "No projects yet. Create one under Projects."));
+    }
+    for (const it of items) {
+      const b = el("button", "pp-item");
+      b.type = "button";
+      b.setAttribute("role", "option");
+      b.dataset.pid = it.id;
+      b.setAttribute("aria-selected", String(it.current));
+      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.disabled = true; }
+      const top = el("span", "pp-top");
+      top.append(el("span", "pp-title", it.title));
+      if (it.current) top.append(el("span", "pp-tag cur", "this chat"));
+      if (it.folder) top.append(el("span", "pp-tag", "this folder"));
+      if (it.readOnly) top.append(el("span", "pp-tag", "read only"));
+      b.append(top, el("span", "pp-sub", it.path ? `${it.id} · ${it.path}` : it.id));
+      if (!it.attachable) b.append(el("span", "pp-why", it.reason));
+      b.title = it.attachable ? (it.current ? "The project this chat works in" : `Use "${it.title}" in this chat`) : it.reason;
+      b.addEventListener("click", () => choose(it));
+      popList.appendChild(b);
+    }
+    $("proj-pop-none").hidden = !ctx.attached;
+  }
+  function choose(it) {
+    if (!it.attachable) return;
+    closePop();
+    if (it.current) return;
+    ctx.chosen = false;
+    post({ type: "attachProjectId", pid: it.id });
+  }
+  async function openPop() {
+    pop.hidden = false;
+    chip.setAttribute("aria-expanded", "true");
+    popFilter.value = "";
+    renderPop();
+    popFilter.focus();
+    try {
+      await loadProjects();
+      if (!pop.hidden) renderPop();
+    } catch (e) {
+      if (pop.hidden) return;
+      popList.textContent = "";
+      popList.appendChild(el("div", "wb-err pp-empty", `Could not read the projects: ${errText(e)}`));
+    }
+  }
+  function closePop() {
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    chip.setAttribute("aria-expanded", "false");
+  }
+  if (chip && pop) {
+    chip.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) openPop(); else closePop(); });
+    popFilter.addEventListener("input", renderPop);
+    popFilter.addEventListener("keydown", (e) => {
+      const items = popItems().filter((b) => !b.disabled);
+      if (e.key === "Escape") { closePop(); chip.focus(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!items.length) return;
+        popSel = (popSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items.forEach((b, i) => b.classList.toggle("sel", i === popSel));
+        items[popSel].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const b = items[popSel >= 0 ? popSel : 0];
+        if (b) b.click();
+      }
+    });
+    $("proj-pop-none").addEventListener("click", () => { closePop(); post({ type: "detachProject" }); });
+    $("proj-pop-manage").addEventListener("click", () => { closePop(); show("projects"); });
+    document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== chip) closePop(); });
+    renderChip();
+  }
+
   // ---- full screen ------------------------------------------------------------------------------------------------------------
   const fsBtn = $("fullscreen");
   if (fsBtn) fsBtn.addEventListener("click", () => post({ type: "fullscreen" }));
@@ -1083,6 +1195,11 @@
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
+    if (m.type === "state" && typeof m.conn === "string" && chip) {
+      // the picker reads the console's projects: usable only while the chat is connected
+      chip.disabled = m.conn !== "connected";
+      if (chip.disabled) closePop();
+    }
     if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
       const p = pending.get(m.id);
       if (!p) return;

@@ -7,7 +7,7 @@
 // branches (checkout, interrupted download, foreign folder) are compared on any OS.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installPlan, installDialog, installEnded, startArgs, startFailedHint, portOf } from "../shared/client/setup.mjs";
+import { installPlan, installDialog, installEnded, startArgs, startFailedHint, portOf, installProgress } from "../shared/client/setup.mjs";
 import { createRequire } from "node:module";
 
 const root = process.argv[2] || "/tmp/corvin-plan-parity";
@@ -112,6 +112,12 @@ for (const url of ["http://127.0.0.1:8765", "http://127.0.0.1:8799", "http://loc
   const port = portOf(url);
   out(`start/${url}`, { port, args: startArgs(port), failed: startFailedHint(1, port) });
 }
-const { installCommand } = createRequire(import.meta.url)("../vscode/src/claude.js");
+// the onboarding view's Download step and the connection row's Claude Code version: the same answer in both hosts
+for (const [platform, base, sep] of VIRTUAL) {
+  const probe = virtualProbe(base, sep);
+  for (const c of VCASES) out(`progress/${platform}/${c}`, { checkout: installProgress({ dir: base + sep + c, platform, probe }).checkout });
+}
+const { installCommand, versionOf } = createRequire(import.meta.url)("../vscode/src/claude.js");
 for (const platform of ["linux", "win32"]) add(`claude-installer/${platform}`, () => installCommand(platform));
+for (const v of ["2.1.3 (Claude Code)", "claude v1.0.44", "1.2.3-beta.1 (Claude Code)", "no version", "", "  10.20 \n"]) out(`claude-version/${JSON.stringify(v)}`, { version: versionOf(v) });
 console.log(lines.join("\n"));

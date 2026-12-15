@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, up to 60 % lower costs, Infinite Session, graph and context engineering, task board and knowledge graph.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",

@@ -157,6 +157,9 @@ public final class ChatPanel implements Disposable {
     private volatile boolean voiceIn = true;
     private volatile JsonObject setup;
     private volatile String setupBusy;
+    /** The run the onboarding view shows (startedAt, terminal, platform, target) and how far the setup has come (checkout, serve, consoleUp). */
+    private volatile JsonObject setupRun;
+    private volatile JsonObject setupProgress = new JsonObject();
     private volatile ScheduledFuture<?> poll;
     private volatile String pendingPrefill;
     private volatile String attachedKey;
@@ -559,9 +562,20 @@ public final class ChatPanel implements Disposable {
         o.addProperty("speakDone", true);       // SpeakQueue releases every summary without audio with speakDone: no text fallback in the view
         o.addProperty("voiceIn", voiceIn);
         o.addProperty("includeContext", d.includeContext);
+        o.addProperty("consoleUrl", d.consoleUrl == null ? "" : d.consoleUrl);
         if ("offline".equals(connState) && setup != null) {
             JsonObject s = setup.deepCopy();
             s.addProperty("busy", setupBusy);
+            JsonObject run = setupRun;
+            if (run != null) {
+                for (var e : run.entrySet()) {
+                    // a failed run still names its Run window tab; when and what runs only while it runs
+                    if (setupBusy != null || "terminal".equals(e.getKey()) || "platform".equals(e.getKey())) {
+                        s.add(e.getKey(), e.getValue());
+                    }
+                }
+            }
+            s.add("progress", setupProgress.deepCopy());
             o.add("setup", s);
         }
         post(o);
@@ -653,6 +667,7 @@ public final class ChatPanel implements Disposable {
                 : err.getMessage();
         s.addProperty("hint", hint);
         setup = s;
+        refreshProgress(false);
         postState();
     }
 
@@ -1079,6 +1094,7 @@ public final class ChatPanel implements Disposable {
             case "openFolder" -> openFolder(str(m, "path", 1000));
             case "installCorvin" -> installCorvin();
             case "startCorvin" -> startCorvin();
+            case "showInstaller" -> showInstaller();
             default -> {
             }
         }
@@ -1875,6 +1891,9 @@ public final class ChatPanel implements Disposable {
         } else {
             items.add(item("claude", "Claude Code", "ok", "is ready.", null, null));
         }
+        if (st.version() != null && !st.version().isEmpty()) {
+            items.get(items.size() - 1).getAsJsonObject().addProperty("version", st.version());   // the connection row names it
+        }
         try {
             JsonObject v = cl.api("GET", "/v1/console/voice/status", null).getAsJsonObject();
             boolean tts = anyReady(v, "tts");
@@ -2669,6 +2688,9 @@ public final class ChatPanel implements Disposable {
             try {
                 HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(base + "/v1/console/healthz"))
                         .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.discarding());
+                if (refreshProgress(r.statusCode() == 200)) {
+                    postState();
+                }
                 if (r.statusCode() == 200) {
                     cancelPoll();
                     runSerial(this::init);
@@ -2679,6 +2701,45 @@ public final class ChatPanel implements Disposable {
                 Thread.currentThread().interrupt();
             }
         }, 3, 3, TimeUnit.SECONDS);
+    }
+
+    /** Re-reads how far the setup has come (download complete, corvinos-serve installed, console answering); true when it changed. */
+    private boolean refreshProgress(boolean consoleUp) {
+        String dir = CorvinSettings.get().data().installDirectory;
+        JsonObject next = new JsonObject();
+        next.addProperty("checkout", CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE));
+        next.addProperty("serve", findTool("corvinos-serve") != null);
+        next.addProperty("consoleUp", consoleUp);
+        boolean changed = !next.equals(setupProgress);
+        setupProgress = next;
+        return changed;
+    }
+
+    private static JsonObject runInfo(String terminal, String target) {
+        JsonObject r = new JsonObject();
+        r.addProperty("startedAt", System.currentTimeMillis());
+        r.addProperty("auto", false);
+        r.addProperty("terminal", terminal);
+        r.addProperty("platform", CorvinSetup.windows() ? "win32" : System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac") ? "darwin" : "linux");
+        if (target != null) {
+            r.addProperty("target", target);
+        }
+        return r;
+    }
+
+    /** The onboarding view's "Show the Run window": the Run tool window, where the installer's output is. */
+    private void showInstaller() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (project.isDisposed() || disposed) {
+                return;
+            }
+            ToolWindow tw = ToolWindowManager.getInstance(project).getToolWindow("Run");
+            if (tw != null) {
+                tw.activate(null);
+            } else {
+                info("info", "The Run window is not available. Install CorvinOS again to see the installer's output.");
+            }
+        });
     }
 
     /** Replaces one field of the setup card. The object is never changed in place (postState copies it). */
@@ -2747,6 +2808,8 @@ public final class ChatPanel implements Disposable {
             return;
         }
         setupBusy = "installing";
+        setupRun = runInfo("CorvinOS install", plan.target());
+        refreshProgress(false);
         postState();
         // installEnded (shared with VS Code) decides: installed or "installed, console down" keep polling; a failure or a stop unlocks the card.
         runVisible("CorvinOS install", new GeneralCommandLine(plan.command())
@@ -2808,6 +2871,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         setupBusy = "starting";
+        setupRun = runInfo("", null);
         postState();
         waitForConsole(CorvinSetup.START_WAIT_MINUTES);
     }
