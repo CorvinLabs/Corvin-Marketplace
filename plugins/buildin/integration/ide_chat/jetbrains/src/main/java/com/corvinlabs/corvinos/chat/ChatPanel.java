@@ -666,6 +666,10 @@ public final class ChatPanel implements Disposable {
                 ? (git == null && serve == null ? "Installing needs git. Install git first, then retry." : "")
                 : err.getMessage();
         s.addProperty("hint", hint);
+        // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
+        // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
+        s.addProperty("errorKind", err == null || "unreachable".equals(err.code) ? "unreachable"
+                : "bad_url".equals(err.code) || "not_loopback".equals(err.code) ? "address" : "api");
         setup = s;
         refreshProgress(false);
         postState();
@@ -2685,20 +2689,24 @@ public final class ChatPanel implements Disposable {
                 setupHint("The console did not come up. Check the output, then retry.");
                 return;
             }
+            boolean up = false;
             try {
                 HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(base + "/v1/console/healthz"))
                         .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.discarding());
-                if (refreshProgress(r.statusCode() == 200)) {
-                    postState();
-                }
-                if (r.statusCode() == 200) {
-                    cancelPoll();
-                    runSerial(this::init);
-                }
+                up = r.statusCode() == 200;
             } catch (IOException ignored) {
                 // not up yet
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                return;
+            }
+            // every tick, also while the console is still down: the onboarding steps (download, install) move while the installer runs
+            if (refreshProgress(up)) {
+                postState();
+            }
+            if (up) {
+                cancelPoll();
+                runSerial(this::init);
             }
         }, 3, 3, TimeUnit.SECONDS);
     }
@@ -2808,6 +2816,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         setupBusy = "installing";
+        setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
         setupRun = runInfo("CorvinOS install", plan.target());
         refreshProgress(false);
         postState();
@@ -2871,6 +2880,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         setupBusy = "starting";
+        setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
         setupRun = runInfo("", null);
         postState();
         waitForConsole(CorvinSetup.START_WAIT_MINUTES);

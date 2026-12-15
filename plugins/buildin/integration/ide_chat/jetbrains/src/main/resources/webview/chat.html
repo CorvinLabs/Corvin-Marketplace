@@ -247,7 +247,7 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 #proj-pop-filter { background: var(--bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12px; }
 #proj-pop-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
 .pp-item { display: flex; flex-direction: column; align-items: stretch; text-align: left; width: 100%; background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; }
-.pp-item:hover:not(:disabled), .pp-item.sel { background: var(--surface-2); }
+.pp-item:hover:not(:disabled):not([aria-disabled="true"]), .pp-item.sel { background: var(--surface-2); }
 .pp-item[aria-selected="true"] { background: var(--accent-soft); }
 .pp-item:disabled, .pp-item[aria-disabled="true"] { opacity: 1; cursor: default; color: var(--muted); }
 .pp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -939,7 +939,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <button id="proj-chip" type="button" class="ctx-chip proj-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="proj-pop" title="The project this chat works in: click to choose another"><span data-icon="projects"></span><span class="pc-text">No project</span></button>
 </div>
 <section id="proj-pop" hidden aria-label="Choose the project of this chat">
-  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
+  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="proj-pop-list" aria-expanded="false">
   <div id="proj-pop-list" role="listbox" aria-label="Projects"></div>
   <div class="pp-foot">
     <button id="proj-pop-none" type="button" class="link">No project for this chat</button>
@@ -997,13 +997,18 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const hint = str(s && s.hint);
     const connected = conn === "connected";
     const connecting = !offline && !connected;      // the console answered; the chat is opening
-    const consoleUp = connected || connecting || p.consoleUp === true;
+    // The host's error kind: "api" = a console answered but refused or failed the chat's login or request, "address" = the address
+    // setting is not usable. Neither is a setup problem (Start or Install would not change it, a busy port would make Start fail), so
+    // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
+    const errorKind = str(s && s.errorKind);
+    const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
+    const consoleUp = connected || connecting || p.consoleUp === true || (connErr && errorKind === "api");
     const serve = !!(s && s.canStart) || p.serve === true;
     const checkout = p.checkout === true || serve;
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
     const installing = busy === "installing";
     const starting = busy === "starting";
-    const failed = offline && !busy && !!hint;
+    const failed = offline && !busy && !!hint && !connErr;
 
     const state = {};
     state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
@@ -1016,7 +1021,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       state.install = serve || consoleUp ? "done" : "todo";
       state.start = consoleUp ? "done" : starting ? "active" : "todo";
     }
-    state.connect = connected ? "done" : connecting ? "active" : "todo";
+    state.connect = connected ? "done" : connecting ? "active" : connErr ? "failed" : "todo";
     if (failed && state.check === "done") {
       const first = STEPS.find((x) => state[x.id] !== "done");
       if (first) state[first.id] = "failed";
@@ -1031,7 +1036,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
     let title;
     let text;
-    if (connected) {
+    if (connErr) {
+      title = "The chat cannot connect to CorvinOS";
+      text = errorKind === "address"
+        ? "The console address in the settings cannot be used."
+        : "The CorvinOS console answered, but it refused or failed the chat's request.";
+    } else if (connected) {
       title = "CorvinOS is ready";
       text = "The console is running and this chat is connected.";
     } else if (connecting) {
@@ -1072,7 +1082,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
 
     const actions = [];
-    if (offline && !busy) {
+    if (connErr) {
+      actions.push({ id: "retry", label: "Retry", primary: true });
+    } else if (offline && !busy) {
       // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
       if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
       else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
@@ -1083,12 +1095,16 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (connected) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
-    if (failed) {
+    if (connErr) {
+      help = errorKind === "address"
+        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765), then press Retry."
+        : "This is not an installation problem: starting or installing CorvinOS again would not change it. The console's own log names the reason; press Retry once it is fixed.";
+    } else if (failed) {
       help = serve
         ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
         : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
-    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, done: connected };
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr, done: connected };
   }
 
   /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
@@ -2505,7 +2521,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       return;
     }
     setupBox.hidden = false;
-    setupBox.classList.toggle("failed", v.failed);
+    setupBox.classList.toggle("failed", v.failed || !!v.connectionError);
     setupBox.classList.toggle("done", v.done);
     setupBox.setAttribute("aria-busy", String(!!v.busy));
     $("setup-title").textContent = v.title;
@@ -6597,13 +6613,22 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     t.textContent = a ? (known ? known.title || known.id : a.title || a.id) : "No project";
     chip.classList.toggle("set", !!a);
     chip.title = a ? `This chat works in the project "${t.textContent}". Click to choose another.` : "This chat runs without a project. Click to choose one.";
+    // an open list follows the chat's project (another chat, an attach elsewhere): its marks must never be stale
+    if (pop && !pop.hidden) renderPop();
   }
   function popItems() { return [...popList.querySelectorAll(".pp-item")]; }
+  // the keyboard's place in the list, told to assistive technology too (the focus stays in the search field)
+  function setActive(b) {
+    for (const x of popItems()) x.classList.toggle("sel", x === b);
+    if (b) { popFilter.setAttribute("aria-activedescendant", b.id); b.scrollIntoView({ block: "nearest" }); }
+    else popFilter.removeAttribute("aria-activedescendant");
+  }
   function renderPop() {
     if (!model) return;
     const items = model.projectChoices(ctx.projects, { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id, filter: popFilter.value });
     popList.textContent = "";
     popSel = -1;
+    setActive(null);
     if (!items.length) {
       popList.appendChild(el("div", "muted pp-empty", ctx.projects.length ? "No project matches." : "No projects yet. Create one under Projects."));
     }
@@ -6612,8 +6637,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       b.type = "button";
       b.setAttribute("role", "option");
       b.dataset.pid = it.id;
+      b.id = `proj-opt-${it.id}`;
       b.setAttribute("aria-selected", String(it.current));
-      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.disabled = true; }
+      // aria-disabled, not disabled: a disabled button swallows the press, the focus falls to the page and the list would close
+      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.tabIndex = -1; }
       const top = el("span", "pp-top");
       top.append(el("span", "pp-title", it.title));
       if (it.current) top.append(el("span", "pp-tag cur", "this chat"));
@@ -6630,13 +6657,15 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   function choose(it) {
     if (!it.attachable) return;
     closePop();
-    if (it.current) return;
+    // the chat's project NOW, not when the list was drawn: the chat (or its project) may have changed while the list was open
+    if (ctx.attached && ctx.attached.id === it.id) return;
     ctx.chosen = false;
     post({ type: "attachProjectId", pid: it.id });
   }
   async function openPop() {
     pop.hidden = false;
     chip.setAttribute("aria-expanded", "true");
+    popFilter.setAttribute("aria-expanded", "true");
     popFilter.value = "";
     renderPop();
     popFilter.focus();
@@ -6653,25 +6682,35 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!pop || pop.hidden) return;
     pop.hidden = true;
     chip.setAttribute("aria-expanded", "false");
+    popFilter.setAttribute("aria-expanded", "false");
+    setActive(null);
   }
   if (chip && pop) {
     chip.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) openPop(); else closePop(); });
     popFilter.addEventListener("input", renderPop);
     popFilter.addEventListener("keydown", (e) => {
-      const items = popItems().filter((b) => !b.disabled);
-      if (e.key === "Escape") { closePop(); chip.focus(); return; }
+      const items = popItems().filter((b) => b.getAttribute("aria-disabled") !== "true");
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (!items.length) return;
         popSel = (popSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-        items.forEach((b, i) => b.classList.toggle("sel", i === popSel));
-        items[popSel].scrollIntoView({ block: "nearest" });
+        setActive(items[popSel]);
       } else if (e.key === "Enter") {
         e.preventDefault();
         const b = items[popSel >= 0 ? popSel : 0];
         if (b) b.click();
       }
     });
+    // Escape anywhere in the popup (the search field, a project, the links below) closes it and returns to the chip
+    pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closePop(); chip.focus(); } });
+    // the focus leaving the popup (Tab, a click into the chat) closes it; moving inside it, or back to the chip, does not
+    pop.addEventListener("focusout", (e) => {
+      const to = e.relatedTarget;
+      if (to && (pop.contains(to) || to === chip)) return;
+      setTimeout(() => { if (!pop.contains(document.activeElement)) closePop(); }, 0);
+    });
+    // a press on a part that takes no focus (a disabled project, the gaps) keeps the focus where it is, so the popup stays open
+    pop.addEventListener("mousedown", (e) => { if (!(e.target.closest && e.target.closest('button:not(:disabled):not([aria-disabled="true"]), input'))) e.preventDefault(); });
     $("proj-pop-none").addEventListener("click", () => { closePop(); post({ type: "detachProject" }); });
     $("proj-pop-manage").addEventListener("click", () => { closePop(); show("projects"); });
     document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== chip) closePop(); });
@@ -6718,6 +6757,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       parent = m.path.replace(/[\\/]+$/, "");
       where();
     } else if (m.type === "state" && m.sid && m.sid !== lastSid) {
+      if (lastSid !== null) closePop();          // another chat: the list was opened for the old one
       lastSid = m.sid;
       post({ type: "wbContext" });
     } else if (m.type === "showView" && typeof m.view === "string") {

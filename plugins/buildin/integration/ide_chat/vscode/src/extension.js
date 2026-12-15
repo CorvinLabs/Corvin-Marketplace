@@ -385,6 +385,9 @@ class ChatController {
       hint: !err || err.code === "unreachable"
         ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
         : err.message,
+      // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
+      // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
+      errorKind: !err || err.code === "unreachable" ? "unreachable" : err.code === "bad_url" || err.code === "not_loopback" ? "address" : "api",
     };
     await this.refreshProgress(false).catch(() => {});
     this.postState();
@@ -1634,6 +1637,7 @@ class ChatController {
     term.show();
     this._installTerm = term;
     this.setupBusy = "installing";
+    this.setup = { ...this.setup, errorKind: "unreachable" };   // what fails from here on is the run, not an earlier connection error
     this.setupRun = { startedAt: Date.now(), auto, terminal: "CorvinOS install", platform: process.platform, target: plan.target };
     await this.refreshProgress(false).catch(() => {});
     this.postState();
@@ -1760,6 +1764,7 @@ class ChatController {
       return;
     }
     this.setupBusy = "starting";
+    this.setup = { ...this.setup, errorKind: "unreachable" };   // what fails from here on is the run, not an earlier connection error
     this.setupRun = { startedAt: Date.now(), auto: !!this._autoRun, terminal: "", platform: process.platform };
     this.postState();
     await this.waitForConsole(START_WAIT_MINUTES);

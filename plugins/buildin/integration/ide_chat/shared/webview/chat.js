@@ -1095,7 +1095,7 @@
       return;
     }
     setupBox.hidden = false;
-    setupBox.classList.toggle("failed", v.failed);
+    setupBox.classList.toggle("failed", v.failed || !!v.connectionError);
     setupBox.classList.toggle("done", v.done);
     setupBox.setAttribute("aria-busy", String(!!v.busy));
     $("setup-title").textContent = v.title;

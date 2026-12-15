@@ -43,13 +43,18 @@
     const hint = str(s && s.hint);
     const connected = conn === "connected";
     const connecting = !offline && !connected;      // the console answered; the chat is opening
-    const consoleUp = connected || connecting || p.consoleUp === true;
+    // The host's error kind: "api" = a console answered but refused or failed the chat's login or request, "address" = the address
+    // setting is not usable. Neither is a setup problem (Start or Install would not change it, a busy port would make Start fail), so
+    // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
+    const errorKind = str(s && s.errorKind);
+    const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
+    const consoleUp = connected || connecting || p.consoleUp === true || (connErr && errorKind === "api");
     const serve = !!(s && s.canStart) || p.serve === true;
     const checkout = p.checkout === true || serve;
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
     const installing = busy === "installing";
     const starting = busy === "starting";
-    const failed = offline && !busy && !!hint;
+    const failed = offline && !busy && !!hint && !connErr;
 
     const state = {};
     state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
@@ -62,7 +67,7 @@
       state.install = serve || consoleUp ? "done" : "todo";
       state.start = consoleUp ? "done" : starting ? "active" : "todo";
     }
-    state.connect = connected ? "done" : connecting ? "active" : "todo";
+    state.connect = connected ? "done" : connecting ? "active" : connErr ? "failed" : "todo";
     if (failed && state.check === "done") {
       const first = STEPS.find((x) => state[x.id] !== "done");
       if (first) state[first.id] = "failed";
@@ -77,7 +82,12 @@
 
     let title;
     let text;
-    if (connected) {
+    if (connErr) {
+      title = "The chat cannot connect to CorvinOS";
+      text = errorKind === "address"
+        ? "The console address in the settings cannot be used."
+        : "The CorvinOS console answered, but it refused or failed the chat's request.";
+    } else if (connected) {
       title = "CorvinOS is ready";
       text = "The console is running and this chat is connected.";
     } else if (connecting) {
@@ -118,7 +128,9 @@
     }
 
     const actions = [];
-    if (offline && !busy) {
+    if (connErr) {
+      actions.push({ id: "retry", label: "Retry", primary: true });
+    } else if (offline && !busy) {
       // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
       if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
       else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
@@ -129,12 +141,16 @@
     if (connected) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
-    if (failed) {
+    if (connErr) {
+      help = errorKind === "address"
+        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765), then press Retry."
+        : "This is not an installation problem: starting or installing CorvinOS again would not change it. The console's own log names the reason; press Retry once it is fixed.";
+    } else if (failed) {
       help = serve
         ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
         : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
-    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, done: connected };
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr, done: connected };
   }
 
   /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */

@@ -104,8 +104,10 @@ string literals and parsed once in the page). Both hosts validate every field.
 ## Onboarding view, connection row, project picker (0.5.3)
 
 - Host → view `state` carries `consoleUrl` (the console address setting, shown in the connection row) and, while offline, `setup`:
-  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, terminal, platform, progress: {checkout, serve,
-  consoleUp}}`, plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
+  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, errorKind: "unreachable"|"api"|"address", terminal,
+  platform, progress: {checkout, serve, consoleUp}}` (`errorKind` "api": a console answered but refused or failed the chat's login or
+  request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
+  a start or install resets it to "unreachable"), plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
   `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five
@@ -117,7 +119,9 @@ string literals and parsed once in the page). Both hosts validate every field.
 - The project picker in the message box row reads `GET /v1/console/projects` through the `api` relay and posts the existing
   `attachProjectId {pid}` / `detachProject`. A project whose `state` is set and not `ok`/`active`, or whose `attachable` is `false`, is listed
   disabled with its `reason` (or a sentence derived from `state`); the Tasks/Knowledge pin and *Use in this chat* follow the same rule. The
-  console's raw refusal ("only a project in state ok can be attached") is shown as a sentence (`humanError`).
+  console's raw refusal ("only a project in state ok can be attached") is shown as a sentence (`humanError`). The search field is a
+  combobox (`aria-controls`, `aria-activedescendant` on `proj-opt-<id>` options); Escape anywhere in the popup and focus leaving it close
+  it; an open list is drawn again when the chat's project changes and closed when the chat changes.
 
 ## Settings area and the chat's project
 

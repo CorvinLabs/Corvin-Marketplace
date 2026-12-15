@@ -1105,13 +1105,22 @@
     t.textContent = a ? (known ? known.title || known.id : a.title || a.id) : "No project";
     chip.classList.toggle("set", !!a);
     chip.title = a ? `This chat works in the project "${t.textContent}". Click to choose another.` : "This chat runs without a project. Click to choose one.";
+    // an open list follows the chat's project (another chat, an attach elsewhere): its marks must never be stale
+    if (pop && !pop.hidden) renderPop();
   }
   function popItems() { return [...popList.querySelectorAll(".pp-item")]; }
+  // the keyboard's place in the list, told to assistive technology too (the focus stays in the search field)
+  function setActive(b) {
+    for (const x of popItems()) x.classList.toggle("sel", x === b);
+    if (b) { popFilter.setAttribute("aria-activedescendant", b.id); b.scrollIntoView({ block: "nearest" }); }
+    else popFilter.removeAttribute("aria-activedescendant");
+  }
   function renderPop() {
     if (!model) return;
     const items = model.projectChoices(ctx.projects, { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id, filter: popFilter.value });
     popList.textContent = "";
     popSel = -1;
+    setActive(null);
     if (!items.length) {
       popList.appendChild(el("div", "muted pp-empty", ctx.projects.length ? "No project matches." : "No projects yet. Create one under Projects."));
     }
@@ -1120,8 +1129,10 @@
       b.type = "button";
       b.setAttribute("role", "option");
       b.dataset.pid = it.id;
+      b.id = `proj-opt-${it.id}`;
       b.setAttribute("aria-selected", String(it.current));
-      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.disabled = true; }
+      // aria-disabled, not disabled: a disabled button swallows the press, the focus falls to the page and the list would close
+      if (!it.attachable) { b.setAttribute("aria-disabled", "true"); b.tabIndex = -1; }
       const top = el("span", "pp-top");
       top.append(el("span", "pp-title", it.title));
       if (it.current) top.append(el("span", "pp-tag cur", "this chat"));
@@ -1138,13 +1149,15 @@
   function choose(it) {
     if (!it.attachable) return;
     closePop();
-    if (it.current) return;
+    // the chat's project NOW, not when the list was drawn: the chat (or its project) may have changed while the list was open
+    if (ctx.attached && ctx.attached.id === it.id) return;
     ctx.chosen = false;
     post({ type: "attachProjectId", pid: it.id });
   }
   async function openPop() {
     pop.hidden = false;
     chip.setAttribute("aria-expanded", "true");
+    popFilter.setAttribute("aria-expanded", "true");
     popFilter.value = "";
     renderPop();
     popFilter.focus();
@@ -1161,25 +1174,35 @@
     if (!pop || pop.hidden) return;
     pop.hidden = true;
     chip.setAttribute("aria-expanded", "false");
+    popFilter.setAttribute("aria-expanded", "false");
+    setActive(null);
   }
   if (chip && pop) {
     chip.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) openPop(); else closePop(); });
     popFilter.addEventListener("input", renderPop);
     popFilter.addEventListener("keydown", (e) => {
-      const items = popItems().filter((b) => !b.disabled);
-      if (e.key === "Escape") { closePop(); chip.focus(); return; }
+      const items = popItems().filter((b) => b.getAttribute("aria-disabled") !== "true");
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (!items.length) return;
         popSel = (popSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-        items.forEach((b, i) => b.classList.toggle("sel", i === popSel));
-        items[popSel].scrollIntoView({ block: "nearest" });
+        setActive(items[popSel]);
       } else if (e.key === "Enter") {
         e.preventDefault();
         const b = items[popSel >= 0 ? popSel : 0];
         if (b) b.click();
       }
     });
+    // Escape anywhere in the popup (the search field, a project, the links below) closes it and returns to the chip
+    pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closePop(); chip.focus(); } });
+    // the focus leaving the popup (Tab, a click into the chat) closes it; moving inside it, or back to the chip, does not
+    pop.addEventListener("focusout", (e) => {
+      const to = e.relatedTarget;
+      if (to && (pop.contains(to) || to === chip)) return;
+      setTimeout(() => { if (!pop.contains(document.activeElement)) closePop(); }, 0);
+    });
+    // a press on a part that takes no focus (a disabled project, the gaps) keeps the focus where it is, so the popup stays open
+    pop.addEventListener("mousedown", (e) => { if (!(e.target.closest && e.target.closest('button:not(:disabled):not([aria-disabled="true"]), input'))) e.preventDefault(); });
     $("proj-pop-none").addEventListener("click", () => { closePop(); post({ type: "detachProject" }); });
     $("proj-pop-manage").addEventListener("click", () => { closePop(); show("projects"); });
     document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== chip) closePop(); });
@@ -1226,6 +1249,7 @@
       parent = m.path.replace(/[\\/]+$/, "");
       where();
     } else if (m.type === "state" && m.sid && m.sid !== lastSid) {
+      if (lastSid !== null) closePop();          // another chat: the list was opened for the old one
       lastSid = m.sid;
       post({ type: "wbContext" });
     } else if (m.type === "showView" && typeof m.view === "string") {

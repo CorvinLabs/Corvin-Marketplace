@@ -187,3 +187,45 @@ test("installProgress: the download is complete when the installer and .corvin_r
   files.add("C:\\U\\CorvinOS\\.corvin_repo");
   assert.equal(installProgress({ dir: "C:\\U\\CorvinOS", platform: "win32", probe }).checkout, true);
 });
+
+// review round 1, finding 2: an error of a console that answers is not a setup failure
+test("a console that answers but refuses the chat (api) or an unusable address: a connection error with Retry only, no setup step failed", () => {
+  const api = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, errorKind: "api",
+    hint: "Login failed (HTTP 500): no session cookie", progress: { checkout: true, serve: true } }, conn: "offline" });
+  assert.equal(api.failed, false, "not a failed setup");
+  assert.equal(api.connectionError, true);
+  assert.equal(api.title, "The chat cannot connect to CorvinOS");
+  assert.deepEqual(states(api), { check: "done", download: "done", install: "done", start: "done", connect: "failed" });
+  assert.deepEqual(ids(api), ["retry"], "neither Start nor Install nor Repair: they would fail on the busy port");
+  assert.match(api.text, /Login failed \(HTTP 500\)/);
+  assert.match(api.help, /not an installation problem/);
+  const addr = M.onboardingView({ setup: { canStart: false, canInstall: true, errorKind: "address", hint: "The console URL must point at this machine" }, conn: "offline" });
+  assert.deepEqual(ids(addr), ["retry"]);
+  assert.equal(states(addr).connect, "failed");
+  assert.ok(!addr.steps.some((s) => s.id !== "connect" && s.state === "failed"));
+  assert.match(addr.help, /Correct the console address/);
+  // "unreachable" (or no kind, an older host) stays the setup question
+  const down = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "unreachable", hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?" }, conn: "offline" });
+  assert.equal(down.failed, true);
+  assert.deepEqual(ids(down), ["start", "repair", "retry"]);
+  // a run that starts after a connection error is shown as the run
+  const run = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "api", busy: "starting", startedAt: 1 }, conn: "offline", now: 2 });
+  assert.equal(run.connectionError, false);
+  assert.equal(states(run).start, "active");
+});
+
+// review round 1, finding 1: the PyCharm host re-reads the setup progress on every poll, not only when the console answered
+test("JetBrains waitForConsole refreshes the onboarding progress on every tick, also while the console is still down", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  const start = src.indexOf("private void waitForConsole(");
+  assert.ok(start > 0);
+  const body = src.slice(start, src.indexOf("\n    }\n", start));
+  const caught = body.indexOf("catch (IOException");
+  const refresh = body.indexOf("refreshProgress(");
+  assert.ok(caught > 0 && refresh > 0);
+  assert.ok(refresh > caught, "refreshProgress runs after the fetch's catch blocks, so a down console (IOException) still updates the steps");
+  assert.match(body.slice(refresh), /^refreshProgress\(up\)\)\s*\{\s*postState\(\);/);
+  // and both hosts name the error kind the model reads
+  assert.match(src, /addProperty\("errorKind"/);
+  assert.match(readFileSync(join(root, "vscode/src/extension.js"), "utf8"), /errorKind: !err \|\| err\.code === "unreachable"/);
+});

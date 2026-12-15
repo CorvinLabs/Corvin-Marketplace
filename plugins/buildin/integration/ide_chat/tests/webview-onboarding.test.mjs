@@ -158,8 +158,8 @@ test("project picker: the chat's project marked and first, one click attaches, a
   const first = await page.$eval("#proj-pop-list .pp-item", (b) => ({ pid: b.dataset.pid, sel: b.getAttribute("aria-selected"), text: b.textContent }));
   assert.deepEqual([first.pid, first.sel], ["demo", "true"]);
   assert.match(first.text, /this chat/);
-  const corvin = await page.$eval('#proj-pop-list [data-pid="corvin"]', (b) => ({ disabled: b.disabled, why: b.querySelector(".pp-why")?.textContent }));
-  assert.equal(corvin.disabled, true);
+  const corvin = await page.$eval('#proj-pop-list [data-pid="corvin"]', (b) => ({ disabled: b.getAttribute("aria-disabled"), why: b.querySelector(".pp-why")?.textContent }));
+  assert.equal(corvin.disabled, "true");
   assert.match(corvin.why, /still being set up/);
   await page.click('#proj-pop-list [data-pid="corvin"]', { force: true });
   assert.equal((await posted("attachProjectId")).length, 0, "a disabled project is never attached");
@@ -219,4 +219,71 @@ test("the console's raw attach refusal is shown as a sentence", { skip }, async 
   const text = await page.textContent("#log .line.error");
   assert.match(text, /^This project cannot be used in a chat yet: it is still being set up/);
   assert.doesNotMatch(text, /state ok/);
+});
+
+// review round 1, finding 2 (drawn): a console that answers with an error shows a connection error, not a failed setup
+test("an API error of a running console is a connection error with Retry, not Start/Install", { skip }, async (t) => {
+  const { page, send, errors } = await open(t);
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, errorKind: "api", hint: "Login failed (HTTP 403): no session cookie", progress: { serve: true, checkout: true } } });
+  assert.equal(await page.textContent("#setup-title"), "The chat cannot connect to CorvinOS");
+  assert.deepEqual(await visibleButtons(page), ["Retry"]);
+  assert.equal((await steps(page)).connect, "failed");
+  assert.equal((await steps(page)).start, "done");
+  assert.deepEqual(errors, []);
+});
+
+// review round 1, finding 3: an open picker follows a change of the chat's project
+test("project picker: an open list follows another chat's project, so choosing the old chat's project is not a no-op", { skip }, async (t) => {
+  const { page, send, errors, posted } = await open(t, { "GET /v1/console/projects": PROJECTS });
+  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  await send({ type: "wbContext", attached: { id: "demo", title: "Demo app" }, folder: null, sep: "/" });
+  await page.click("#proj-chip");
+  await page.waitForFunction(() => document.querySelectorAll("#proj-pop-list .pp-item").length > 30);
+  // the chat's project changes while the list is open (another window attached one, or the host switched the chat's project)
+  await send({ type: "wbContext", attached: { id: "other", title: "Other project" }, folder: null, sep: "/" });
+  assert.equal(await page.getAttribute('#proj-pop-list [data-pid="demo"]', "aria-selected"), "false", "the list is drawn again");
+  assert.equal(await page.getAttribute('#proj-pop-list [data-pid="other"]', "aria-selected"), "true");
+  await page.click('#proj-pop-list [data-pid="demo"]');
+  assert.deepEqual((await posted("attachProjectId")).at(-1), { type: "attachProjectId", pid: "demo" });
+  // another chat: an open list closes
+  await page.click("#proj-chip");
+  await page.waitForSelector("#proj-pop:not([hidden])");
+  await send({ type: "state", conn: "connected", setup: null, sid: "s2", sessions: [{ sid: "s1", title: "A" }, { sid: "s2", title: "B" }] });
+  assert.equal(await page.isVisible("#proj-pop"), false);
+  assert.deepEqual(errors, []);
+});
+
+// review round 1, finding 4: the list is usable with a screen reader and the keyboard
+test("project picker: arrow keys move aria-activedescendant, Escape closes from inside the list, focus leaving the popup closes it", { skip }, async (t) => {
+  const { page, send, errors } = await open(t, { "GET /v1/console/projects": PROJECTS });
+  await send({ type: "state", conn: "connected", setup: null, ...SESS });
+  await send({ type: "wbContext", attached: { id: "demo", title: "Demo app" }, folder: null, sep: "/" });
+  await page.click("#proj-chip");
+  await page.waitForFunction(() => document.querySelectorAll("#proj-pop-list .pp-item").length > 30);
+  assert.equal(await page.getAttribute("#proj-pop-filter", "aria-controls"), "proj-pop-list");
+  assert.equal(await page.getAttribute("#proj-pop-filter", "aria-expanded"), "true");
+  await page.press("#proj-pop-filter", "ArrowDown");
+  await page.press("#proj-pop-filter", "ArrowDown");
+  const active = await page.getAttribute("#proj-pop-filter", "aria-activedescendant");
+  assert.ok(active, "an active option is announced");
+  const opt = await page.$eval(`#${active}`, (b) => ({ role: b.getAttribute("role"), sel: b.classList.contains("sel"), disabled: b.getAttribute("aria-disabled") === "true" }));
+  assert.deepEqual(opt, { role: "option", sel: true, disabled: false });
+  const ids = await page.$$eval("#proj-pop-list .pp-item", (bs) => bs.map((b) => b.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((i) => /^proj-opt-[a-z0-9-]+$/.test(i)));
+  // Escape on a focused project (not the search field) closes and returns to the chip
+  await page.focus('#proj-pop-list [data-pid="other"]');
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible("#proj-pop"), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "proj-chip");
+  assert.equal(await page.getAttribute("#proj-pop-filter", "aria-expanded"), "false");
+  // Tab out of the popup into the message box closes it; a press on a disabled project does not
+  await page.click("#proj-chip");
+  await page.waitForSelector("#proj-pop:not([hidden])");
+  await page.click('#proj-pop-list [data-pid="corvin"]', { force: true });
+  assert.equal(await page.isVisible("#proj-pop"), true, "a disabled project takes no focus and keeps the list open");
+  await page.focus("#input");
+  await page.waitForTimeout(50);
+  assert.equal(await page.isVisible("#proj-pop"), false);
+  assert.deepEqual(errors, []);
 });

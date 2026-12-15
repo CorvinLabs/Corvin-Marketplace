@@ -197,7 +197,7 @@
   <button id="proj-chip" type="button" class="ctx-chip proj-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="proj-pop" title="The project this chat works in: click to choose another"><span data-icon="projects"></span><span class="pc-text">No project</span></button>
 </div>
 <section id="proj-pop" hidden aria-label="Choose the project of this chat">
-  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
+  <input id="proj-pop-filter" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="proj-pop-list" aria-expanded="false">
   <div id="proj-pop-list" role="listbox" aria-label="Projects"></div>
   <div class="pp-foot">
     <button id="proj-pop-none" type="button" class="link">No project for this chat</button>
