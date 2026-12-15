@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 public final class SpeakQueue {
     /** Turns text into speech; the message of a thrown exception is shown to the person. */
     public interface Tts {
+        /** null: another client speaks this turn (the console refused the claim); nothing to play. */
         CorvinClient.Audio speak(String text) throws Exception;
     }
 
@@ -120,10 +121,14 @@ public final class SpeakQueue {
             }
             try {
                 CorvinClient.Audio a = tts.speak(text);
-                JsonObject o = msg("audio", id);
-                o.addProperty("mime", a.mime);
-                o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
-                post.accept(o);
+                if (a == null) {
+                    post.accept(msg("speakDone", id));      // another client of the chat speaks this turn: nothing to play here, nothing to complain about
+                } else {
+                    JsonObject o = msg("audio", id);
+                    o.addProperty("mime", a.mime);
+                    o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                    post.accept(o);
+                }
             } catch (Exception e) {
                 info("Speech output failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
                 post.accept(msg("speakDone", id));      // no audio comes for this one: the view stops waiting for it

@@ -302,6 +302,7 @@ class ChatController {
   dropConnection() {
     const c = this.conn;
     this.conn = null;
+    this._turnId = null;
     c?.close();
     return ++this._gen;
   }
@@ -489,6 +490,9 @@ class ChatController {
           reloadTimer = setTimeout(() => { if (this.conn === conn && !conn.busy) this.reloadHistory(sid); }, 800);
         }
         if (ev.type === "turn_attach") clearTimeout(reloadTimer);
+        // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result` that
+        // carries it proves the console knows the claim: an older console refuses a request with the extra fields.
+        if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
         if (ev.type === "done" || ev.type === "result") this.tasks.poke();
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
@@ -815,19 +819,22 @@ class ChatController {
       this.post({ type: "speakDone", id });      // the view marked the summary as pending: release it
       return;
     }
+    const turnId = this._turnId;                  // the turn this summary is for, read now: a newer turn may arrive while it waits
     if (this.speaking) {
-      this._pendingSpeak = { text, id };
+      this._pendingSpeak = { text, id, turnId };
       return;
     }
     this.speaking = true;
     try {
-      let job = { text, id };
+      let job = { text, id, turnId };
       while (job) {
         this._pendingSpeak = null;
         let failed = false;
         try {
-          const { mime, data } = await this.client.tts(job.text, voiceLang(), this.sid);
-          this.post({ type: "audio", mime, base64: Buffer.from(data).toString("base64"), id: job.id });
+          // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
+          const heard = await this.client.tts(job.text, voiceLang(), this.sid, job.turnId ? { turnId: job.turnId, origin: true } : undefined);
+          if (heard) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id });
+          else failed = true;               // another client speaks it: no audio here, and no complaint either
         } catch (e) {
           failed = true;
           this.post({ type: "info", message: `Speech output failed: ${e.message}` });

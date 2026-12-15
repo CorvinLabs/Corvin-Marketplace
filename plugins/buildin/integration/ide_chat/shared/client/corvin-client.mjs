@@ -474,14 +474,23 @@ export class CorvinClient {
     return this._request("POST", `/v1/console/projects/${projectId}/attach`, { session_id: assertSid(sid) });
   }
 
-  /** Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them. */
-  async tts(text, lang = "de", sid) {
+  /**
+   * Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them.
+   * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0009):
+   * the answer is `null` when another client speaks it - nothing was synthesised and this client stays silent.
+   */
+  async tts(text, lang = "de", sid, claim) {
     const t = String(text ?? "").trim().slice(0, LIMITS.ttsChars);
     if (!t) throw new CorvinError("Nothing to speak");
     const safeLang = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/.test(lang) ? lang : "de";
     // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
-    const body = { text: t, lang: safeLang, ...(sid && SID_RE.test(sid) ? { sid } : {}) };
+    const named = sid && SID_RE.test(sid);
+    const body = {
+      text: t, lang: safeLang, ...(named ? { sid } : {}),
+      ...(named && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId) ? { turn_id: claim.turnId, origin: claim.origin === true } : {}),
+    };
     const r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+    if (r.status === 204 && r.headers.get("x-corvin-voice-owner") === "other") return null;   // another client speaks this turn
     const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
     let data;
     try {

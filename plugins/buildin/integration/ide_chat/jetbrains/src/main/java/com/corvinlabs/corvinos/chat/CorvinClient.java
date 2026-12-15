@@ -43,6 +43,7 @@ public final class CorvinClient {
     private static final String COOKIE = "corvin_console_sid";
     private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "localhost", "::1", "[::1]");
     private static final Pattern SID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    private static final Pattern TURN = Pattern.compile("[A-Za-z0-9_:.-]{1,128}");
     private static final Pattern LANG = Pattern.compile("[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*");
 
     public static final class CorvinException extends Exception {
@@ -630,6 +631,14 @@ public final class CorvinClient {
     }
 
     public Audio tts(String text, String lang, String sid) throws CorvinException {
+        return tts(text, lang, sid, null, false);
+    }
+
+    /**
+     * With a turn id (the console's {@code result.turn_id}) the console lets ONE client of the chat speak the turn (plugin ADR-0009):
+     * the answer is {@code null} when another client speaks it - nothing was synthesised and this client stays silent.
+     */
+    public Audio tts(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
         String t = text == null ? "" : text.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Nothing to speak");
@@ -640,9 +649,16 @@ public final class CorvinClient {
         // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
         if (sid != null && SID.matcher(sid).matches()) {
             body.addProperty("sid", sid);
+            if (turnId != null && TURN.matcher(turnId).matches()) {
+                body.addProperty("turn_id", turnId);
+                body.addProperty("origin", origin);
+            }
         }
         HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/tts",
                 HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+        if (r.statusCode() == 204 && "other".equals(r.headers().firstValue("x-corvin-voice-owner").orElse(""))) {
+            return null;
+        }
         String mime = r.headers().firstValue("content-type").orElse("audio/mpeg").split(";")[0].trim();
         if (!mime.startsWith("audio/") || r.body().length == 0) {
             throw new CorvinException("The console returned no audio", 0, "bad_answer");

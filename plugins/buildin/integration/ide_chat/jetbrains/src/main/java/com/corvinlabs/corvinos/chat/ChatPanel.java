@@ -149,6 +149,8 @@ public final class ChatPanel implements Disposable {
     private volatile CorvinClient client;
     private volatile ChatConnection conn;
     private volatile String sid;
+    /** The console's id of the last answered turn (result.turn_id), null when the console sends none. */
+    private volatile String turnId;
     private volatile JsonArray sessions = new JsonArray();
     private volatile String connState = "connecting";
     private volatile boolean transcribing;
@@ -715,6 +717,7 @@ public final class ChatPanel implements Disposable {
         synchronized (connLock) {
             c = conn;
             conn = null;
+            turnId = null;
         }
         if (c != null) {
             c.close();
@@ -775,6 +778,11 @@ public final class ChatPanel implements Disposable {
                                 reloadHistory(newSid);
                             }
                         }, 800, TimeUnit.MILLISECONDS));
+                    }
+                    // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result`
+                    // that carries it proves the console knows the claim: an older console refuses a request with the extra fields.
+                    if (evType.equals("result")) {
+                        turnId = ev.has("turn_id") && ev.get("turn_id").isJsonPrimitive() ? ev.get("turn_id").getAsString() : null;
                     }
                     if (evType.equals("turn_attach")) {
                         ScheduledFuture<?> f = reload.getAndSet(null);
@@ -1150,7 +1158,9 @@ public final class ChatPanel implements Disposable {
     private void speak(String text, Long id) {
         CorvinClient cl = client;
         String s = sid;
-        speech.request(text, id, cl == null ? null : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s));
+        String turn = turnId;               // the turn this summary is for, read now: a newer turn may arrive while it waits
+        // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
+        speech.request(text, id, cl == null ? null : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s, turn, true));
     }
 
     // ---- attachments, media -------------------------------------------------
