@@ -287,3 +287,30 @@ test("project picker: arrow keys move aria-activedescendant, Escape closes from 
   assert.equal(await page.isVisible("#proj-pop"), false);
   assert.deepEqual(errors, []);
 });
+
+// review round 3, finding 1: PyCharm sends no `setup` key while connecting or connected (before 0.5.3 only offline did)
+test("JetBrains-shaped messages: after a successful Install the ready card closes for good, the clock stops, nothing stays busy", { skip }, async (t) => {
+  const { page, send, errors } = await open(t);
+  const run = { canStart: false, canInstall: true, busy: "installing", place: "Run window", terminal: "CorvinOS install", startedAt: Date.now() - 300000,
+    platform: "linux", progress: { checkout: true, serve: true, consoleUp: true } };
+  await send({ type: "state", conn: "offline", setup: run });
+  assert.equal(await page.getAttribute("#setup", "aria-busy"), "true");
+  await send({ type: "state", conn: "connecting", sid: null, sessions: [] });                       // no setup key
+  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }] });  // no setup key
+  assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");
+  assert.equal(await page.isVisible("#setup-elapsed"), false, "no install clock on the ready card");
+  assert.equal(await page.getAttribute("#setup", "aria-busy"), "false");
+  assert.equal(await page.isVisible("#setup-expect"), false);
+  await page.click("#setup-close");
+  assert.equal(await page.isVisible("#setup"), false);
+  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }], recording: true });
+  assert.equal(await page.isVisible("#setup"), false, "the next state message does not bring the card back");
+  await page.waitForTimeout(1300);
+  assert.equal(await page.isVisible("#setup"), false, "no clock redraws it");
+  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }], recording: false });
+  assert.equal(await page.isVisible("#setup"), false);
+  // offline again without a setup key (an old host): the last offline facts may stay, nothing breaks
+  await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, progress: { serve: true } } });
+  assert.equal(await page.isVisible("#setup"), true);
+  assert.deepEqual(errors, []);
+});

@@ -1242,7 +1242,10 @@
           }
         }
         if (state.sid) chatSel.value = state.sid;
+        // A missing setup means none unless the console is offline: a host that sends it only while offline (PyCharm before 0.5.3)
+        // must not leave an old run (its busy state and clock) on the screen once the chat is connecting or connected.
         if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
+        else if (state.conn !== "offline") state.setup = null;
         if (typeof m.consoleUrl === "string") state.consoleUrl = m.consoleUrl.slice(0, 300);
         if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;
         // a failed run ends the onboarding run; the view keeps showing the failure while offline

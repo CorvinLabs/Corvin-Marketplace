@@ -387,7 +387,7 @@ class ChatController {
         ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then retry.")
         : err.message,
       // "unreachable": no console answers (a setup question); "api": a console refused or failed the chat's login or request, or answered
-      // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting (or its http/https) is unusable
+      // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting is unusable or its TLS handshake failed
       errorKind: errorKindOf(err?.code),
     };
     await this.refreshProgress(false).catch(() => {});
@@ -1546,7 +1546,15 @@ class ChatController {
     const until = Date.now() + maxMinutes * 60_000;
     const { validateBaseUrl } = await loadClient();
     let base;
-    try { base = validateBaseUrl(cfg().get("consoleUrl")); } catch { return; }
+    try {
+      base = validateBaseUrl(cfg().get("consoleUrl"));
+    } catch (e) {
+      // no poll can ever find a console at this address: the run must not stay busy waiting for one
+      this.setupBusy = null;
+      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)` };
+      this.postState();
+      return;
+    }
     this._poll = setInterval(async () => {
       if (Date.now() > until) {
         clearInterval(this._poll);
@@ -1604,8 +1612,25 @@ class ChatController {
     this.postState();
   }
 
+  /**
+   * Install and Start wait for the console at `corvinos.consoleUrl`: an address that cannot be used (not this machine, not http/https)
+   * is said before anything runs, so no run is left waiting forever for a console it can never reach. True when it is usable.
+   */
+  async consoleAddressUsable() {
+    const { validateBaseUrl } = await loadClient();
+    try {
+      validateBaseUrl(cfg().get("consoleUrl"));
+      return true;
+    } catch (e) {
+      this.setup = { ...this.setup, errorKind: "address", hint: `${e.message} (setting: corvinos.consoleUrl)` };
+      this.postState();
+      return false;
+    }
+  }
+
   async installCorvin(opts = {}) {
     if (this.setupBusy) return;
+    if (!(await this.consoleAddressUsable())) return;
     this.setupBusy = "confirming";                        // taken before the first await: a second click or command is ignored
     this.postState();
     try {
@@ -1754,6 +1779,7 @@ class ChatController {
 
   async startCorvin() {
     if (this.setupBusy) return;
+    if (!(await this.consoleAddressUsable())) return;
     const { setupState, startArgs, startFailedHint, START_WAIT_MINUTES } = await loadSetup();
     const { serve } = setupState();
     if (!serve) {

@@ -99,3 +99,34 @@ test("Repair (installCorvin with repair) runs only when the install folder holds
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// review round 3, finding 2: Install or Start from the Command Palette with an address that cannot be used
+test("Install and Start with an unusable console address: refused before anything runs, errorKind stays address, never stuck busy", async () => {
+  settings = { consoleUrl: "http://192.168.1.20:8765", "install.directory": join(tmpdir(), "corvin-never-created") };
+  let terminals = 0;
+  vscodeStub.window.createTerminal = () => { terminals++; return { show() {}, exitStatus: undefined }; };
+  vscodeStub.window.onDidCloseTerminal = () => ({ dispose() {} });
+  vscodeStub.window.showWarningMessage = async (_t, _o, ...b) => b[0];
+  const ctl = freshCtl();
+  ctl.setup = { errorKind: "address", hint: "The console URL must point at this machine" };
+  try {
+    await ctl.installCorvin();
+    assert.equal(terminals, 0, "no installer runs for a console it could never reach");
+    assert.equal(ctl.setupBusy, null);
+    assert.equal(ctl.setup.errorKind, "address");
+    assert.match(ctl.setup.hint, /must point at this machine.*corvinos\.consoleUrl/);
+    await ctl.startCorvin();
+    assert.equal(ctl.setupBusy, null);
+    assert.equal(ctl.setup.errorKind, "address");
+    // a run that is already busy when the address turns out unusable (the setting changed meanwhile) ends instead of waiting forever
+    ctl.setupBusy = "installing";
+    ctl.setup = { ...ctl.setup, errorKind: "unreachable", hint: "" };
+    await ctl.waitForConsole(1);
+    assert.equal(ctl._poll ?? null, null);
+    assert.equal(ctl.setupBusy, null);
+    assert.equal(ctl.setup.errorKind, "address");
+    assert.match(lastState(ctl).setup.hint, /corvinos\.consoleUrl/);
+  } finally {
+    clearInterval(ctl._poll);
+  }
+});

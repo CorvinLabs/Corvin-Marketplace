@@ -108,10 +108,14 @@ string literals and parsed once in the page). Both hosts validate every field.
   platform, progress: {checkout, serve, consoleUp}}` (`errorKind` "api": a console answered but refused or failed the chat's login or
   request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
   a start or install resets it to "unreachable"; the hosts derive it with `errorKindOf` / `CorvinSetup.errorKindOf` from the client's code,
-  where a request without an HTTP answer is `timeout` (→ "api"), `tls` (→ "address") or `unreachable` by `transportCode` /
+  where a request without an HTTP answer is `timeout` (→ "api"), `tls` (→ "address": the TLS handshake failed, i.e. an https:// address
+  whose console speaks plain http, or a certificate problem) or `unreachable` (also an http:// address whose console speaks https: it
+  closes the connection without an HTTP answer) by `transportCode` /
   `CorvinClient.transportCode`, compared by `PrintPlans`; an "api" answer counts as CorvinOS's console only when CorvinOS is known to be
   installed, otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
-  folder holds the download), plus `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy.
+  folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
+  `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
+  present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
   `corvinos-serve` found, `consoleUp` = `/v1/console/healthz` answered. `shared/webview/onboard-model.js` turns these facts into the five

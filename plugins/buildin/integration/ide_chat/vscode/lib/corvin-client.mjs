@@ -29,8 +29,9 @@ const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * What kind of failure a request that got no HTTP answer was: "timeout" (the console took too long: it may be busy, so this is a
- * connection error, not "nothing runs here"), "tls" (the address speaks another protocol than expected: http vs https, a certificate
- * problem - the address is the thing to fix) or "unreachable" (nothing answers: the setup question). The error and its causes are
+ * connection error, not "nothing runs here"), "tls" (the TLS handshake failed: an https:// address whose console speaks plain http, or a certificate
+ * problem - the address is the thing to fix) or "unreachable" (nothing answers: the setup question; this includes an http:// address
+ * whose console speaks https, which closes the connection without an HTTP answer). The error and its causes are
  * walked. Mirrored by CorvinClient.transportCode (tests/print-plans.mjs and PrintPlans compare them).
  */
 export function transportCode(e) {

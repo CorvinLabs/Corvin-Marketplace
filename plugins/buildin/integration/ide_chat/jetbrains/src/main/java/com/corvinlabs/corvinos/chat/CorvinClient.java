@@ -333,7 +333,8 @@ public final class CorvinClient {
 
     /**
      * What kind of failure a request that got no HTTP answer was: "timeout" (the console took too long: a connection error, not
-     * "nothing runs here"), "tls" (the address speaks another protocol: http vs https, a certificate) or "unreachable" (nothing answers).
+     * "nothing runs here"), "tls" (the TLS handshake failed: an https:// address whose console speaks plain http, or a certificate) or "unreachable" (nothing
+     * answers; this includes an http:// address whose console speaks https, which closes the connection without an HTTP answer).
      * The exception and its causes are walked. Mirrors transportCode in shared/client/corvin-client.mjs (PrintPlans compares them).
      */
     public static String transportCode(Throwable e) {

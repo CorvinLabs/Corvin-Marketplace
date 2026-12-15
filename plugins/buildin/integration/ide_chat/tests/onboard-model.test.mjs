@@ -290,3 +290,19 @@ test("the client turns a TLS failure and a timeout into their own codes (a real 
     await assert.rejects(c.login(), (e) => e.code === "timeout" && /did not answer in time/.test(e.message));
   } finally { mute.close(); }
 });
+
+// review round 3, finding 1 (host side): PyCharm always sends `setup`, null unless offline, like VS Code
+test("JetBrains postState always carries setup (null unless offline)", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  const start = src.indexOf("private void postState()");
+  const body = src.slice(start, src.indexOf("\n    }\n", start));
+  assert.match(body, /\} else \{[\s\S]*o\.add\("setup", JsonNull\.INSTANCE\);/);
+});
+
+// review round 3, finding 2 (host side): PyCharm refuses Install/Start for an unusable address and never waits forever on one
+test("JetBrains Install and Start check the console address first; waitForConsole ends a run on an unusable address", () => {
+  const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
+  const method = (name) => { const i = src.indexOf(`private void ${name}(`); return src.slice(i, src.indexOf("\n    }\n", i)); };
+  for (const m of ["installCorvin", "startCorvin"]) assert.match(method(m), /if \(setupBusy != null \|\| !consoleAddressUsable\(\)\) \{/, m);
+  assert.match(method("waitForConsole"), /catch \(CorvinClient\.CorvinException e\) \{\s*\/\/[^\n]*\n\s*setupBusy = null;\s*setupField\("errorKind", "address"\);/);
+});

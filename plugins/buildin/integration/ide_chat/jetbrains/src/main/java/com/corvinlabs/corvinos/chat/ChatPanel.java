@@ -577,6 +577,9 @@ public final class ChatPanel implements Disposable {
             }
             s.add("progress", setupProgress.deepCopy());
             o.add("setup", s);
+        } else {
+            // always sent, like VS Code: a view must never keep an old run's setup (and its clock) once the chat is connecting or connected
+            o.add("setup", JsonNull.INSTANCE);
         }
         post(o);
     }
@@ -2686,6 +2689,10 @@ public final class ChatPanel implements Disposable {
         try {
             base = CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
         } catch (CorvinClient.CorvinException e) {
+            // no poll can ever find a console at this address: the run must not stay busy waiting for one
+            setupBusy = null;
+            setupField("errorKind", "address");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
             return;
         }
         long until = System.currentTimeMillis() + maxMinutes * 60_000L;
@@ -2791,8 +2798,23 @@ public final class ChatPanel implements Disposable {
         setupHint(hint);
     }
 
+    /**
+     * Install and Start wait for the console at the address setting: an address that cannot be used (not this machine, not http/https)
+     * is said before anything runs, so no run is left waiting forever for a console it can never reach. True when it is usable.
+     */
+    private boolean consoleAddressUsable() {
+        try {
+            CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+            return true;
+        } catch (CorvinClient.CorvinException e) {
+            setupField("errorKind", "address");
+            setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)");
+            return false;
+        }
+    }
+
     private void installCorvin() {
-        if (setupBusy != null) {
+        if (setupBusy != null || !consoleAddressUsable()) {
             return;
         }
         if (findTool("git") == null) {
@@ -2858,7 +2880,7 @@ public final class ChatPanel implements Disposable {
     }
 
     private void startCorvin() {
-        if (setupBusy != null) {
+        if (setupBusy != null || !consoleAddressUsable()) {
             return;
         }
         String serve = findTool("corvinos-serve");
