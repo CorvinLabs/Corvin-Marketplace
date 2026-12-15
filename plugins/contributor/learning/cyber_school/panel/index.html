@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyber-School</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; background: #0e1320; color: #e6e9f2; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 16px 0 6px; color: #9fb0d0; }
+  .sub { color: #9fb0d0; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 8px 0; }
+  label { display: block; font-size: 12px; color: #9fb0d0; margin-bottom: 2px; }
+  select, input[type=text], textarea { font: inherit; background: #161d30; color: inherit; border: 1px solid #2c3858; border-radius: 6px; padding: 6px 8px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 72px; }
+  input[type=text] { min-width: 260px; }
+  button { font: inherit; padding: 6px 12px; margin-right: 6px; border-radius: 6px; border: 1px solid #3b4a75; background: #1d2745; color: inherit; cursor: pointer; }
+  button.primary { background: #2f5bd6; border-color: #2f5bd6; }
+  .state { border: 1px solid #2c3858; border-radius: 8px; padding: 12px; margin: 10px 0; background: #121a2d; }
+  .state[hidden] { display: none; }
+  #failed { border-color: #d65a4a; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #0b101c; border: 1px solid #2c3858; border-radius: 6px; padding: 10px; margin: 6px 0; }
+  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin: 8px 0; list-style: none; padding: 0; }
+  .media li { background: #0b101c; border: 1px solid #2c3858; border-radius: 6px; padding: 6px; font-size: 12px; overflow: hidden; }
+  .media img, .media video { max-width: 100%; max-height: 110px; display: block; margin-bottom: 4px; }
+  .media audio { width: 100%; }
+  .safety { border-left: 3px solid #e0a030; padding: 4px 10px; margin: 12px 0; color: #f0d9a8; }
+  .chips button { padding: 2px 8px; font-size: 12px; }
+  html[data-theme=light] body { background: #fff; color: #1c2030; }
+  html[data-theme=light] .state, html[data-theme=light] pre, html[data-theme=light] .media li { background: #f4f6fb; border-color: #cdd3e3; }
+  html[data-theme=light] select, html[data-theme=light] input[type=text], html[data-theme=light] textarea, html[data-theme=light] button { background: #fff; border-color: #b9c1d9; color: #1c2030; }
+  html[data-theme=light] button.primary { background: #2f5bd6; color: #fff; }
+  html[data-theme=light] .sub, html[data-theme=light] h2, html[data-theme=light] label { color: #4a5675; }
+  html[data-theme=light] .safety { color: #7a5200; }
+</style>
+</head>
+<body>
+<h1 id="title">Cyber-School</h1>
+<p class="sub" id="subtitle"></p>
+<p><button id="lang" type="button">EN</button></p>
+
+<h2 id="h-profile"></h2>
+<div class="row">
+  <div><label for="grade" id="l-grade"></label>
+    <select id="grade"></select></div>
+  <div><label for="interests" id="l-interests"></label>
+    <input type="text" id="interests"></div>
+</div>
+<p class="sub" id="depth"></p>
+
+<h2 id="h-question"></h2>
+<label for="question" id="l-question"></label>
+<textarea id="question"></textarea>
+<div class="row">
+  <div><label for="media" id="l-media"></label>
+    <input type="file" id="media" multiple accept="image/*,audio/*,video/*"></div>
+</div>
+<ul class="media" id="mediaList"></ul>
+<p>
+  <button id="explain" class="primary" type="button"></button>
+  <button id="video" type="button"></button>
+  <button id="clear" type="button"></button>
+</p>
+
+<div id="empty" class="state"></div>
+<div id="loading" class="state" hidden></div>
+<div id="failed" class="state" role="alert" hidden></div>
+<div id="filled" class="state" hidden>
+  <div id="kind"></div>
+  <pre id="prompt"></pre>
+  <p><button id="copy" type="button"></button> <span id="copied"></span></p>
+  <p class="sub" id="next"></p>
+</div>
+<p class="safety" id="safety"></p>
+
+<script>
+  // Cyber-School panel. Sandboxed: no network, no external script. The profile stays in this page (and in
+  // localStorage when the sandbox allows it); media is previewed locally with object URLs and never uploaded.
+  // The page cannot talk to the chat itself, so it builds a ready prompt the pupil pastes into the chat,
+  // where the helper explains and CorvinTV makes the video.
+  // Console handshake: announce readiness, then follow the console's theme. Harmless outside the console.
+  window.addEventListener("message", function (ev) {
+    var d = ev.data;
+    if (d && d.type === "corvin:host:hello" && d.ctx && (d.ctx.theme === "dark" || d.ctx.theme === "light")) {
+      document.documentElement.setAttribute("data-theme", d.ctx.theme);
+    }
+  });
+  try { parent.postMessage({ type: "corvin:panel:ready", protocolVersion: "1" }, "*"); } catch (e) { /* standalone */ }
+  var T = {
+    de: {
+      subtitle: "Dein Lernhelfer: Fragen stellen, Zusammenhänge verstehen, Erklärvideos anfragen.",
+      profile: "Dein Profil", grade: "Klassenstufe", interests: "Interessen (mit Komma getrennt)",
+      interestsDefault: "Bauernhof, Klavier, alte Computer, Simulatoren, Minecraft, Videos drehen",
+      question: "Was möchtest du verstehen?", ask: "Deine Frage", media: "Eigene Musik, Fotos oder Videos (bleiben auf deinem Rechner)",
+      explain: "Erklärung vorbereiten", video: "Erklärvideo mit CorvinTV anfragen", clear: "Leeren", copy: "In die Zwischenablage kopieren",
+      copied: "Kopiert.", copyManual: "Kopieren nicht möglich: markiere den Text und kopiere ihn selbst.",
+      empty: "Noch nichts vorbereitet. Wähle deine Klassenstufe, schreibe eine Frage und klicke auf einen Knopf.",
+      loading: "Ich bereite deine Anfrage vor ...", failed: "Das hat nicht geklappt: schreibe bitte zuerst eine Frage.",
+      kindExplain: "Füge diesen Text in den Chat ein, dann erklärt dir der Helfer die Sache:",
+      kindVideo: "Füge diesen Text in den Chat ein, dann erstellt CorvinTV dein Erklärvideo:",
+      next: "Tipp: Gib danach im Chat eine Rückmeldung (1 bis 5), dann passt sich der Helfer an dich an.",
+      safety: "Sicherheit: Bei Strom, Akkus, alten Röhrenmonitoren und Fahrzeugen frage immer einen Erwachsenen, bevor du etwas ausprobierst.",
+      attached: "Angehängte Medien", gradeLabel: "Klasse"
+    },
+    en: {
+      subtitle: "Your learning helper: ask questions, understand connections, request explainer videos.",
+      profile: "Your profile", grade: "Grade", interests: "Interests (comma separated)",
+      interestsDefault: "farm, piano, old computers, simulators, Minecraft, making videos",
+      question: "What do you want to understand?", ask: "Your question", media: "Own music, photos or videos (stay on your computer)",
+      explain: "Prepare explanation", video: "Request explainer video with CorvinTV", clear: "Clear", copy: "Copy to clipboard",
+      copied: "Copied.", copyManual: "Copying is not possible: select the text and copy it yourself.",
+      empty: "Nothing prepared yet. Pick your grade, write a question and click a button.",
+      loading: "Preparing your request ...", failed: "That did not work: please write a question first.",
+      kindExplain: "Paste this text into the chat and the helper explains it to you:",
+      kindVideo: "Paste this text into the chat and CorvinTV makes your explainer video:",
+      next: "Tip: rate the answer (1 to 5) in the chat afterwards and the helper adapts to you.",
+      safety: "Safety: with electricity, batteries, old CRT monitors and vehicles always ask an adult before you try anything.",
+      attached: "Attached media", gradeLabel: "Grade"
+    }
+  };
+  // Depth profile per grade: how the helper should explain (a floor, never below it). Curriculum minimums from the
+  // official plans are added later; these hints are a general guide.
+  var DEPTH = {
+    5: { de: "kurze Sätze, ein Bild im Kopf, kaum Formeln", en: "short sentences, a mental picture, hardly any formulas" },
+    6: { de: "einfache Fachwörter erklärt, Beispiele aus dem Alltag", en: "simple technical terms explained, everyday examples" },
+    7: { de: "Ursache und Wirkung, einfache Rechnungen, englische Fachbegriffe", en: "cause and effect, simple calculations, English technical terms" },
+    8: { de: "Zusammenhänge in Schritten, Formeln mit Einheiten, Fachbegriffe", en: "connections step by step, formulas with units, technical terms" },
+    9: { de: "Modelle und Gleichungen, Quellen nennen, Grenzen des Modells", en: "models and equations, name sources, limits of the model" },
+    10: { de: "tiefe Hintergründe, Herleitungen, Bezug zu Ausbildung und Studium", en: "deep background, derivations, link to training and studies" }
+  };
+  var lang = "de", mode = null, urls = [];
+  var $ = function (id) { return document.getElementById(id); };
+  var states = ["empty", "loading", "failed", "filled"];
+  function show(name) { states.forEach(function (s) { $(s).hidden = (s !== name); }); }
+  function save() { try { localStorage.setItem("cyber-school", JSON.stringify({ lang: lang, grade: $("grade").value, interests: $("interests").value })); } catch (e) { /* sandbox without storage */ } }
+  function load() { try { return JSON.parse(localStorage.getItem("cyber-school") || "{}"); } catch (e) { return {}; } }
+  function depth() { var g = Number($("grade").value); $("depth").textContent = T[lang].gradeLabel + " " + g + ": " + DEPTH[g][lang]; }
+  function render() {
+    var t = T[lang]; document.documentElement.lang = lang; $("lang").textContent = lang === "de" ? "EN" : "DE";
+    $("subtitle").textContent = t.subtitle; $("h-profile").textContent = t.profile; $("l-grade").textContent = t.grade;
+    $("l-interests").textContent = t.interests; $("h-question").textContent = t.question; $("l-question").textContent = t.ask;
+    $("l-media").textContent = t.media; $("explain").textContent = t.explain; $("video").textContent = t.video;
+    $("clear").textContent = t.clear; $("copy").textContent = t.copy; $("empty").textContent = t.empty;
+    $("loading").textContent = t.loading; $("failed").textContent = t.failed; $("next").textContent = t.next;
+    $("safety").textContent = t.safety; depth();
+  }
+  function names() { return Array.prototype.map.call($("media").files, function (f) { return f.name; }); }
+  function build(kind) {
+    var t = T[lang], g = Number($("grade").value), q = $("question").value.trim();
+    var lines = [];
+    if (kind === "video") {
+      lines.push(lang === "de" ? "Erstelle mit CorvinTV ein vertontes Erklärvideo." : "Create a narrated explainer video with CorvinTV.");
+    } else {
+      lines.push(lang === "de" ? "Erkläre mir das als Lernhelfer (Cyber-School)." : "Explain this to me as a learning helper (Cyber-School).");
+    }
+    lines.push((lang === "de" ? "Thema/Frage: " : "Topic/question: ") + q);
+    lines.push((lang === "de" ? "Klassenstufe: " : "Grade: ") + g + " (" + DEPTH[g][lang] + ")");
+    lines.push((lang === "de" ? "Beispiele bitte aus meinen Interessen: " : "Use examples from my interests: ") + ($("interests").value || t.interestsDefault));
+    var n = names();
+    if (n.length) { lines.push(t.attached + ": " + n.join(", ")); }
+    lines.push(lang === "de" ? "Nenne Unsicheres offen, gib Sicherheitshinweise und stelle am Ende eine Verständnisfrage."
+                           : "Say openly what is uncertain, give safety notes and end with a comprehension question.");
+    return lines.join("\n");
+  }
+  function run(kind) {
+    show("loading");
+    setTimeout(function () {
+      if (!$("question").value.trim()) { show("failed"); return; }
+      mode = kind; save();
+      $("kind").textContent = kind === "video" ? T[lang].kindVideo : T[lang].kindExplain;
+      $("prompt").textContent = build(kind); $("copied").textContent = ""; show("filled");
+    }, 150);
+  }
+  function previews() {
+    urls.forEach(function (u) { URL.revokeObjectURL(u); }); urls = [];
+    var list = $("mediaList"); list.textContent = "";
+    Array.prototype.forEach.call($("media").files, function (f) {
+      var li = document.createElement("li"), el = null, u = URL.createObjectURL(f); urls.push(u);
+      if (f.type.indexOf("image/") === 0) { el = document.createElement("img"); }
+      else if (f.type.indexOf("video/") === 0) { el = document.createElement("video"); el.controls = true; }
+      else if (f.type.indexOf("audio/") === 0) { el = document.createElement("audio"); el.controls = true; }
+      if (el) { el.src = u; li.appendChild(el); }
+      li.appendChild(document.createTextNode(f.name)); list.appendChild(li);
+    });
+  }
+  (function init() {
+    var s = load(); if (s.lang === "en") { lang = "en"; }
+    for (var g = 5; g <= 10; g++) { var o = document.createElement("option"); o.value = g; o.textContent = g; $("grade").appendChild(o); }
+    $("grade").value = s.grade || "7"; $("interests").value = s.interests || T[lang].interestsDefault;
+    render(); show("empty");
+  })();
+  $("lang").onclick = function () { lang = lang === "de" ? "en" : "de"; render(); save(); if (!$("filled").hidden && mode) { run(mode); } };
+  $("grade").onchange = function () { depth(); save(); };
+  $("interests").onchange = save;
+  $("media").onchange = previews;
+  $("explain").onclick = function () { run("explain"); };
+  $("video").onclick = function () { run("video"); };
+  $("clear").onclick = function () { $("question").value = ""; $("media").value = ""; previews(); mode = null; show("empty"); };
+  $("copy").onclick = function () {
+    var text = $("prompt").textContent, ok = function () { $("copied").textContent = T[lang].copied; },
+        no = function () { $("copied").textContent = T[lang].copyManual; };
+    try { navigator.clipboard.writeText(text).then(ok, no); } catch (e) { no(); }
+  };
+</script>
+</body>
+</html>

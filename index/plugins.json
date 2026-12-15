@@ -2,7 +2,7 @@
   "version": "2.0",
   "schema": "ADR-0511",
   "generated_at": "2026-12-13T16:50:29Z",
-  "plugin_count": 40,
+  "plugin_count": 41,
   "plugins": [
     {
       "id": "plugin:contributor-integration-slack_notifier",
@@ -1509,6 +1509,45 @@
       "security_audit": {
         "audited": false
       }
+    },
+    {
+      "id": "plugin:contributor-learning-cyber_school",
+      "name": "Cyber-School",
+      "version": "0.1.0",
+      "boot_layer": "installed",
+      "origin": "marketplace",
+      "description": "Learning helper for a school pupil (grades 5-10): a sandboxed panel to set grade and interests, ask a question, attach own media and get a ready prompt for the chat, where a helper skill explains at the pupil's level and CorvinTV can make a narrated explainer video on request.",
+      "entry_point": "provider:ProjectPlugin",
+      "audit_events": [
+        "plugin_loaded",
+        "plugin_disabled"
+      ],
+      "category": "learning",
+      "tags": [
+        "learning",
+        "education",
+        "panel",
+        "corvintv"
+      ],
+      "type": "plugin",
+      "tier": "contributor",
+      "author": "CorvinOS Contributors",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/contributor/learning/cyber_school/README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/contributor/learning/cyber_school"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "sla_level": "contributor",
+      "security_audit": {
+        "audited": false
+      },
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
+      "last_updated": "2026-12-15"
     }
   ],
   "by_id": {
@@ -3017,6 +3056,45 @@
       "security_audit": {
         "audited": false
       }
+    },
+    "plugin:contributor-learning-cyber_school": {
+      "id": "plugin:contributor-learning-cyber_school",
+      "name": "Cyber-School",
+      "version": "0.1.0",
+      "boot_layer": "installed",
+      "origin": "marketplace",
+      "description": "Learning helper for a school pupil (grades 5-10): a sandboxed panel to set grade and interests, ask a question, attach own media and get a ready prompt for the chat, where a helper skill explains at the pupil's level and CorvinTV can make a narrated explainer video on request.",
+      "entry_point": "provider:ProjectPlugin",
+      "audit_events": [
+        "plugin_loaded",
+        "plugin_disabled"
+      ],
+      "category": "learning",
+      "tags": [
+        "learning",
+        "education",
+        "panel",
+        "corvintv"
+      ],
+      "type": "plugin",
+      "tier": "contributor",
+      "author": "CorvinOS Contributors",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/contributor/learning/cyber_school/README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/contributor/learning/cyber_school"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "sla_level": "contributor",
+      "security_audit": {
+        "audited": false
+      },
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
+      "last_updated": "2026-12-15"
     }
   },
   "by_category": {
@@ -3341,6 +3419,45 @@
         },
         "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
         "last_updated": "2026-09-21"
+      },
+      {
+        "id": "plugin:contributor-learning-cyber_school",
+        "name": "Cyber-School",
+        "version": "0.1.0",
+        "boot_layer": "installed",
+        "origin": "marketplace",
+        "description": "Learning helper for a school pupil (grades 5-10): a sandboxed panel to set grade and interests, ask a question, attach own media and get a ready prompt for the chat, where a helper skill explains at the pupil's level and CorvinTV can make a narrated explainer video on request.",
+        "entry_point": "provider:ProjectPlugin",
+        "audit_events": [
+          "plugin_loaded",
+          "plugin_disabled"
+        ],
+        "category": "learning",
+        "tags": [
+          "learning",
+          "education",
+          "panel",
+          "corvintv"
+        ],
+        "type": "plugin",
+        "tier": "contributor",
+        "author": "CorvinOS Contributors",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/contributor/learning/cyber_school/README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/contributor/learning/cyber_school"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "sla_level": "contributor",
+        "security_audit": {
+          "audited": false
+        },
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
+        "last_updated": "2026-12-15"
       }
     ],
     "memory": [
@@ -4714,6 +4831,45 @@
           "data",
           "performance"
         ]
+      },
+      {
+        "id": "plugin:contributor-learning-cyber_school",
+        "name": "Cyber-School",
+        "version": "0.1.0",
+        "boot_layer": "installed",
+        "origin": "marketplace",
+        "description": "Learning helper for a school pupil (grades 5-10): a sandboxed panel to set grade and interests, ask a question, attach own media and get a ready prompt for the chat, where a helper skill explains at the pupil's level and CorvinTV can make a narrated explainer video on request.",
+        "entry_point": "provider:ProjectPlugin",
+        "audit_events": [
+          "plugin_loaded",
+          "plugin_disabled"
+        ],
+        "category": "learning",
+        "tags": [
+          "learning",
+          "education",
+          "panel",
+          "corvintv"
+        ],
+        "type": "plugin",
+        "tier": "contributor",
+        "author": "CorvinOS Contributors",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/contributor/learning/cyber_school/README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/contributor/learning/cyber_school"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "sla_level": "contributor",
+        "security_audit": {
+          "audited": false
+        },
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
+        "last_updated": "2026-12-15"
       }
     ],
     "buildin": [
