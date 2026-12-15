@@ -4,7 +4,8 @@
 
 - **Voice summary.** Every answer is read to you as a short summary; you reply by microphone.
 - **Lower model costs.** Automatic model routing answers simple questions with smaller, cheaper models and brings in the strongest
-  one only when a task needs it. How much that saves depends on your work; the console's cost view shows your own numbers.
+  one only when a task needs it. In the maintainer's own measurement it lowered model costs by up to 60 % (a personal measurement,
+  not independently verified; your savings depend on your work, and the console's cost view shows your own numbers).
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
