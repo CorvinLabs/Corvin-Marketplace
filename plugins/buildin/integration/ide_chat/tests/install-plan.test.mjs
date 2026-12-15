@@ -271,9 +271,9 @@ test("a folder that is not a CorvinOS checkout and not empty is refused; an empt
   try {
     mkdirSync(join(d, "mine"));
     writeFileSync(join(d, "mine", "notes.txt"), "keep me");
-    assert.throws(() => installPlan({ dir: join(d, "mine"), platform: "linux" }), /is not a CorvinOS checkout/);
+    assert.throws(() => installPlan({ dir: join(d, "mine"), platform: process.platform }), /is not a CorvinOS checkout/);
     mkdirSync(join(d, "empty"));
-    const plan = installPlan({ dir: join(d, "empty"), platform: "linux" });
+    const plan = installPlan({ dir: join(d, "empty"), platform: process.platform });
     assert.equal(plan.hasCheckout, false);
     assert.equal(plan.resumes, false);
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -361,10 +361,10 @@ test("a folder with an installer but without .corvin_repo (the marker both Corvi
     const dir = join(d, "other");
     mkdirSync(dir);
     for (const f of ["install.sh", "install.ps1", "pyproject.toml"]) writeFileSync(join(dir, f), "x");
-    assert.throws(() => installPlan({ dir, platform: "linux" }), /not a CorvinOS checkout \(no \.corvin_repo\), so it is not run/);
+    assert.throws(() => installPlan({ dir, platform: process.platform }), /not a CorvinOS checkout \(no \.corvin_repo\), so it is not run/);
     writeFileSync(join(dir, ".corvin_repo"), "");
     mkdirSync(join(dir, ".git"), { recursive: true });
-    assert.equal(installPlan({ dir, platform: "linux" }).hasCheckout, true);
+    assert.equal(installPlan({ dir, platform: process.platform }).hasCheckout, true);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
