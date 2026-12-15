@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+The Marketplace page leads with what the extension does.
+
+- **A shorter start of the page.** One sentence and three points (voice summary, lower model costs, Infinite Session), then the CorvinOS video (a preview picture that opens it on YouTube) and a VS Code screenshot. The VS Code page shows only VS Code screenshots; the PyCharm ones stay in `docs/screenshots/` for the JetBrains page.
+- **No percentage for the savings.** "Up to 60 %" had no measurement behind it; the page now says how the routing saves and that the console shows your own numbers. The JetBrains description says the same.
+- **Settings and commands moved to the reference** (`docs/VSCODE-REFERENCE.md`); they are still in VS Code's Settings UI and Command Palette.
+- **One request for a rating.** After the first answer that finished without an error, VS Code asks once whether you would like to rate the extension; nothing is sent, and the setting `corvinos.reviewPrompt` switches it off.
+- **Listing details:** 30 search keywords and a banner in Corvin's gold.
+
 ## 0.5.3 (2026-12-15)
 
 An onboarding view for the first setup, both connections in sight, and the chat's project chosen in the chat.

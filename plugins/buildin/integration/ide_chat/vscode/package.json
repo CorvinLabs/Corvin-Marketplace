@@ -1,14 +1,14 @@
 {
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
-  "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, up to 60 % lower costs, Infinite Session, graph and context engineering, task board and knowledge graph.",
+  "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
   "version": "0.5.3",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#161b26",
-    "theme": "dark"
+    "color": "#C9A227",
+    "theme": "light"
   },
   "repository": {
     "type": "git",
@@ -25,14 +25,34 @@
   ],
   "keywords": [
     "corvinos",
-    "chat",
-    "voice",
-    "voice summary",
-    "assistant",
-    "ai",
+    "claude code",
     "claude",
+    "anthropic",
+    "agent",
+    "ai agent",
+    "coding agent",
+    "mcp",
+    "voice coding",
+    "voice",
+    "speech to text",
+    "text to speech",
+    "voice summary",
+    "ai",
+    "ai chat",
+    "chat",
+    "assistant",
+    "llm",
+    "pair programming",
+    "kanban",
+    "task board",
+    "adr",
+    "architecture decision records",
     "knowledge base",
-    "tasks",
+    "knowledge graph",
+    "context engineering",
+    "model routing",
+    "cost optimization",
+    "infinite session",
     "slash commands"
   ],
   "engines": {
@@ -311,6 +331,12 @@
           ],
           "default": "editor",
           "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
+        },
+        "corvinos.reviewPrompt": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
         }
       }
     }

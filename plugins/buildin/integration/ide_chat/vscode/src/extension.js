@@ -17,6 +17,7 @@ const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = re
 const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
+const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 
 let clientModule;
 let setupModule;
@@ -482,9 +483,12 @@ class ChatController {
     // reload it unless the console replays a still-running turn (turn_attach follows ready).
     let readies = 0;
     let reloadTimer = null;
+    const turnWatch = new TurnWatch();
     const conn = new ChatConnection(this.client, sid, {
       onEvent: (ev) => {
         if (this.conn !== conn) return;
+        // The first answer that finished without an error asks once for a Marketplace rating (setting corvinos.reviewPrompt).
+        if (turnWatch.onEvent(ev)) this.askForReviewOnce();
         if (ev.type === "ready" && readies++ > 0) {
           reloadTimer = setTimeout(() => { if (this.conn === conn && !conn.busy) this.reloadHistory(sid); }, 800);
         }
@@ -530,6 +534,18 @@ class ChatController {
       this.post({ type: "prefill", text: this.pendingPrefill });
       this.pendingPrefill = null;
     }
+  }
+
+  askForReviewOnce() {
+    if (this._reviewChecked) return;
+    this._reviewChecked = true;
+    maybeAskForReview({
+      state: this.context.globalState,
+      enabled: () => vscode.workspace.getConfiguration("corvinos").get(REVIEW_SETTING, true) === true,
+      isVsCode: () => /visual studio code/i.test(vscode.env.appName || ""),
+      ask: (q, ...buttons) => vscode.window.showInformationMessage(q, ...buttons),
+      open: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+    }).catch(() => {});
   }
 
   async recoverFromGone() {
