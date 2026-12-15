@@ -6,13 +6,14 @@ import { readFileSync, existsSync } from "node:fs";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const RAW = "https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/";
 
-test("a savings percentage is only ever stated as the maintainer's own, not independently verified measurement", () => {
+test("a savings percentage is only ever stated as "up to" and as a measurement of our own", () => {
   const pkg = JSON.parse(read("vscode/package.json"));
   assert.doesNotMatch(pkg.description, /\d+\s*%/, "the short description names no percentage");
   for (const [name, s] of [["vscode/README.md", read("vscode/README.md")],
     ["plugin.xml", read("jetbrains/src/main/resources/META-INF/plugin.xml").split("<change-notes>")[0]]]) {
     assert.match(s, /own measurement/, name);
-    assert.match(s, /not independently verified/, name);
+    assert.match(s, /up to 60 %/i, name);
+    assert.match(s, /our own installation|our own measurement/, name);
     assert.doesNotMatch(s, /save up to \d+/i, `${name}: no unqualified "save up to"`);
   }
 });

@@ -5,7 +5,7 @@
 The Marketplace page leads with what the extension does.
 
 - **A shorter start of the page.** One sentence and three points (voice summary, lower model costs, Infinite Session), then the CorvinOS video (a preview picture that opens it on YouTube) and a VS Code screenshot. The VS Code page shows only VS Code screenshots; the PyCharm ones stay in `docs/screenshots/` for the JetBrains page.
-- **The 60 % figure is labelled as a measurement.** It stays, now marked as the maintainer's own, not independently verified measurement ("up to 60 %"), with the note that your savings depend on your work. The JetBrains description says the same.
+- **"Up to 60 % lower model costs" stated as a measurement of our own.** One short footnote says it was measured on our own installation and that your savings depend on your work; the same in the JetBrains description.
 - **Settings and commands moved to the reference** (`docs/VSCODE-REFERENCE.md`); they are still in VS Code's Settings UI and Command Palette.
 - **One request for a rating.** After the first answer that finished without an error, VS Code asks once whether you would like to rate the extension; nothing is sent, and the setting `corvinos.reviewPrompt` switches it off.
 - **Listing details:** 30 search keywords and a banner in Corvin's gold.

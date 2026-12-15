@@ -4,8 +4,7 @@
 
 - **Voice summary.** Every answer is read to you as a short summary; you reply by microphone.
 - **Lower model costs.** Automatic model routing answers simple questions with smaller, cheaper models and brings in the strongest
-  one only when a task needs it. In the maintainer's own measurement it lowered model costs by up to 60 % (a personal measurement,
-  not independently verified; your savings depend on your work, and the console's cost view shows your own numbers).
+  one only when a task needs it. **Up to 60 % lower model costs** in our own measurement.*
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
@@ -14,6 +13,8 @@
 ![The project's tasks next to the editor](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-01-hero-tasks-dark.png)
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code.
+
+<sub>* Measured on our own installation; your savings depend on your work, and the console's cost view shows your own numbers.</sub>
 [corvin-labs.com](https://corvin-labs.com/) · [CorvinOS on GitHub](https://github.com/CorvinLabs/CorvinOS)
 
 ## Also in the box
