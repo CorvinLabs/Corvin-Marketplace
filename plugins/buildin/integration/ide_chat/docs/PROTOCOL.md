@@ -294,7 +294,13 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   after 60 s, **Refresh knowledge-base links**), on the workbench's graph reload, and 0.8 s after `kb/graph/*.jsonl` of a knowledge base inside the
   workspace changes (`kb index`). Glob semantics are the console's `kb_nav_index.glob_match_any` (`vscode/src/anchors.js`, pinned against the
   console's `glob_cases.json` and python3's `fnmatch`): `fnmatch` on POSIX (case-sensitive, `*` crosses `/`), a trailing `/` names a folder,
-  `repo:<Repo>/` selects the repository (`repo:<anchor_repo>/` counts as unqualified).
+  `repo:<Repo>/` selects the repository (`repo:<anchor_repo>/` counts as unqualified). The glob is matched WITHOUT a regex: the pattern
+  is parsed exactly as Python's `fnmatch.translate` parses it into one-character tokens and stars and matched with one star back-track
+  pointer, O(name x pattern) (`anchors.js` `compileGlob`/`fnmatch`, `KbGlob.fnmatch`; a pattern above 1 024 code points never matches) -
+  the regex translation backtracked (`*a` x 10 + `*b`: 50 s). Held to Python by `tests/glob-fuzz.py` (50 000 random pairs, fixed seed,
+  in `tests/anchors.test.mjs` and `jetbrains/test.sh`) and to a budget by `tests/kb-nav-glob-perf.json`. JetBrains' list of a glob's files
+  (Code Vision *list matches*) does not walk into linked folders and keeps a file only when its real path is inside the folder
+  (`ProjectPaths.listGlob`), and checks the chosen file again before it opens it.
 - **Which repository a folder is** (the repo map, `GET .../ide-nav/repos`): the folder's git remotes read from `.git/config` (a worktree's `.git`
   file followed; a file read, no process) normalised to `host/owner/repo` and compared with the map's remotes, then a remote's last segment with a
   map name, then the folder name, then the person's pick (**CorvinOS: Choose the repository of a folder for knowledge-base links**, kept in

@@ -94,6 +94,23 @@ public final class ClientE2E {
             check(!ProjectPaths.insideOpen(root, openSub), "a project folder whose SUBfolder is open is not an open project folder");
             check(ProjectPaths.insideOpen(root.resolve("src"), List.of(root)) && ProjectPaths.insideOpen(root, List.of(root)),
                     "a project folder that is, or lies in, an open folder is one");
+            // review 2026-12-16 round 5: the Code Vision glob list never offers a link that leads out of the folder (a linked file or a
+            // linked folder), only files whose real path is inside it
+            Files.createDirectories(root.resolve("docs"));
+            Files.writeString(root.resolve("docs/real.md"), "r\n");
+            Files.createSymbolicLink(root.resolve("docs/notes.md"), outside.resolve("secret.txt"));      // a file link out
+            Files.createSymbolicLink(root.resolve("docs/inner.md"), root.resolve("a.py"));             // a file link that stays inside
+            Files.createSymbolicLink(root.resolve("docs/linked"), outside);                             // a folder link out
+            List<String> listed = new java.util.ArrayList<>();
+            for (Path h : ProjectPaths.listGlob(root, "docs/*", 50_000, 200)) {
+                listed.add(root.relativize(h).toString().replace('\\', '/'));
+            }
+            java.util.Collections.sort(listed);
+            check(listed.equals(List.of("docs/inner.md", "docs/real.md")), "the glob list keeps only files really inside the folder: " + listed);
+            check(ProjectPaths.listGlob(root, "leak/*", 50_000, 200).isEmpty() && ProjectPaths.listGlob(root, "*secret*", 50_000, 200).isEmpty(),
+                    "a folder link out of the folder is not walked");
+            check(ProjectPaths.resolveConfined(List.of(root), List.of(root), "docs/notes.md", false).file() == null,
+                    "opening a listed name is checked again: a link out is refused at open time too");
             check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");
             check(ProjectPaths.resolve(roots, "src").file() == null, "a folder is not a file");
             check(ProjectPaths.resolveEntry(roots, "src/sub").file() != null && ProjectPaths.resolveEntry(roots, "src/sub/b.py").file() != null, "resolveEntry accepts a folder and a file inside the folder");

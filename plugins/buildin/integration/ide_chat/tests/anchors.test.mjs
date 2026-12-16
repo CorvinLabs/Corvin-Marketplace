@@ -53,6 +53,38 @@ test("fnmatch corners agree with python3's fnmatch (POSIX)", (t) => {
   EXTRA.forEach(([n, p], i) => assert.equal(A.fnmatch(n, p), want[i], `fnmatch(${JSON.stringify(n)}, ${JSON.stringify(p)}): python ${want[i]}`));
 });
 
+test("glob fuzz: 50 000 random pattern/path pairs give Python's own fnmatch answer (tests/glob-fuzz.py, fixed seed)", (t) => {
+  const py = spawnSync("python3", ["-I", join(here, "glob-fuzz.py"), "50000", "20261216"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (py.status !== 0) { t.skip(`python3 not available: ${py.stderr}`); return; }
+  const lines = py.stdout.split("\n").filter(Boolean);
+  assert.equal(lines.length, 50000);
+  const bad = [];
+  for (const line of lines) {
+    const c = JSON.parse(line);
+    if (A.fnmatch(c.name, c.pat) !== c.result && bad.length < 10) bad.push(line);
+  }
+  assert.deepEqual(bad, [], "pairs where the matcher and Python disagree");
+});
+
+test("glob perf: every adversarial pattern of tests/kb-nav-glob-perf.json answers within its budget (no backtracking)", () => {
+  const P = JSON.parse(readFileSync(join(here, "kb-nav-glob-perf.json"), "utf8"));
+  const b = (parts) => parts.map(([s, n]) => s.repeat(n)).join("");
+  assert.ok(P.cases.length >= 8);
+  const slow = [];
+  for (const c of P.cases) {
+    const pat = b(c.pattern), path = b(c.path);
+    const t0 = performance.now();
+    if (c.patterns) A.globMatchAny(path, Array.from({ length: c.patterns }, (_, i) => pat + i));
+    else A.fnmatch(path, pat);
+    const ms = performance.now() - t0;
+    if (ms > (c.budget_ms || P.budget_ms)) slow.push(`${c.name}: ${ms.toFixed(0)} ms`);
+  }
+  assert.deepEqual(slow, []);
+  // the same answers as Python on these shapes, at a size Python's own matcher still finishes
+  const small = [["*a*a*a*b", "src/aaaa.py", false], ["*?*?#", "abc#", true], ["[!a]*[!a]*", "bxb", true], ["*[a-z]*!", "qq!", true], ["*[a*[a", "[a[a", true]];
+  for (const [p, n, want] of small) assert.equal(A.fnmatch(n, p), want, `${p} ~ ${n}`);
+});
+
 const VALID = {
   kb: { project: "corvin", anchor_repo: "CorvinOS", graph_state: "ok", built_at: "2026-12-16T12:00:00Z", entities: 4, anchors: 5, skipped: 0,
     skipped_reasons: { no_path: 0, not_found: 0, outside_kb: 0, not_markdown: 0, too_large: 0, unreadable: 0, frontmatter: 0, duplicate: 0 }, capped: 0, error_reason: null },

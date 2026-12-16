@@ -1,0 +1,176 @@
+{
+ "comment": "Adversarial globs for the anchor index's matcher (vscode/src/anchors.js fnmatch, jetbrains KbGlob.fnmatch): each pattern against its path (or `patterns` copies of it through globMatchAny) must answer within budget_ms in BOTH runtimes (tests/anchors.test.mjs, KbGlobPerfE2E). Review 2026-12-16 round 5: the regex translation backtracked - '*a' x 10 + '*b' cost 54 s in Node, 16 s in Java.",
+ "budget_ms": 200,
+ "cases": [
+  {
+   "name": "*a x10 then *b, a short path",
+   "pattern": [
+    [
+     "*a",
+     10
+    ],
+    [
+     "*b",
+     1
+    ]
+   ],
+   "path": [
+    [
+     "src/",
+     1
+    ],
+    [
+     "a",
+     40
+    ],
+    [
+     ".py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "*? x8 then #, an ordinary file",
+   "pattern": [
+    [
+     "*?",
+     8
+    ],
+    [
+     "#",
+     1
+    ]
+   ],
+   "path": [
+    [
+     "src/core/projects/kb_layout.py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "500-char *a run, 4000-char path",
+   "pattern": [
+    [
+     "*a",
+     250
+    ]
+   ],
+   "path": [
+    [
+     "a",
+     3999
+    ],
+    [
+     "b",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "500-char *? run, 4000-char path",
+   "pattern": [
+    [
+     "*?",
+     250
+    ],
+    [
+     "#",
+     1
+    ]
+   ],
+   "path": [
+    [
+     "x",
+     4000
+    ]
+   ]
+  },
+  {
+   "name": "negated sets and stars, 4000-char path",
+   "pattern": [
+    [
+     "[!a]*",
+     100
+    ]
+   ],
+   "path": [
+    [
+     "b",
+     3999
+    ],
+    [
+     "a",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "range sets between stars, 4000-char path",
+   "pattern": [
+    [
+     "*",
+     1
+    ],
+    [
+     "[a-z]*",
+     80
+    ],
+    [
+     "!",
+     1
+    ]
+   ],
+   "path": [
+    [
+     "q",
+     4000
+    ]
+   ]
+  },
+  {
+   "name": "unclosed brackets and stars",
+   "pattern": [
+    [
+     "*[a",
+     125
+    ]
+   ],
+   "path": [
+    [
+     "[a",
+     2000
+    ]
+   ]
+  },
+  {
+   "name": "many wildcard patterns against one file",
+   "pattern": [
+    [
+     "*x",
+     20
+    ],
+    [
+     "y",
+     1
+    ]
+   ],
+   "path": [
+    [
+     "src/",
+     1
+    ],
+    [
+     "x",
+     300
+    ],
+    [
+     ".py",
+     1
+    ]
+   ],
+   "patterns": 4000,
+   "budget_ms": 500
+  }
+ ]
+}

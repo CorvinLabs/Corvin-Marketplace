@@ -217,14 +217,10 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
             nav.notify("The folder " + glob + " is relative to is not open in this window.");
             return;
         }
-        List<Path> hits = new ArrayList<>();
-        try (java.util.stream.Stream<Path> s = java.nio.file.Files.walk(base, 12)) {
-            s.filter(java.nio.file.Files::isRegularFile)
-                    .filter(p -> !p.toString().contains("/.git/") && !p.toString().contains("/node_modules/"))
-                    .limit(50_000)
-                    .filter(p -> KbGlob.fnmatch(base.relativize(p).toString().replace('\\', '/'), split[1]))
-                    .limit(200)
-                    .forEach(hits::add);
+        List<Path> hits;
+        try {
+            // links are not followed into other folders, and a link to a file outside the folder is never listed (ProjectPaths.listGlob)
+            hits = ProjectPaths.listGlob(base, split[1], 50_000, 200);
         } catch (java.io.IOException | RuntimeException e) {
             nav.notify(glob + " could not be listed: " + e.getMessage());
             return;
@@ -239,7 +235,16 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
         }
         ApplicationManager.getApplication().invokeLater(() -> JBPopupFactory.getInstance().createPopupChooserBuilder(labels)
                 .setTitle(glob + ": " + plural(hits.size(), "file"))
-                .setItemChosenCallback(label -> nav.openFile(hits.get(labels.indexOf(label)), 1, 1, "code vision " + glob))
+                .setItemChosenCallback(label -> {
+                    // checked again when chosen: the file must still be inside the folder after following links, and in an open folder
+                    String rel = base.relativize(hits.get(labels.indexOf(label))).toString();
+                    ProjectPaths.Resolved r = ProjectPaths.resolveConfined(List.of(base), nav.roots(), rel, false);
+                    if (r.file() == null) {
+                        nav.notify(r.info());
+                        return;
+                    }
+                    nav.openFile(r.file(), 1, 1, "code vision " + glob);
+                })
                 .createPopup().showCenteredInCurrentWindow(nav.project()), ModalityState.nonModal());
     }
 

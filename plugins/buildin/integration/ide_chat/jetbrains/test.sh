@@ -33,6 +33,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsPerfE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobFuzzE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbGlob.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
@@ -84,6 +85,15 @@ fi
 # The glob rule of the anchor index (ADR-2352): the console's own glob cases, and - with a CorvinOS checkout in CORVIN_SRC - the pinned copy
 # compared with the console's fixture and every answer of kb_nav_index.glob_match_any / fnmatch.fnmatch repeated in Java.
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobE2E "$here/../tests/kb-nav-glob-cases.json"
+# the glob matcher has no backtracking regex (review 2026-12-16 round 5): adversarial patterns within budget on a 256 KB stack, and
+# 50 000 random pattern/path pairs (tests/glob-fuzz.py, fixed seed) answered exactly as Python's fnmatch answers them
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobFuzzE2E perf "$here/../tests/kb-nav-glob-perf.json"
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I "$here/../tests/glob-fuzz.py" 50000 20261216 > "$tmp/glob-fuzz.jsonl"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobFuzzE2E fuzz "$tmp/glob-fuzz.jsonl"
+else
+  echo "SKIP glob fuzz against Python: python3 was not found"
+fi
 if [ -n "${CORVIN_SRC:-}" ] && [ -f "$CORVIN_SRC/core/console/corvin_console/kb_nav_index.py" ]; then
   if cmp -s "$here/../tests/kb-nav-glob-cases.json" "$CORVIN_SRC/core/console/tests/fixtures/kb_nav/glob_cases.json"; then
     echo "PASS glob cases: tests/kb-nav-glob-cases.json is byte-identical to the console's fixture"

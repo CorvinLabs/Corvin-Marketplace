@@ -77,6 +77,9 @@ Both editors:
   or `+` cost seconds before, in every editor and in the chat while it streamed), and the JetBrains port no longer overflows its stack on
   thousands of path segments; VS Code and JetBrains find the same references, checked on random and real text. Measured on 44
   adversarial lines of up to 320k characters: at most 30 ms each.
+- **A crafted glob cannot stall the editor.** `paths:` globs are matched without backtracking (a pattern like `*a*a*a*a*a*a*a*a*a*a*b`
+  took up to a minute per file before), with exactly Python's fnmatch answers, checked on 50 000 random patterns. PyCharm's list of a
+  glob's files no longer offers a link that leads out of the folder.
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

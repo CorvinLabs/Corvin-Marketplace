@@ -183,6 +183,37 @@ public final class ProjectPaths {
         return o.file() != null ? r : new Resolved(null, notOpen);
     }
 
+    /**
+     * The files under {@code base} whose path relative to it matches the glob {@code globRest} (Python fnmatch, {@link KbGlob#fnmatch}) - for
+     * a {@code paths:} entry with wildcards. Directory links are not followed (Files.walk without FOLLOW_LINKS), and a hit is kept only when
+     * its REAL path lies inside the real {@code base}: a link to a file elsewhere (docs/notes.md -> ../../outside/id_rsa) is never listed,
+     * as VS Code's expandEntry and placeKbPath already refuse it (review 2026-12-16 round 5). At most {@code maxSeen} files are looked at
+     * and {@code maxHits} returned; .git and node_modules are skipped.
+     */
+    public static List<Path> listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
+        Path realBase = real(base);
+        List<Path> hits = new ArrayList<>();
+        try (java.util.stream.Stream<Path> s = Files.walk(base, 12)) {
+            java.util.Iterator<Path> it = s.iterator();
+            int seen = 0;
+            while (it.hasNext() && seen < maxSeen && hits.size() < maxHits) {
+                Path p = it.next();
+                String rel = base.relativize(p).toString().replace('\\', '/');
+                if (rel.isEmpty() || rel.startsWith(".git/") || rel.contains("/.git/") || rel.startsWith("node_modules/") || rel.contains("/node_modules/")) {
+                    continue;
+                }
+                if (!isFile(p)) {
+                    continue;
+                }
+                seen++;
+                if (KbGlob.fnmatch(rel, globRest) && inside(realBase, p)) {
+                    hits.add(p);
+                }
+            }
+        }
+        return hits;
+    }
+
     /** True when {@code home} is one of the open folders or lies inside one (after following links). */
     public static boolean insideOpen(Path home, List<Path> openRoots) {
         if (home == null || openRoots == null) {

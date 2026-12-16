@@ -5,7 +5,8 @@
 // measurement (test/nav-sample.mjs) and the extension host all run this same code.
 //
 // Glob semantics are the console's `kb_nav_index.glob_match_any` exactly: `scripts/adr_graph.py` `_glob_match_any` (Python
-// fnmatch.fnmatch on POSIX: case-sensitive, `*` crosses `/`, `?`, `[...]` sets with `!`) plus two extensions - a pattern ending in `/`
+// fnmatch.fnmatch on POSIX: case-sensitive, `*` crosses `/`, `?`, `[...]` sets with `!`; matched WITHOUT a backtracking regex, see
+// compileGlob) plus two extensions - a pattern ending in `/`
 // names a folder and matches everything under it; `repo:<Repo>/` selects the repository (a qualified pattern matches only a path of
 // the same repository, an unqualified one only an unqualified path; `repo:<anchor_repo>/` counts as unqualified). Pinned by
 // tests/anchors.test.mjs against the console's own glob_cases.json and against python3's fnmatch.
@@ -31,91 +32,159 @@ function splitRepo(value) {
   return m ? [m[1], value.slice(m[0].length)] : [null, value];
 }
 
-// the regex syntax characters (escaping exactly these keeps the pattern valid under the `u` flag)
-const RE_SPECIAL = /[.*+?^${}()|[\]\\/]/;
-const reEscape = (c) => (RE_SPECIAL.test(c) ? `\\${c}` : c);
-
 /**
- * Python's fnmatch.translate (3.11/3.12), ported: the same treatment of `*`, `?`, `[...]`, `[!...]`, an unclosed `[`, ranges, empty and
- * reversed ranges. Returns the body of a full-match regular expression (`^(?:body)$` with the `s` flag - `.` crosses line
- * breaks too - and the `u` flag, so `?` is one code point like Python's, not one UTF-16 unit).
+ * Python's fnmatch.fnmatch(name, pat) on POSIX (case-sensitive) WITHOUT a backtracking regex (review 2026-12-16 round 5: a crafted
+ * `paths:` glob such as "*a" x 10 + "*b" cost seconds per lens pass): the pattern is parsed exactly as Python's fnmatch.translate (3.11/
+ * 3.12) parses it - `*`, `?`, `[...]` / `[!...]`, an unclosed `[`, `-` ranges with Python's chunk rules, empty and reversed ranges
+ * dropped, an empty set that never matches, `[!]` that matches any character - into one-character tokens and stars, and matched with a
+ * single star back-track pointer: O(len(name) * len(pat)), no recursion. Code points, like Python's str (a `?` is one code point).
  */
-function translate(pat) {
-  const STAR = {};
-  const res = [];
+const STAR = 0, ANY = 1, LIT = 2, SET = 3, NONE = 4;
+
+/** Python's class syntax on the `stuff` fnmatch.translate builds (sre_parse: escapes, "a-b" ranges, a leading or trailing "-" literal). */
+function parseClass(stuff) {
   let i = 0;
+  let neg = false;
+  if (stuff[0] === "^") { neg = true; i = 1; }
+  const ranges = [];
+  const start = i;
+  const item = () => {                       // one class item: an escape or a character, as its code point
+    if (stuff[i] === "\\") { i += 2; return stuff[i - 1].codePointAt(0); }
+    i += 1;
+    return stuff[i - 1].codePointAt(0);
+  };
+  while (i < stuff.length) {
+    if (stuff[i] === "]" && i > start) break;  // (not reached: the caller passes the inside only)
+    const lo = item();
+    if (stuff[i] === "-" && i + 1 < stuff.length) {
+      i += 1;
+      const hi = item();
+      ranges.push([lo, hi]);
+    } else {
+      ranges.push([lo, lo]);
+    }
+  }
+  return { neg, ranges };
+}
+
+function compileGlob(patStr) {
+  const pat = Array.from(patStr);
   const n = pat.length;
+  const toks = [];
+  let i = 0;
   while (i < n) {
     const c = pat[i];
     i += 1;
     if (c === "*") {
-      if (!res.length || res[res.length - 1] !== STAR) res.push(STAR);
+      if (!toks.length || toks[toks.length - 1].t !== STAR) toks.push({ t: STAR });
     } else if (c === "?") {
-      res.push(".");
+      toks.push({ t: ANY });
     } else if (c === "[") {
       let j = i;
       if (j < n && pat[j] === "!") j += 1;
       if (j < n && pat[j] === "]") j += 1;
       while (j < n && pat[j] !== "]") j += 1;
-      if (j >= n) {
-        res.push("\\[");
+      if (j >= n) { toks.push({ t: LIT, c: "[".codePointAt(0) }); continue; }
+      let stuffArr;
+      const slice = (a, b) => pat.slice(a, b);
+      if (!slice(i, j).includes("-")) {
+        stuffArr = slice(i, j).map((x) => (x === "\\" ? "\\\\" : x));
       } else {
-        let stuff = pat.slice(i, j);
-        if (!stuff.includes("-")) {
-          stuff = stuff.replace(/\\/g, "\\\\");
-        } else {
-          const chunks = [];
-          let k = pat[i] === "!" ? i + 2 : i + 1;
-          for (;;) {
-            k = pat.indexOf("-", k);
-            if (k < 0 || k >= j) break;
-            chunks.push(pat.slice(i, k));
-            i = k + 1;
-            k += 3;
-          }
-          const chunk = pat.slice(i, j);
-          if (chunk) chunks.push(chunk);
-          else chunks[chunks.length - 1] += "-";
-          for (let m = chunks.length - 1; m > 0; m--) {
-            const prev = chunks[m - 1];
-            if (prev.slice(-1) > chunks[m][0]) {
-              chunks[m - 1] = prev.slice(0, -1) + chunks[m].slice(1);
-              chunks.splice(m, 1);
-            }
-          }
-          stuff = chunks.map((s) => s.replace(/\\/g, "\\\\").replace(/-/g, "\\-")).join("-");
+        const chunks = [];
+        let k = pat[i] === "!" ? i + 2 : i + 1;
+        for (;;) {
+          k = (() => { for (let q = k; q < j; q++) if (pat[q] === "-") return q; return -1; })();
+          if (k < 0) break;
+          chunks.push(slice(i, k));
+          i = k + 1;
+          k += 3;
         }
-        // Python escapes & ~ | here for its future set operations; a JavaScript class (u flag, not v) reads them literally as they are
-        i = j + 1;
-        if (!stuff) res.push("(?!)");
-        else if (stuff === "!") res.push(".");
-        else {
-          if (stuff[0] === "!") stuff = `^${stuff.slice(1)}`;
-          else if (stuff[0] === "^" || stuff[0] === "[") stuff = `\\${stuff}`;
-          // a class in JavaScript: `[` inside needs no escape, but an unescaped `]` would end it early - Python's class cannot hold one
-          // here except as the first character, which JavaScript reads the same way only when escaped
-          if (stuff[0] === "]") stuff = `\\${stuff}`;
-          else if (stuff.startsWith("^]")) stuff = `^\\${stuff.slice(1)}`;
-          res.push(`[${stuff}]`);
+        const chunk = slice(i, j);
+        if (chunk.length) chunks.push(chunk);
+        else chunks[chunks.length - 1] = [...chunks[chunks.length - 1], "-"];
+        for (let m = chunks.length - 1; m > 0; m--) {
+          const prev = chunks[m - 1];
+          if (prev[prev.length - 1].codePointAt(0) > chunks[m][0].codePointAt(0)) {
+            chunks[m - 1] = [...prev.slice(0, -1), ...chunks[m].slice(1)];
+            chunks.splice(m, 1);
+          }
         }
+        stuffArr = [];
+        chunks.forEach((ch, x) => {
+          if (x > 0) stuffArr.push("-");
+          for (const y of ch) stuffArr.push(y === "\\" ? "\\\\" : y === "-" ? "\\-" : y);
+        });
       }
+      stuffArr = stuffArr.map((x) => (x === "&" || x === "~" || x === "|" ? `\\${x}` : x));
+      i = j + 1;
+      // flatten to single code-point units again ("\\\\" is two items: \ \)
+      const stuff = stuffArr.flatMap((x) => Array.from(x));
+      if (!stuff.length) { toks.push({ t: NONE }); continue; }
+      if (stuff.length === 1 && stuff[0] === "!") { toks.push({ t: ANY }); continue; }
+      let s = stuff;
+      if (s[0] === "!") s = ["^", ...s.slice(1)];
+      else if (s[0] === "^" || s[0] === "[") s = ["\\", ...s];
+      const { neg, ranges } = parseClass(s);
+      toks.push({ t: SET, neg, ranges });
     } else {
-      res.push(reEscape(c));
+      toks.push({ t: LIT, c: c.codePointAt(0) });
     }
   }
-  return res.map((x) => (x === STAR ? ".*" : x)).join("");
+  return toks;
 }
 
-const reCache = new Map();
-/** fnmatch.fnmatch on POSIX: a full, case-sensitive match. */
-function fnmatch(name, pat) {
-  let re = reCache.get(pat);
-  if (!re) {
-    try { re = new RegExp(`^(?:${translate(pat)})$`, "su"); } catch { re = /(?!)/; }
-    if (reCache.size > 20000) reCache.clear();
-    reCache.set(pat, re);
+function tokMatches(tok, cp) {
+  switch (tok.t) {
+    case ANY: return true;
+    case LIT: return tok.c === cp;
+    case NONE: return false;
+    case SET: {
+      let inSet = false;
+      for (const [lo, hi] of tok.ranges) if (cp >= lo && cp <= hi) { inSet = true; break; }
+      return inSet !== tok.neg;
+    }
+    default: return false;
   }
-  return re.test(name);
+}
+
+// a pattern longer than this many code points never matches (the console's anchor index serves at most 500 characters per entry; the
+// cap bounds the O(name * pattern) cost of a crafted one)
+const MAX_GLOB = 1024;
+const globCache = new Map();
+/** fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). */
+function fnmatch(name, pat) {
+  if (typeof name !== "string" || typeof pat !== "string" || pat.length > MAX_GLOB * 2) return false;
+  let g = globCache.get(pat);
+  if (!g) {
+    const toks = compileGlob(pat);
+    // fast paths that never change the answer: an all-literal pattern is one comparison; the literal run before the first and after the
+    // last non-literal token must start and end the name
+    let pre = 0;
+    while (pre < toks.length && toks[pre].t === LIT) pre++;
+    let suf = toks.length;
+    while (suf > pre && toks[suf - 1].t === LIT) suf--;
+    const str = (a, b) => String.fromCodePoint(...toks.slice(a, b).map((t) => t.c));
+    g = { toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length), astral: /[\uD800-\uDFFF]/.test(pat) };
+    if (globCache.size > 20000) globCache.clear();
+    globCache.set(pat, g);
+  }
+  if (g.literal !== null) return name === g.literal;
+  if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix)) return false;
+  const toks = g.toks;
+  // code points: a UTF-16 unit is one when neither side holds a surrogate (the common case, no array is built)
+  const plain = !g.astral && !/[\uD800-\uDFFF]/.test(name);
+  const s = plain ? null : Array.from(name, (ch) => ch.codePointAt(0));
+  const len = plain ? name.length : s.length;
+  const at = plain ? (k) => name.charCodeAt(k) : (k) => s[k];
+  let p = 0, k = 0, starP = -1, starK = 0;
+  while (k < len) {
+    if (p < toks.length && toks[p].t !== STAR && tokMatches(toks[p], at(k))) { p++; k++; }
+    else if (p < toks.length && toks[p].t === STAR) { starP = p; starK = k; p++; }
+    else if (starP >= 0) { p = starP + 1; starK++; k = starK; }
+    else return false;
+  }
+  while (p < toks.length && toks[p].t === STAR) p++;
+  return p === toks.length;
 }
 
 /** kb_nav_index.glob_match_any, exactly (see the header). */
@@ -524,5 +593,5 @@ function anchorsNotice(kb, truncated = false) {
   return null;
 }
 
-module.exports = { translate, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
+module.exports = { compileGlob, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
   splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds, errorReasonOf };

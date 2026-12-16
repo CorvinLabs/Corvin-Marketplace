@@ -21,7 +21,7 @@ public final class KbGlob {
     }
 
     private static final Pattern REPO_PREFIX = Pattern.compile("^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/");
-    private static final Map<String, Pattern> CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Compiled> CACHE = new ConcurrentHashMap<>();
     private static final int CACHE_MAX = 4096;
 
     /** {repo or null, the rest}: {@code kb_nav_index._split_repo}. */
@@ -65,132 +65,298 @@ public final class KbGlob {
         return false;
     }
 
-    /** Python's {@code fnmatch.fnmatch(name, pat)} on POSIX (no case folding): {@code re.match(translate(pat), name)}. */
-    public static boolean fnmatch(String name, String pat) {
-        Pattern p = CACHE.get(pat);
-        if (p == null) {
-            p = Pattern.compile(translate(pat));
-            if (CACHE.size() < CACHE_MAX) {
-                CACHE.put(pat, p);
-            }
-        }
-        return p.matcher(name).matches();
-    }
-
-    private static void lit(StringBuilder b, char c) {
-        if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-            b.append(c);
-        } else {
-            b.append("\\x{").append(Integer.toHexString(c)).append('}');
-        }
-    }
+    /** A pattern longer than this many characters never matches (the anchor index serves at most 1 000 per entry; it bounds the cost). */
+    static final int MAX_GLOB = 2048;
 
     /**
-     * Python's {@code fnmatch.translate} as a java.util.regex pattern (full match, DOTALL). Every literal character is written as
-     * {@code \x{..}}, so nothing in a pattern can become Java class syntax ({@code [} nests and {@code &&} intersects in Java, not in
-     * Python). Consecutive {@code *} collapse; an unclosed {@code [} is a literal; an empty class never matches and {@code [!]} matches
-     * any character, exactly as Python decides.
+     * Python's {@code fnmatch.fnmatch(name, pat)} on POSIX (no case folding) WITHOUT a backtracking regex (review 2026-12-16 round 5: the
+     * old translation into java.util.regex backtracked - {@code "*a" x 10 + "*b"} cost 16 s): the pattern is parsed exactly as Python's
+     * {@code fnmatch.translate} (3.11/3.12) parses it into one-character tokens and stars ({@link #compile}), and matched with a single
+     * star back-track pointer - O(len(name) * len(pat)), no recursion, code points like Python's str. The same algorithm as
+     * {@code vscode/src/anchors.js} {@code compileGlob}/{@code fnmatch}; both are held to Python by tests/kb-nav-glob-cases.json, the fuzz
+     * of tests/glob-fuzz.py and tests/kb-nav-glob-perf.json.
      */
-    static String translate(String pat) {
-        StringBuilder b = new StringBuilder("(?s)");
+    public static boolean fnmatch(String name, String pat) {
+        if (name == null || pat == null || pat.length() > MAX_GLOB) {
+            return false;
+        }
+        Compiled g = CACHE.get(pat);
+        if (g == null) {
+            g = new Compiled(compile(pat));
+            if (CACHE.size() < CACHE_MAX) {
+                CACHE.put(pat, g);
+            }
+        }
+        // fast paths that never change the answer (the same as anchors.js): an all-literal pattern is one comparison; the literal run
+        // before the first and after the last non-literal token must start and end the name
+        if (g.literal != null) {
+            return name.equals(g.literal);
+        }
+        if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix)) {
+            return false;
+        }
+        Tok[] toks = g.toks;
+        int[] s = name.codePoints().toArray();
+        int p = 0;
+        int k = 0;
+        int starP = -1;
+        int starK = 0;
+        while (k < s.length) {
+            if (p < toks.length && toks[p].t != STAR && toks[p].matches(s[k])) {
+                p++;
+                k++;
+            } else if (p < toks.length && toks[p].t == STAR) {
+                starP = p;
+                starK = k;
+                p++;
+            } else if (starP >= 0) {
+                p = starP + 1;
+                starK++;
+                k = starK;
+            } else {
+                return false;
+            }
+        }
+        while (p < toks.length && toks[p].t == STAR) {
+            p++;
+        }
+        return p == toks.length;
+    }
+
+    /** A compiled pattern: its tokens, the whole pattern when it has no wildcard, and the literal runs that must start and end a name. */
+    static final class Compiled {
+        final Tok[] toks;
+        final String literal;
+        final String prefix;
+        final String suffix;
+
+        Compiled(Tok[] toks) {
+            this.toks = toks;
+            int pre = 0;
+            while (pre < toks.length && toks[pre].t == LIT) {
+                pre++;
+            }
+            int suf = toks.length;
+            while (suf > pre && toks[suf - 1].t == LIT) {
+                suf--;
+            }
+            this.prefix = lits(toks, 0, pre);
+            this.suffix = lits(toks, suf, toks.length);
+            this.literal = pre == toks.length ? prefix : null;
+        }
+
+        private static String lits(Tok[] toks, int from, int to) {
+            StringBuilder b = new StringBuilder();
+            for (int i = from; i < to; i++) {
+                b.appendCodePoint(toks[i].c);
+            }
+            return b.toString();
+        }
+    }
+
+    static final int STAR = 0;
+    static final int ANY = 1;
+    static final int LIT = 2;
+    static final int SET = 3;
+    static final int NONE = 4;
+
+    /** One token: a star, any one code point, a literal code point, a class (ranges, negated or not), or nothing (an empty class). */
+    static final class Tok {
+        final int t;
+        final int c;
+        final boolean neg;
+        final int[] ranges;          // lo, hi, lo, hi, ...
+
+        Tok(int t, int c, boolean neg, int[] ranges) {
+            this.t = t;
+            this.c = c;
+            this.neg = neg;
+            this.ranges = ranges;
+        }
+
+        boolean matches(int cp) {
+            switch (t) {
+                case ANY:
+                    return true;
+                case LIT:
+                    return c == cp;
+                case SET: {
+                    boolean in = false;
+                    for (int r = 0; r < ranges.length; r += 2) {
+                        if (cp >= ranges[r] && cp <= ranges[r + 1]) {
+                            in = true;
+                            break;
+                        }
+                    }
+                    return in != neg;
+                }
+                default:
+                    return false;
+            }
+        }
+    }
+
+    /** Python's {@code fnmatch.translate} parse of {@code pat} (code points) into tokens. */
+    static Tok[] compile(String patStr) {
+        int[] pat = patStr.codePoints().toArray();
+        int n = pat.length;
+        List<Tok> toks = new ArrayList<>();
         int i = 0;
-        int n = pat.length();
-        boolean lastStar = false;
         while (i < n) {
-            char c = pat.charAt(i);
+            int c = pat[i];
             i++;
             if (c == '*') {
-                if (!lastStar) {
-                    b.append(".*");
+                if (toks.isEmpty() || toks.get(toks.size() - 1).t != STAR) {
+                    toks.add(new Tok(STAR, 0, false, null));
                 }
-                lastStar = true;
-                continue;
-            }
-            lastStar = false;
-            if (c == '?') {
-                b.append('.');
+            } else if (c == '?') {
+                toks.add(new Tok(ANY, 0, false, null));
             } else if (c == '[') {
                 int j = i;
-                if (j < n && pat.charAt(j) == '!') {
+                if (j < n && pat[j] == '!') {
                     j++;
                 }
-                if (j < n && pat.charAt(j) == ']') {
+                if (j < n && pat[j] == ']') {
                     j++;
                 }
-                while (j < n && pat.charAt(j) != ']') {
+                while (j < n && pat[j] != ']') {
                     j++;
                 }
                 if (j >= n) {
-                    b.append("\\x{5b}");
+                    toks.add(new Tok(LIT, '[', false, null));
                     continue;
                 }
-                List<String> chunks = new ArrayList<>();
-                String stuff = pat.substring(i, j);
-                if (stuff.indexOf('-') < 0) {
-                    chunks.add(stuff);
+                // the class text translate() builds ("stuff"), as code points; an escape is the pair '\\' + the character
+                List<Integer> stuff = new ArrayList<>();
+                boolean dash = false;
+                for (int q = i; q < j; q++) {
+                    dash |= pat[q] == '-';
+                }
+                if (!dash) {
+                    for (int q = i; q < j; q++) {
+                        addEsc(stuff, pat[q], false);
+                    }
                 } else {
-                    int k = pat.charAt(i) == '!' ? i + 2 : i + 1;
+                    List<List<Integer>> chunks = new ArrayList<>();
+                    int k = pat[i] == '!' ? i + 2 : i + 1;
                     while (true) {
-                        k = indexOf(pat, '-', k, j);
+                        int f = -1;
+                        for (int q = k; q < j; q++) {
+                            if (pat[q] == '-') {
+                                f = q;
+                                break;
+                            }
+                        }
+                        k = f;
                         if (k < 0) {
                             break;
                         }
-                        chunks.add(pat.substring(i, k));
+                        chunks.add(slice(pat, i, k));
                         i = k + 1;
                         k = k + 3;
                     }
-                    String chunk = pat.substring(i, j);
+                    List<Integer> chunk = slice(pat, i, j);
                     if (!chunk.isEmpty()) {
                         chunks.add(chunk);
                     } else {
-                        chunks.set(chunks.size() - 1, chunks.get(chunks.size() - 1) + "-");
+                        chunks.get(chunks.size() - 1).add((int) '-');
                     }
-                    // remove empty ranges (invalid in a regex)
-                    for (int x = chunks.size() - 1; x > 0; x--) {
-                        String prev = chunks.get(x - 1);
-                        String cur = chunks.get(x);
-                        if (prev.charAt(prev.length() - 1) > cur.charAt(0)) {
-                            chunks.set(x - 1, prev.substring(0, prev.length() - 1) + cur.substring(1));
-                            chunks.remove(x);
+                    for (int m = chunks.size() - 1; m > 0; m--) {
+                        List<Integer> prev = chunks.get(m - 1);
+                        List<Integer> cur = chunks.get(m);
+                        if (prev.get(prev.size() - 1) > cur.get(0)) {
+                            List<Integer> merged = new ArrayList<>(prev.subList(0, prev.size() - 1));
+                            merged.addAll(cur.subList(1, cur.size()));
+                            chunks.set(m - 1, merged);
+                            chunks.remove(m);
+                        }
+                    }
+                    for (int x = 0; x < chunks.size(); x++) {
+                        if (x > 0) {
+                            stuff.add((int) '-');
+                        }
+                        for (int y : chunks.get(x)) {
+                            addEsc(stuff, y, true);
                         }
                     }
                 }
                 i = j + 1;
-                String joined = String.join("-", chunks);
-                if (joined.isEmpty()) {
-                    b.append("(?!)");               // empty range: never match
-                } else if (joined.equals("!")) {
-                    b.append("(?:.)");              // negated empty range: any character
-                } else {
-                    b.append('[');
-                    boolean neg = joined.charAt(0) == '!';
-                    if (neg) {
-                        b.append('^');
-                    }
-                    for (int x = 0; x < chunks.size(); x++) {
-                        String ch = chunks.get(x);
-                        if (x > 0) {
-                            b.append('-');          // a range between the last character before and the first after
-                        }
-                        for (int y = (x == 0 && neg) ? 1 : 0; y < ch.length(); y++) {
-                            lit(b, ch.charAt(y));
-                        }
-                    }
-                    b.append(']');
+                if (stuff.isEmpty()) {
+                    toks.add(new Tok(NONE, 0, false, null));       // empty range: never match
+                    continue;
                 }
+                if (stuff.size() == 1 && stuff.get(0) == '!') {
+                    toks.add(new Tok(ANY, 0, false, null));        // negated empty range: any character
+                    continue;
+                }
+                if (stuff.get(0) == '!') {
+                    stuff.set(0, (int) '^');
+                } else if (stuff.get(0) == '^' || stuff.get(0) == '[') {
+                    stuff.add(0, (int) '\\');
+                }
+                toks.add(parseClass(stuff));
             } else {
-                lit(b, c);
+                toks.add(new Tok(LIT, c, false, null));
             }
         }
-        return b.toString();
+        return toks.toArray(new Tok[0]);
     }
 
-    private static int indexOf(String s, char c, int from, int to) {
-        for (int k = Math.max(from, 0); k < to; k++) {
-            if (s.charAt(k) == c) {
-                return k;
+    private static List<Integer> slice(int[] a, int from, int to) {
+        List<Integer> out = new ArrayList<>();
+        for (int q = from; q < to; q++) {
+            out.add(a[q]);
+        }
+        return out;
+    }
+
+    /** translate()'s escaping: a backslash always, "-" inside a chunk (hyphenated stuff only), and the set operators & ~ |. */
+    private static void addEsc(List<Integer> stuff, int cp, boolean chunked) {
+        if (cp == '\\' || (chunked && cp == '-') || cp == '&' || cp == '~' || cp == '|') {
+            stuff.add((int) '\\');
+        }
+        stuff.add(cp);
+    }
+
+    /** Python's class syntax (sre_parse) on that text: a leading "^" negates, "\\x" is x, "a-b" a range, a trailing "-" a literal. */
+    private static Tok parseClass(List<Integer> st) {
+        int i = 0;
+        boolean neg = false;
+        if (st.get(0) == '^') {
+            neg = true;
+            i = 1;
+        }
+        List<Integer> r = new ArrayList<>();
+        while (i < st.size()) {
+            int lo;
+            if (st.get(i) == '\\' && i + 1 < st.size()) {
+                lo = st.get(i + 1);
+                i += 2;
+            } else {
+                lo = st.get(i);
+                i++;
+            }
+            if (i + 1 < st.size() && st.get(i) == '-') {
+                i++;
+                int hi;
+                if (st.get(i) == '\\' && i + 1 < st.size()) {
+                    hi = st.get(i + 1);
+                    i += 2;
+                } else {
+                    hi = st.get(i);
+                    i++;
+                }
+                r.add(lo);
+                r.add(hi);
+            } else {
+                r.add(lo);
+                r.add(lo);
             }
         }
-        return -1;
+        int[] ranges = new int[r.size()];
+        for (int q = 0; q < ranges.length; q++) {
+            ranges[q] = r.get(q);
+        }
+        return new Tok(SET, 0, neg, ranges);
     }
 }
