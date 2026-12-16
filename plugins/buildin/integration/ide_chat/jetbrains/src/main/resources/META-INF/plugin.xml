@@ -107,6 +107,15 @@
     <applicationService serviceImplementation="com.corvinlabs.corvinos.chat.CorvinSettings"/>
     <applicationConfigurable parentId="tools" id="com.corvinlabs.corvinos.chat.settings" displayName="CorvinOS Chat"
                              instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>
+    <!-- Navigation between code and the knowledge bases (Corvin-Knowledge ADR-2351, ADR-2352, ADR-2353; tasks T-0608..T-0611) -->
+    <notificationGroup id="CorvinOS Navigation" displayType="BALLOON"/>
+    <psi.referenceContributor language="" implementation="com.corvinlabs.corvinos.chat.KbReferenceContributor"/>
+    <annotator language="" implementationClass="com.corvinlabs.corvinos.chat.KbRefAnnotator"/>
+    <gotoDeclarationHandler implementation="com.corvinlabs.corvinos.chat.KbGotoDeclarationHandler"/>
+    <platform.backend.documentation.targetProvider implementation="com.corvinlabs.corvinos.chat.KbDocumentationTargetProvider"/>
+    <codeInsight.daemonBoundCodeVisionProvider implementation="com.corvinlabs.corvinos.chat.KbCodeVisionProvider"/>
+    <searchEverywhereContributor implementation="com.corvinlabs.corvinos.chat.KbSearchContributor$Factory"/>
+    <jbProtocolCommand implementation="com.corvinlabs.corvinos.chat.NavProtocolCommand"/>
   </extensions>
 
   <applicationListeners>
@@ -128,6 +137,13 @@
       <action id="CorvinOS.Chat.NewChat" class="com.corvinlabs.corvinos.chat.ChatActions$NewChat" text="New CorvinOS Chat"/>
       <action id="CorvinOS.Chat.ToggleVoice" class="com.corvinlabs.corvinos.chat.ChatActions$ToggleVoice"
               text="Start or Stop CorvinOS Voice Input"/>
+      <separator/>
+      <action id="CorvinOS.Nav.Refresh" class="com.corvinlabs.corvinos.chat.KbNavActions$Refresh"
+              text="Refresh Knowledge-Base Links"/>
+      <action id="CorvinOS.Nav.PickRepository" class="com.corvinlabs.corvinos.chat.KbNavActions$PickRepository"
+              text="Choose the Repository of This Folder..."/>
+      <action id="CorvinOS.Nav.AddIssueLinks" class="com.corvinlabs.corvinos.chat.KbNavActions$AddIssueLinks"
+              text="Add Knowledge-Base Issue Links..."/>
     </group>
   </actions>
 </idea-plugin>

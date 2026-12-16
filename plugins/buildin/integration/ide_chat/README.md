@@ -29,12 +29,16 @@ CorvinOS; the plugins relay, render and record.
 | One click: make the open folder a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
 | New project from a template, opened afterwards | yes | project is created; open it with File > Open |
 | Tasks, Knowledge (search, graph, reader with `paths:` into the code) and Projects tabs (ADR-0006) | yes | yes |
-| Ids in answers (`ADR-0042`, `T-0007`, `corvin://kb/<project>/ADR-0001`, `kb:<uid>`) open the reader; one reference grammar for every view (`shared/webview/kb-refs.js`, docs/PROTOCOL.md "Reference grammar") | yes (resolved by the editor's resolver: the project's entry first, the other knowledge bases named, a pick between two live entries) | yes (same webview, its own search until the JetBrains port) |
-| Corvin references in ANY file are links: Ctrl+click, hover (title, status, knowledge base, "also in"), Go to Definition, Ctrl+T finds entries by id or title (setting `corvinos.kbNavigation`) | yes | not yet (planned) |
-| Line 1 of a file: which decisions and concepts constrain it (`paths:`) and which tasks touch it (recorded evidence vs inferred from the epic), Find All References on an id, lenses on a knowledge-base file's `paths:` / `docs:` / `commits:` (a commit opens as one multi-file diff) - from the console's anchor index | yes | not yet |
-| Task cards show evidence chips (code, test, commit) that open where the work lives | yes | not yet (the chips stay hidden until the host supports them) |
+| Ids in answers (`ADR-0042`, `T-0007`, `corvin://kb/<project>/ADR-0001`, `kb:<uid>`) open the reader; one reference grammar for every view (`shared/webview/kb-refs.js`, docs/PROTOCOL.md "Reference grammar") | yes (resolved by the editor's resolver: the project's entry first, the other knowledge bases named, a pick between two live entries) | yes (same webview; resolved by the IDE's resolver, as in VS Code) |
+| Corvin references in ANY file are links: Ctrl+click, hover (title, status, knowledge base, "also in"), Go to Definition, Ctrl+T finds entries by id or title (setting `corvinos.kbNavigation`) | yes | yes (Ctrl+click / Go to Declaration, Quick Documentation, Search Everywhere tab "Corvin KB"; no Find Usages - see jetbrains/README.md "Parity") |
+| Line 1 of a file: which decisions and concepts constrain it (`paths:`) and which tasks touch it (recorded evidence vs inferred from the epic), lenses on a knowledge-base file's `paths:` / `docs:` - from the console's anchor index | yes | yes (Code Vision) |
+| Find All References on an id | yes | not yet |
+| A knowledge-base file's `commits:` entries open as one multi-file diff | yes | not yet |
+| Task cards show evidence chips (code, test, commit) that open where the work lives | yes | yes for code and test; a commit chip says "not available" |
+| A notice when the anchor index cannot be built or skips many files (the reasons counted) | yes | yes |
 | Open the decision behind this line (git blame of the line -> the ids its commit names, and the decisions whose `commits:` list it; trusted windows only) | yes | not yet |
-| Links into the editor: `vscode://corvinos.corvinos-chat/open?ref=<id>[&project=<id>]` opens the entry's file - and does nothing else | yes | not yet (`jetbrains://` needs JetBrains Toolbox) |
+| Links into the editor: `vscode://corvinos.corvinos-chat/open?ref=<id>[&project=<id>]` opens the entry's file - and does nothing else | yes | yes: `jetbrains://<product>/corvinos/open?ref=<id>` (from a browser only with JetBrains Toolbox) |
+| Ids in commit messages link to the console's Knowledge reader | - | yes (*Add Knowledge-Base Issue Links...*, VCS issue navigation) |
 | Full-screen chat, "Open file" of a knowledge entry, choose the folder of a new project, a folder in `paths:` shown in the tree | yes | yes (Maximize Tool Window; the new project opens in a new window) |
 | The chat follows the newest message; a button back down when scrolled up | yes | yes (same webview) |
 
@@ -107,7 +111,8 @@ PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium
 VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
 VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> bash vscode/test/nav-e2e.sh   # editor navigation in real VS Code, own sandbox console
 CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
-(cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> ./test.sh)   # Java client against a test console
+(cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> CORVIN_SRC=<CorvinOS checkout> ./test.sh)   # Java client against a test console; grammar and glob parity
+KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir> bash jetbrains/test/ide-e2e.sh   # navigation in a real PyCharm on Xvfb, own sandbox console on 8798
 java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.6.zip <IDE dir>
 ```
 

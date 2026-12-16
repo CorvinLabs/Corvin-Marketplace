@@ -1180,7 +1180,48 @@ public final class ChatPanel implements Disposable {
                 String path = str(m, "path", 1000);
                 int line = ProjectPaths.position(number(m, "line"));
                 int col = ProjectPaths.position(number(m, "col"));
-                pool("Opening the file", () -> openAt(path, line, col));
+                String kbp = str(m, "kbProject", 28);
+                pool("Opening the file", () -> openAt(path, line, col, KbNav.PID_RE.matcher(kbp).matches() ? kbp : null));
+            }
+            case "resolveRef" -> {
+                // the Knowledge reader asks the editor's resolver (ADR-2351 decision 9): same order, same "never guess" pick as a Ctrl+click
+                JsonElement ridE = m.get("rid");
+                if (ridE == null || !ridE.isJsonPrimitive() || !ridE.getAsJsonPrimitive().isNumber()) {
+                    return;
+                }
+                double ridD = ridE.getAsDouble();
+                if (ridD != Math.rint(ridD) || Math.abs(ridD) > 9007199254740991d) {
+                    return;
+                }
+                long rid = (long) ridD;
+                String ref = str(m, "ref", 201);
+                String pid = str(m, "project", 28);
+                pool("Resolving " + KbNav.cut(ref, 40), () -> {
+                    JsonObject out;
+                    KbRefs.Ref parsed = ref.length() <= 200 ? KbRefs.parseRef(ref) : null;
+                    if (parsed == null || !KbRefs.isEntity(parsed)) {
+                        out = new JsonObject();
+                        out.add("hits", new JsonArray());
+                        out.add("chosen", JsonNull.INSTANCE);
+                        out.addProperty("ambiguous", false);
+                    } else {
+                        out = KbNav.get(project).resolveForView(ref, KbNav.PID_RE.matcher(pid).matches() ? pid : null);
+                    }
+                    JsonObject o = msg("refResolved");
+                    o.addProperty("rid", rid);
+                    for (String k : out.keySet()) {
+                        o.add(k, out.get(k));
+                    }
+                    post(o);
+                });
+            }
+            case "openEvidence" -> {
+                // an evidence chip of a task card (T-0604 contract): the uid only; the path comes from the anchor index, never from the page
+                String uid = str(m, "uid", 26);
+                String kind = str(m, "kind", 12);
+                if (KbRefs.ULID_RE.matcher(uid).matches() && kind.matches("call_site|e2e_test|commit|code|test")) {
+                    pool("Opening the evidence", () -> KbNav.get(project).openEvidence(uid, kind));
+                }
             }
             case "openDiff" -> {
                 String path = str(m, "path", 1000);
@@ -1639,6 +1680,68 @@ public final class ChatPanel implements Disposable {
         if (vf != null) {
             openEditorAt(vf, line, col);
         }
+    }
+
+    /**
+     * {@code openAt} with the reader's {@code kbProject} (ADR-2351: a path from a knowledge base is never resolved against "any open
+     * folder" when the reference names a KB): a {@code repo:<Repo>/} path only in that repository's folder; a relative path first in the
+     * folder of the project the knowledge base belongs to (its registered folder, or for {@code corvin} the folders the repo map gives
+     * it), then - said - in the open folders.
+     */
+    private void openAt(String path, int line, int col, String kbProject) {
+        KbNav nav = KbNav.get(project);
+        if (path.startsWith("repo:")) {
+            KbRefs.Ref r = KbRefs.parseRef(path);
+            if (r == null || !r.kind.equals("repoPath")) {
+                info("info", path + " is not a path this window can open.");
+                return;
+            }
+            nav.ready();
+            nav.openRef(path, null, kbProject, "openAt");
+            return;
+        }
+        if (kbProject == null || path.isEmpty() || path.startsWith("/") || path.matches("^[A-Za-z]:[\\\\/].*")) {
+            openAt(path, line, col);
+            return;
+        }
+        nav.ready();
+        List<java.nio.file.Path> bases = kbProjectBases(nav, kbProject);
+        if (bases != null && !path.replace('\\', '/').contains("../")) {
+            ProjectPaths.Resolved r = ProjectPaths.resolve(bases, path);
+            if (r.file() != null) {
+                VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(r.file());
+                if (vf != null && !vf.isDirectory()) {
+                    openEditorAt(vf, line, col);
+                    return;
+                }
+            }
+        }
+        info("info", bases == null ? "The project \"" + kbProject + "\" is not registered here; " + path + " was resolved in the open folders."
+                : path + " is not in the folder of \"" + kbProject + "\" here; it was resolved in the open folders.");
+        openAt(path, line, col);
+    }
+
+    /** The folders a path of {@code pid}'s knowledge base is relative to; null when the console does not list the project. */
+    private List<java.nio.file.Path> kbProjectBases(KbNav nav, String pid) {
+        List<java.nio.file.Path> out = new ArrayList<>();
+        if ("corvin".equals(pid)) {
+            for (java.nio.file.Path r : projectRoots()) {
+                KbNav.RepoEntry e = nav.repoEntryOf(KbNav.real(r));
+                if ((e != null && "corvin".equals(e.kb())) || DocsMove.isCorvinSource(r)) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+        JsonObject p = nav.projectById(pid);
+        if (p == null) {
+            return null;
+        }
+        String home = KbNav.str(p, "path");
+        if (!home.isEmpty() && java.nio.file.Path.of(home).isAbsolute()) {
+            out.add(java.nio.file.Path.of(home));
+        }
+        return out;
     }
 
     private void openEditorAt(VirtualFile vf, int line, int col) {
@@ -2191,6 +2294,9 @@ public final class ChatPanel implements Disposable {
         caps.addProperty("fullscreen", true);
         caps.addProperty("openKbFile", true);
         caps.addProperty("pickFolder", true);
+        // IDE navigation (ADR-2351/2352): the Knowledge reader asks this host's resolver, and evidence chips open through the anchor index
+        caps.addProperty("resolveRef", true);
+        caps.addProperty("navChips", true);
         JsonObject o = msg("caps");
         o.add("caps", caps);
         post(o);
@@ -2217,6 +2323,7 @@ public final class ChatPanel implements Disposable {
                             ? a.get("title").getAsString() : id);
                     attached = p;
                 }
+                KbNav.get(project).setChatProject(attached.isJsonObject() ? attached.getAsJsonObject().get("id").getAsString() : null);
             } catch (CorvinClient.CorvinException ignored) {
                 // shown as none
             }

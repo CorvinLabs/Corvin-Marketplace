@@ -535,6 +535,32 @@ public final class ClientE2E {
         }
     }
 
+    /**
+     * The anchor index and the repo map of the console (ADR-2352, T-0610) through the client's conditional read: a 200 with the schema's
+     * top-level keys and an ETag of the form "nav1-<16 hex>", then a 304 for the same ETag; the repo map has version 1. An older console
+     * without the routes answers 404: said, not failed.
+     */
+    private static void liveAnchors(CorvinClient c) throws Exception {
+        CorvinClient.Conditional first;
+        try {
+            first = c.apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", null);
+        } catch (CorvinClient.CorvinException e) {
+            if (e.status == 404 || e.status == 422) {
+                System.out.println("SKIP anchors: this console has no anchor index for corvin (HTTP " + e.status + ")");
+                return;
+            }
+            throw e;
+        }
+        JsonObject b = first.body().getAsJsonObject();
+        check(first.status() == 200 && b.has("kb") && b.has("etag") && b.has("truncated") && b.has("entities"), "anchors: 200 with kb, etag, truncated, entities");
+        check(first.etag() != null && first.etag().matches("\"nav1-[0-9a-f]{16}\"") && first.etag().equals(b.get("etag").getAsString()),
+                "anchors: the ETag header is \"nav1-<16 hex>\" and equals the body's etag (" + first.etag() + ")");
+        CorvinClient.Conditional again = c.apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", first.etag());
+        check(again.status() == 304 && again.body() == null, "anchors: If-None-Match with the same ETag answers 304 without a body");
+        JsonObject repos = c.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", null).getAsJsonObject();
+        check(repos.has("version") && repos.get("version").getAsInt() == 1 && repos.get("repos").isJsonArray(), "repo map: version 1 with a repos list");
+    }
+
     public static void main(String[] args) throws Exception {
         for (String bad : new String[]{"http://example.com", "http://127.0.0.1.evil.com", "file:///etc/passwd", "http://u:p@127.0.0.1:8765", "http://10.0.0.5"}) {
             expectThrows(() -> {
@@ -578,6 +604,29 @@ public final class ClientE2E {
         check(CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=project:my-proj"), "api allows reading one project's tasks");
         check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/doc/01AAAAAAAAAAAAAAAAAAAAAAA1?project=my-proj"), "api allows reading one knowledge entry");
         check(!CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=personal"), "api refuses the personal scope");
+        // IDE navigation (ADR-2352 decision 7, T-0610): exactly the anchor index of one project and the repo map, read-only; a widened path is refused
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/anchors?project=a"), "api allows one knowledge base's anchor index");
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"), "api allows reading the repo map");
+        for (String[] no : new String[][]{
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=A"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=../a"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors/x?project=a"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos?x=1"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos/x"},
+                {"PUT", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"},
+                {"POST", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"},
+                {"POST", "/v1/console/plugins/corvin-knowledge/anchors?project=a"}}) {
+            check(!CorvinClient.isAllowedApi(no[0], no[1]), "api refuses " + no[0] + " " + no[1]);
+        }
+        boolean refused = false;
+        try {
+            new CorvinClient("http://127.0.0.1:1").apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1", null);
+        } catch (CorvinClient.CorvinException e) {
+            refused = "not_allowed".equals(e.code);
+        }
+        check(refused, "the conditional read refuses a widened anchors path before any request (not_allowed)");
         check(!CorvinClient.isAllowedApi("POST", "/v1/console/task-tracking/items/t1/kb-transition"), "api refuses moving a task");
         ClaudeCheck.Status cs = ClaudeCheck.status(null);
         System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
@@ -593,6 +642,7 @@ public final class ClientE2E {
         offlineConsoleTarget();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
+        liveAnchors(c);
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.
         // The live part creates one chat at a time and runs only while that cannot evict a real chat.
         if (c.listSessions().size() > 48) {
