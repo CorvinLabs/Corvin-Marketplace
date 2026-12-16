@@ -487,78 +487,77 @@
   }
 
   // Paths and names in an answer are links into the IDE: `src/app.py:42` opens the file at that line, a name such as `parse_rows`
-  // or `Parser.run()` asks the IDE's own symbol search. Text only, never markup.
-  const PATH_RE = /(?<![\w./:\\-])((?:[A-Za-z]:[\\/])?(?:[\w.@~-]+[\\/])*[\w.@~-]+\.[A-Za-z][A-Za-z0-9]{0,7})(?::(\d{1,6})(?::(\d{1,4}))?)?(?![\w/])/g;
-  const SYMBOL_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
-  function looksLikeSymbol(t) {
-    if (t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
-    return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);          // snake_case, qualified, call, camelCase or PascalCase
+  // or `Parser.run()` asks the IDE's own symbol search, and a knowledge id (ADR-0042, T-0007, corvin://kb/<project>/ADR-0001,
+  // kb:<uid>) opens the entity in the Knowledge reader (workbench.js). What is a reference is decided by the ONE grammar of
+  // kb-refs.js (Corvin-Knowledge ADR-2351), never by a regex of this file. Text only, never markup.
+  const Refs = window.CorvinKbRefs;
+  /** The text a kb-ref button hands to CorvinWorkbench.openId: the id, the qualified form or kb:<uid>, as the grammar matched it. */
+  function entityRef(r) {
+    if (r.kind === "qualified") return `corvin://kb/${r.project}/${r.ref}`;
+    if (r.kind === "uid") return `kb:${r.value}`;
+    return r.value;
   }
-  // Knowledge ids (ADR-0042, T-0007, E-012, CONCEPT-0003, ...) open the entity in the Knowledge reader (workbench.js).
-  const KB_ID_RE = /(?<![\w-])((?:ADR|CONCEPT|IDEA|PLAN|REVIEW|NOTE)-\d{3,5}|[TE]-\d{3,5}|I-\d{2,3})(?![\w-])/g;
+  function kbButton(r, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "kb-ref";
+    b.dataset.kbid = entityRef(r);
+    b.textContent = label;
+    b.title = `Open ${b.dataset.kbid} in the knowledge reader`;
+    return b;
+  }
+  /** One text node with its references as buttons; `kinds` limits which kinds become buttons. */
+  function linkifyText(n, kinds) {
+    const text = n.nodeValue;
+    if (!text || text.length < 4) return;
+    let last = 0, frag = null;
+    for (const r of Refs.scan(text)) {
+      if (!kinds.has(r.kind)) continue;
+      const label = text.slice(r.start, r.end);
+      let node = null;
+      if (Refs.isEntity(r)) node = window.CorvinWorkbench ? kbButton(r, label) : null;
+      else if (r.kind === "path") node = fileButton(r.path, r.line || 0, label);
+      else if (r.kind === "repoPath") node = fileButton(`repo:${r.repo}/${r.path}`, r.line || 0, label);   // the host maps the repo to its folder
+      else if (r.kind === "symbol" && r.path) node = fileButton(r.path, 0, label);
+      if (!node) continue;
+      frag = frag || document.createDocumentFragment();
+      if (r.start > last) frag.appendChild(document.createTextNode(text.slice(last, r.start)));
+      frag.appendChild(node);
+      last = r.end;
+    }
+    if (frag) {
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      n.replaceWith(frag);
+    }
+  }
+  function textNodes(root, skip) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+  const PROSE_KINDS = new Set(["id", "qualified", "uid", "submodule", "path", "repoPath", "symbol"]);
+  const ENTITY_KINDS = new Set(["id", "qualified", "uid", "submodule"]);
+  // Knowledge ids only (paths are left alone): what the reader's Markdown gets, and ids inside inline code.
   function linkifyIds(root) {
     if (!window.CorvinWorkbench) return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const text = n.nodeValue;
-      KB_ID_RE.lastIndex = 0;
-      let last = 0, m, frag = null;
-      while ((m = KB_ID_RE.exec(text)) !== null) {
-        frag = frag || document.createDocumentFragment();
-        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "kb-ref";
-        b.dataset.kbid = m[1];
-        b.textContent = m[1];
-        b.title = `Open ${m[1]} in the knowledge reader`;
-        frag.appendChild(b);
-        last = m.index + m[0].length;
-      }
-      if (frag) {
-        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-        n.replaceWith(frag);
-      }
-    }
+    for (const n of textNodes(root, "a, button, pre, .code-actions")) linkifyText(n, ENTITY_KINDS);
   }
   function linkifyRefs(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions, code.md-code") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const text = n.nodeValue;
-      if (text.length < 4) continue;
-      PATH_RE.lastIndex = 0;
-      let last = 0, m, frag = null;
-      while ((m = PATH_RE.exec(text)) !== null) {
-        if (!/[\\/]/.test(m[1]) && !m[2]) continue;                    // "v1.2" or "e.g": a dot alone is not a file
-        frag = frag || document.createDocumentFragment();
-        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        frag.appendChild(fileButton(m[1], m[2] ? +m[2] : 0, m[0]));
-        last = m.index + m[0].length;
-      }
-      if (frag) {
-        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-        n.replaceWith(frag);
-      }
-    }
+    for (const n of textNodes(root, "a, button, pre, .code-actions, code.md-code")) linkifyText(n, PROSE_KINDS);
     linkifyIds(root);
     for (const c of root.querySelectorAll("code.md-code")) {
-      if (c.closest("a, button")) continue;
+      if (c.closest("a, button") || c.querySelector("button")) continue;
       const t = c.textContent.trim();
-      PATH_RE.lastIndex = 0;
-      const pm = PATH_RE.exec(t);
-      if (pm && pm[0] === t && (/[\\/]/.test(pm[1]) || pm[2])) {
-        c.replaceWith(Object.assign(fileButton(pm[1], pm[2] ? +pm[2] : 0, t), { className: "file-ref in-code" }));
-      } else if (looksLikeSymbol(t)) {
+      const r = Refs.parseRef(t, { context: "inline-code" });
+      if (r && (r.kind === "path" || r.kind === "repoPath" || (r.kind === "symbol" && r.path))) {
+        const p = r.kind === "repoPath" ? `repo:${r.repo}/${r.path}` : r.path;
+        c.replaceWith(Object.assign(fileButton(p, r.line || 0, t), { className: "file-ref in-code" }));
+      } else if (r && r.kind === "symbol") {
         c.classList.add("sym-ref");
-        c.dataset.symbol = t.replace(/\(\)$/, "");
+        c.dataset.symbol = r.value;
         c.title = `Find ${c.dataset.symbol} in the project`;
       }
     }

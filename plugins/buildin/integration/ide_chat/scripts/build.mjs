@@ -18,6 +18,8 @@ const parts = {
   ONBOARD_JS: read("shared/webview/onboard.js"),
   ONBOARD_MODEL_JS: read("shared/webview/onboard-model.js"),
   GRAPH_LAYOUT_JS: read("shared/webview/graph-layout.js"),
+  // the reference grammar (ADR-2351): one file for the webview of both IDEs and, copied below, for the VS Code host's require
+  KB_REFS_JS: read("shared/webview/kb-refs.js"),
   WORKBENCH_JS: read("shared/webview/workbench.js"),
 };
 for (const [k, v] of Object.entries(parts)) {
@@ -47,6 +49,7 @@ copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/console-ready.mjs", "vscode/lib/console-ready.mjs");
 copy("shared/client/diffmodel.mjs", "vscode/lib/diffmodel.mjs");
+copy("shared/webview/kb-refs.js", "vscode/lib/kb-refs.js");
 copy("shared/client/console-theme.cjs", "vscode/media/console-theme.js");
 copy("shared/client/console-theme.cjs", "jetbrains/src/main/resources/webview/console-theme.js");
 copy("shared/icon/corvinos-chat-mono.svg", "vscode/media/activity.svg");

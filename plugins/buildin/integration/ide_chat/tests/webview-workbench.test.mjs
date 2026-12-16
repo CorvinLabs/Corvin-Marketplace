@@ -177,6 +177,56 @@ test("knowledge: search, graph, reader with paths, relations, the file and ids i
   assert.deepEqual(errors, []);
 });
 
+test("resolveRef (ADR-2351): a host that announces it resolves the chat's ids; the reader names the other knowledge bases, an unknown id and a closed pick open nothing", { skip }, async (t) => {
+  const { page, send, posted, errors } = await open(t);
+  await send({ type: "caps", caps: { fullscreen: true, openKbFile: true, resolveRef: true } });
+  const asks = async () => (await posted()).filter((m) => m.type === "resolveRef");
+  // clicks a kb-ref button, waits for the view's resolveRef and answers it as the host would
+  const answer = async (selector, msg) => {
+    const n = (await asks()).length;
+    await page.click(selector);
+    await page.waitForFunction((k) => window.__posted.filter((m) => m.type === "resolveRef").length > k, n);
+    const q = (await asks()).at(-1);
+    await send({ type: "refResolved", rid: q.rid, ...msg });
+    return q;
+  };
+  // an answer names ADR-0001, corvin://kb/demo/ADR-0001 and kb:<uid>; each is a kb-ref button and asks the HOST (not its own search)
+  await send({ type: "event", event: { type: "delta", text: `ADR-0001 is in corvin://kb/demo/ADR-0001 and kb:${U.adr}; T-0001 too.` } });
+  await send({ type: "event", event: { type: "done" } });
+  await page.waitForSelector(".msg.assistant button.kb-ref");
+  assert.deepEqual(await page.$$eval(".msg.assistant button.kb-ref", (n) => n.map((b) => b.dataset.kbid)), ["ADR-0001", "corvin://kb/demo/ADR-0001", `kb:${U.adr}`, "T-0001"]);
+  const before = (await asks()).length;
+  const q = await answer(".msg.assistant button.kb-ref >> nth=0", { hits: [
+    { project: "demo", key: U.adr, id: "ADR-0001", type: "decision", title: "Sessions in signed cookies", status: "accepted" },
+    { project: "corvin", key: "01BBBBBBBBBBBBBBBBBBBBBBB1", id: "ADR-0001", type: "decision", title: "Operator decision one", status: "accepted" },
+  ], chosen: 0, ambiguous: false });
+  assert.equal((await asks()).length, before + 1);
+  assert.deepEqual({ type: q.type, ref: q.ref, project: q.project }, { type: "resolveRef", ref: "ADR-0001", project: "demo" });
+  assert.ok(Number.isSafeInteger(q.rid));
+  await page.waitForFunction(() => document.getElementById("reader-id").textContent.startsWith("ADR-0001"));
+  // the project's entry is shown, the other knowledge base that knows the id is named
+  assert.equal(await page.textContent("#reader .rd-title"), "Sessions in signed cookies");
+  await page.waitForSelector("#reader-body .wb-notice");
+  assert.match(await page.textContent("#reader-body .wb-notice"), /ADR-0001 is also in: corvin/);
+  assert.ok(!(await posted()).some((m) => m.type === "api" && /graph\?project=corvin/.test(m.path)), "the view did not search a second knowledge base itself");
+  // the qualified form and the uid go to the host verbatim
+  await page.click("#reader-back");
+  assert.equal((await answer(".msg.assistant button.kb-ref >> nth=1", { hits: [], chosen: null, ambiguous: false })).ref, "corvin://kb/demo/ADR-0001");
+  assert.match(await page.textContent("#log"), /corvin:\/\/kb\/demo\/ADR-0001 was not found in any knowledge base this chat can read/);
+  assert.ok(await page.isHidden("#reader"), "an unknown reference opens nothing");
+  // two live entries, the person closed the pick in the IDE: nothing opens
+  const q3 = await answer(".msg.assistant button.kb-ref >> nth=2", { hits: [{ project: "demo", key: U.adr, id: "ADR-0001", type: "decision", title: "a", status: "accepted" },
+    { project: "demo", key: U.c, id: "ADR-0001", type: "decision", title: "b", status: "accepted" }], chosen: null, ambiguous: true });
+  assert.equal(q3.ref, `kb:${U.adr}`);
+  await page.waitForTimeout(100);
+  assert.ok(await page.isHidden("#reader"), "a closed pick opens nothing");
+  // a hostile answer cannot make the view open something else: an out-of-range chosen index is ignored
+  await answer(".msg.assistant button.kb-ref >> nth=3", { hits: [{ project: "demo", key: U.t1, id: "T-0001", type: "task", title: "t", status: "open" }], chosen: 7, ambiguous: false });
+  await page.waitForTimeout(100);
+  assert.ok(await page.isHidden("#reader"));
+  assert.deepEqual(errors, []);
+});
+
 test("projects: switch, open, and create one from a template in a chosen folder", { skip }, async (t) => {
   const { page, send, posted, errors } = await open(t);
   await page.click('#tabs [data-view="projects"]');

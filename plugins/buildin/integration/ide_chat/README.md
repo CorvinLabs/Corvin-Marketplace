@@ -29,7 +29,10 @@ CorvinOS; the plugins relay, render and record.
 | One click: make the open folder a Corvin project (knowledge base, tasks, rules), chat attached, edits with consent | yes | yes |
 | New project from a template, opened afterwards | yes | project is created; open it with File > Open |
 | Tasks, Knowledge (search, graph, reader with `paths:` into the code) and Projects tabs (ADR-0006) | yes | yes |
-| Ids in answers (`ADR-0042`, `T-0007`) open the reader | yes | yes (same webview) |
+| Ids in answers (`ADR-0042`, `T-0007`, `corvin://kb/<project>/ADR-0001`, `kb:<uid>`) open the reader; one reference grammar for every view (`shared/webview/kb-refs.js`, docs/PROTOCOL.md "Reference grammar") | yes (resolved by the editor's resolver: the project's entry first, the other knowledge bases named, a pick between two live entries) | yes (same webview, its own search until the JetBrains port) |
+| Corvin references in ANY file are links: Ctrl+click, hover (title, status, knowledge base, "also in"), Go to Definition, Ctrl+T finds entries by id or title (setting `corvinos.kbNavigation`) | yes | not yet (planned) |
+| Open the decision behind this line (git blame of the line -> the ids its commit names; trusted windows only) | yes | not yet |
+| Links into the editor: `vscode://corvinos.corvinos-chat/open?ref=<id>[&project=<id>]` opens the entry's file - and does nothing else | yes | not yet (`jetbrains://` needs JetBrains Toolbox) |
 | Full-screen chat, "Open file" of a knowledge entry, choose the folder of a new project, a folder in `paths:` shown in the tree | yes | yes (Maximize Tool Window; the new project opens in a new window) |
 | The chat follows the newest message; a button back down when scrolled up | yes | yes (same webview) |
 
@@ -100,6 +103,8 @@ PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only afte
 npm install && CORVIN_URL=http://127.0.0.1:<test port> npm test   # client unit + live-console E2E (Node)
 PLAYWRIGHT_DIR=<dir> node --test tests/webview.test.mjs  # chat view in Chromium, fake host
 VSCODE_BIN=<electron binary of VS Code> node vscode/test/run.js   # extension inside real VS Code
+VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> bash vscode/test/nav-e2e.sh   # editor navigation in real VS Code, own sandbox console
+CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> ./test.sh)   # Java client against a test console
 java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.6.zip <IDE dir>
 ```
@@ -107,7 +112,14 @@ java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.6.z
 The live tests need a running console and create and delete their own chats. Run them only against a
 **test console** (`CORVIN_URL=http://127.0.0.1:<port>`), never against your own: a console keeps at most
 50 chats and creating one more deletes the oldest. `jetbrains/test.sh` refuses port 8765 for that reason.
-`CORVIN_E2E_TURN=0` skips the one model turn each suite makes. `tests/install-plan.test.mjs` runs the
+`CORVIN_E2E_TURN=0` skips the one model turn each suite makes.
+
+`vscode/test/nav-e2e.sh` starts its OWN console: `corvinos-serve` on 127.0.0.1:8799 with `HOME`, `CORVIN_HOME`, `XDG_CONFIG_HOME` and an
+absolute `CORVIN_AUDIT_ANCHOR_KEY` inside a fresh temp folder, `CORVIN_KB_REPO` = a fixture knowledge base built there (`nav-fixture.mjs`:
+the three engine files COPIED from `KB_SCRIPTS`, read only; a few real decisions copied), `FORGE_ROOT` unset. It refuses `CORVIN_URL` on 8765
+(exit 2, checked by the script itself before anything starts) and a taken port 8799, creates a project `demo` through the console's API,
+runs `vscode/test/nav-suite.js` in VS Code headless (no `DISPLAY`/`WAYLAND_DISPLAY`) - once trusted, once in Restricted Mode - creates no
+chat, stops the console by its PIDs and removes the folder. `tests/install-plan.test.mjs` runs the
 install scripts under sh, dash and bash (and PowerShell when `PWSH` or a portable pwsh is there) with a stub
 git, and checks their flags against a CorvinOS checkout (`CORVINOS_REPO`, skipped when none is found).
 

@@ -18,6 +18,8 @@ const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECR
 const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
+const { KbNav, locateKbFile } = require("./kbnav");
+const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
 let setupModule;
@@ -605,7 +607,7 @@ class ChatController {
     const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
     switch (m.type) {
       case "ready":
-        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true } });
+        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav } });
         this.post({ type: "fullscreen", on: !!this._full });
         await this.init();
         break;
@@ -739,9 +741,31 @@ class ChatController {
       case "attachBuiltin":
         await this.attachBuiltin();
         break;
-      case "openAt":
-        await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col));
+      case "openAt": {
+        const kbp = str(m.kbProject, 28);
+        await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col), /^[a-z0-9][a-z0-9-]{0,27}$/.test(kbp) ? kbp : undefined);
         break;
+      }
+      case "resolveRef": {
+        // the Knowledge reader asks the editor's resolver (ADR-2351 decision 9): same order, same "never guess" pick as a Ctrl+click
+        const rid = Number.isSafeInteger(m.rid) ? m.rid : null;
+        if (rid === null) return;
+        const ref = typeof m.ref === "string" ? m.ref : "";
+        const pid = str(m.project, 28);
+        const parsed = ref.length <= 200 ? KbRefs.parseRef(ref) : null;
+        if (!this.nav || !parsed || !KbRefs.isEntity(parsed)) {
+          this.post({ type: "refResolved", rid, hits: [], chosen: null, ambiguous: false });
+          return;
+        }
+        let out;
+        try {
+          out = await this.nav.resolveForView(ref, /^[a-z0-9][a-z0-9-]{0,27}$/.test(pid) ? pid : undefined);
+        } catch {
+          out = { hits: [], chosen: null, ambiguous: false };
+        }
+        this.post({ type: "refResolved", rid, ...out });
+        break;
+      }
       case "openDiff":
         await this.openDiff(str(m.path, 1000), str(m.diff, 200_000), m.truncated === true, Number(m.line));
         break;
@@ -818,6 +842,9 @@ class ChatController {
         try {
           const data = await this.client.api(str(m.method, 8), str(m.path, 300), m.body && typeof m.body === "object" ? m.body : undefined);
           this.post({ type: "apiResult", id, ok: true, data });
+          // the workbench's graph reload refreshes the editor's links too (the same GET, read once)
+          const gm = /^\/v1\/console\/plugins\/corvin-knowledge\/graph\?project=([a-z0-9][a-z0-9-]{0,27})$/.exec(str(m.path, 300));
+          if (gm && m.method === "GET" && this.nav) this.nav.ingestGraph(gm[1], data);
         } catch (e) {
           this.post({ type: "apiResult", id, ok: false, error: { message: e.message, detail: e.detail } });
         }
@@ -1199,8 +1226,9 @@ class ChatController {
   /** A path from the chat (relative to an open folder, or absolute) as a file inside an open folder; null (and a word to the person) otherwise. */
   async resolveFile(p, hint) {
     const folders = vscode.workspace.workspaceFolders ?? [];
+    const quiet = !!(hint && hint.quiet);
     if (!p || p.includes("\0") || !folders.length) {
-      this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
+      if (!quiet) this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
       return null;
     }
     const candidates = [];
@@ -1226,11 +1254,11 @@ class ChatController {
       } catch { /* try the next folder */ }
     }
     // The console shortens the file of a tool card to its NAME (its own privacy rule), so `limits.py` may live in any sub folder.
-    if (!absolute && !/[\\/]/.test(p)) {
+    if (!absolute && !/[\\/]/.test(p) && !quiet) {
       const found = await this.findByName(p, hint);
       if (found) return found;
     }
-    this.post({ type: "info", message: (absolute || leaves) && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
+    if (!quiet) this.post({ type: "info", message: (absolute || leaves) && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
     return null;
   }
 
@@ -1323,8 +1351,43 @@ class ChatController {
     return vscode.window.visibleTextEditors[0]?.viewColumn ?? vscode.ViewColumn.Beside;
   }
 
-  async openAt(p, line, col) {
-    const uri = await this.resolveFile(p);
+  /**
+   * The folders a path from a knowledge base's `paths:` is relative to (ADR-2351: never "any open folder" when the reference names a KB):
+   * a project's own registered folder, or for `corvin` the open checkout of Corvin's source. `undefined` when the project is unknown.
+   */
+  async kbProjectBases(pid) {
+    if (pid === "corvin") {
+      return (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file" && isCorvinSource(f.uri.fsPath)).map((f) => f.uri);
+    }
+    let list = this.nav && this.nav.projects.length ? this.nav.projects : null;
+    if (!list || !list.some((x) => x.id === pid)) {
+      try { list = this.client ? await this.client.listProjects() : this.nav ? (await this.nav.refresh("openAt"), this.nav.projects) : []; } catch { list = []; }
+    }
+    const proj = (list || []).find((x) => x && x.id === pid);
+    return proj && typeof proj.path === "string" && path.isAbsolute(proj.path) ? [vscode.Uri.file(proj.path)] : undefined;
+  }
+
+  async openAt(p, line, col, kbProject) {
+    let uri = null;
+    if (typeof p === "string" && p.startsWith("repo:")) {
+      // repo:<Repo>/<path>: only in the folder mapped to that repository, never in any other open folder
+      const r = KbRefs.parseRef(p);
+      if (!r || r.kind !== "repoPath" || !this.nav) { this.post({ type: "info", message: `${p} is not a path this window can open.` }); return; }
+      uri = await this.nav.uriForRepoPath(r);
+      if (!uri) return;
+      line = Number.isFinite(line) && line > 1 ? line : r.line;
+    } else if (kbProject && !path.isAbsolute(p) && !/^[A-Za-z]:[\\/]/.test(p)) {
+      const parts = p.replace(/\\/g, "/").split("/").filter(Boolean);
+      const bases = parts.includes("..") ? [] : await this.kbProjectBases(kbProject);
+      for (const base of bases || []) {
+        const cand = await this.resolveFile(vscode.Uri.joinPath(base, ...parts).fsPath, { quiet: true });
+        if (cand) { uri = cand; break; }
+      }
+      if (!uri) this.post({ type: "info", message: bases === undefined
+        ? `The project "${kbProject}" is not registered here; ${p} was resolved in the open folders.`
+        : `${p} is not in the folder of "${kbProject}" here; it was resolved in the open folders.` });
+    }
+    uri = uri || await this.resolveFile(p);
     if (!uri) return;
     try {
       const doc = await vscode.workspace.openTextDocument(uri);
@@ -1498,6 +1561,7 @@ class ChatController {
         if (a && a.project_id) project = { id: a.project_id, title: a.title || a.project_id };
       } catch { /* shown as "none" */ }
     }
+    this.nav?.setChatProject(project && project.id);
     this.post({ type: "settings", location: cfg().get("chat.location") || "left", canPlace: true, project,
       folderIsProject: !!this.project, hasFolder: !!this.workspaceFolder() });
   }
@@ -1511,6 +1575,7 @@ class ChatController {
         if (a && a.project_id) attached = { id: a.project_id, title: a.title || a.project_id };
       } catch { /* shown as none */ }
     }
+    this.nav?.setChatProject(attached && attached.id);
     this.post({ type: "wbContext", attached, folder: this.project ? { id: this.project.id } : null, sep: path.sep });
   }
 
@@ -1560,17 +1625,10 @@ class ChatController {
       if (!ent || typeof ent.file !== "string" || !/^[\w.-]{1,200}\.md$/.test(ent.file)) throw new Error("the entry has no file");
       const repo = typeof g.repo_path === "string" ? g.repo_path : "";
       if (!path.isAbsolute(repo)) throw new Error("the knowledge base has no folder");
-      const dirs = { decision: ["decisions"], concept: ["concepts"], idea: ["ideas"], plan: ["implementation-plans", "implementation"],
-        review: ["adversarial-reviews", "reviews"], note: ["notes"], initiative: ["kb/initiatives"], epic: ["kb/epics"], task: ["kb/tasks"] }[ent.type] || [];
-      const root = this.realpath(repo);
-      const home = this.realpath(proj.path);
-      const inside = (base, p) => { const r = path.relative(base, p); return !!r && !r.startsWith("..") && !path.isAbsolute(r); };
-      for (const d of dirs) {
-        const cand = path.join(repo, ...d.split("/"), ent.file);
-        if (!fs.existsSync(cand)) continue;
-        const real = this.realpath(cand);
-        if (!inside(root, real) || !(inside(home, real) || real === home)) continue;
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(real));
+      // one containment rule for the reader's button, F12, the editor links and the URI handler (kbnav.locateKbFile)
+      const found = locateKbFile({ repo, home: proj.path, type: ent.type, file: ent.file });
+      if (found) {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(found));
         await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
         return;
       }
@@ -2338,8 +2396,71 @@ function activate(context) {
     }, 3000);
     context.subscriptions.push({ dispose: () => clearTimeout(t) });
   }
-  // Exposed for the extension's own integration tests.
-  return { controller: ctl };
+  const nav = registerNavigation(context, ctl);
+  // Exposed for the extension's own integration tests (the navigation suite drives `nav`: handleUri, openRef, the index).
+  return { controller: ctl, nav };
+}
+
+/**
+ * Code <-> knowledge-base navigation in the editor (Corvin-Knowledge ADR-2351/ADR-2353): document links, definition and hover on Corvin
+ * references, the commands they run, and the navigate-only URI handler. The providers are registered while the setting
+ * corvinos.kbNavigation is on (default); the URI handler always exists and refuses while it is off. Activation reads nothing: the index
+ * is read from the console in the background on first use.
+ */
+function registerNavigation(context, ctl) {
+  let client = null;
+  const makeClient = async () => {
+    const url = cfg().get("consoleUrl");
+    if (client && client.url === url) return client.c;
+    const { CorvinClient } = await loadClient();
+    client = { url, c: new CorvinClient({ baseUrl: url }) };
+    return client.c;
+  };
+  const nav = new KbNav({ makeClient, ctl, isCorvinSource });
+  ctl.nav = nav;
+  const selector = [{ scheme: "file" }, { scheme: "untitled" }, { scheme: "git" }];
+  let providers = [];
+  const sync = () => {
+    const on = cfg().get("kbNavigation") !== false;
+    nav.enabled = on;
+    if (on && !providers.length) {
+      providers = [
+        vscode.languages.registerDocumentLinkProvider(selector, { provideDocumentLinks: (doc) => nav.provideDocumentLinks(doc),
+          resolveDocumentLink: (link) => nav.resolveDocumentLink(link) }),
+        vscode.languages.registerDefinitionProvider(selector, { provideDefinition: (doc, pos) => nav.provideDefinition(doc, pos) }),
+        vscode.languages.registerHoverProvider(selector, { provideHover: (doc, pos) => nav.provideHover(doc, pos) }),
+        vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: (q) => nav.provideWorkspaceSymbols(q) }),
+      ];
+    } else if (!on && providers.length) {
+      for (const d of providers) d.dispose();
+      providers = [];
+    }
+  };
+  sync();
+  context.subscriptions.push(
+    { dispose: () => { for (const d of providers) d.dispose(); providers = []; } },
+    vscode.commands.registerCommand("corvinos.openRef", (arg) => nav.openRef(arg)),
+    vscode.commands.registerCommand("corvinos.askAbout", async (arg) => {
+      const ref = arg && typeof arg.ref === "string" && arg.ref.length <= 200 ? arg.ref : "";
+      const r = KbRefs.parseRef(ref);
+      if (!r || !KbRefs.isEntity(r)) return;
+      await ctl.reveal(`Explain ${ref.trim()}: `);           // into the composer only; the person sends it
+    }),
+    vscode.commands.registerCommand("corvinos.decisionForLine", () => nav.decisionForLine()),
+    vscode.commands.registerCommand("corvinos.refreshKbLinks", async () => {
+      await nav.refresh("command");
+      const n = [...nav.kbs.values()].reduce((a, k) => a + k.ents.length, 0);
+      vscode.window.setStatusBarMessage(nav.lastError ? `Knowledge-base links: the console could not be read (${nav.lastError})` : `Knowledge-base links: ${n} entries from ${nav.kbs.size} knowledge base(s)`, 5000);
+    }),
+    vscode.window.registerUriHandler({ handleUri: (uri) => nav.handleUri(uri) }),
+    vscode.window.onDidChangeWindowState((st) => { if (st.focused) nav.touch(); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { if (nav.loadedAt) nav.refresh("folders").catch(() => {}); }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("corvinos.kbNavigation")) sync();
+      if (e.affectsConfiguration("corvinos.consoleUrl")) { nav.kbs = new Map(); nav.loadedAt = 0; }
+    }),
+  );
+  return nav;
 }
 
 function deactivate() {}

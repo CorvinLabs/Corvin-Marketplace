@@ -954,14 +954,49 @@
     if (a) { e.preventDefault(); post({ type: "openLink", url: a.dataset.url }); }
   });
 
-  /** Opens an id such as ADR-0042 or T-0007: the current project's knowledge base first, then the built-in Corvin one. */
+  // ---- the host's resolver (ADR-2351 decision 9): the same order and the same "never guess" pick as a Ctrl+click in the editor ----
+  let refSeq = 0;
+  const refWaits = new Map();
+  function resolveRef(ref, project) {
+    return new Promise((resolve) => {
+      const rid = ++refSeq;
+      refWaits.set(rid, resolve);
+      post({ type: "resolveRef", rid, ref, ...(project ? { project } : {}) });
+      setTimeout(() => { if (refWaits.delete(rid)) resolve(null); }, 60000);   // a pick may stay open a while; then the old search runs
+    });
+  }
+
+  /**
+   * Opens a reference such as ADR-0042, T-0007, corvin://kb/<project>/ADR-0001 or kb:<uid>. A host that announces `resolveRef` (VS Code)
+   * resolves it like the editor does: the project shown here, then the chat's, then Corvin's, a pick when two live entries carry the id,
+   * and the other knowledge bases that know it are named. Any other host: the current project's knowledge base first, then the built-in
+   * Corvin one (the search this view always did).
+   */
   async function openId(label) {
+    const refs = window.CorvinKbRefs;
+    const r = refs ? refs.parseRef(String(label)) : null;
+    if (ctx.caps.resolveRef) {
+      const res = await resolveRef(String(label), ctx.pid || (ctx.attached && ctx.attached.id) || null);
+      if (res) {
+        if (!res.hits.length) { notice(`${label} was not found in any knowledge base this chat can read.`); return; }
+        if (res.chosen === null || res.chosen === undefined) return;          // the person closed the pick
+        const hit = res.hits[res.chosen];
+        if (!hit || !KEY_RE.test(String(hit.key)) || !PID_RE.test(String(hit.project))) return;
+        await openDoc(hit.key, hit.project);
+        const others = [...new Set(res.hits.filter((h) => h.project !== hit.project).map((h) => projectTitle(h.project) || h.project))];
+        if (others.length) notice(`${hit.id} is also in: ${others.join(", ")}.`);
+        return;
+      }
+    }
     try {
       if (!ctx.projects.length) await loadProjects();
-      const order = [ctx.pid, "corvin"].filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      // an explicit corvin://kb/<project>/ names its knowledge base; kb:<uid> is looked up by its uid
+      const named = r && r.kind === "qualified" ? r.project : null;
+      const order = (named ? [named] : [ctx.pid, "corvin"]).filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      const want = r && r.kind === "qualified" ? r.ref : r && r.kind === "uid" ? r.value : r && r.value ? r.value : label;
       for (const pid of order) {
         const g = await graphOf(pid, false);
-        const hits = g.ents.filter((e) => e.label === label);
+        const hits = g.ents.filter((e) => e.label === want || e.id === want);
         if (hits.length) {
           // two files with one number (a superseded sibling): the live one first
           hits.sort((a, b) => (a.status === "superseded") - (b.status === "superseded"));
@@ -1235,9 +1270,17 @@
       if (typeof m.sep === "string" && (m.sep === "/" || m.sep === "\\")) ctx.sep = m.sep;
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
-      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true };
+      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
+        resolveRef: m.caps.resolveRef === true };
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
+    } else if (m.type === "refResolved" && Number.isSafeInteger(m.rid)) {
+      const done = refWaits.get(m.rid);
+      if (!done) return;
+      refWaits.delete(m.rid);
+      const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
+        project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
+      done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
     } else if (m.type === "fullscreen") {
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));
