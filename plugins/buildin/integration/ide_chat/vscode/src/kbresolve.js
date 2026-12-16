@@ -91,4 +91,30 @@ function evidenceBase(evRepo, kbRepoPath, kbProject) {
   return { repo };
 }
 
-module.exports = { contextOrder, resolveInKb, fromLists, resolveId, evidenceBase };
+const REPO_PREFIX_RE = /^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})\//;
+
+/**
+ * A path a knowledge base writes (`paths:`, `docs:`, done_evidence; optionally `repo:<Repo>/<rest>`), checked by its TEXT before anything
+ * touches the file system: backslashes read as `/`, then the rest must be relative and plain - not empty, no NUL, no leading `/` or `~`
+ * (an absolute or UNC path: `//host/share` would make Windows contact that host), no drive (`C:`), no part with `:` (a drive later in the
+ * path, an alternate data stream), no empty part inside (`a//b`) and no `..` part. Returns {repo, rest} or {refused: <why>}. The JetBrains host runs the same rule
+ * (KbAnchorContract.safeKbPath) on the same cases (tests/kb-nav-path-cases.json).
+ */
+function safeKbPath(value) {
+  if (typeof value !== "string" || !value) return { refused: "empty" };
+  if (value.includes("\0")) return { refused: "NUL" };
+  const v = value.replace(/\\/g, "/");
+  const m = REPO_PREFIX_RE.exec(v);
+  const repo = m ? m[1] : null;
+  const rest = m ? v.slice(m[0].length) : v;
+  if (!rest) return { refused: "empty" };
+  if (/^[/~]/.test(rest)) return { refused: "absolute" };
+  if (/^[A-Za-z]:/.test(rest)) return { refused: "drive" };
+  const parts = rest.split("/");
+  if (parts.some((x) => x.includes(":"))) return { refused: "colon" };
+  if (parts.slice(0, -1).some((x) => x === "")) return { refused: "empty_part" };     // "a//b": only a trailing "/" may leave a part empty
+  if (parts.includes("..")) return { refused: "parent" };
+  return { repo, rest };
+}
+
+module.exports = { contextOrder, resolveInKb, fromLists, resolveId, evidenceBase, safeKbPath };

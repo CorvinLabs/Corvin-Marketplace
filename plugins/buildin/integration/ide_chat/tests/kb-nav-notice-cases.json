@@ -299,6 +299,66 @@
     }
    },
    "expected": "Corvin links for demo: 12 of 32 knowledge-base entries were skipped by the console (duplicate: 12); links to them will not work."
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "error",
+    "error_reason": "graph_unreadable",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for corvin: the console could not index this knowledge base (graph unreadable); file lenses and evidence chips are off."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "error",
+    "error_reason": "some_future_reason<script>\u0007",
+    "entities": 0,
+    "skipped": 3,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 3,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for demo: the console could not index this knowledge base (some future reasonscript) (unreadable: 3); file lenses and evidence chips are off."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "error",
+    "error_reason": 42,
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for demo: the console could not read this knowledge base's graph."
   }
  ],
  "retry_after": [

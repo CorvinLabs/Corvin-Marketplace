@@ -54,6 +54,62 @@ public final class KbAnchorContract {
         return kbProject != null && evRepo.equals(kbProject);
     }
 
+    private static final java.util.regex.Pattern REPO_PREFIX = java.util.regex.Pattern.compile("^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/");
+
+    /**
+     * A path a knowledge base writes ({@code paths:}, {@code docs:}, done_evidence; optionally {@code repo:<Repo>/<rest>}), checked by its
+     * TEXT before anything touches the file system - the same rule as kbresolve.js {@code safeKbPath} on the same cases
+     * (tests/kb-nav-path-cases.json): backslashes read as {@code /}; the rest must not be empty, hold a NUL, start with {@code /} or
+     * {@code ~} (absolute or UNC: {@code //host/share} makes Windows contact that host), start with a drive, have a part with {@code :}, an
+     * empty part inside ({@code a//b}) or a {@code ..} part. Returns {repo (or null), rest}, or null when refused.
+     */
+    public static String[] safeKbPath(String value) {
+        return refusal(value) == null ? split(value) : null;
+    }
+
+    /** Why {@link #safeKbPath} refuses a value ("empty", "NUL", "absolute", "drive", "colon", "empty_part", "parent"), or null. */
+    public static String refusal(String value) {
+        if (value == null || value.isEmpty()) {
+            return "empty";
+        }
+        if (value.indexOf('\0') >= 0) {
+            return "NUL";
+        }
+        String rest = split(value)[1];
+        if (rest.isEmpty()) {
+            return "empty";
+        }
+        if (rest.startsWith("/") || rest.startsWith("~")) {
+            return "absolute";
+        }
+        if (rest.matches("(?s)^[A-Za-z]:.*")) {
+            return "drive";
+        }
+        for (String part : rest.split("/", -1)) {
+            if (part.contains(":")) {
+                return "colon";
+            }
+        }
+        String[] parts = rest.split("/", -1);
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (parts[i].isEmpty()) {
+                return "empty_part";          // "a//b": only a trailing "/" may leave a part empty
+            }
+        }
+        for (String part : parts) {
+            if (part.equals("..")) {
+                return "parent";
+            }
+        }
+        return null;
+    }
+
+    private static String[] split(String value) {
+        String v = value.replace('\\', '/');
+        java.util.regex.Matcher m = REPO_PREFIX.matcher(v);
+        return m.find() ? new String[]{m.group(1), v.substring(m.end())} : new String[]{null, v};
+    }
+
     /** A non-negative integer field, or -1 (absent, not a number, negative or fractional). */
     public static int count(JsonObject o, String k) {
         JsonElement e = o == null ? null : o.get(k);
@@ -125,6 +181,11 @@ public final class KbAnchorContract {
                 return "Corvin links for " + project + ": the console stopped indexing this knowledge base - the build exceeded its work budget" + why
                         + "; file lenses and evidence chips are off.";
             }
+            if (errorReason != null && !"all_skipped".equals(errorReason)) {
+                // a reason this editor does not know yet (graph_unreadable, a later one): named as the console wrote it
+                return "Corvin links for " + project + ": the console could not index this knowledge base (" + errorReason.replace('_', ' ') + ")" + why
+                        + "; file lenses and evidence chips are off.";
+            }
             return sk > 0
                     ? "Corvin links for " + project + ": the console could not index this knowledge base - all " + sk + " entries were skipped" + why + "."
                     : "Corvin links for " + project + ": the console could not read this knowledge base's graph.";
@@ -166,13 +227,18 @@ public final class KbAnchorContract {
         return notice(project, state, errorReason(kb), Math.max(count(kb, "entities"), 0), skipped, skippedReasons(kb, skipped), truncated);
     }
 
-    /** {@code kb.error_reason}: a lower-case word, or null (absent, JSON null, or not a word). */
+    /**
+     * {@code kb.error_reason} as the notice shows it: ANY string (the console adds reasons - graph_unreadable, later ones - and an unknown one
+     * never breaks the editor), characters other than letters, digits, {@code _ . -} and space removed, at most 40; anything else null.
+     * The same as anchors.js {@code errorReasonOf}.
+     */
     public static String errorReason(JsonObject kb) {
         JsonElement e = kb == null ? null : kb.get("error_reason");
         if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
             return null;
         }
-        String s = e.getAsString();
-        return s.matches("[a-z_]{1,40}") ? s : null;
+        String t = e.getAsString().replaceAll("[^A-Za-z0-9_ .-]", "");
+        t = t.length() > 40 ? t.substring(0, 40) : t;
+        return t.isEmpty() ? null : t;
     }
 }

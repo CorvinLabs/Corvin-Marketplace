@@ -559,6 +559,75 @@ async function run() {
         assert.ok(u && real(u.fsPath) === real(path.join(FX.kb, kbFileRel)), `evidence (repo ${repo}) opens in the KB repository: ${u && u.fsPath}`);
       }
     });
+    // ---- review round 2, finding 1: a hostile path a knowledge base writes never reaches the file system (no stat, no realpath) ----
+    await part("hostile KB paths: no file-system call", async () => {
+      const seen = [];
+      const watch = ["existsSync", "statSync", "realpathSync", "readFileSync", "lstatSync"];
+      const savedFs = {};
+      for (const k of watch) { savedFs[k] = fs[k]; fs[k] = function (p, ...a) { if (/attacker/.test(String(p))) seen.push(`${k} ${p}`); return savedFs[k].call(this, p, ...a); }; }
+      const savedRp = fs.realpathSync.native;
+      try {
+        const cases = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "tests", "kb-nav-path-cases.json"), "utf8")).cases.filter((c) => !c.ok);
+        for (const c of cases) {
+          for (const repo of [null, "fixture-code"]) {
+            const u = nav.evidenceUri("corvin", { call_site: c.value, repo }, "call_site", { quiet: true });
+            assert.strictEqual(u, null, `evidence ${JSON.stringify(c.value)} is refused`);
+          }
+          const x = await nav.expandEntry("corvin", c.value);
+          assert.strictEqual(x.uris.length, 0, `paths: entry ${JSON.stringify(c.value)} is refused`);
+        }
+        assert.ok(cases.length >= 20, "the shared hostile cases were read");
+      } finally {
+        for (const k of watch) fs[k] = savedFs[k];
+        fs.realpathSync.native = savedRp;
+      }
+      assert.deepStrictEqual(seen, [], "no file-system call named the hostile host");
+    });
+    // ---- review round 2, finding 2: the References text scan yields the event loop and stops on a cancel ----
+    {
+      const os = require("os");
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-nav-scan-"));
+      const filler = `${"# filler line without any knowledge-base id, long enough to cost a read\n".repeat(900)}`;
+      const uris = [];
+      for (let i = 0; i < 4000; i++) {
+        const f = path.join(dir, `f${i}.py`);
+        fs.writeFileSync(f, i % 997 === 0 ? `${filler}# see ADR-0001\n` : filler);
+        uris.push(vscode.Uri.file(f));
+      }
+      const savedList = nav.listFiles;
+      nav.listFiles = async () => uris;        // the scan's file list (findFiles of the open folders would not hold these)
+      const r = Refs.scan("ADR-0001")[0];
+      const res = nav.resolve(r, { uri: repoFile });
+      let full = 0;
+      try {
+        await part("text scan: the event loop runs during the scan", async () => {
+          let fired = false;
+          setTimeout(() => { fired = true; }, 0);
+          const t0 = Date.now();
+          let firedBeforeEnd = null;
+          let found = 0;
+          await nav.textOccurrences(r, res, () => { found++; }, null).then(() => { firedBeforeEnd = fired; });
+          full = Date.now() - t0;
+          console.log(`[nav] text scan of ${uris.length} files: ${full} ms, ${found} hit(s)`);
+          assert.ok(found >= 4, `the scan still finds the id (${found})`);
+          assert.strictEqual(firedBeforeEnd, true, `a 0 ms timer fired while ${uris.length} files were scanned (${full} ms)`);
+        });
+        await part("text scan: a cancel stops it between files", async () => {
+          const cts = new vscode.CancellationTokenSource();
+          setTimeout(() => cts.cancel(), 20);
+          let found = 0;
+          const t1 = Date.now();
+          await nav.textOccurrences(r, res, () => { found++; }, cts.token);
+          const cancelled = Date.now() - t1;
+          console.log(`[nav] cancelled text scan: ${cancelled} ms (full ${full} ms), ${found} hit(s)`);
+          assert.ok(cancelled < 20 + 150, `a cancelled scan returns quickly (${cancelled} ms; the full scan took ${full} ms)`);
+          assert.ok(found < 4, `the cancel stopped the scan before the last files (${found} of 5 hits)`);
+        });
+      } finally {
+        nav.listFiles = savedList;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
     if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);
   }
   results.sharedRules = "ok";

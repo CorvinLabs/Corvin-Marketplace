@@ -298,9 +298,15 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   separate group, ADR-0264; superseded and rejected entries counted apart) -> `corvinos.adrsForFile` (a pick, grouped by knowledge base); "K tasks
   recorded · L inferred" -> `corvinos.tasksForFile` (two labelled groups, never merged: *recorded* = a task's `done_evidence` names the file as
   `call_site` or `e2e_test`; *inferred* = the task or its epic implements a decision whose `paths:` match).
+- **A path a knowledge base writes is checked by its text first** (`paths:`, `docs:`, done evidence; `kbresolve.safeKbPath` =
+  `KbAnchorContract.safeKbPath`, `tests/kb-nav-path-cases.json`): backslashes read as `/`; refused before any file-system call when the rest
+  (after `repo:<Repo>/`) is empty, holds a NUL, starts with `/` or `~` (absolute or UNC - on Windows a `toRealPath()` of `//host/share`
+  contacts that host), starts with a drive, has a part with `:`, an empty part inside (`a//b`) or a `..` part. JetBrains'
+  `ProjectPaths.resolve` also refuses UNC/drive-relative input by its text and checks an absolute path lexically before following links.
 - **References (T-0602):** Shift+F12 on an entity reference: the files its `paths:` name, expanded in its anchor folder (open workspace folders
   only); the `call_site`/`e2e_test` files of its tasks (tasks implementing it, and tasks under epics implementing it); every place the same entity
-  is written in the open folders (the grammar, resolved like a link; at most 50 per file). In that order, at most 500, cancellable. VS Code's
+  is written in the open folders (the grammar, resolved like a link; at most 50 per file; the files are read asynchronously, one at a time,
+  so the extension host keeps running and a cancel stops the scan between two files). In that order, at most 500, cancellable. VS Code's
   References view has no group labels. Workspace symbols also find a renumbered entry by its former id.
 - **KB-file lenses (T-0603):** on a knowledge-base Markdown file, `paths:` ("open" a file / "reveal folder" for a trailing `/` / "pick a match" for
   a glob, plus a header lens that offers all entries), `docs:` (the same, a separate group) and `commits:` ("Open commit <sha>", trusted windows
@@ -322,7 +328,8 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   schema grows additively; a strict reader turned the lenses off when `kb.skipped_reasons` appeared). The ETag is opaque (`"nav<N>-..."`, any
   builder version) and only sent back in `If-None-Match`. `kb.skipped_reasons` (eight counts: `no_path`, `not_found`, `outside_kb`,
   `not_markdown`, `too_large`, `unreadable`, `frontmatter`, `duplicate` - a missing `duplicate` reads as 0) must add up to `kb.skipped` when
-  present; `kb.capped` is a count; `kb.error_reason` is `null`, `"all_skipped"` or `"budget_exceeded"`; a console that predates them gives
+  present; `kb.capped` is a count; `kb.error_reason` is any string (`"all_skipped"`, `"budget_exceeded"`, `"graph_unreadable"`, later ones; an
+  unknown reason is named in the notice as written, a non-string reads as none - never a refusal) or `null`; a console that predates them gives
   `null`. **Notice:** when `kb.graph_state` is `"error"` (with `error_reason` `budget_exceeded`: "the build exceeded its work budget"), the body
   is `truncated`, the console answers 413, or at least 10 rows (or a quarter of the graph's rows) were skipped, the host shows ONE warning per
   knowledge base and state with the console's reason counts, largest first - the same sentence in both hosts (`anchorsNotice` /

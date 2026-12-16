@@ -29,3 +29,24 @@ test("evidenceBase: every shared case (kb.py's _repo_dir)", () => {
   assert.ok(C.evidence.length >= 10);
   for (const c of C.evidence) assert.deepEqual(K.evidenceBase(c.repo, c.kb_repo, c.project), c.kb ? { kb: true } : { repo: c.repo }, c.name);
 });
+
+test("safeKbPath: every shared hostile/plain path case (refused by its text, before any file-system call)", () => {
+  const cases = JSON.parse(readFileSync(join(here, "kb-nav-path-cases.json"), "utf8")).cases;
+  assert.ok(cases.length >= 25);
+  for (const c of cases) {
+    const got = K.safeKbPath(c.value);
+    if (c.ok) assert.deepEqual(got, { repo: c.repo, rest: c.rest }, JSON.stringify(c.value));
+    else assert.deepEqual(got, { refused: c.why }, JSON.stringify(c.value));
+  }
+});
+
+test("the VS Code host checks the text first: no fs call for a refused path (kbnav.js evidenceUri / expandEntry call safeKbPath before any fs)", () => {
+  // the source order is the guarantee the real-window check in vscode/test/nav-suite.js measures; here: both call sites go through safeKbPath
+  const src = readFileSync(join(here, "../vscode/src/kbnav.js"), "utf8");
+  for (const fn of ["async expandEntry(", "evidenceUri(pid, ev, kind"]) {
+    const body = src.slice(src.indexOf(fn), src.indexOf(fn) + 900);
+    const guard = body.indexOf("R.safeKbPath(");
+    const firstFs = Math.min(...["fs.", "realpath(", "this.baseFor(", "this.dirOfRepo("].map((t) => { const i = body.indexOf(t); return i < 0 ? Infinity : i; }));
+    assert.ok(guard > 0 && guard < firstFs, `${fn}: safeKbPath before the first file-system or folder lookup`);
+  }
+});

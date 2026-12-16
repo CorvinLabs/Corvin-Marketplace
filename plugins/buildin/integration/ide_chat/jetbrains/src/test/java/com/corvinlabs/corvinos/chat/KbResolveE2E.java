@@ -107,11 +107,55 @@ public final class KbResolveE2E {
             check(got == c.get("kb").getAsBoolean(), "evidence '" + s(c, "name") + "': " + got);
             ne++;
         }
-        if (bad > 0 || no < 5 || nr < 9 || ne < 10) {
+        // paths a knowledge base writes: the same verdict as kbresolve.safeKbPath, and a refused one never reaches the file system
+        int np = 0;
+        java.nio.file.Path tmp = Files.createTempDirectory("kbpaths");
+        Files.createDirectories(tmp.resolve("core/projects"));
+        Files.writeString(tmp.resolve("core/projects/kb_layout.py"), "x\n");
+        List<java.nio.file.Path> bases = List.of(tmp);
+        for (JsonElement ce : JsonParser.parseString(Files.readString(Path.of(args[0]).resolve("tests/kb-nav-path-cases.json"),
+                StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("cases")) {
+            JsonObject c = ce.getAsJsonObject();
+            String v = s(c, "value");
+            String[] got = KbAnchorContract.safeKbPath(v);
+            if (c.get("ok").getAsBoolean()) {
+                check(got != null && java.util.Objects.equals(got[0], s(c, "repo")) && got[1].equals(s(c, "rest")), "path case " + v + " accepted as "
+                        + (got == null ? "null" : got[0] + " | " + got[1]));
+            } else {
+                check(got == null && s(c, "why").equals(KbAnchorContract.refusal(v)), "path case " + v + " refused as " + s(c, "why") + ", got "
+                        + KbAnchorContract.refusal(v));
+                // the guarantee: the bases-relative resolvers refuse it with ZERO file-system calls
+                ProjectPaths.FS_SEEN.clear();
+                ProjectPaths.RECORD = true;
+                long before = ProjectPaths.FS_CALLS.get();
+                ProjectPaths.Resolved r1 = ProjectPaths.resolveRelative(bases, v, false);
+                ProjectPaths.Resolved r2 = ProjectPaths.resolveRelative(bases, v, true);
+                ProjectPaths.Resolved r3 = ProjectPaths.resolveConfined(bases, bases, v, false);
+                long calls = ProjectPaths.FS_CALLS.get() - before;
+                ProjectPaths.RECORD = false;
+                check(r1.file() == null && r2.file() == null && r3.file() == null && calls == 0,
+                        "path case " + v + ": refused with " + calls + " file-system call(s) " + ProjectPaths.FS_SEEN);
+                // and the general resolver (absolute paths allowed inside the folders) never hands the hostile host to the file system
+                ProjectPaths.FS_SEEN.clear();
+                ProjectPaths.RECORD = true;
+                ProjectPaths.Resolved r4 = ProjectPaths.resolve(bases, v);
+                ProjectPaths.RECORD = false;
+                boolean leaked = false;
+                for (String seen : ProjectPaths.FS_SEEN) {
+                    leaked |= seen.contains("attacker") || seen.startsWith("//") || seen.startsWith("\\\\");
+                }
+                check(r4.file() == null && !leaked, "path case " + v + ": resolve() touched " + ProjectPaths.FS_SEEN);
+            }
+            np++;
+        }
+        // a plain path still resolves (positive control: the checks above are not vacuous)
+        check(ProjectPaths.resolveRelative(bases, "core/projects/kb_layout.py", false).file() != null, "a plain relative KB path still resolves");
+        if (bad > 0 || no < 5 || nr < 9 || ne < 10 || np < 25) {
             System.out.println("FAIL KbResolveE2E: " + bad + " differences (" + no + " order, " + nr + " resolve, " + ne + " evidence cases)");
             System.exit(1);
         }
         System.out.println("PASS resolution parity: " + no + " order, " + nr + " resolve and " + ne + " evidence cases of tests/kb-nav-resolve-cases.json"
-                + " give the same answers in Java as in kbresolve.js");
+                + " give the same answers in Java as in kbresolve.js; " + np + " path cases of tests/kb-nav-path-cases.json agree with safeKbPath, and every"
+                + " refused one is refused with no file-system call");
     }
 }

@@ -1123,9 +1123,12 @@ class KbNav {
    * open workspace folder, never through `..`, at most EXPAND_CAP files looked at.
    */
   async expandEntry(pid, pattern, token) {
-    const [repo, rest] = A.splitRepo(String(pattern).replace(/\\/g, "/"));
+    // the text first (kbresolve.safeKbPath): an absolute, UNC, drive or ".." path never reaches the file system
+    const safe = R.safeKbPath(String(pattern));
+    if (safe.refused) return { base: null, uris: [], missing: false, refused: safe.refused };
+    const { repo, rest } = safe;
     const base = this.baseFor(pid, repo);
-    if (!base || !this.inWorkspace(base) || !rest || rest.split("/").includes("..") || /^[/~]|^[A-Za-z]:/.test(rest)) return { base, uris: [], missing: !base };
+    if (!base || !this.inWorkspace(base)) return { base, uris: [], missing: !base };
     const baseUri = vscode.Uri.file(base);
     if (rest.endsWith("/")) {
       const u = vscode.Uri.joinPath(baseUri, ...rest.split("/").filter(Boolean));
@@ -1200,27 +1203,34 @@ class KbNav {
 
   /**
    * Every place in the open folders where the grammar finds a reference that resolves to the same entity (text scan; at most
-   * PER_FILE_REFS per file, so one dense file cannot crowd out the others under the overall cap).
+   * PER_FILE_REFS per file, so one dense file cannot crowd out the others under the overall cap). Asynchronous per file (fs.promises): the
+   * extension host's event loop runs between two files, and the cancellation token is honoured between files - a scan of the 5 000-file cap
+   * blocked the host for 0.5-1.3 s and ignored a cancel (review 2026-12-16). `this.listFiles` is VS Code's findFiles (a test may replace it).
    */
   async textOccurrences(r, res, add, token) {
     const keys = new Set([...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.key));
-    const needles = new Set([r.kind === "qualified" ? r.ref : r.value, ...[...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.id), ...[...keys]]);
+    const needles = [...new Set([r.kind === "qualified" ? r.ref : r.value, ...[...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.id), ...[...keys]])].filter(Boolean);
+    const stats = { files: 0, read: 0, cancelled: false };
+    this.lastTextScan = stats;
     let files = [];
-    try { files = await vscode.workspace.findFiles("**/*", FIND_EXCLUDE, 5000, token); } catch { return; }
+    try { files = await this.listFiles("**/*", FIND_EXCLUDE, 5000, token); } catch { return; }
+    stats.files = files.length;
     for (const u of files) {
-      if (token && token.isCancellationRequested) return;
+      if (token && token.isCancellationRequested) { stats.cancelled = true; return; }
       if (u.scheme !== "file" || SKIP_PATH_RE.test(u.fsPath)) continue;
       let text;
       try {
-        const st = fs.statSync(u.fsPath);
-        if (st.size > MAX_SCAN_CHARS) continue;
-        text = fs.readFileSync(u.fsPath, "utf8");
+        const st = await fs.promises.stat(u.fsPath);
+        if (!st.isFile() || st.size > MAX_SCAN_CHARS) continue;
+        if (token && token.isCancellationRequested) { stats.cancelled = true; return; }
+        text = await fs.promises.readFile(u.fsPath, "utf8");
+        stats.read++;
       } catch { continue; }
-      if (![...needles].some((n) => n && text.includes(n))) continue;
+      if (!needles.some((n) => text.includes(n))) continue;
       const lines = text.split("\n");
       let inFile = 0;
       for (let i = 0; i < lines.length && inFile < PER_FILE_REFS; i++) {
-        if (![...needles].some((n) => n && lines[i].includes(n))) continue;
+        if (!needles.some((n) => lines[i].includes(n))) continue;
         for (const x of Refs.scan(lines[i])) {
           if (!Refs.isEntity(x)) continue;
           const rr = this.resolve(x, { uri: u });
@@ -1229,6 +1239,11 @@ class KbNav {
         }
       }
     }
+  }
+
+  /** The files a text scan looks at: VS Code's findFiles (kept as a method so a test can hand the scan a large file list). */
+  listFiles(include, exclude, max, token) {
+    return vscode.workspace.findFiles(include, exclude, max, token);
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------
@@ -1242,9 +1257,11 @@ class KbNav {
     const say = (m) => { if (!quiet) this.notify(m); return null; };
     const p = ev && ev[kind];
     if (!p) return say(`The task records no ${kind === "call_site" ? "call site" : "end-to-end test"}.`);
-    let [repo, rest] = A.splitRepo(String(p).replace(/\\/g, "/"));
+    // the text first (kbresolve.safeKbPath): an absolute, UNC, drive or ".." path never reaches the file system
+    const safe = R.safeKbPath(String(p));
+    if (safe.refused) return say(`${p} is not a path inside a repository.`);
+    let { repo, rest } = safe;
     repo = repo || ev.repo || null;
-    if (!rest || rest.split("/").includes("..") || /^[/~]|^[A-Za-z]:/.test(rest)) return say(`${p} is not a path inside a repository.`);
     let base = null;
     const kb = this.kbs.get(pid);
     // kbresolve.evidenceBase (kb.py's _repo_dir): no repo, the KB's own repository's name or the KB's id -> the KB's own repository

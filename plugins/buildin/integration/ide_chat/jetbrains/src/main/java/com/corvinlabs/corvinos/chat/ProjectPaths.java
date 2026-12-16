@@ -22,7 +22,41 @@ public final class ProjectPaths {
     public record Resolved(Path file, String info) {
     }
 
+    /**
+     * Every file-system call of this class goes through {@link #real}, {@link #isFile} or {@link #isDir} and is counted here, so a test can
+     * prove a hostile path (absolute, UNC, a drive, NUL) is refused by its text BEFORE anything touches the file system - on Windows a
+     * {@code toRealPath()} of {@code \\\\host\\share} already contacts that host (SMB, an NTLM hash).
+     */
+    static final java.util.concurrent.atomic.AtomicLong FS_CALLS = new java.util.concurrent.atomic.AtomicLong();
+    /** The paths handed to the file system while {@link #RECORD} is on (tests only). */
+    static final java.util.Queue<String> FS_SEEN = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    static volatile boolean RECORD;
+
+    private static void touch(Path p) {
+        FS_CALLS.incrementAndGet();
+        if (RECORD) {
+            FS_SEEN.add(String.valueOf(p));
+        }
+    }
+
+    private static boolean isFile(Path p) {
+        touch(p);
+        return Files.isRegularFile(p);
+    }
+
+    private static boolean isDir(Path p) {
+        touch(p);
+        return Files.isDirectory(p);
+    }
+
+    /** A path that names another machine or a drive by its text: {@code //host}, {@code \\\\host}, {@code \\\\?\\}, {@code C:}, a NUL. */
+    static boolean hostileText(String p) {
+        String v = p.replace('\\', '/');
+        return p.indexOf('\0') >= 0 || v.startsWith("//") || v.matches("(?s)^[A-Za-z]:(?![/]).*");
+    }
+
     private static Path real(Path p) {
+        touch(p);
         try {
             return p.toRealPath();
         } catch (IOException | RuntimeException e) {
@@ -45,6 +79,19 @@ public final class ProjectPaths {
         return resolve(roots, p, false);
     }
 
+    /**
+     * For a path a knowledge base wrote, against bases that take RELATIVE paths only (a repository's folder, a knowledge base's folder):
+     * refused by its text (KbAnchorContract.safeKbPath: absolute, UNC, a drive, a part with ":", "..", NUL) before any file-system call;
+     * otherwise {@link #resolve} / {@link #resolveEntry}.
+     */
+    public static Resolved resolveRelative(List<Path> bases, String p, boolean allowDirectory) {
+        String why = KbAnchorContract.refusal(p);
+        if (why != null || KbAnchorContract.safeKbPath(p)[0] != null) {
+            return new Resolved(null, (p == null ? "" : p.replace("\0", "")) + " is not a path inside a repository.");
+        }
+        return resolve(bases, p, allowDirectory);
+    }
+
     /** Same rules as {@link #resolve(List, String)} (inside the open folders, never ".."), but a folder is accepted too: it is shown, not opened. */
     public static Resolved resolveEntry(List<Path> roots, String p) {
         return resolve(roots, p, true);
@@ -54,13 +101,19 @@ public final class ProjectPaths {
         if (p == null || p.isEmpty() || p.indexOf('\0') >= 0 || p.length() > 1000 || roots == null || roots.isEmpty()) {
             return new Resolved(null, roots == null || roots.isEmpty() ? "Open a folder first: there is no project folder to look in." : "That path is not a file.");
         }
-        boolean absolute = p.startsWith("/") || WIN_ABS.matcher(p).matches();
+        if (hostileText(p)) {
+            // another machine (UNC), a drive-relative path or a NUL: refused by its text, before any file-system call
+            return new Resolved(null, p.replace("\0", "") + " is outside the open folders, so it is not opened from here.");
+        }
+        boolean absolute = p.startsWith("/") || p.startsWith("\\") || WIN_ABS.matcher(p).matches();
         List<Path> candidates = new ArrayList<>();
         for (Path root : roots) {
             if (absolute) {
                 try {
                     Path abs = Path.of(p).normalize();
-                    if (!p.replace('\\', '/').contains("/../") && inside(root, abs)) {
+                    // lexically inside the folder first (no file-system call for a path elsewhere), then after following links
+                    Path lexRoot = root.toAbsolutePath().normalize();
+                    if (!p.replace('\\', '/').contains("/../") && (abs.startsWith(lexRoot) || abs.startsWith(real(root))) && inside(root, abs)) {
                         candidates.add(abs);
                     }
                 } catch (RuntimeException ignored) {
@@ -68,6 +121,13 @@ public final class ProjectPaths {
                 }
             } else {
                 String[] parts = p.replace('\\', '/').split("/");
+                boolean bad = false;
+                for (String part : parts) {
+                    bad |= part.contains(":");       // a drive or a stream later in the path: Path.resolve would leave the folder
+                }
+                if (bad) {
+                    continue;
+                }
                 List<String[]> variants = new ArrayList<>();
                 variants.add(parts);
                 Path name = root.getFileName();
@@ -94,7 +154,8 @@ public final class ProjectPaths {
         }
         for (Path c : candidates) {
             for (Path root : roots) {
-                if ((Files.isRegularFile(c) || (allowDirectory && Files.isDirectory(c))) && inside(root, c)) {
+                if (c.toAbsolutePath().normalize().startsWith(root.toAbsolutePath().normalize()) && (isFile(c) || (allowDirectory && isDir(c)))
+                        && inside(root, c)) {
                     return new Resolved(c, null);
                 }
             }
@@ -110,7 +171,7 @@ public final class ProjectPaths {
      * part of it that is not open, is never reached through a knowledge-base path. VS Code confines the same way (open workspace folders).
      */
     public static Resolved resolveConfined(List<Path> bases, List<Path> openRoots, String p, boolean allowDirectory) {
-        Resolved r = resolve(bases, p, allowDirectory);
+        Resolved r = resolveRelative(bases, p, allowDirectory);
         if (r.file() == null) {
             return r;
         }

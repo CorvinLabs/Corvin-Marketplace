@@ -89,7 +89,7 @@ test("anchors.schema.json: a full payload is valid and parsed; every schema-inva
     (x) => { x.kb.entities = -1; }, (x) => { x.kb.anchor_repo = "../x"; }, (x) => { x.entities = {}; }, (x) => { delete x.kb; },
     (x) => { delete x.kb.skipped_reasons.frontmatter; }, (x) => { x.kb.skipped_reasons.not_found = -1; }, (x) => { x.kb.skipped_reasons.no_path = 1.5; },
     (x) => { x.kb.skipped_reasons = [0, 0]; },
-    (x) => { x.kb.capped = -1; }, (x) => { x.kb.capped = "3"; }, (x) => { x.kb.error_reason = 3; }, (x) => { x.kb.skipped_reasons.duplicate = -1; },
+    (x) => { x.kb.capped = -1; }, (x) => { x.kb.capped = "3"; }, (x) => { x.kb.skipped_reasons.duplicate = -1; },
   ];
   for (const mut of bad) {
     const x = clone(VALID);
@@ -133,6 +133,12 @@ test("kb.skipped_reasons: parsed when served (sum = skipped), null from a consol
   budget.entities = [];
   assert.deepEqual(validate(ANCHORS, budget), []);
   assert.equal(A.parseAnchors(budget).kb.error_reason, "budget_exceeded");
+  // ANY error_reason is accepted (core adds graph_unreadable, later more): never a refusal, a non-string reads as none
+  for (const [v, want] of [["graph_unreadable", "graph_unreadable"], ["a_reason_from_2027", "a_reason_from_2027"], [3, null], [null, null], ["", null]]) {
+    const y = clone(budget);
+    y.kb.error_reason = v;
+    assert.equal(A.parseAnchors(y).kb.error_reason, want, JSON.stringify(v));
+  }
   const old = clone(VALID);
   delete old.kb.skipped_reasons;
   assert.equal(A.parseAnchors(old).kb.skipped_reasons, null);

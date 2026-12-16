@@ -55,6 +55,9 @@ Also:
   became and the hover says "renumbered from <old id>" - a live id always wins; the repo map's knowledge base for a repository is asked right
   after a registered project folder; task evidence without a repository (or naming the knowledge base itself) opens in the knowledge base's
   own repository, as the knowledge base reads it. JetBrains opens a project's `paths:` only inside folders open in the window.
+- **Hostile paths stay text.** A path a knowledge base writes that is absolute, a network (UNC) path, a drive, or has `..`, `:` or a NUL in
+  it is refused before the editor touches the file system (on Windows, looking at `//host/share` alone contacts that host). Find All
+  References reads files without blocking the editor and stops at once when cancelled.
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

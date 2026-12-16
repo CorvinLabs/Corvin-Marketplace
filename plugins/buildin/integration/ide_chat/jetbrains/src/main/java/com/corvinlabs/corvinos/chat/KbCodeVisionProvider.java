@@ -207,7 +207,11 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
     /** The files of the anchor folder a glob matches (kb_nav_index semantics), at most 200, offered in a list. */
     private static void listMatches(KbNav nav, String project, String glob) {
         KbNav.AnchorKb a = nav.anchors().get(project);
-        String[] split = KbGlob.splitRepo(glob.replace('\\', '/'));
+        String[] split = KbAnchorContract.safeKbPath(glob);          // the text first: nothing hostile reaches the file system
+        if (split == null) {
+            nav.notify(KbNav.cut(glob.replace("\0", ""), 200) + " is not a path inside a repository, so it is not listed.");
+            return;
+        }
         Path base = split[0] != null && (a == null || !split[0].equals(a.anchorRepo)) ? nav.folderForRepo(split[0]) : nav.anchorFolder(a);
         if (base == null) {
             nav.notify("The folder " + glob + " is relative to is not open in this window.");

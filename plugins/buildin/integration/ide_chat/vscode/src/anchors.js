@@ -228,8 +228,8 @@ function parseAnchors(body) {
   }
   // list entries the console dropped above its per-list cap; absent from a console that predates it
   if (kb.capped !== undefined && (!Number.isInteger(kb.capped) || kb.capped < 0)) bad("kb.capped");
-  // why graph_state is "error" because of the build ("all_skipped", "budget_exceeded"; a later word is kept as a word, shown generically)
-  if (kb.error_reason !== undefined && kb.error_reason !== null && (typeof kb.error_reason !== "string" || !/^[a-z_]{1,40}$/.test(kb.error_reason))) bad("kb.error_reason");
+  // why graph_state is "error" because of the build ("all_skipped", "budget_exceeded", "graph_unreadable", ...): ANY string is accepted
+  // (the console adds reasons; an unknown one is shown generically), anything that is not a string reads as no reason - never a refusal
   if (body.etag !== null && (typeof body.etag !== "string" || !ETAG_RE.test(body.etag))) bad("etag");
   if (typeof body.truncated !== "boolean") bad("truncated");
   if (!Array.isArray(body.entities)) bad("entities");
@@ -250,7 +250,7 @@ function parseAnchors(body) {
   }
   const kbOut = { project: kb.project, anchor_repo: kb.anchor_repo, graph_state: kb.graph_state, built_at: kb.built_at,
     entities: kb.entities, anchors: kb.anchors, skipped: kb.skipped, skipped_reasons: reasons, capped: kb.capped === undefined ? null : kb.capped,
-    error_reason: kb.error_reason === undefined ? null : kb.error_reason };
+    error_reason: errorReasonOf(kb.error_reason) };
   return { kb: kbOut, etag: body.etag, truncated: body.truncated, entities: ents };
 }
 
@@ -485,6 +485,13 @@ function anchorsTooLargeNotice(project) {
   return `Corvin links for ${project}: the console refuses this knowledge base's anchor index as too large, so file lenses and evidence chips are off (links by id still work).`;
 }
 
+/** kb.error_reason as the notice shows it: any string, control characters out, at most 40 characters; anything else null. Same as Java. */
+function errorReasonOf(v) {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/[^A-Za-z0-9_ .-]/g, "").slice(0, 40);
+  return t || null;
+}
+
 function anchorsNotice(kb, truncated = false) {
   if (!kb || typeof kb !== "object") return null;
   const why = () => {
@@ -496,8 +503,13 @@ function anchorsNotice(kb, truncated = false) {
   const skipped = Number.isInteger(kb.skipped) ? kb.skipped : 0;
   const total = skipped + (Number.isInteger(kb.entities) ? kb.entities : 0);
   if (kb.graph_state === "error") {
-    if (kb.error_reason === "budget_exceeded") {
+    const er = errorReasonOf(kb.error_reason);
+    if (er === "budget_exceeded") {
       return `Corvin links for ${kb.project}: the console stopped indexing this knowledge base - the build exceeded its work budget${why()}; file lenses and evidence chips are off.`;
+    }
+    if (er && er !== "all_skipped") {
+      // a reason this editor does not know yet (graph_unreadable, a later one): named as the console wrote it
+      return `Corvin links for ${kb.project}: the console could not index this knowledge base (${er.replace(/_/g, " ")})${why()}; file lenses and evidence chips are off.`;
     }
     return skipped > 0
       ? `Corvin links for ${kb.project}: the console could not index this knowledge base - all ${skipped} entries were skipped${why()}.`
@@ -513,4 +525,4 @@ function anchorsNotice(kb, truncated = false) {
 }
 
 module.exports = { translate, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
-  splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds };
+  splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds, errorReasonOf };

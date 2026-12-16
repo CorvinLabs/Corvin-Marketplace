@@ -1153,10 +1153,15 @@ public final class KbNav implements Disposable {
      * folder, never through "..". Null (and one notice) when it cannot be placed.
      */
     Path placeKbPath(String project, String entry, String evidenceRepo) {
-        String e = entry.replace('\\', '/');
-        String[] split = KbGlob.splitRepo(e);
-        String repo = split[0] != null ? split[0] : evidenceRepo;
-        String rest = split[1];
+        // the TEXT first (KbAnchorContract.safeKbPath = kbresolve.safeKbPath): an absolute, UNC, drive, ":" or ".." path never reaches the
+        // file system - on Windows a toRealPath() of //host/share already contacts that host
+        String[] safe = KbAnchorContract.safeKbPath(entry);
+        if (safe == null) {
+            notify(cut(entry.replace("\0", ""), 200) + " is not a path inside a repository, so it is not opened.");
+            return null;
+        }
+        String repo = safe[0] != null ? safe[0] : evidenceRepo;
+        String rest = safe[1];
         AnchorKb a = anchors.get(project);
         Path base = repo == null || (a != null && repo.equals(a.anchorRepo)) ? anchorFolder(a) : folderForRepo(repo);
         if (base == null) {
@@ -1185,10 +1190,13 @@ public final class KbNav implements Disposable {
      * does (its own files, links followed and contained); a named repository only inside the open folders.
      */
     Path placeEvidencePath(String project, String entry, String evidenceRepo) {
-        String e = entry.replace('\\', '/');
-        String[] split = KbGlob.splitRepo(e);
-        String repo = split[0] != null ? split[0] : evidenceRepo;
-        String rest = split[1];
+        String[] safe = KbAnchorContract.safeKbPath(entry);       // the text first: nothing hostile reaches the file system
+        if (safe == null) {
+            notify(cut(entry.replace("\0", ""), 200) + " is not a path inside a repository, so it is not opened.");
+            return null;
+        }
+        String repo = safe[0] != null ? safe[0] : evidenceRepo;
+        String rest = safe[1];
         Kb kb = kbs.get(project);
         if (!KbAnchorContract.evidenceInKbRepo(repo, kb == null ? null : kb.repo, project)) {
             return placeKbPath(project, "repo:" + repo + "/" + rest, null);
@@ -1201,7 +1209,7 @@ public final class KbNav implements Disposable {
             return null;
         }
         Path base = real(Path.of(kb.repo));
-        ProjectPaths.Resolved r = ProjectPaths.resolve(List.of(base), rest);
+        ProjectPaths.Resolved r = ProjectPaths.resolveRelative(List.of(base), rest, false);
         if (r.file() == null) {
             notify(rest + " does not exist in " + base.getFileName() + " (moved or deleted since the task was done).");
             return null;
@@ -1337,9 +1345,13 @@ public final class KbNav implements Disposable {
     }
 
     private Path placeKbPathIn(Path base, String rel, String shown) {
+        if (KbAnchorContract.safeKbPath(rel) == null || KbAnchorContract.safeKbPath(rel)[0] != null) {
+            notify(cut(shown.replace("\0", ""), 200) + " is not a path inside a repository, so it is not opened.");
+            return null;
+        }
         boolean folder = rel.endsWith("/");
         String clean = folder ? rel.substring(0, rel.length() - 1) : rel;
-        ProjectPaths.Resolved res = folder ? ProjectPaths.resolveEntry(List.of(base), clean) : ProjectPaths.resolve(List.of(base), clean);
+        ProjectPaths.Resolved res = ProjectPaths.resolveRelative(List.of(base), clean, folder);
         if (res.file() == null) {
             notify(shown + " does not exist in " + base.getFileName() + ".");
         }
