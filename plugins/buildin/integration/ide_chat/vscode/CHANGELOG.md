@@ -60,7 +60,8 @@ Also:
   References reads files without blocking the editor and stops at once when cancelled.
 - **No line can stall the editor or the chat.** The reference grammar is tried once per run of path characters (a long run of `@`, `~`
   or `+` cost seconds before, in every editor and in the chat while it streamed), and the JetBrains port no longer overflows its stack on
-  thousands of path segments. Measured on 36 adversarial 100k-character lines: at most 20 ms each.
+  thousands of path segments; VS Code and JetBrains find the same references, checked on random and real text. Measured on 44
+  adversarial lines of up to 320k characters: at most 30 ms each.
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

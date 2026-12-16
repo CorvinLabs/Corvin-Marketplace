@@ -419,6 +419,103 @@
     ]
    ],
    "budget_ms": 500
+  },
+  {
+   "name": "submodule references joined by -/ (100k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     "-/corvin_decisions/decisions/ADR-0001.md",
+     2500
+    ]
+   ]
+  },
+  {
+   "name": "submodule references joined by . (100k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     ".corvin_decisions/decisions/ADR-0001.md",
+     2500
+    ]
+   ]
+  },
+  {
+   "name": "submodule references joined by - (100k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     "-corvin_decisions/decisions/ADR-0001.md",
+     2500
+    ]
+   ]
+  },
+  {
+   "name": "submodule references joined by / (100k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     "/corvin_decisions/decisions/ADR-0001.md",
+     2500
+    ]
+   ]
+  },
+  {
+   "name": "submodule references joined by x-/ (100k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     "x-/corvin_decisions/decisions/ADR-0001.md",
+     2500
+    ]
+   ]
+  },
+  {
+   "name": "submodule references joined by -/ (320k)",
+   "parts": [
+    [
+     "corvin_decisions/decisions/ADR-0001.md",
+     1
+    ],
+    [
+     "-/corvin_decisions/decisions/ADR-0001.md",
+     8000
+    ]
+   ],
+   "budget_ms": 500
+  },
+  {
+   "name": "paths before literal backslash-n (100k)",
+   "parts": [
+    [
+     "core/x.py\\n ",
+     9000
+    ]
+   ]
+  },
+  {
+   "name": "trailing separators after file names (100k)",
+   "parts": [
+    [
+     "a.py/",
+     20000
+    ]
+   ]
   }
  ]
 }

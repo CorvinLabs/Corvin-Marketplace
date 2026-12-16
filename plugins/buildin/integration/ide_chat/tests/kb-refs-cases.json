@@ -1034,5 +1034,137 @@
     "text": "@@@@~~~~++++a/b.py"
    }
   ]
+ },
+ {
+  "name": "a diff header names its files",
+  "text": "--- a/CLAUDE.md\n+++ b/CLAUDE.md",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "a/CLAUDE.md",
+    "path": "a/CLAUDE.md",
+    "text": "a/CLAUDE.md"
+   },
+   {
+    "kind": "path",
+    "value": "b/CLAUDE.md",
+    "path": "b/CLAUDE.md",
+    "text": "b/CLAUDE.md"
+   }
+  ]
+ },
+ {
+  "name": "a path before a literal backslash-n is the path",
+  "text": "print(\"wrote core/x.py\\n\")",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "core/x.py",
+    "path": "core/x.py",
+    "text": "core/x.py"
+   }
+  ]
+ },
+ {
+  "name": "a Windows path before an escaped quote is the path",
+  "text": "\"C:\\proj\\src\\main.py\\\"\"",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "C:\\proj\\src\\main.py",
+    "path": "C:\\proj\\src\\main.py",
+    "text": "C:\\proj\\src\\main.py"
+   }
+  ]
+ },
+ {
+  "name": "a path followed by a trailing slash and more text",
+  "text": "see core/x.py/ and docs/a.md\\ here",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "docs/a.md",
+    "path": "docs/a.md",
+    "text": "docs/a.md"
+   }
+  ]
+ },
+ {
+  "name": "submodule references separated by blanks are each a reference",
+  "text": "corvin_decisions/decisions/ADR-0001.md corvin_decisions/decisions/ADR-0001.md corvin_decisions/decisions/ADR-0001.md",
+  "expect": [
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   },
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   },
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   }
+  ]
+ },
+ {
+  "name": "submodule references separated by a dot are each a reference",
+  "text": "corvin_decisions/decisions/ADR-0001.md.corvin_decisions/decisions/ADR-0001.md.corvin_decisions/decisions/ADR-0001.md",
+  "expect": [
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   },
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   },
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   }
+  ]
+ },
+ {
+  "name": "submodule references chained by -/ are one path (the folder prefix reaches the last)",
+  "text": "corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md",
+  "expect": [
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md-/corvin_decisions/decisions/ADR-0001.md"
+   }
+  ]
+ },
+ {
+  "name": "a submodule reference after a dash is not one, the next is",
+  "text": "x-corvin_decisions/decisions/ADR-0001.md /corvin_decisions/decisions/ADR-0001.md",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "x-corvin_decisions/decisions/ADR-0001.md",
+    "path": "x-corvin_decisions/decisions/ADR-0001.md",
+    "text": "x-corvin_decisions/decisions/ADR-0001.md"
+   },
+   {
+    "kind": "submodule",
+    "value": "ADR-0001",
+    "path": "corvin_decisions/decisions/ADR-0001.md",
+    "text": "corvin_decisions/decisions/ADR-0001.md"
+   }
+  ]
  }
 ]

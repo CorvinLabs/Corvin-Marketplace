@@ -43,9 +43,10 @@ public final class KbRefs {
 
     // a path segment, a file name with an extension, and the two line-suffix forms (:line[:col] and #Lnn[-Lmm])
     static final String SEG = "[\\w.@~+-]+";
-    // "*+": possessive, so java.util.regex repeats the group in a loop instead of recursing once per repetition (a/ x 5 000 overflowed the
-    // stack). Same matches as kb-refs.js's greedy "*": a segment holds no separator, so giving a "seg/" back can never let the rest match.
-    static final String FILE = "(?:[A-Za-z]:[\\\\/])?(?:" + SEG + "[\\\\/])*+" + SEG + "\\.[A-Za-z][A-Za-z0-9]{0,7}";
+    // FILE as kb-refs.js writes it. The path and symbol forms do NOT run it here: java.util.regex recurses once per repetition of the group
+    // (a/ x 5 000 overflowed the stack), and a possessive "*+" is NOT the same language - JavaScript gives back a trailing "seg/" or "seg\"
+    // ("wrote core/x.py\n" is core/x.py) - so fileAt() below computes exactly the greedy result by hand, in linear time, without recursion.
+    static final String FILE = "(?:[A-Za-z]:[\\\\/])?(?:" + SEG + "[\\\\/])*" + SEG + "\\.[A-Za-z][A-Za-z0-9]{0,7}";
     static final String SUFFIX = "(?:#L(\\d{1,7})(?:-L(\\d{1,7}))?|:(\\d{1,7})(?::(\\d{1,5}))?)";
 
     // Masks: text inside them is never a reference. A URL (only a well-formed corvin://kb/ reference escapes it) and a Markdown link
@@ -122,8 +123,7 @@ public final class KbRefs {
                     Pattern.compile("kb:(" + ULID + ")(?:@(" + ID_SRC + "))?(?![\\w-])"), null),
             new Form("repoPath", 2, "repo:", Pattern.compile("[\\w/.:-]"),
                     Pattern.compile("repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:" + SEG + "/)*+(?:" + SEG + ")?)" + SUFFIX + "?"), null),
-            // the folder prefix ((?:[\w.-]+/)* before corvin_decisions/) is found by walking back by hand (submodulePrefix): as a regex
-            // it was tried from every "/" of a long a/a/a/... run (n^2) and recursed per repetition
+            // computed by submodules() - the same matches as kb-refs.js's pattern with its (?:[\w.-]+/)* prefix, linear, no recursion
             new Form("submodule", 3, "corvin_decisions/", null,
                     Pattern.compile("corvin_decisions/decisions/(ADR-\\d{3,5})(?:-[\\w.-]*)?\\.md(?![\\w/])"), null),
             new Form("symbol", 4, "::", null,
@@ -286,7 +286,7 @@ public final class KbRefs {
         return v == null ? null : Integer.valueOf(v);
     }
 
-    private static Ref build(Form form, Matcher m, boolean commits) {
+    private static Ref build(Form form, java.util.regex.MatchResult m, boolean commits) {
         int start = m.start();
         String text = m.group();
         int end = start + text.length();
@@ -378,7 +378,7 @@ public final class KbRefs {
     }
 
     /** The two suffix forms, groups g/g+1 (#Lnn[-Lmm]) and g+2/g+3 (:line[:col]). */
-    private static void lineSuffix(Ref r, Matcher m, int g) {
+    private static void lineSuffix(Ref r, java.util.regex.MatchResult m, int g) {
         if (m.group(g) != null) {
             r.line = num(m.group(g));
             r.lineEnd = num(m.group(g + 1));
@@ -447,26 +447,41 @@ public final class KbRefs {
     }
 
     private static void scanForm(Form form, String s, boolean commits, List<int[]> spans, List<Found> found) {
+        if ("submodule".equals(form.kind)) {
+            for (int[] sm : submodules(s)) {
+                Ref r = new Ref(sm[0], sm[1], "submodule", normalise(s.substring(sm[2], sm[3])));
+                r.path = s.substring(sm[0], sm[1]);
+                if (!masked(spans, r.start, r.end)) {
+                    found.add(new Found(r, form.prio));
+                }
+            }
+            return;
+        }
+        if ("path".equals(form.kind) || "symbol".equals(form.kind)) {
+            boolean symbol = "symbol".equals(form.kind);
+            int n = s.length();
+            for (int i = 0; i < n; i++) {
+                if (!form.start.ok(s.charAt(i), i > 0 ? s.charAt(i - 1) : -1) || !hasExtension(s, i)) {
+                    continue;
+                }
+                Hit h = fileAt(s, i, symbol);
+                if (h == null) {
+                    continue;
+                }
+                Ref r = build(form, h, commits);
+                if (r != null && !masked(spans, r.start, r.end)) {
+                    found.add(new Found(r, form.prio));
+                }
+                i = h.end() - 1;
+            }
+            return;
+        }
         {
             Matcher m = form.re.matcher(s).useTransparentBounds(true).useAnchoringBounds(false);
             int pos = 0;
-            int floor = 0;
             while (next(form, m, s, pos)) {
                 pos = m.end() > m.start() ? m.end() : m.start() + 1;
                 if (m.group().isEmpty()) {
-                    continue;
-                }
-                if ("submodule".equals(form.kind)) {
-                    int st = submodulePrefix(s, m.start(), floor);
-                    if (st < 0) {
-                        continue;
-                    }
-                    floor = m.end();
-                    Ref r = new Ref(st, m.end(), "submodule", normalise(m.group(1)));
-                    r.path = s.substring(st, m.end());
-                    if (!masked(spans, r.start, r.end)) {
-                        found.add(new Found(r, form.prio));
-                    }
                     continue;
                 }
                 if (form.notAfter != null && m.start() > 0 && form.notAfter.matcher(String.valueOf(s.charAt(m.start() - 1))).matches()) {
@@ -481,25 +496,244 @@ public final class KbRefs {
         }
     }
 
+    private static final Pattern SUB_CORE = Pattern.compile("corvin_decisions/decisions/(ADR-\\d{3,5})(?:-[\\w.-]*)?\\.md(?![\\w/])");
+    private static final String SUB_NEEDLE = "corvin_decisions/decisions/";
+
+    private static boolean subSeg(char c) {
+        return word(c) || c == '.' || c == '-';
+    }
+
     /**
-     * The start of a submodule match whose corvin_decisions/ begins at {@code k}: the leftmost start the old pattern
-     * {@code (?<![\w-])(?:[\w.-]+/)*corvin_decisions/...} found - walk back over "segment/" pairs (a segment is a maximal run of
-     * {@code [\w.-]}), never below {@code floor} (where the previous match ended); -1 when the look-behind fails. Linear, no regex. The
-     * same walk as kb-refs.js submodulePrefix.
+     * The submodule references of {@code s}: [start, end, adrStart, adrEnd] - EXACTLY what kb-refs.js's pattern
+     * {@code (?<![\w-])(?:[\w.-]+/)*corvin_decisions/decisions/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])} finds with a global search (leftmost
+     * start, the greedy folder prefix reaching the farthest core of its chain), in linear time and without recursion - the same walk as
+     * kb-refs.js submodules(): a chain is a maximal stretch of {@code [\w.-]} and "/" without "//"; a core at the chain's start or right
+     * after a "/" is reached from every earlier start of the chain, a core inside a segment only from itself.
      */
-    static int submodulePrefix(String s, int k, int floor) {
-        int st = k;
-        while (st - 1 >= floor && s.charAt(st - 1) == '/') {
-            int j = st - 1;
-            while (j - 1 >= floor && (word(s.charAt(j - 1)) || s.charAt(j - 1) == '.' || s.charAt(j - 1) == '-')) {
-                j--;
+    static List<int[]> submodules(String s) {
+        List<int[]> out = new ArrayList<>();
+        Map<Integer, int[]> cores = new java.util.HashMap<>();
+        Matcher cm = SUB_CORE.matcher(s).useTransparentBounds(true).useAnchoringBounds(false);
+        int n = s.length();
+        for (int k = s.indexOf(SUB_NEEDLE); k >= 0; k = s.indexOf(SUB_NEEDLE, k + 1)) {
+            cm.region(k, n);
+            if (cm.lookingAt()) {
+                cores.put(k, new int[]{cm.end(), cm.start(1), cm.end(1)});
             }
-            if (j == st - 1) {
-                break;                     // an empty segment ("//"): the chain ends at the "/"
-            }
-            st = j;
         }
-        return st > 0 && (word(s.charAt(st - 1)) || s.charAt(st - 1) == '-') ? -1 : st;
+        if (cores.isEmpty()) {
+            return out;
+        }
+        int from = 0;
+        int i = 0;
+        while (i < n) {
+            if (!(subSeg(s.charAt(i)) || s.charAt(i) == '/')) {
+                i++;
+                continue;
+            }
+            int cs = i;
+            int ce = i + 1;
+            while (ce < n && (subSeg(s.charAt(ce)) || (s.charAt(ce) == '/' && s.charAt(ce - 1) != '/'))) {
+                ce++;
+            }
+            int lastChain = -1;
+            for (int p = cs; p < ce; p++) {
+                if (cores.containsKey(p) && (p == cs || s.charAt(p - 1) == '/')) {
+                    lastChain = p;
+                }
+            }
+            for (int p = Math.max(from, cs); p < ce; p++) {
+                if (s.charAt(p) == '/' || (p > 0 && (word(s.charAt(p - 1)) || s.charAt(p - 1) == '-'))) {
+                    continue;                  // never a "/"; the look-behind (?<![\w-])
+                }
+                int k = lastChain >= p ? lastChain : cores.containsKey(p) ? p : -1;
+                if (k < 0) {
+                    continue;
+                }
+                int[] c = cores.get(k);
+                out.add(new int[]{p, c[0], c[1], c[2]});
+                from = c[0];
+                p = c[0] - 1;
+                if (lastChain < from) {
+                    lastChain = -1;
+                }
+            }
+            i = ce;
+        }
+        return out;
+    }
+
+    /** One match of a hand-written form, shaped like a regex match for {@link #build}: group 0 is [start, end), groups 1.. as the pattern's. */
+    private record Hit(int start, int end, String[] groups) implements java.util.regex.MatchResult {
+        @Override
+        public int start(int g) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int end(int g) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String group() {
+            return groups[0];
+        }
+
+        @Override
+        public String group(int g) {
+            return groups[g];
+        }
+
+        @Override
+        public int groupCount() {
+            return groups.length - 1;
+        }
+    }
+
+    private static boolean sep(char c) {
+        return c == '/' || c == '\\';
+    }
+
+    private static boolean alnum(char c) {
+        return letter(c) || (c >= '0' && c <= '9');
+    }
+
+    /**
+     * The path ({@code FILE SUFFIX? (?![\w/])}) or symbol ({@code FILE ::name}) form at {@code i}, EXACTLY as JavaScript's backtracking
+     * regex answers it, by hand: the optional drive first, then the "segment + separator" blocks from the most to the fewest (greedy), the
+     * last segment's ".ext" from the rightmost dot, the extension from the longest, and the rest of the form (suffix and look-ahead, or
+     * "::name"). Linear in the run (each block count looks at its own last segment once), no recursion. Null when nothing matches at i.
+     */
+    static Hit fileAt(String s, int i, boolean symbol) {
+        int n = s.length();
+        if (i + 2 < n && letter(s.charAt(i)) && s.charAt(i + 1) == ':' && sep(s.charAt(i + 2))) {
+            Hit h = fileFrom(s, i, i + 3, symbol);
+            if (h != null) {
+                return h;
+            }
+        }
+        return fileFrom(s, i, i, symbol);
+    }
+
+    private static Hit fileFrom(String s, int i, int b0, boolean symbol) {
+        int n = s.length();
+        List<Integer> starts = new ArrayList<>();
+        starts.add(b0);
+        int pos = b0;
+        while (true) {
+            int j = pos;
+            while (j < n && segChar(s.charAt(j))) {
+                j++;
+            }
+            if (j == pos || j >= n || !sep(s.charAt(j))) {
+                break;
+            }
+            pos = j + 1;
+            starts.add(pos);
+        }
+        for (int k = starts.size() - 1; k >= 0; k--) {
+            int b = starts.get(k);
+            int e = b;
+            while (e < n && segChar(s.charAt(e))) {
+                e++;
+            }
+            for (int d = e - 1; d >= b + 1; d--) {
+                if (s.charAt(d) != '.' || d + 1 >= n || !letter(s.charAt(d + 1))) {
+                    continue;
+                }
+                int max = 0;
+                while (max < 8 && d + 1 + max < n && alnum(s.charAt(d + 1 + max))) {
+                    max++;
+                }
+                for (int len = max; len >= 1; len--) {
+                    Hit h = rest(s, i, d + 1 + len, symbol);
+                    if (h != null) {
+                        return h;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int digits(String s, int at, int max) {
+        int c = 0;
+        while (c < max && at + c < s.length() && s.charAt(at + c) >= '0' && s.charAt(at + c) <= '9') {
+            c++;
+        }
+        return c;
+    }
+
+    /** {@code (?![\w/])} at {@code p}. */
+    private static boolean pathEnd(String s, int p) {
+        return p >= s.length() || !(word(s.charAt(p)) || s.charAt(p) == '/');
+    }
+
+    private static Hit rest(String s, int i, int fe, boolean symbol) {
+        int n = s.length();
+        if (symbol) {
+            if (!(fe + 2 < n && s.charAt(fe) == ':' && s.charAt(fe + 1) == ':' && (letter(s.charAt(fe + 2)) || s.charAt(fe + 2) == '_'))) {
+                return null;
+            }
+            int p = fe + 3;
+            while (p < n && word(s.charAt(p))) {
+                p++;
+            }
+            while (true) {        // (?:(?:::|\.)[A-Za-z_]\w*)* greedy - nothing follows, so the longest is the match
+                int q = p < n && s.charAt(p) == ':' && p + 1 < n && s.charAt(p + 1) == ':' ? p + 2 : p < n && s.charAt(p) == '.' ? p + 1 : -1;
+                if (q < 0 || q >= n || !(letter(s.charAt(q)) || s.charAt(q) == '_')) {
+                    break;
+                }
+                p = q + 1;
+                while (p < n && word(s.charAt(p))) {
+                    p++;
+                }
+            }
+            return new Hit(i, p, new String[]{s.substring(i, p), s.substring(i, fe), s.substring(fe + 2, p)});
+        }
+        // SUFFIX? in the regex's order: #L(\d{1,7})(?:-L(\d{1,7}))? then :(\d{1,7})(?::(\d{1,5}))? then none; each digit run from the
+        // longest, an optional part before its absence; the first that passes (?![\w/]) wins
+        if (fe < n && s.charAt(fe) == '#' && fe + 1 < n && s.charAt(fe + 1) == 'L') {
+            int d1 = digits(s, fe + 2, 7);
+            for (int a = d1; a >= 1; a--) {
+                int p = fe + 2 + a;
+                if (p + 1 < n && s.charAt(p) == '-' && s.charAt(p + 1) == 'L') {
+                    int d2 = digits(s, p + 2, 7);
+                    for (int b = d2; b >= 1; b--) {
+                        if (pathEnd(s, p + 2 + b)) {
+                            return new Hit(i, p + 2 + b, new String[]{s.substring(i, p + 2 + b), s.substring(i, fe), s.substring(fe + 2, p), s.substring(p + 2, p + 2 + b),
+                                    null, null});
+                        }
+                    }
+                }
+                if (pathEnd(s, p)) {
+                    return new Hit(i, p, new String[]{s.substring(i, p), s.substring(i, fe), s.substring(fe + 2, p), null, null, null});
+                }
+            }
+        }
+        if (fe < n && s.charAt(fe) == ':') {
+            int d1 = digits(s, fe + 1, 7);
+            for (int a = d1; a >= 1; a--) {
+                int p = fe + 1 + a;
+                if (p < n && s.charAt(p) == ':') {
+                    int d2 = digits(s, p + 1, 5);
+                    for (int b = d2; b >= 1; b--) {
+                        if (pathEnd(s, p + 1 + b)) {
+                            return new Hit(i, p + 1 + b, new String[]{s.substring(i, p + 1 + b), s.substring(i, fe), null, null, s.substring(fe + 1, p),
+                                    s.substring(p + 1, p + 1 + b)});
+                        }
+                    }
+                }
+                if (pathEnd(s, p)) {
+                    return new Hit(i, p, new String[]{s.substring(i, p), s.substring(i, fe), null, null, s.substring(fe + 1, p), null});
+                }
+            }
+        }
+        if (pathEnd(s, fe)) {
+            return new Hit(i, fe, new String[]{s.substring(i, fe), s.substring(i, fe), null, null, null, null});
+        }
+        return null;
     }
 
     private static List<Ref> finish(List<Found> found, String s, String context) {

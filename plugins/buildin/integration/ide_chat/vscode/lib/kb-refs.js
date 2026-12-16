@@ -34,7 +34,7 @@
     { kind: "qualified", prio: 0, needle: "corvin://kb/", re: new RegExp(`corvin://kb/([a-z0-9][a-z0-9-]{0,27})/(${ULID}|(?:${ID_SRC}))(?![\\w-])`, "g") },
     { kind: "uid", prio: 1, needle: "kb:", notAfter: /[\w-]/, re: new RegExp(`kb:(${ULID})(?:@(${ID_SRC}))?(?![\\w-])`, "g") },
     { kind: "repoPath", prio: 2, needle: "repo:", notAfter: /[\w/.:-]/, re: new RegExp(`repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:${SEG}/)*(?:${SEG})?)${SUFFIX}?`, "g") },
-    // the folder prefix of a submodule path ((?:[\w.-]+/)* before corvin_decisions/) is found by walking back by hand (submodulePrefix):
+    // the submodule form is computed by submodules() (the same matches as this pattern with its (?:[\w.-]+/)* prefix, in linear time):
     // as a regex it was tried from every "/" of a long a/a/a/... run - n^2 (review 2026-12-16 round 3)
     { kind: "submodule", prio: 3, needle: "corvin_decisions/", re: /corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/g },
     // path and symbol: the start guard excludes EVERY path-segment character (\w . @ ~ + -) and the separators, so a run of them is
@@ -73,23 +73,51 @@
 
   const hasDotDot = (p) => p.split(/[\\/]/).includes("..");
 
+  const SUB_NEEDLE = "corvin_decisions/decisions/";
+  const SUB_CORE = /corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/y;
   const SUB_SEG = /[\w.-]/;
   const SUB_WORD = /[\w-]/;
   /**
-   * The start of a submodule match whose corvin_decisions/ begins at `k`: the leftmost start the old pattern
-   * (?<![\w-])(?:[\w.-]+/)*corvin_decisions/... found - walk back over "<segment>/" pairs (a segment is a maximal run of [\w.-]), never
-   * below `floor` (where the previous match ended); -1 when the look-behind fails (a word character or "-" right before). Linear.
+   * The submodule references of `s`: [[start, end, adr]] - EXACTLY what the pattern
+   * (?<![\w-])(?:[\w.-]+/)*corvin_decisions/decisions/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/]) finds with a global search (leftmost start,
+   * the greedy folder prefix reaching the farthest core of its chain), computed in linear time: as a regex the prefix was tried from every
+   * position of a long chain (n^2; ".", "-" and "-/" between occurrences: seconds). A chain is a maximal stretch of [\w.-] and "/" without
+   * "//"; a core right after a "/" (or at the chain's start) is reached from every earlier start of the chain, a core inside a segment only
+   * from itself. The JetBrains port (KbRefs.submodules) is the same walk; tests/kb-refs-cases.json and the fuzz in jetbrains/test.sh pin it.
    */
-  function submodulePrefix(s, k, floor) {
-    let st = k;
-    for (;;) {
-      if (st - 1 < floor || s[st - 1] !== "/") break;
-      let j = st - 1;
-      while (j - 1 >= floor && SUB_SEG.test(s[j - 1])) j--;
-      if (j === st - 1) break;                       // an empty segment ("//"): the chain ends at the "/"
-      st = j;
+  function submodules(s) {
+    const out = [];
+    const cores = new Map();
+    for (let k = s.indexOf(SUB_NEEDLE); k >= 0; k = s.indexOf(SUB_NEEDLE, k + 1)) {
+      SUB_CORE.lastIndex = k;
+      const m = SUB_CORE.exec(s);
+      if (m) cores.set(k, [k + m[0].length, m[1]]);
     }
-    return st > 0 && SUB_WORD.test(s[st - 1]) ? -1 : st;
+    if (!cores.size) return out;
+    const n = s.length;
+    let from = 0;
+    let i = 0;
+    while (i < n) {
+      if (!(SUB_SEG.test(s[i]) || s[i] === "/")) { i++; continue; }
+      const cs = i;
+      let ce = i + 1;
+      while (ce < n && (SUB_SEG.test(s[ce]) || (s[ce] === "/" && s[ce - 1] !== "/"))) ce++;
+      let lastChain = -1;
+      for (let p = cs; p < ce; p++) if (cores.has(p) && (p === cs || s[p - 1] === "/")) lastChain = p;
+      for (let p = Math.max(from, cs); p < ce; p++) {
+        if (s[p] === "/") continue;
+        if (p > 0 && SUB_WORD.test(s[p - 1])) continue;             // the look-behind (?<![\w-])
+        const k = lastChain >= p ? lastChain : cores.has(p) ? p : -1;  // greedy: the farthest core the chain reaches
+        if (k < 0) continue;
+        const [end, adr] = cores.get(k);
+        out.push([p, end, adr]);
+        from = end;
+        p = end - 1;
+        if (lastChain < from) lastChain = -1;
+      }
+      i = ce;
+    }
+    return out;
   }
 
   function build(form, m, opts) {
@@ -174,18 +202,15 @@
       if (form.kind === "sha" && !commits) continue;
       if (form.needle && !s.includes(form.needle)) continue;
       form.re.lastIndex = 0;
-      let floor = 0;
+      if (form.kind === "submodule") {
+        for (const [st, end, adr] of submodules(s)) {
+          const r = { start: st, end, kind: "submodule", value: normalise(adr), path: s.slice(st, end) };
+          if (!masked(r.start, r.end)) found.push({ r, prio: form.prio });
+        }
+        continue;
+      }
       for (let m; (m = form.re.exec(s)) !== null;) {
         if (m[0] === "") { form.re.lastIndex++; continue; }
-        if (form.kind === "submodule") {
-          const st = submodulePrefix(s, m.index, floor);
-          if (st < 0) continue;
-          const end = m.index + m[0].length;
-          floor = end;
-          const r = { start: st, end, kind: "submodule", value: normalise(m[1]), path: s.slice(st, end) };
-          if (!masked(r.start, r.end)) found.push({ r, prio: form.prio });
-          continue;
-        }
         if (form.notAfter && m.index > 0 && form.notAfter.test(s[m.index - 1])) continue;
         const r = build(form, m, { commits });
         // a well-formed corvin://kb/ reference is the one URL that IS a reference; every other URL (a malformed one too) is masked

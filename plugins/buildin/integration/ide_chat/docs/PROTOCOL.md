@@ -226,12 +226,14 @@ ONE module decides what text is a reference: `shared/webview/kb-refs.js` (inline
 byte for byte to `vscode/lib/kb-refs.js` for the VS Code host). `tests/kb-refs-cases.json` pins every form; the JetBrains port
 (`jetbrains/.../KbRefs.java`) reads the same file in `KbRefsE2E`, and `jetbrains/test.sh` diffs `tests/print-kb-refs.mjs` against `PrintKbRefs`.
 Cost is part of the contract: the path and symbol forms start only where the character before is no path-segment character
-(`\w . @ ~ + -`, `/`, `\`, `:`), so a run of them is tried once; the folder prefix of a submodule path is found by walking back by hand;
-the Java patterns use possessive groups (`*+`) where kb-refs.js has a greedy group with the same matches, so no pattern recurses per
-repetition, and each form has a `StackOverflowError` backstop. `tests/kb-refs-perf.json` (36 adversarial lines of ~100k characters: runs
-of `@`, `~`, `+-`, mixed segment characters, 5 000-repetition paths, symbols, Markdown targets and `repo:` paths) must stay within
-250 ms per line in Node (`tests/kb-refs-perf.test.mjs`) and in Java on a 256 KB stack (`KbRefsPerfE2E`); the case file's 5 000-repetition
-shapes run with `-Xss256k`. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
+(`\w . @ ~ + -`, `/`, `\`, `:`), so a run of them is tried once; the submodule form is computed by a linear walk over the chain of
+"segment/" pairs (`submodules()` in both runtimes, exactly the matches of the regex with its folder prefix); in Java the path and symbol
+forms are a hand-written scanner (`KbRefs.fileAt`) that gives exactly JavaScript's backtracking result (a trailing `seg/` or `seg\` is
+given back: `wrote core/x.py\n` is `core/x.py`) without recursing per segment, and each form has a `StackOverflowError` backstop.
+`tests/kb-refs-perf.json` (44 adversarial lines of 100k-320k characters) must stay within its budget in Node (`tests/kb-refs-perf.test.mjs`)
+and in Java on a 256 KB stack (`KbRefsPerfE2E`); the case file runs with `-Xss256k`; and `jetbrains/test.sh` runs a random differential
+fuzz (`tests/print-kb-refs-fuzz.mjs fuzz`, 50 000 inputs, fixed seed) and the plugin's own lines (`corpus`; with `CORVIN_SRC` also a sample
+of a CorvinOS checkout) through both runtimes - the outputs must be byte-identical. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
 
 | kind | Form | Notes |
 |---|---|---|

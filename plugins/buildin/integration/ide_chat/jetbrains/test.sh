@@ -61,6 +61,23 @@ if command -v node >/dev/null 2>&1; then
   else
     echo "FAIL kb-refs parity: Node and Java find different references:"; head -c 3000 "$tmp/refs-diff.txt"; exit 1
   fi
+  # random differential fuzz (fixed seed): texts drawn from the grammar's special characters and words must give byte-identical
+  # references in Node and Java - hand-picked cases alone passed while 1 129 of 200 000 random inputs differed (review round 4)
+  node "$here/../tests/print-kb-refs-fuzz.mjs" fuzz "${KB_REFS_FUZZ:-50000}" 20261216 > "$tmp/fuzz-node.txt"
+  $JAVA -Xss256k -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbRefs "$tmp/fuzz-node.txt" > "$tmp/fuzz-java.txt"
+  if diff "$tmp/fuzz-node.txt" "$tmp/fuzz-java.txt" > "$tmp/fuzz-diff.txt"; then
+    echo "PASS kb-refs fuzz: $(wc -l < "$tmp/fuzz-node.txt") random inputs give byte-identical references in Node and Java"
+  else
+    echo "FAIL kb-refs fuzz: $(grep -c '^<' "$tmp/fuzz-diff.txt") of $(wc -l < "$tmp/fuzz-node.txt") random inputs differ:"; head -c 3000 "$tmp/fuzz-diff.txt"; exit 1
+  fi
+  # real lines: this plugin's own sources and docs (and, with CORVIN_SRC, a sample of a CorvinOS checkout's lines)
+  node "$here/../tests/print-kb-refs-fuzz.mjs" corpus "$here/.." ${CORVIN_SRC:+"$CORVIN_SRC"} --max 30000 > "$tmp/corpus-node.txt"
+  $JAVA -Xss256k -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbRefs "$tmp/corpus-node.txt" > "$tmp/corpus-java.txt"
+  if diff "$tmp/corpus-node.txt" "$tmp/corpus-java.txt" > "$tmp/corpus-diff.txt"; then
+    echo "PASS kb-refs corpus: $(wc -l < "$tmp/corpus-node.txt") real lines (both contexts) give byte-identical references in Node and Java"
+  else
+    echo "FAIL kb-refs corpus: $(grep -c '^<' "$tmp/corpus-diff.txt") real lines differ:"; head -c 3000 "$tmp/corpus-diff.txt"; exit 1
+  fi
 else
   echo "SKIP kb-refs parity: node was not found"
 fi
