@@ -54,19 +54,20 @@ public final class WorstCaseE2E {
                 }
                 for (JsonElement ce : root.getAsJsonArray("anchors")) {
                     JsonObject c = ce.getAsJsonObject();
-                    List<String> pats = new ArrayList<>();
+                    // the index is read once (KbNav.AnchorKb prepares every paths: entry), then one query = one file's Code Vision pass
+                    List<List<KbGlob.Pat>> prepared = new ArrayList<>();
                     for (int i = 0; i < c.get("count").getAsInt(); i++) {
-                        pats.add(build(c.getAsJsonArray("pattern"), i));
+                        prepared.add(List.of(KbGlob.prepare(build(c.getAsJsonArray("pattern"), i))));
                     }
                     String path = build(c.getAsJsonArray("path"), 0);
                     KbGlob.Budget b = new KbGlob.Budget();
                     long t0 = System.nanoTime();
-                    // KbNav.linksForFile: one budget per knowledge base and file, every decision's paths: through matchAny
-                    for (String p : pats) {
+                    // KbNav.linksForFile: one budget per knowledge base and file, every decision's paths: through matchAnyPrepared
+                    for (List<KbGlob.Pat> ps : prepared) {
                         if (b.exhausted()) {
                             break;
                         }
-                        KbGlob.matchAny(path, List.of(p), null, b);
+                        KbGlob.matchAnyPrepared(path, ps, null, b);
                     }
                     double ms = (System.nanoTime() - t0) / 1e6;
                     if (round == 1) {

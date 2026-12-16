@@ -84,6 +84,9 @@ Both editors:
   blank run in a list item cost seconds per pass), the glob check of one file has a step budget (a knowledge base with a thousand crafted
   patterns now costs milliseconds, and a notice says when the list could not be finished), an over-long path entry is dropped instead of
   cut, and the chat's Markdown no longer slows down on a repeated "[a](".
+- **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
+  backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
+  before emphasis around it).
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

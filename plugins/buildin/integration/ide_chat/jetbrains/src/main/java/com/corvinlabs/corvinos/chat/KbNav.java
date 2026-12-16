@@ -135,12 +135,24 @@ public final class KbNav implements Disposable {
         String errorReason;
         Map<String, Integer> skippedReasons;
 
+        /** Each entity's paths: prepared ONCE (same index as {@link #ents}): Code Vision never compiles a glob per query. */
+        final List<List<KbGlob.Pat>> pathGlobs;
+
         AnchorKb(String project, String anchorRepo, String etag, boolean truncated, List<Anchor> ents) {
             this.project = project;
             this.anchorRepo = anchorRepo;
             this.etag = etag;
             this.truncated = truncated;
             this.ents = ents;
+            List<List<KbGlob.Pat>> pg = new ArrayList<>(ents.size());
+            for (Anchor e : ents) {
+                List<KbGlob.Pat> ps = new ArrayList<>(e.paths().size());
+                for (String p : e.paths()) {
+                    ps.add(KbGlob.prepare(p));
+                }
+                pg.add(ps);
+            }
+            this.pathGlobs = pg;
         }
     }
 
@@ -1071,11 +1083,13 @@ public final class KbNav implements Disposable {
             // the Code Vision read action; when it runs out the entries found so far stay and one notice says the list is incomplete
             KbGlob.Budget budget = new KbGlob.Budget();
             Set<String> matched = new LinkedHashSet<>();
-            for (Anchor e : a.ents) {
+            for (int ei = 0; ei < a.ents.size(); ei++) {
+                Anchor e = a.ents.get(ei);
                 if (budget.exhausted()) {
                     break;
                 }
-                if ((e.type().equals("decision") || e.type().equals("concept")) && KbGlob.matchAny(relRef, e.paths(), a.anchorRepo, budget)) {
+                if ((e.type().equals("decision") || e.type().equals("concept"))
+                        && KbGlob.matchAnyPrepared(relRef, a.pathGlobs.get(ei), a.anchorRepo, budget)) {
                     out.add(new FileLink(e, a.project, e.type()));
                     matched.add(e.id());
                     matched.add(e.key());

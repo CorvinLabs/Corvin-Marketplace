@@ -1,0 +1,289 @@
+{
+ "comment": "Adversarial Markdown for the chat's renderer (shared/webview/markdown.js, inlined into both IDEs' chat.html): each input, built by repeating its parts, must render within budget_ms in Chromium (tests/markdown.test.mjs). The streaming cap of one answer is 20 000 characters; every input is at or near it. Review 2026-12-16 round 7: a backtick run without a closer took 4.7 s at 4 000.",
+ "budget_ms": 150,
+ "cases": [
+  {
+   "name": "backtick run without a closer after text",
+   "parts": [
+    [
+     "See x",
+     1
+    ],
+    [
+     "`",
+     4000
+    ]
+   ]
+  },
+  {
+   "name": "20 000 backticks",
+   "parts": [
+    [
+     "`",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "double-backtick openers without closers",
+   "parts": [
+    [
+     "``a`",
+     5000
+    ]
+   ]
+  },
+  {
+   "name": "alternating single and double backticks",
+   "parts": [
+    [
+     "` ``",
+     5000
+    ]
+   ]
+  },
+  {
+   "name": "bold openers",
+   "parts": [
+    [
+     "**a",
+     6666
+    ]
+   ]
+  },
+  {
+   "name": "em openers",
+   "parts": [
+    [
+     "*a",
+     10000
+    ]
+   ]
+  },
+  {
+   "name": "underscore em openers",
+   "parts": [
+    [
+     "_a ",
+     6666
+    ]
+   ]
+  },
+  {
+   "name": "20 000 asterisks",
+   "parts": [
+    [
+     "*",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "20 000 underscores",
+   "parts": [
+    [
+     "_",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "link openers",
+   "parts": [
+    [
+     "[a](",
+     5000
+    ]
+   ]
+  },
+  {
+   "name": "20 000 brackets",
+   "parts": [
+    [
+     "[",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "label then 20 000 parentheses",
+   "parts": [
+    [
+     "[a]",
+     1
+    ],
+    [
+     "(",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "heading with a 20 000 blank run before #x",
+   "parts": [
+    [
+     "# a",
+     1
+    ],
+    [
+     " ",
+     20000
+    ],
+    [
+     "#x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "heading of 20 000 hashes",
+   "parts": [
+    [
+     "# ",
+     1
+    ],
+    [
+     "#",
+     20000
+    ],
+    [
+     " x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "thematic break look-alike",
+   "parts": [
+    [
+     "- ",
+     10000
+    ],
+    [
+     "x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "20 000 dashes and an x",
+   "parts": [
+    [
+     "-",
+     20000
+    ],
+    [
+     "x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "list marker after 20 000 blanks",
+   "parts": [
+    [
+     " ",
+     20000
+    ],
+    [
+     "x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "20 000 quote markers",
+   "parts": [
+    [
+     ">",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "10 000 nested quote lines",
+   "parts": [
+    [
+     "> > > > > > > > > x\n",
+     2000
+    ]
+   ]
+  },
+  {
+   "name": "fence opener and 10 000 lines",
+   "parts": [
+    [
+     "```\n",
+     1
+    ],
+    [
+     "a\n",
+     10000
+    ]
+   ]
+  },
+  {
+   "name": "20 000 tildes",
+   "parts": [
+    [
+     "~",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "20 000 empty lines",
+   "parts": [
+    [
+     "\n",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "blank lines with a space",
+   "parts": [
+    [
+     "\n \n",
+     6666
+    ]
+   ]
+  },
+  {
+   "name": "10 000 short paragraphs",
+   "parts": [
+    [
+     "a\n\n",
+     6666
+    ]
+   ]
+  },
+  {
+   "name": "10 000 list items",
+   "parts": [
+    [
+     "- a\n",
+     5000
+    ]
+   ]
+  },
+  {
+   "name": "code spans and bold mixed",
+   "parts": [
+    [
+     "**`a`** `",
+     4000
+    ]
+   ]
+  },
+  {
+   "name": "private-use characters and backticks",
+   "parts": [
+    [
+     "`a`",
+     5000
+    ]
+   ]
+  }
+ ]
+}

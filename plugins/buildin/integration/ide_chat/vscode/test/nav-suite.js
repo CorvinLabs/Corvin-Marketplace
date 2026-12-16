@@ -628,6 +628,27 @@ async function run() {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
+    // ---- review round 7, finding 3: one budget per user action across ALL its entries ("open one of N" stops, keeps, says so) ----
+    await part("one budget per user action", async () => {
+      const K = nav.constructor;
+      assert.strictEqual(typeof K.actionBudget, "function", "KbNav.actionBudget exists");
+      const saved = K.actionBudget;
+      const adrDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0001-")));
+      const n0 = nav.notices.length;
+      let r;
+      K.actionBudget = () => ({ left: 0, exhausted: true });       // a budget already spent: nothing more may be expanded
+      nav.noProgress = true;
+      try {
+        r = await vscode.commands.executeCommand("corvinos.openKbEntry", { uri: adrDoc.uri.toString(), project: "corvin", field: "paths", index: -1 });
+      } finally {
+        K.actionBudget = saved;
+        nav.noProgress = false;
+      }
+      assert.strictEqual(r, false, "nothing was expanded");
+      assert.ok(nav.lastKbEntryPick && nav.lastKbEntryPick.stopped === true && nav.lastKbEntryPick.done === 0 && nav.lastKbEntryPick.budgetExhausted === true,
+        `the action stopped on the shared budget: ${JSON.stringify(nav.lastKbEntryPick)}`);
+      assert.ok(nav.notices.slice(n0).some((x) => /Stopped after 0 of \d+ entries/.test(x.message)), "and said so");
+    });
     if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);
   }
   results.sharedRules = "ok";

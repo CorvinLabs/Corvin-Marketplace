@@ -152,9 +152,9 @@ function tokMatches(tok, cp) {
 const MAX_GLOB = 1024;
 const globCache = new Map();
 /** fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). */
-function compiledGlob(pat) {
-  let g = globCache.get(pat);
-  if (!g) {
+/** One pattern compiled once: tokens, the literal fast paths and segments. AnchorIndex keeps one per `paths:` / `docs:` entry. */
+function globOf(pat) {
+  {
     const toks = compileGlob(pat);
     // fast paths that never change the answer: an all-literal pattern is one comparison; the literal run before the first and after the
     // last non-literal token must start and end the name; every literal run in between must occur, in order (searched with KMP)
@@ -171,8 +171,21 @@ function compiledGlob(pat) {
       segments.push(str(q, e));
       q = e;
     }
-    g = { toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length), segments,
-      astral: /[\uD800-\uDFFF]/.test(pat) };
+    return { glob: true, pat, toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length),
+      segments, astral: /[\uD800-\uDFFF]/.test(pat) };
+  }
+}
+
+/**
+ * The compiled form of a pattern string for a one-off match (expandEntry, globMatchAny): from a bounded cache; a compile is charged its
+ * pattern length to `budget` (an index never compiles per query - it keeps globOf() per entry; review 2026-12-16 round 7: 80 000
+ * patterns recompiled on every lens pass once the cache overflowed). null when the budget cannot pay for the compile.
+ */
+function compiledGlob(pat, budget) {
+  let g = globCache.get(pat);
+  if (!g) {
+    if (!spend(budget, pat.length)) return null;
+    g = globOf(pat);
     if (globCache.size > 20000) globCache.clear();
     globCache.set(pat, g);
   }
@@ -215,9 +228,11 @@ const spend = (budget, n) => {
  * long path cost seconds per lens pass). The charges are the same in KbGlob.fnmatch.
  */
 function fnmatch(name, pat, budget) {
-  if (typeof name !== "string" || typeof pat !== "string" || pat.length > MAX_GLOB * 2) return false;
+  const pre = pat && typeof pat === "object" && pat.glob === true;       // a globOf() an index compiled once
+  if (typeof name !== "string" || (!pre && typeof pat !== "string") || (pre ? pat.pat : pat).length > MAX_GLOB * 2) return false;
   if (!spend(budget, 1)) return false;
-  const g = compiledGlob(pat);
+  const g = pre ? pat : compiledGlob(pat, budget);
+  if (!g) return false;
   if (g.literal !== null) return name === g.literal;
   if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix) || name.length < g.prefix.length + g.suffix.length) return false;
   let pos = g.prefix.length;
@@ -396,7 +411,10 @@ function compile(pattern, ent, field, anchorRepo) {
   if (anchorRepo && repo === anchorRepo) repo = null;
   const first = rest.split("/")[0];
   const literal = first && !/[*?[]/.test(first) && rest.includes("/") ? first : null;
-  return { pattern, repo, rest, folder: rest.endsWith("/"), first: literal, ent, field };
+  const folder = rest.endsWith("/");
+  // compiled ONCE here, never per query (a pattern above the length limit never matches and is not compiled)
+  const glob = folder || rest.length > MAX_GLOB * 2 ? null : globOf(rest);
+  return { pattern, repo, rest, folder, first: literal, ent, field, glob };
 }
 
 class AnchorIndex {
@@ -493,7 +511,7 @@ class AnchorIndex {
       for (const c of this.buckets.get(key) || []) {
         if (budget && budget.exhausted) return out;
         if (c.field !== field || seen.has(c.ent.key)) continue;
-        const hit = c.folder ? rest.startsWith(c.rest) : fnmatch(rest, c.rest, budget);
+        const hit = c.folder ? rest.startsWith(c.rest) : c.glob ? fnmatch(rest, c.glob, budget) : false;
         if (hit) { seen.add(c.ent.key); out.push(c.ent); }
       }
     }
@@ -664,5 +682,5 @@ function anchorsNotice(kb, truncated = false) {
   return null;
 }
 
-module.exports = { compileGlob, fnmatch, globBudget, GLOB_STEP_BUDGET, MAX_ENTRY, kmpIndexOf, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
+module.exports = { compileGlob, globOf, fnmatch, globBudget, GLOB_STEP_BUDGET, MAX_ENTRY, kmpIndexOf, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
   splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds, errorReasonOf };

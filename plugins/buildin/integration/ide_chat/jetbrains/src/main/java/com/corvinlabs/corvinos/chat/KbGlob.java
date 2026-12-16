@@ -35,6 +35,47 @@ public final class KbGlob {
         return matchAny(rel, patterns, anchorRepo, null);
     }
 
+    /** One {@code paths:} entry prepared ONCE when the anchor index is read: its repository, rest and compiled glob (null for a folder). */
+    public record Pat(String repo, String rest, boolean folder, Compiled glob) {
+    }
+
+    /** {@link Pat} of a pattern (the same split as {@link #matchAny}; a pattern above MAX_GLOB is kept but never matches). */
+    public static Pat prepare(String pattern) {
+        String[] ps = splitRepo(pattern.replace('\\', '/'));
+        boolean folder = ps[1].endsWith("/");
+        return new Pat(ps[0], ps[1], folder, folder || ps[1].length() > MAX_GLOB ? null : new Compiled(compile(ps[1])));
+    }
+
+    /**
+     * {@link #matchAny} over prepared patterns: nothing is compiled per query (review 2026-12-16 round 7: 80 000 patterns were recompiled
+     * on every Code Vision pass once the compile cache was full), every pattern charged to {@code budget}.
+     */
+    public static boolean matchAnyPrepared(String rel, List<Pat> patterns, String anchorRepo, Budget budget) {
+        String r = rel.replace('\\', '/');
+        String[] rs = splitRepo(r);
+        String rRepo = anchorRepo != null && anchorRepo.equals(rs[0]) ? null : rs[0];
+        String rRest = rs[1];
+        for (Pat p : patterns) {
+            if (budget != null && budget.exhausted) {
+                return false;
+            }
+            String pRepo = anchorRepo != null && anchorRepo.equals(p.repo()) ? null : p.repo();
+            if (!java.util.Objects.equals(pRepo, rRepo)) {
+                continue;
+            }
+            if (p.folder()) {
+                if (rRest.startsWith(p.rest())) {
+                    return true;
+                }
+                continue;
+            }
+            if (p.glob() != null && matchCompiled(rRest, p.glob(), budget)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** {@link #matchAny(String, Iterable, String)} charged to {@code budget} (null: unlimited); an exhausted budget answers false. */
     public static boolean matchAny(String rel, Iterable<String> patterns, String anchorRepo, Budget budget) {
         String r = rel.replace('\\', '/');
@@ -160,15 +201,25 @@ public final class KbGlob {
         if (name == null || pat == null || pat.length() > MAX_GLOB) {
             return false;
         }
-        if (budget != null && !budget.spend(1)) {
-            return false;
-        }
         Compiled g = CACHE.get(pat);
         if (g == null) {
-            g = new Compiled(compile(pat));
-            if (CACHE.size() < CACHE_MAX) {
-                CACHE.put(pat, g);
+            // a one-off compile is charged its pattern length (an index never compiles per query: prepare/matchAnyPrepared)
+            if (budget != null && !budget.spend(pat.length())) {
+                return false;
             }
+            g = new Compiled(compile(pat));
+            if (CACHE.size() >= CACHE_MAX) {
+                CACHE.clear();
+            }
+            CACHE.put(pat, g);
+        }
+        return matchCompiled(name, g, budget);
+    }
+
+    /** One compiled pattern against a name, charged as anchors.js fnmatch charges it. */
+    static boolean matchCompiled(String name, Compiled g, Budget budget) {
+        if (budget != null && !budget.spend(1)) {
+            return false;
         }
         // fast paths that never change the answer (the same as anchors.js): an all-literal pattern is one comparison; the literal run
         // before the first and after the last non-literal token must start and end the name; every literal run between must occur in order
@@ -222,7 +273,7 @@ public final class KbGlob {
     }
 
     /** A compiled pattern: its tokens, the whole pattern when it has no wildcard, and the literal runs that must start and end a name. */
-    static final class Compiled {
+    public static final class Compiled {
         final Tok[] toks;
         final String literal;
         final String prefix;

@@ -1024,6 +1024,11 @@ class KbNav {
     return out;
   }
 
+  /** The work one user action may spend expanding knowledge-base entries, across ALL its entries: 20 glob budgets. */
+  static actionBudget() {
+    return { left: 20 * A.GLOB_STEP_BUDGET, exhausted: false };
+  }
+
   /** One notice per knowledge base and file when its paths: globs ran out of the step budget (the lens list is incomplete). */
   globBudgetNotice(pid, uri) {
     if (!this._globNoticed) this._globNoticed = new Set();
@@ -1139,13 +1144,18 @@ class KbNav {
    * folder itself; a glob is expanded with the console's semantics (fnmatch, `*` crosses `/`) under its literal prefix. Only inside an
    * open workspace folder, never through `..`, at most EXPAND_CAP files looked at.
    */
-  async expandEntry(pid, pattern, token) {
+  async expandEntry(pid, pattern, token, budget) {
     // the text first (kbresolve.safeKbPath): an absolute, UNC, drive or ".." path never reaches the file system
     const safe = R.safeKbPath(String(pattern));
     if (safe.refused) return { base: null, uris: [], missing: false, refused: safe.refused };
     const { repo, rest } = safe;
     const base = this.baseFor(pid, repo);
     if (!base || !this.inWorkspace(base)) return { base, uris: [], missing: !base };
+    // one budget per USER ACTION (KbNav.actionBudget: shared by every entry the action expands - "open one of N", References, the
+    // paths offered after a link); an entry expanded on its own gets one of its own. An entry costs 1 step, each file looked at 1 more.
+    const b = budget || KbNav.actionBudget();
+    if (b.exhausted || b.left < 1) { b.exhausted = true; return { base, uris: [], stopped: true }; }
+    b.left -= 1;
     const baseUri = vscode.Uri.file(base);
     if (rest.endsWith("/")) {
       const u = vscode.Uri.joinPath(baseUri, ...rest.split("/").filter(Boolean));
@@ -1164,13 +1174,14 @@ class KbNav {
     let hits = [];
     try { hits = await vscode.workspace.findFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token); } catch { hits = []; }
     const uris = [];
-    const budget = { left: 20 * A.GLOB_STEP_BUDGET, exhausted: false };   // a user's pick, but bounded (as ProjectPaths.listGlob)
     for (const u of hits) {
-      if (budget.exhausted) break;
+      if (b.exhausted) break;
+      if (b.left < 1) { b.exhausted = true; break; }
+      b.left -= 1;
       const real = realpath(u.fsPath);
       if (!inside(base, real)) continue;
       const rel = path.relative(base, u.fsPath).split(path.sep).join("/");
-      if (A.fnmatch(rel, rest, budget)) uris.push(u);
+      if (A.fnmatch(rel, rest, b)) uris.push(u);
     }
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
     return { base, uris };
@@ -1200,12 +1211,14 @@ class KbNav {
       groups[group].push(`${vscode.workspace.asRelativePath(loc.uri, true)}:${loc.range.start.line + 1}`);
     };
     const hits = [...res.winner.hits, ...res.others.flatMap((o) => o.hits)];
+    const budget = KbNav.actionBudget();                 // one budget for every paths: entry this request expands
     for (const h of hits) {
       const a = this.anchorOf(h);
       if (!a) continue;
       for (const p of a.ent.paths) {
         if (token && token.isCancellationRequested) return out;
-        const x = await this.expandEntry(a.pid, p, token);
+        if (budget.exhausted) break;
+        const x = await this.expandEntry(a.pid, p, token, budget);
         for (const u of x.uris) if (!x.folder) add("paths", new vscode.Location(u, new vscode.Position(0, 0)));
       }
       for (const t of a.index.tasksOf(a.ent)) {
@@ -1458,12 +1471,27 @@ class KbNav {
     const entries = a.index === -1 ? l.items : [l.items[a.index]].filter(Boolean);
     const options = [];
     let missing = [];
-    for (const it of entries) {
-      const x = await this.expandEntry(own.pid, it.value);
-      if (!x.uris.length) missing.push(it.value);
-      for (const u of x.uris) options.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : it.value === vscode.workspace.asRelativePath(u, false) ? "" : it.value, u, folder: !!x.folder });
+    // one budget for the whole action, and for "open one of N" a cancellable progress: it stops when the person cancels or the budget
+    // runs out, keeps what it found and says so
+    const budget = KbNav.actionBudget();
+    let done = 0;
+    const expandAll = async (token) => {
+      for (const it of entries) {
+        if ((token && token.isCancellationRequested) || budget.exhausted) break;
+        const x = await this.expandEntry(own.pid, it.value, token, budget);
+        done++;
+        if (!x.uris.length && !x.stopped) missing.push(it.value);
+        for (const u of x.uris) options.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : it.value === vscode.workspace.asRelativePath(u, false) ? "" : it.value, u, folder: !!x.folder });
+      }
+    };
+    if (entries.length > 1 && !this.noProgress) {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Looking up the entries", cancellable: true }, (_p, token) => expandAll(token));
+    } else {
+      await expandAll(null);
     }
-    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing };
+    const stopped = done < entries.length;
+    if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${budget.exhausted ? " (too much to look through at once)" : ""} - the list shows what was found so far.`, "warn");
+    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted };
     if (!options.length) {
       this.notify(`${entries.map((e) => e.value).join(", ").slice(0, 200)}: nothing to open in this window (the repository is not open, or the path is gone).`);
       return false;
@@ -1480,8 +1508,10 @@ class KbNav {
     const a = this.anchorOf(ent);
     if (!a || !a.ent.paths.length) return null;
     const items = [];
+    const budget = KbNav.actionBudget();                 // one budget for every entry offered after the link
     for (const p of a.ent.paths.slice(0, 50)) {
-      const x = await this.expandEntry(a.pid, p);
+      if (budget.exhausted) break;
+      const x = await this.expandEntry(a.pid, p, null, budget);
       for (const u of x.uris.slice(0, 50)) items.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : p, u, folder: !!x.folder });
     }
     this.lastPathsOffer = { id: ent.id, items: items.map((i) => i.label) };

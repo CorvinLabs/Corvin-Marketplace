@@ -43820,6 +43820,31 @@
     ]
    ],
    "expect_exhausted": false
+  },
+  {
+   "name": "80 000 distinct patterns, compiled once when the index is read (not per query)",
+   "pattern": [
+    [
+     "*q{i}",
+     1
+    ],
+    [
+     "[ab]",
+     40
+    ],
+    [
+     "*z",
+     1
+    ]
+   ],
+   "count": 80000,
+   "path": [
+    [
+     "src/main.py",
+     1
+    ]
+   ],
+   "expect_exhausted": false
   }
  ]
 }
