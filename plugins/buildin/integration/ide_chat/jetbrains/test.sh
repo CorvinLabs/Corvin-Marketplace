@@ -25,6 +25,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbRefs.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbGlob.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/KbWalk.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbWalkE2E.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbAnchorContract.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbResolve.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbResolveE2E.java" \
@@ -47,6 +49,11 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintConsoleReady.java"
 export LC_ALL=C.UTF-8
 JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
+# the plugin's resource the walk reads (built by scripts/build.mjs from shared/nav/walk-skip.json)
+mkdir -p "$tmp/kbnav" && cp "$here/src/main/resources/kbnav/walk-skip.json" "$tmp/kbnav/"
+# The file walk of the knowledge-base navigation (round 10): git's answers for .gitignore (tests/kb-nav-ignore-cases.json, the cases
+# kb-walk.cjs answers in Node), a hostile .gitignore, and globs in a checkout with 64 000 files in skipped and ignored sibling folders
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbWalkE2E "$here/../tests/kb-nav-ignore-cases.json"
 
 # The reference grammar (Corvin-Knowledge ADR-2351, T-0608): every case of tests/kb-refs-cases.json through KbRefs.java, then the same
 # corpus through kb-refs.js and KbRefs.java side by side - the two outputs must be byte-identical.

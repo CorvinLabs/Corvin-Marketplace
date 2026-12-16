@@ -1313,7 +1313,8 @@ class ChatController {
     if (!/^[\w.@+ -]{1,200}$/.test(name)) return null;
     let hits = [];
     try {
-      hits = await vscode.workspace.findFiles(`**/${name}`, "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.corvin}/**", 40);
+      // the folders the knowledge-base navigation never walks (ONE list for both hosts: shared/nav/walk-skip.json)
+      hits = await vscode.workspace.findFiles(`**/${name}`, `{${[...require("../lib/kb-walk.js").SKIP.names.map((n) => `**/${n}/**`), ...require("../lib/kb-walk.js").SKIP.paths.map((q) => `${q}/**`)].join(",")}}`, 40);
     } catch { return null; }
     // findFiles follows symbolic links: every hit must lie inside an open folder after following them, like a typed path.
     const folders = vscode.workspace.workspaceFolders ?? [];

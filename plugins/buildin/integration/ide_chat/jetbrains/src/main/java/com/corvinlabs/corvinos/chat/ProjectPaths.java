@@ -185,54 +185,61 @@ public final class ProjectPaths {
 
     /**
      * The files under {@code base} whose path relative to it matches the glob {@code globRest} (Python fnmatch, {@link KbGlob#fnmatch}) - for
-     * a {@code paths:} entry with wildcards. Directory links are not followed (Files.walk without FOLLOW_LINKS), and a hit is kept only when
-     * its REAL path lies inside the real {@code base}: a link to a file elsewhere (docs/notes.md -> ../../outside/id_rsa) is never listed,
-     * as VS Code's expandEntry and placeKbPath already refuse it (review 2026-12-16 round 5). At most {@code maxSeen} files are looked at
-     * and {@code maxHits} returned; .git and node_modules are skipped.
+     * a {@code paths:} entry with wildcards. The files are those {@link KbWalk} lists below the glob's literal prefix (folder links not
+     * followed; the folders of shared/nav/walk-skip.json and .gitignore'd files skipped), and a hit is kept only when its REAL path lies
+     * inside the real {@code base}: a link to a file elsewhere (docs/notes.md -> ../../outside/id_rsa) is never listed, as VS Code's
+     * expandEntry and placeKbPath already refuse it (review 2026-12-16 round 5). At most {@code maxSeen} files are looked at and
+     * {@code maxHits} returned.
      */
     public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
         // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
         return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET));
     }
 
-    /** {@link #listGlob(Path, String, int, int)} charged to {@code budget}. */
+    /** The literal folder a glob's files must lie in: its leading segments up to the first one with a wildcard (VS Code expandEntry). */
+    static String literalPrefix(String globRest) {
+        String[] segs = globRest.split("/", -1);
+        List<String> lit = new ArrayList<>();
+        for (int i = 0; i < segs.length - 1; i++) {
+            if (segs[i].matches(".*[*?\\[].*")) {
+                break;
+            }
+            lit.add(segs[i]);
+        }
+        return String.join("/", lit);
+    }
+
+    /**
+     * {@link #listGlob(Path, String, int, int)} charged to {@code budget}. The walk is {@link KbWalk} from the glob's literal prefix (review
+     * 2026-12-16 round 10: Files.walk from the repository root spent the 50 000-file cap in .claude/worktrees, .venv and __pycache__
+     * before it reached the glob's folder) - the folders of shared/nav/walk-skip.json and the repository's .gitignore'd files are never
+     * looked at, exactly as in VS Code.
+     */
     static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget) throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
         String stopped = null;
-        try (java.util.stream.Stream<Path> s = Files.walk(base, 12)) {
-            java.util.Iterator<Path> it = s.iterator();
-            int seen = 0;
-            while (it.hasNext()) {
-                Path p = it.next();
-                String rel = base.relativize(p).toString().replace('\\', '/');
-                if (rel.isEmpty() || rel.startsWith(".git/") || rel.contains("/.git/") || rel.startsWith("node_modules/") || rel.contains("/node_modules/")) {
-                    continue;
-                }
-                if (!isFile(p)) {
-                    continue;
-                }
-                // a file is left: say why the walk stops before it (review 2026-12-16 round 8 - it used to stop silently)
-                if (hits.size() >= maxHits) {
-                    stopped = "the list stops at the first " + maxHits + " matches";
-                    break;
-                }
-                if (seen >= maxSeen) {
-                    stopped = "only the first " + maxSeen + " files were looked at";
-                    break;
-                }
-                if (budget.exhausted()) {
-                    stopped = "too much to look through at once";
-                    break;
-                }
-                seen++;
-                if (KbGlob.fnmatch(rel, globRest, budget) && inside(realBase, p)) {
-                    hits.add(p);
-                } else if (budget.exhausted()) {
-                    stopped = "too much to look through at once";     // this file's match could not be finished
-                    break;
-                }
+        KbWalk.Result w = KbWalk.walk(base, literalPrefix(globRest), maxSeen, null);
+        for (String rel : w.files()) {
+            Path p = base.resolve(rel);
+            // a file is left: say why the listing stops before it (review 2026-12-16 round 8 - it used to stop silently)
+            if (hits.size() >= maxHits) {
+                stopped = "the list stops at the first " + maxHits + " matches";
+                break;
             }
+            if (budget.exhausted()) {
+                stopped = "too much to look through at once";
+                break;
+            }
+            if (KbGlob.fnmatch(rel, globRest, budget) && inside(realBase, p)) {
+                hits.add(p);
+            } else if (budget.exhausted()) {
+                stopped = "too much to look through at once";     // this file's match could not be finished
+                break;
+            }
+        }
+        if (stopped == null && w.capped()) {
+            stopped = "only the first " + maxSeen + " files were looked at";
         }
         return new Listing(hits, stopped);
     }

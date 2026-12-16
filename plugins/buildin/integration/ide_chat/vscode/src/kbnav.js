@@ -16,6 +16,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const Refs = require("../lib/kb-refs.js");
+const Walk = require("../lib/kb-walk.js");             // shared/nav/kb-walk.cjs: the same walk, skip list and .gitignore rules as KbWalk.java
 const A = require("./anchors.js");
 const R = require("./kbresolve.js");
 
@@ -29,10 +30,10 @@ const STALE_MS = 60_000;
 const NAV_COMMANDS = ["corvinos.openRef", "corvinos.askAbout"];
 const ANCHORS_PATH = (pid) => `/v1/console/plugins/corvin-knowledge/anchors?project=${pid}`;
 const REPOS_PATH = "/v1/console/plugins/corvin-knowledge/ide-nav/repos";
-const FIND_EXCLUDE = "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.corvin}/**";
 const REF_CAP = 500;                                // References: at most this many locations
 const EXPAND_CAP = 2000;                            // files looked at per expanded glob
-const PER_FILE_REFS = 50;                           // References: text occurrences per file
+const PER_FILE_REFS = 50;
+const TEXT_SCAN_CAP = 20000;                        // References: files searched for the id across the open folders (then: "incomplete")                           // References: text occurrences per file
 const URI_REF_MAX = 2048;
 const TYPE_LABEL = { decision: "decision", concept: "concept", idea: "idea", plan: "plan", review: "review", note: "note", task: "task", epic: "epic", initiative: "initiative" };
 
@@ -1181,11 +1182,11 @@ class KbNav {
     for (const sgm of segs.slice(0, -1)) { if (/[*?[]/.test(sgm)) break; lit.push(sgm); }
     const prefix = lit.join("/");
     let hits = [];
-    // through listFiles (VS Code's findFiles, `token || undefined`: a null token made it throw until round 8); it returns at most
-    // EXPAND_CAP files, so a full answer means files were left unseen (review 2026-12-16 round 9: that was a silent cut, and an
-    // ordinary entry like core/**/x.py in a large checkout read as "the path is gone")
-    try { hits = await this.listFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token); } catch { hits = []; }
-    const capped = hits.length >= EXPAND_CAP;
+    // the shared walk from the glob's literal prefix (review 2026-12-16 round 10: findFiles ignores .gitignore, so worktree copies and
+    // caches filled the cap; JetBrains walks the same way, KbWalk.java), at most EXPAND_CAP files - `capped` when more were left
+    // (round 9: that was a silent cut, and an ordinary entry like core/**/x.py in a large checkout read as "the path is gone")
+    let capped = false;
+    try { const w = await this.walkFiles(base, prefix, EXPAND_CAP, token); hits = w.uris; capped = w.capped; } catch { hits = []; }
     const uris = [];
     for (const u of hits) {
       if (b.exhausted) break;
@@ -1247,7 +1248,8 @@ class KbNav {
         }
       }
     }
-    await this.textOccurrences(at.r, res, (loc) => add("text", loc), token);
+    const scan = await this.textOccurrences(at.r, res, (loc) => add("text", loc), token);
+    if (scan && scan.capped) incomplete.add(`only the first ${TEXT_SCAN_CAP} files were searched`);
     if (out.length >= REF_CAP) incomplete.add(`only the first ${REF_CAP} places are listed`);
     if (incomplete.size) this.notify(`References of ${at.text} are incomplete (${[...incomplete].join("; ")}).`, "warn");
     this.lastReferences = { ref: at.text, ...groups, incomplete: [...incomplete] };
@@ -1258,24 +1260,34 @@ class KbNav {
    * Every place in the open folders where the grammar finds a reference that resolves to the same entity (text scan; at most
    * PER_FILE_REFS per file, so one dense file cannot crowd out the others under the overall cap). Asynchronous per file (fs.promises): the
    * extension host's event loop runs between two files, and the cancellation token is honoured between files - a scan of the 5 000-file cap
-   * blocked the host for 0.5-1.3 s and ignored a cancel (review 2026-12-16). `this.listFiles` is VS Code's findFiles (a test may replace it).
+   * blocked the host for 0.5-1.3 s and ignored a cancel (review 2026-12-16). `this.walkFiles` is the shared walk (a test may replace it).
    */
   async textOccurrences(r, res, add, token) {
     const keys = new Set([...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.key));
     const needles = [...new Set([r.kind === "qualified" ? r.ref : r.value, ...[...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.id), ...[...keys]])].filter(Boolean);
-    const stats = { files: 0, read: 0, cancelled: false };
+    const stats = { files: 0, read: 0, cancelled: false, capped: false };
     this.lastTextScan = stats;
-    let files = [];
-    try { files = await this.listFiles("**/*", FIND_EXCLUDE, 5000, token); } catch { return; }
+    // the open folders through the shared walk (skip list + .gitignore, the same as JetBrains; review 2026-12-16 round 10: findFiles
+    // ignored .gitignore, so worktree copies and .ldd heartbeats filled a silent 5 000-file cut and core/ places were missed), at most
+    // TEXT_SCAN_CAP files in all - a cut is reported (stats.capped -> "References ... are incomplete")
+    const files = [];
+    for (const f of vscode.workspace.workspaceFolders || []) {
+      if (f.uri.scheme !== "file") continue;
+      if (token && token.isCancellationRequested) { stats.cancelled = true; return stats; }
+      let w;
+      try { w = await this.walkFiles(f.uri.fsPath, "", TEXT_SCAN_CAP - files.length, token); } catch { continue; }
+      files.push(...w.uris);
+      if (w.capped) { stats.capped = true; break; }
+    }
     stats.files = files.length;
     for (const u of files) {
-      if (token && token.isCancellationRequested) { stats.cancelled = true; return; }
+      if (token && token.isCancellationRequested) { stats.cancelled = true; return stats; }
       if (u.scheme !== "file" || SKIP_PATH_RE.test(u.fsPath)) continue;
       let text;
       try {
         const st = await fs.promises.stat(u.fsPath);
         if (!st.isFile() || st.size > MAX_SCAN_CHARS) continue;
-        if (token && token.isCancellationRequested) { stats.cancelled = true; return; }
+        if (token && token.isCancellationRequested) { stats.cancelled = true; return stats; }
         text = await fs.promises.readFile(u.fsPath, "utf8");
         stats.read++;
       } catch { continue; }
@@ -1292,11 +1304,17 @@ class KbNav {
         }
       }
     }
+    return stats;
   }
 
-  /** The files a text scan looks at: VS Code's findFiles (kept as a method so a test can hand the scan a large file list). */
-  listFiles(include, exclude, max, token) {
-    return vscode.workspace.findFiles(include, exclude, max, token || undefined);   // a null token makes findFiles throw
+  /**
+   * The files below `root`/`startRel` as the navigation sees them: shared/nav/kb-walk.cjs (folder links not followed, the folders of
+   * walk-skip.json and .gitignore'd files skipped - KbWalk.java in JetBrains), at most `max`: {uris, capped, cancelled}. A method so a test
+   * can hand a lookup a large file list.
+   */
+  async walkFiles(root, startRel, max, token) {
+    const w = await Walk.walk(root, startRel, { max, token });
+    return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, cancelled: w.cancelled };
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------

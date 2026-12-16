@@ -594,8 +594,9 @@ async function run() {
         fs.writeFileSync(f, i % 997 === 0 ? `${filler}# see ADR-0001\n` : filler);
         uris.push(vscode.Uri.file(f));
       }
-      const savedList = nav.listFiles;
-      nav.listFiles = async () => uris;        // the scan's file list (findFiles of the open folders would not hold these)
+      const savedList = nav.walkFiles;
+      let handed = false;                       // the scan's file list, once (the walk of the open folders would not hold these)
+      nav.walkFiles = async () => { const u = handed ? [] : uris; handed = true; return { uris: u, capped: false }; };
       const r = Refs.scan("ADR-0001")[0];
       const res = nav.resolve(r, { uri: repoFile });
       let full = 0;
@@ -606,6 +607,7 @@ async function run() {
           const t0 = Date.now();
           let firedBeforeEnd = null;
           let found = 0;
+          handed = false;
           await nav.textOccurrences(r, res, () => { found++; }, null).then(() => { firedBeforeEnd = fired; });
           full = Date.now() - t0;
           console.log(`[nav] text scan of ${uris.length} files: ${full} ms, ${found} hit(s)`);
@@ -614,6 +616,7 @@ async function run() {
         });
         await part("text scan: a cancel stops it between files", async () => {
           const cts = new vscode.CancellationTokenSource();
+          handed = false;
           setTimeout(() => cts.cancel(), 20);
           let found = 0;
           const t1 = Date.now();
@@ -624,7 +627,7 @@ async function run() {
           assert.ok(found < 4, `the cancel stopped the scan before the last files (${found} of 5 hits)`);
         });
       } finally {
-        nav.listFiles = savedList;
+        nav.walkFiles = savedList;
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
@@ -695,13 +698,11 @@ async function run() {
       } finally {
         fs.rmSync(many, { recursive: true, force: true });
       }
-      // (b) a stand-in search that, like findFiles, returns at most maxResults files - none of them the one the entry names
-      const savedList = nav.listFiles;
+      // (b) a stand-in walk that, like the real one, returns at most max files and says when more were left - none the entry names
+      const savedList = nav.walkFiles;
       const savedLast = nav.lastPathsOffer;
-      nav.listFiles = async (include, _ex, max) => {
-        const base = include.baseUri.fsPath;
-        return Array.from({ length: Math.min(max, 2500) }, (_, i) => vscode.Uri.file(path.join(base, "core", "gen", `g${i}.txt`)));
-      };
+      nav.walkFiles = async (root, _start, max) => ({
+        uris: Array.from({ length: Math.min(max, 2500) }, (_, i) => vscode.Uri.file(path.join(root, "core", "gen", `g${i}.txt`))), capped: 2500 > max });
       try {
         const x = await nav.expandEntry("corvin", "core/*.py", null, null);
         assert.ok(x.stopped === true && x.reason === "only the first 2000 files were looked at" && x.uris.length === 0, `capped: ${JSON.stringify({ s: x.stopped, r: x.reason, n: x.uris.length })}`);
@@ -731,8 +732,61 @@ async function run() {
         assert.ok(nav.notices.slice(n1).some((m) => /ADR-0002: no governed file found before the lookup stopped \(only the first 2000 files were looked at\)/.test(m.message)),
           "the offer says the lookup stopped");
       } finally {
-        nav.listFiles = savedList;
+        nav.walkFiles = savedList;
         nav.lastPathsOffer = savedLast;
+      }
+    });
+    // ---- review round 10: a realistically large checkout - big sibling folders that are skipped (.venv, __pycache__, node_modules) or
+    //      .gitignore'd (.claude/worktrees copies of the code, generated folders inside a glob's prefix) never fill a cap, never show up
+    //      as references, and the References text scan reports its own cut ----
+    await part("a large checkout: skipped and ignored folders never fill a cap", async () => {
+      const repoDir = real(vscode.workspace.workspaceFolders[0].uri.fsPath);
+      const gi = path.join(repoDir, ".gitignore");
+      const hadGi = fs.existsSync(gi) ? fs.readFileSync(gi, "utf8") : null;
+      const made = [];
+      const many = (dir, n, name, body) => {
+        fs.mkdirSync(path.join(repoDir, dir), { recursive: true });
+        for (let i = 0; i < n; i++) fs.writeFileSync(path.join(repoDir, dir, name(i)), body);
+        made.push(dir.split("/")[0] === "core" ? dir : dir.split("/")[0]);
+      };
+      try {
+        fs.writeFileSync(gi, `${hadGi || ""}\n.claude/*\n!.claude/skills/\ncore/generated/\n.ldd/\n`);
+        many(".claude/worktrees/w1/core/projects", 2500, (i) => `copy${i}.py`, "# a worktree copy: see ADR-0001\n");
+        many(".venv/lib/python3.12/site-packages/pkg", 1500, (i) => `m${i}.py`, "# ADR-0001\n");
+        many("core/__pycache__", 1500, (i) => `kb_layout${i}.cpython-312.py`, "# ADR-0001\n");
+        many("core/generated", 2500, (i) => `gen${i}.py`, "# generated: ADR-0001\n");
+        many("node_modules/pkg", 1000, (i) => `i${i}.js`, "// ADR-0001\n");
+        many(".ldd", 500, (i) => `heartbeat${i}.json`, "ADR-0001");
+        const x = await nav.expandEntry("corvin", "core/*.py", null, null);
+        const got = x.uris.map((u) => path.relative(repoDir, u.fsPath).split(path.sep).join("/")).sort();
+        assert.ok(!x.stopped, `core/*.py is complete: ${JSON.stringify({ stopped: x.stopped, reason: x.reason, n: got.length })}`);
+        assert.deepStrictEqual(got, ["core/big_file.py", "core/projects/kb_layout.py"], "exactly the checkout's own core files");
+        const n0 = nav.notices.length;
+        const t0 = Date.now();
+        const at = (await vscode.workspace.openTextDocument(repoFile));
+        const line = at.getText().split("\n").findIndex((l) => l.includes("ADR-0001"));
+        await vscode.commands.executeCommand("vscode.executeReferenceProvider", repoFile, new vscode.Position(line, at.lineAt(line).text.indexOf("ADR-0001") + 2));
+        const ms = Date.now() - t0;
+        const refs = nav.lastReferences;
+        assert.ok(refs && refs.text.length > 0, `the text group holds the checkout's own places: ${JSON.stringify(refs && refs.text.slice(0, 5))}`);
+        const bad = refs.text.filter((t) => /\.claude\/|\.venv\/|__pycache__|core\/generated\/|node_modules|\.ldd\//.test(t));
+        assert.deepStrictEqual(bad, [], "no place in a skipped or ignored folder");
+        assert.deepStrictEqual(refs.incomplete, [], "and no false 'incomplete'");
+        assert.ok(!nav.notices.slice(n0).some((m) => /incomplete/.test(m.message)), "no notice");
+        console.log(`[nav] large checkout: core/*.py ${got.length} files complete; References ${refs.text.length} text places, ${nav.lastTextScan.files} files searched, ${ms} ms`);
+        // the scan's own cut is reported
+        const savedWalk = nav.walkFiles;
+        nav.walkFiles = async (root, start, max, token) => { const w = await savedWalk.call(nav, root, start, Math.min(max, 3), token); return w; };
+        try {
+          await vscode.commands.executeCommand("vscode.executeReferenceProvider", repoFile, new vscode.Position(line, at.lineAt(line).text.indexOf("ADR-0001") + 2));
+        } finally {
+          nav.walkFiles = savedWalk;
+        }
+        assert.ok(nav.lastTextScan.capped === true && nav.lastReferences.incomplete.includes("only the first 20000 files were searched"),
+          `a cut text scan is reported: ${JSON.stringify({ scan: nav.lastTextScan, inc: nav.lastReferences.incomplete })}`);
+      } finally {
+        for (const d of made) fs.rmSync(path.join(repoDir, d), { recursive: true, force: true });
+        if (hadGi === null) fs.rmSync(gi, { force: true }); else fs.writeFileSync(gi, hadGi);
       }
     });
     if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);

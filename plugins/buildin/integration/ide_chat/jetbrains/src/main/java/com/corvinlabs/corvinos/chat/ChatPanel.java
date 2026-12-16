@@ -1581,8 +1581,14 @@ public final class ChatPanel implements Disposable {
         return resolveFile(path, null);
     }
 
-    private static final java.util.Set<String> SKIP_DIRS = java.util.Set.of(
-            "node_modules", ".git", "dist", "build", "out", ".venv", "venv", "__pycache__", ".idea", ".corvin");
+    /** The folders a name lookup never walks: shared/nav/walk-skip.json (ONE list for both hosts, KbWalk) plus the IDE's own .idea. */
+    private static final java.util.Set<String> SKIP_DIRS = skipDirs();
+
+    private static java.util.Set<String> skipDirs() {
+        java.util.Set<String> s = new java.util.HashSet<>(KbWalk.SKIP_NAMES);
+        s.add(".idea");
+        return java.util.Set.copyOf(s);
+    }
 
     /**
      * A bare file name looked up in the open folders. The console shortens the file of a tool card to its NAME (its own privacy rule), so
@@ -1601,7 +1607,8 @@ public final class ChatPanel implements Disposable {
                     @Override
                     public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path dir, java.nio.file.attribute.BasicFileAttributes a) {
                         java.nio.file.Path n = dir.getFileName();
-                        boolean skip = !dir.equals(root) && (a.isSymbolicLink() || (n != null && SKIP_DIRS.contains(n.toString())));
+                        boolean skip = !dir.equals(root) && (a.isSymbolicLink() || (n != null && SKIP_DIRS.contains(n.toString()))
+                                || KbWalk.SKIP_PATHS.contains(root.relativize(dir).toString().replace('\\', '/')));
                         return skip ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
                     }
 

@@ -36,6 +36,7 @@
     <li><b>Ids in commit messages</b> link to the console's Knowledge reader.</li>
     <li><b>A notice when the console's anchor index cannot help</b> (not indexed, truncated, or many entries skipped), with the reason counts.</li>
     <li><b>Not yet in JetBrains</b> (the VS Code extension has them): Find Usages on an id, commit diffs from a knowledge-base file or a task, Open the decision behind this line, command links in the documentation popup, refresh on focus or file changes.</li>
+    <li><b>Glob lists that find your files:</b> the Code Vision list of a paths: glob walks from the glob's own folder and skips node_modules, .venv, __pycache__, .claude/worktrees and everything your .gitignore files ignore (the same rules as VS Code), so it no longer reports "no file found" in a large checkout.</li>
     <li><b>Bounded memory for a large anchor index:</b> paths: globs are compiled only when a file needs them, packed, and at most 2 000 000 characters per knowledge base (one notice past that); the glob list of a Code Vision entry says when it is incomplete instead of "matches no file".</li>
   </ul>
   <p>0.5.6 (contains both 0.5.5 lines: the Windows install fix and the Repair work):</p>
