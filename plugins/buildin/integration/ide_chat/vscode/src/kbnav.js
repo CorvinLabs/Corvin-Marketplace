@@ -33,7 +33,8 @@ const REPOS_PATH = "/v1/console/plugins/corvin-knowledge/ide-nav/repos";
 const REF_CAP = 500;                                // References: at most this many locations
 const EXPAND_CAP = 2000;                            // files looked at per expanded glob
 const PER_FILE_REFS = 50;
-const TEXT_SCAN_CAP = 20000;                        // References: files searched for the id across the open folders (then: "incomplete")                           // References: text occurrences per file
+const TEXT_SCAN_CAP = 20000;
+const LOOKUP_DEADLINE_MS = 15000;                   // a glob lookup without a progress to cancel (one entry, the paths offered after a link)                        // References: files searched for the id across the open folders (then: "incomplete")                           // References: text occurrences per file
 const URI_REF_MAX = 2048;
 const TYPE_LABEL = { decision: "decision", concept: "concept", idea: "idea", plan: "plan", review: "review", note: "note", task: "task", epic: "epic", initiative: "initiative" };
 
@@ -732,12 +733,7 @@ class KbNav {
     const line = ed.selection.active.line + 1;
     const rel = path.relative(folder.uri.fsPath, ed.document.uri.fsPath);
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
-    let gitBin = "git";
-    try {
-      const g = vscode.extensions.getExtension("vscode.git");
-      const p = g && g.isActive && g.exports && g.exports.getAPI ? g.exports.getAPI(1).git.path : "";
-      if (p) gitBin = p;
-    } catch { /* the plain git on PATH */ }
+    const gitBin = this.gitBin();
     const git = (args) => new Promise((resolve) => {
       require("child_process").execFile(gitBin, ["-C", folder.uri.fsPath, ...args], { timeout: 10_000, maxBuffer: 1 << 20, windowsHide: true },
         (err, stdout) => resolve(err ? null : String(stdout)));
@@ -1035,6 +1031,13 @@ class KbNav {
     return "too much to look through at once";
   }
 
+  /** A cancellation token that fires after LOOKUP_DEADLINE_MS (a lookup with no progress to cancel); dispose() when done. */
+  static deadline(ms = LOOKUP_DEADLINE_MS) {
+    const cts = new vscode.CancellationTokenSource();
+    const t = setTimeout(() => cts.cancel(), ms);
+    return { token: cts.token, dispose: () => { clearTimeout(t); cts.dispose(); } };
+  }
+
   static actionBudget() {
     return { left: 20 * A.GLOB_STEP_BUDGET, exhausted: false };
   }
@@ -1182,31 +1185,31 @@ class KbNav {
     for (const sgm of segs.slice(0, -1)) { if (/[*?[]/.test(sgm)) break; lit.push(sgm); }
     const prefix = lit.join("/");
     let hits = [];
-    // the shared walk from the glob's literal prefix (review 2026-12-16 round 10: findFiles ignores .gitignore, so worktree copies and
-    // caches filled the cap; JetBrains walks the same way, KbWalk.java), at most EXPAND_CAP files - `capped` when more were left
-    // (round 9: that was a silent cut, and an ordinary entry like core/**/x.py in a large checkout read as "the path is gone")
-    let w = { uris: [], capped: false, budget: false, skipped: [] };
+    // the files below the glob's literal prefix: git's own list in a trusted window (shared/nav/kb-walk.cjs, the same as JetBrains), else
+    // a plain walk labelled "may include ignored files" - at most EXPAND_CAP files, `capped` when more were left (round 9)
+    let w = { uris: [], capped: false, cancelled: false, startSkipped: false, mode: "walk" };
     try { w = await this.walkFiles(base, prefix, EXPAND_CAP, token); hits = w.uris; } catch { hits = []; }
     const uris = [];
     for (const u of hits) {
       if (b.exhausted) break;
       if (b.left < 1) { b.exhausted = true; break; }
       b.left -= 1;
-      const real = realpath(u.fsPath);
-      if (!inside(base, real)) continue;
       const rel = path.relative(base, u.fsPath).split(path.sep).join("/");
-      if (A.fnmatch(rel, rest, b)) uris.push(u);
+      if (!A.fnmatch(rel, rest, b)) continue;
+      const real = realpath(u.fsPath);
+      // git also lists a tracked file that is deleted in the working tree: only files that exist, inside the folder after links
+      try { if (!(await fs.promises.stat(u.fsPath)).isFile()) continue; } catch { continue; }
+      if (inside(base, real)) uris.push(u);
     }
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
     // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish), or the file
-    // search hit its cap: the list is incomplete, never "the path is gone" (review 2026-12-16 rounds 8 and 9) - with the reason
-    if (b.exhausted) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET };
-    // the walk's own cuts (round 11): the .gitignore matching budget, the file cap, and folders it never looks into (node_modules, .venv,
-    // ... - shared/nav/walk-skip.json) that are not .gitignore'd: never "the path is gone" over those
-    if (w.budget) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET };
-    if (w.capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at` };
-    if (w.skipped && w.skipped.length) return { base, uris, stopped: true, reason: `not looked into: ${w.skipped.slice(0, 3).join(", ")}${w.skipped.length > 3 ? ` and ${w.skipped.length - 3} more` : ""}` };
-    return { base, uris };
+    // search hit its cap: the list is incomplete, never "no file" (review 2026-12-16 rounds 8 and 9) - with the reason
+    const approx = w.mode === "walk";                     // no git answer: the list may include files .gitignore ignores
+    if (w.cancelled || (token && token.isCancellationRequested)) return { base, uris, stopped: true, reason: "cancelled", approx };
+    if (b.exhausted) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET, approx };
+    if (w.capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at`, approx };
+    if (w.startSkipped) return { base, uris, stopped: true, reason: `not looked into: ${prefix}`, approx };
+    return { base, uris, approx };
   }
 
   // ---- References (T-0602) ----------------------------------------------------------------------------------------------------------
@@ -1253,10 +1256,14 @@ class KbNav {
       }
     }
     const scan = await this.textOccurrences(at.r, res, (loc) => add("text", loc), token);
-    if (scan && scan.capped) incomplete.add(scan.budget ? KbNav.STOP_BUDGET : `only the first ${TEXT_SCAN_CAP} files were searched`);
+    if (scan && scan.capped) incomplete.add(`only the first ${TEXT_SCAN_CAP} files were searched`);
     if (out.length >= REF_CAP) incomplete.add(`only the first ${REF_CAP} places are listed`);
     if (incomplete.size) this.notify(`References of ${at.text} are incomplete (${[...incomplete].join("; ")}).`, "warn");
-    this.lastReferences = { ref: at.text, ...groups, incomplete: [...incomplete] };
+    this.lastReferences = { ref: at.text, ...groups, incomplete: [...incomplete], approx: !!(scan && scan.approx) };
+    if (scan && scan.approx && !this.approxNoticed) {
+      this.approxNoticed = true;
+      this.notify("References searched the open folders without git (Restricted Mode, or no git here): the places may include files your .gitignore ignores.");
+    }
     return out;
   }
 
@@ -1271,9 +1278,9 @@ class KbNav {
     const needles = [...new Set([r.kind === "qualified" ? r.ref : r.value, ...[...res.winner.hits, ...res.others.flatMap((o) => o.hits)].map((h) => h.id), ...[...keys]])].filter(Boolean);
     const stats = { files: 0, read: 0, cancelled: false, capped: false };
     this.lastTextScan = stats;
-    // the open folders through the shared walk (skip list + .gitignore, the same as JetBrains; review 2026-12-16 round 10: findFiles
-    // ignored .gitignore, so worktree copies and .ldd heartbeats filled a silent 5 000-file cut and core/ places were missed), at most
-    // TEXT_SCAN_CAP files in all - a cut is reported (stats.capped -> "References ... are incomplete")
+    // the open folders' files as walkFiles lists them (git's view in a trusted window; review 2026-12-16 round 10: findFiles ignored
+    // .gitignore, so worktree copies filled a silent 5 000-file cut), at most TEXT_SCAN_CAP files in all - a cut is reported
+    // (stats.capped -> "References ... are incomplete"), and so is a list that may include ignored files (stats.approx)
     const files = [];
     for (const f of vscode.workspace.workspaceFolders || []) {
       if (f.uri.scheme !== "file") continue;
@@ -1281,7 +1288,9 @@ class KbNav {
       let w;
       try { w = await this.walkFiles(f.uri.fsPath, "", TEXT_SCAN_CAP - files.length, token); } catch { continue; }
       files.push(...w.uris);
-      if (w.capped) { stats.capped = true; stats.budget = !!w.budget; break; }
+      if (w.mode === "walk") stats.approx = true;
+      if (w.cancelled) { stats.cancelled = true; return stats; }
+      if (w.capped) { stats.capped = true; break; }
     }
     stats.files = files.length;
     for (const u of files) {
@@ -1312,13 +1321,26 @@ class KbNav {
   }
 
   /**
-   * The files below `root`/`startRel` as the navigation sees them: shared/nav/kb-walk.cjs (folder links not followed, the folders of
-   * walk-skip.json and .gitignore'd files skipped - KbWalk.java in JetBrains), at most `max`: {uris, capped, budget, cancelled, skipped}. A method so a test
-   * can hand a lookup a large file list.
+   * The files below `root`/`startRel` as the navigation sees them (shared/nav/kb-walk.cjs, KbWalk.java in JetBrains): git's own list in a
+   * trusted window, else a plain walk that skips walk-skip.json and may include ignored files; at most `max`:
+   * {uris, capped, cancelled, startSkipped, mode: "git" | "walk"}. A method so a test can hand a lookup a large file list.
    */
   async walkFiles(root, startRel, max, token) {
-    const w = await Walk.walk(root, startRel, { max, token });
-    return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, budget: w.budget, cancelled: w.cancelled, skipped: w.skipped };
+    const w = await Walk.listFiles(root, startRel, { max, token, trusted: vscode.workspace.isTrusted && !this.forceWalk, gitBin: this.gitBin() });
+    return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, cancelled: w.cancelled,
+      startSkipped: w.startSkipped, mode: w.mode };
+  }
+
+  // forceWalk (a test switch): list as an untrusted window would - the plain walk
+
+  /** The git VS Code's own Git extension uses, else the git on PATH. */
+  gitBin() {
+    try {
+      const g = vscode.extensions.getExtension("vscode.git");
+      const p = g && g.isActive && g.exports && g.exports.getAPI ? g.exports.getAPI(1).git.path : "";
+      if (p) return p;
+    } catch { /* the plain git on PATH */ }
+    return "git";
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------
@@ -1519,10 +1541,12 @@ class KbNav {
     const budget = KbNav.actionBudget();
     const reasons = new Set();
     let done = 0;
+    let approx = false;
     const expandAll = async (token) => {
       for (const it of entries) {
         if ((token && token.isCancellationRequested) || budget.exhausted) break;
         const x = await this.expandEntry(own.pid, it.value, token, budget);
+        if (x.approx) approx = true;
         if (x.stopped) reasons.add(x.reason || KbNav.STOP_BUDGET);
         else done++;                                   // an entry cut short (budget, file cap) is not done
         if (!x.uris.length && !x.stopped) missing.push(it.value);
@@ -1532,20 +1556,27 @@ class KbNav {
     if (entries.length > 1 && !this.noProgress) {
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Looking up the entries", cancellable: true }, (_p, token) => expandAll(token));
     } else {
-      await expandAll(null);
+      const d = KbNav.deadline();                    // one entry, no progress: a deadline instead (round 12)
+      try { await expandAll(d.token); } finally { d.dispose(); }
     }
     const stopped = done < entries.length || budget.exhausted || reasons.size > 0;
     if (budget.exhausted) reasons.add(KbNav.STOP_BUDGET);
     if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${reasons.size ? ` (${[...reasons].join("; ")})` : ""} - the list shows what was found so far.`, "warn");
-    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted, reasons: [...reasons] };
+    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted, reasons: [...reasons], approx };
     if (!options.length) {
-      // a lookup that stopped has already said so: "the path is gone" would be a guess about what it never reached
-      if (!stopped) this.notify(`${entries.map((e) => e.value).join(", ").slice(0, 200)}: nothing to open in this window (the repository is not open, or the path is gone).`);
+      // a lookup that stopped has already said so; a complete one says what it found - a glob "matched no file", a plain path does not
+      // exist here (round 12: never "the path is gone" for a glob)
+      const names = entries.map((e) => e.value).join(", ").slice(0, 200);
+      if (!stopped) {
+        this.notify(entries.some((e) => /[*?[]/.test(e.value))
+          ? `${names}: no file matched in this window${approx ? " (looked up without git, so ignored files were included)" : ""}.`
+          : `${names}: nothing to open in this window (the repository is not open, or the file does not exist).`);
+      }
       return false;
     }
     // a list that was cut short says so where the choice is made, not only in a notice that may have faded; and it never opens its one
     // hit unasked (another file may be the one meant)
-    let chosen = options.length === 1 && !stopped ? options[0] : await vscode.window.showQuickPick(options, { placeHolder: `${a.field === "paths" ? "Constrained files" : "Docs"} of this entry${stopped ? ` - incomplete (${[...reasons].join("; ")})` : ""}`, matchOnDescription: true });
+    let chosen = options.length === 1 && !stopped ? options[0] : await vscode.window.showQuickPick(options, { placeHolder: `${a.field === "paths" ? "Constrained files" : "Docs"} of this entry${stopped ? ` - incomplete (${[...reasons].join("; ")})` : ""}${approx ? " - may include ignored files" : ""}`, matchOnDescription: true });
     if (!chosen) return false;
     if (chosen.folder) { await vscode.commands.executeCommand("revealInExplorer", chosen.u); return true; }
     await this.showAt(chosen.u, 1, 1);
@@ -1560,19 +1591,25 @@ class KbNav {
     const budget = KbNav.actionBudget();                 // one budget for every entry offered after the link
     const cut = new Set();                               // why the offer is not the whole list (review 2026-12-16 round 9: it was cut silently)
     if (a.ent.paths.length > 50) cut.add(`only the first 50 of ${a.ent.paths.length} entries`);
-    for (const p of a.ent.paths.slice(0, 50)) {
-      if (budget.exhausted) { cut.add(KbNav.STOP_BUDGET); break; }
-      const x = await this.expandEntry(a.pid, p, null, budget);
-      if (x.stopped) cut.add(x.reason || KbNav.STOP_BUDGET);
-      if (x.uris.length > 50) cut.add("at most 50 files per entry");
-      for (const u of x.uris.slice(0, 50)) items.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : p, u, folder: !!x.folder });
-    }
-    this.lastPathsOffer = { id: ent.id, items: items.map((i) => i.label), incomplete: [...cut] };
+    let approx = false;
+    const d = KbNav.deadline();                          // the offer runs unasked after a link: bounded in time (round 12)
+    try {
+      for (const p of a.ent.paths.slice(0, 50)) {
+        if (budget.exhausted) { cut.add(KbNav.STOP_BUDGET); break; }
+        if (d.token.isCancellationRequested) { cut.add("it took too long"); break; }
+        const x = await this.expandEntry(a.pid, p, d.token, budget);
+        if (x.approx) approx = true;
+        if (x.stopped) cut.add(x.reason === "cancelled" ? "it took too long" : x.reason || KbNav.STOP_BUDGET);
+        if (x.uris.length > 50) cut.add("at most 50 files per entry");
+        for (const u of x.uris.slice(0, 50)) items.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : p, u, folder: !!x.folder });
+      }
+    } finally { d.dispose(); }
+    this.lastPathsOffer = { id: ent.id, items: items.map((i) => i.label), incomplete: [...cut], approx };
     if (!items.length) {
       if (cut.size) this.notify(`${ent.id}: no governed file found before the lookup stopped (${[...cut].join("; ")}).`, "warn");
       return null;
     }
-    const chosen = await vscode.window.showQuickPick(items, { placeHolder: `${ent.id} governs these files${cut.size ? ` (incomplete - ${[...cut].join("; ")})` : ""} - pick one to open (Esc keeps only the decision open)` });
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: `${ent.id} governs these files${cut.size ? ` (incomplete - ${[...cut].join("; ")})` : ""}${approx ? " (may include ignored files)" : ""} - pick one to open (Esc keeps only the decision open)` });
     if (!chosen) return null;
     if (chosen.folder) { await vscode.commands.executeCommand("revealInExplorer", chosen.u); return chosen.u; }
     await this.showAt(chosen.u, 1, 1);

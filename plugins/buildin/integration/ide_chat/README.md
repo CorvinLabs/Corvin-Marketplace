@@ -142,6 +142,10 @@ knowledge base (`NAV_CONSOLE`, never 8765). `tests/anchors.test.mjs` pins the gl
 in `tests/fixtures/kb_nav/` (with `CORVINOS_DIR` set it also checks they are byte-identical to the CorvinOS copies). `tests/install-plan.test.mjs` runs the
 install scripts under sh, dash and bash (and PowerShell when `PWSH` or a portable pwsh is there) with a stub
 git, and checks their flags against a CorvinOS checkout (`CORVINOS_REPO`, skipped when none is found).
+`tests/kb-nav-walk.test.mjs` (and `KbWalkE2E` in `jetbrains/test.sh`) pin which files a glob lookup and References see: in a trusted
+window git's own list (`git ls-files --cached --others --exclude-standard`, compared with real git on a generated repository, skipped
+without git; a planted `core.fsmonitor` must not run), otherwise the plain walk of `tests/kb-nav-files-cases.json` that skips only
+`shared/nav/walk-skip.json` and is labelled "may include ignored files" (docs/PROTOCOL.md, work limits).
 
 ## Security
 

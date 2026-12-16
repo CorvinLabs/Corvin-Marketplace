@@ -750,7 +750,7 @@ async function run() {
         made.push(dir.split("/")[0] === "core" ? dir : dir.split("/")[0]);
       };
       try {
-        fs.writeFileSync(gi, `${hadGi || ""}\n.claude/*\n!.claude/skills/\ncore/generated/\n.ldd/\n__pycache__/\n`);
+        fs.writeFileSync(gi, `${hadGi || ""}\n.claude/*\n!.claude/skills/\ncore/generated/\n.ldd/\n__pycache__/\n.venv/\nnode_modules/\n`);
         many(".claude/worktrees/w1/core/projects", 2500, (i) => `copy${i}.py`, "# a worktree copy: see ADR-0001\n");
         many(".venv/lib/python3.12/site-packages/pkg", 1500, (i) => `m${i}.py`, "# ADR-0001\n");
         many("core/__pycache__", 1500, (i) => `kb_layout${i}.cpython-312.py`, "# ADR-0001\n");
@@ -761,11 +761,33 @@ async function run() {
         const got = x.uris.map((u) => path.relative(repoDir, u.fsPath).split(path.sep).join("/")).sort();
         assert.ok(!x.stopped, `core/*.py is complete: ${JSON.stringify({ stopped: x.stopped, reason: x.reason, n: got.length })}`);
         assert.deepStrictEqual(got, ["core/big_file.py", "core/projects/kb_layout.py"], "exactly the checkout's own core files");
-        // round 11: a skip-list folder that .gitignore does not hide makes the list incomplete with the reason, never silently shorter
-        many("core/node_modules/pkg", 3, (i) => `n${i}.py`, "# ADR-0001\n");
-        const y = await nav.expandEntry("corvin", "core/*.py", null, null);
-        assert.ok(y.stopped === true && y.reason === "not looked into: core/node_modules" && y.uris.length === 2, `skipped folder named: ${JSON.stringify({ s: y.stopped, r: y.reason, n: y.uris.length })}`);
-        fs.rmSync(path.join(repoDir, "core/node_modules"), { recursive: true, force: true });
+        assert.strictEqual(x.approx, false, "a trusted window lists with git: not labelled");
+        // round 12: git's view - a tracked file that .gitignore ignores is listed (6 package-lock.json files in CorvinOS were invisible)
+        const gitc = (...a) => require("child_process").execFileSync("git", ["-C", repoDir, ...a], { encoding: "utf8" });
+        fs.writeFileSync(path.join(repoDir, "core/generated/tracked.py"), "# tracked although ignored\n");
+        gitc("add", "-f", "core/generated/tracked.py");
+        try {
+          const t = await nav.expandEntry("corvin", "core/*.py", null, null);
+          assert.ok(t.uris.some((u) => u.fsPath.endsWith(path.join("core", "generated", "tracked.py"))) && !t.stopped, "the tracked-but-ignored file is listed");
+        } finally { gitc("rm", "-q", "--cached", "core/generated/tracked.py"); }
+        // round 12: a cancelled lookup is a stopped one, never a complete (empty or short) list
+        for (const mode of [false, true]) {
+          nav.forceWalk = mode;
+          const cts = new vscode.CancellationTokenSource();
+          cts.cancel();
+          try {
+            const c = await nav.expandEntry("corvin", "core/*.py", cts.token, null);
+            assert.ok(c.stopped === true && c.reason === "cancelled", `cancelled (${mode ? "walk" : "git"}): ${JSON.stringify({ s: c.stopped, r: c.reason, n: c.uris.length })}`);
+          } finally { nav.forceWalk = false; cts.dispose(); }
+        }
+        // round 12: without git (Restricted Mode, no work tree): the plain walk, labelled; a glob into a skip-list folder says so
+        nav.forceWalk = true;
+        try {
+          const w = await nav.expandEntry("corvin", "node_modules/**", null, null);
+          assert.ok(w.stopped === true && w.reason === "not looked into: node_modules" && w.approx === true, `walk mode: ${JSON.stringify({ s: w.stopped, r: w.reason, a: w.approx })}`);
+          const v = await nav.expandEntry("corvin", "core/projects/*.py", null, null);
+          assert.ok(v.approx === true && v.uris.length === 1 && !v.stopped, "walk mode lists and labels");
+        } finally { nav.forceWalk = false; }
         const n0 = nav.notices.length;
         const t0 = Date.now();
         const at = (await vscode.workspace.openTextDocument(repoFile));

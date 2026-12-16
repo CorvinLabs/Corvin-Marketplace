@@ -91,15 +91,14 @@ Both editors:
   opened on its own or offered after a link now lists its files in VS Code (it listed none: the lookup ran without a cancellation token,
   which VS Code's file search rejects). A glob over more than 2 000 files says it looked at only the first 2 000, and the files offered
   after a link say when the offer is cut (more than 50 entries or files, or a stopped lookup).
-- **The editors look where your code is.** Listing a glob's files, PyCharm's Code Vision list and VS Code's References now walk the
-  folders the same way in both editors: from the glob's own folder, past the skipped folders (`node_modules`, `.venv`, `__pycache__`,
-  `.claude/worktrees`, ... - one list, `shared/nav/walk-skip.json`) and everything your `.gitignore` files ignore. In a real CorvinOS
-  checkout PyCharm showed "no file found ... incomplete" for every ordinary glob (the 50 000-file cap was spent in worktree copies and
-  caches before the glob's folder), and VS Code's References searched a random 5 000 of 203 000 files without saying so; now the globs
-  list all their files in under 50 ms and References search the 11 000 files that matter, and say so when they had to stop. Build
-  outputs a repository tracks (`build/`, `dist/`) are listed; a folder the editors never look into (`node_modules`, `.venv`, caches) is
-  named in the list instead of being reported as "no file"; a crafted `.gitignore` cannot stall the editor (the walk has a work budget,
-  can be cancelled, and says when it stopped).
+- **The editors look where your code is.** Listing a glob's files, the files offered after a link, PyCharm's Code Vision list and VS
+  Code's References now ask git which files the folder holds (in a trusted window): exactly git's view - your `.gitignore`, global
+  excludes, and tracked files even where a rule ignores them. In a real CorvinOS checkout PyCharm showed "no file found ... incomplete"
+  for every ordinary glob (the 50 000-file cap was spent in worktree copies and caches) and VS Code's References searched a random 5 000
+  of 203 000 files without saying so; now every glob lists what git lists in a few milliseconds and References search the 8 258 files
+  git knows. Without git (Restricted Mode, an untrusted project, no repository) both editors walk the folder, skip only folders that are
+  never source (`node_modules`, `.venv`, caches, `.claude/worktrees`) and say the list may include ignored files. A lookup that stopped
+  says why; only a complete one says "no file matched".
 - **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
   backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
   before emphasis around it).

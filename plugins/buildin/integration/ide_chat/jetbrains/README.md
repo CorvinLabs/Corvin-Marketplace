@@ -32,7 +32,9 @@ reference is `KbRefs.java`, a line-by-line port of `shared/webview/kb-refs.js` p
   every other knowledge base that knows the id; all knowledge-base text is escaped (`KbDocumentationTargetProvider`).
 - **Code Vision** (`KbCodeVisionProvider`): above line 1 of a code file "N decisions · M concepts · K tasks (R recorded, I inferred)" from the
   console's anchor index; a click lists them and opens the chosen entry. On a knowledge-base file one entry per `paths:` item (*open*, *reveal
-  folder*, *list matches* for a glob) and per `docs:` item (*open doc*).
+  folder*, *list matches* for a glob) and per `docs:` item (*open doc*). *list matches* asks git for the files in a trusted project
+  (`KbWalk`, exactly git's view) and otherwise walks the folder (never-source folders skipped, the list marked "may include ignored
+  files"), under a cancellable progress.
 - **Search Everywhere**: a **Corvin KB** tab finds entries by id or by the words of their title.
 - **The chat**: the Knowledge reader asks this host's resolver (`resolveRef`), `openAt` honours the reader's `kbProject`, and the task board's
   evidence chips work (`caps.navChips`: `navEvidenceGet` is answered with the call-site and test file names; a chip's `openEvidence {uid, kind}`

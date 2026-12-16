@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * KbWalk against tests/kb-nav-ignore-cases.json (git's own answers; the same cases shared/nav/kb-walk.cjs answers in tests/kb-nav-walk.test.mjs)
- * and against a realistically large checkout (round 10): big sibling folders .claude/worktrees, .venv, __pycache__, node_modules next to the
- * glob's files - ProjectPaths.listGlob must find them without a "files were looked at" cut.
+ * KbWalk against tests/kb-nav-files-cases.json (the same cases shared/nav/kb-walk.cjs answers in tests/kb-nav-walk.test.mjs): git's own list
+ * in a trusted work tree (checked against real git, skipped without it; a planted core.fsmonitor must not run), the pinned plain walk
+ * otherwise, and a realistically large checkout (round 10) where the glob's files are found without a "files were looked at" cut.
  */
 public final class KbWalkE2E {
     private KbWalkE2E() {
@@ -30,14 +30,44 @@ public final class KbWalkE2E {
         }
     }
 
-    private static Path materialise(JsonObject files) throws Exception {
-        Path d = Files.createTempDirectory("kb-walk-");
-        Files.createDirectories(d.resolve(".git").resolve("info"));
-        for (Map.Entry<String, JsonElement> e : files.entrySet()) {
+    private static boolean hasGit() {
+        try {
+            return new ProcessBuilder("git", "--version").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String git(Path d, String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of("git", "-C", d.toString()));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        p.waitFor();
+        return out;
+    }
+
+    /** tests/kb-nav-files-cases.json as a folder (a git repository with the `tracked` files committed when {@code withGit}). */
+    private static Path materialise(JsonObject c, boolean withGit) throws Exception {
+        Path d = Files.createTempDirectory("kb-files-");
+        if (withGit) {
+            git(d, "init", "-q");
+            git(d, "config", "user.email", "t@t");
+            git(d, "config", "user.name", "t");
+        }
+        for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("files").entrySet()) {
             Path f = d.resolve(e.getKey());
             Files.createDirectories(f.getParent());
-            Files.writeString(f, e.getValue().getAsString(), StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            Files.writeString(f, e.getValue().getAsString(), StandardCharsets.UTF_8);
+        }
+        for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("links").entrySet()) {
+            Files.createSymbolicLink(d.resolve(e.getKey()), d.resolve(e.getValue().getAsString()));
+        }
+        if (withGit) {
+            List<String> add = new ArrayList<>(List.of("add", "-f"));
+            c.getAsJsonArray("tracked").forEach(x -> add.add(x.getAsString()));
+            git(d, add.toArray(new String[0]));
+            git(d, "commit", "-qm", "t");
         }
         return d;
     }
@@ -75,93 +105,99 @@ public final class KbWalkE2E {
     }
 
     public static void main(String[] args) throws Exception {
-        JsonObject root = JsonParser.parseString(Files.readString(Path.of(args[0]), StandardCharsets.UTF_8)).getAsJsonObject();
-        int n = 0;
-        for (JsonElement te : root.getAsJsonArray("trees")) {
-            JsonObject t = te.getAsJsonObject();
-            Path d = materialise(t.getAsJsonObject("files"));
+        JsonObject c = JsonParser.parseString(Files.readString(Path.of(args[0]), StandardCharsets.UTF_8)).getAsJsonObject();
+        List<String> starts = new ArrayList<>();
+        c.getAsJsonArray("starts").forEach(x -> starts.add(x.getAsString()));
+        boolean git = hasGit();
+        if (git) {
+            // a trusted git work tree: exactly git's own list from every start (tracked-but-ignored files included)
+            Path d = materialise(c, true);
             try {
-                for (Map.Entry<String, JsonElement> e : t.getAsJsonObject("expect").entrySet()) {
+                int n = 0;
+                for (String s : starts) {
                     List<String> exp = new ArrayList<>();
-                    e.getValue().getAsJsonArray().forEach(x -> exp.add(x.getAsString()));
-                    KbWalk.Result r = KbWalk.walk(d, e.getKey(), 10_000, null);
-                    List<String> git = new ArrayList<>();
-                    t.getAsJsonObject("git").getAsJsonArray(e.getKey()).forEach(x -> git.add(x.getAsString()));
-                    if (!r.files().equals(exp) || r.capped() || !exp.containsAll(git)) {
-                        check(false, t.get("name").getAsString() + " from \"" + e.getKey() + "\": " + r.files() + " != " + exp);
+                    for (String f : git(d, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", s.isEmpty() ? "." : s).split("\0")) {
+                        if (!f.isEmpty()) {
+                            exp.add(f);
+                        }
+                    }
+                    java.util.Collections.sort(exp);
+                    KbWalk.Result r = KbWalk.list(d, s, 10_000, null, true);
+                    List<String> got = new ArrayList<>(r.files());
+                    java.util.Collections.sort(got);
+                    if (!got.equals(exp) || !"git".equals(r.mode()) || r.capped()) {
+                        check(false, "git list from \"" + s + "\": " + got + " != " + exp + " (" + r.mode() + ")");
                     }
                     n++;
+                }
+                check(n == starts.size() && KbWalk.list(d, "", 10_000, null, true).files().contains("bridges/discord/package-lock.json"),
+                        "a trusted git work tree lists exactly git's files from all " + n + " starts, tracked-but-ignored files included");
+                KbWalk.Result small = KbWalk.list(d, "", 2, null, true);
+                KbWalk.Result over = KbWalk.list(d, "", 10_000, null, true, "git", 40);
+                KbWalk.Result cancelled = KbWalk.list(d, "", 10_000, () -> true, true);
+                check(small.capped() && small.files().size() == 2 && over.capped() && "git".equals(over.mode()) && cancelled.cancelled(),
+                        "the file cap and the output cap are cuts, a cancel is reported");
+                // the repository names a program (core.fsmonitor): our git call never runs it; plain `git status` does (positive control)
+                Path marker = d.resolveSibling(d.getFileName() + "-fsmonitor-ran");
+                Path evil = d.resolveSibling(d.getFileName() + "-evil.sh");
+                Files.writeString(evil, "#!/bin/sh\ntouch '" + marker + "'\n");
+                evil.toFile().setExecutable(true);
+                git(d, "config", "core.fsmonitor", evil.toString());
+                KbWalk.Result r = KbWalk.list(d, "", 10_000, null, true);
+                boolean ranOurs = Files.exists(marker);
+                git(d, "status", "--porcelain");
+                check("git".equals(r.mode()) && !ranOurs && Files.exists(marker), "a planted core.fsmonitor never runs from our git call (and does from git status)");
+                Files.deleteIfExists(marker);
+                Files.deleteIfExists(evil);
+                check(KbWalk.gitArgs("core").equals(List.of("--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", KbWalk.gitArgs("").get(4), "-c",
+                        "core.untrackedCache=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "core")), "the git arguments are fixed");
+            } finally {
+                rm(d);
+            }
+        } else {
+            System.out.println("SKIP the git-backed cases: git is not installed");
+        }
+        // no git answer (untrusted, not a work tree, git missing): the plain walk, labelled, pinned by the shared cases
+        Object[][] modes = {{false, true, "git"}, {true, false, "git"}, {true, true, "/nonexistent/git"}};
+        for (Object[] m : modes) {
+            if ((boolean) m[0] && !git) {
+                continue;
+            }
+            Path d = materialise(c, (boolean) m[0]);
+            try {
+                for (String s : starts) {
+                    List<String> exp = new ArrayList<>();
+                    c.getAsJsonObject("walk").getAsJsonArray(s).forEach(x -> exp.add(x.getAsString()));
+                    boolean skipped = false;
+                    for (JsonElement x : c.getAsJsonArray("startSkipped")) {
+                        skipped |= x.getAsString().equals(s);
+                    }
+                    KbWalk.Result r = KbWalk.list(d, s, 10_000, null, (boolean) m[1], (String) m[2], KbWalk.GIT_MAX_BYTES);
+                    if (!r.files().equals(exp) || !r.approx() || r.startSkipped() != skipped) {
+                        check(false, "walk from \"" + s + "\" (git=" + m[0] + " trusted=" + m[1] + "): " + r.files() + " != " + exp);
+                    }
                 }
             } finally {
                 rm(d);
             }
         }
-        check(n >= 20, "the walk lists exactly the pinned files (git's, never fewer) in the " + n + " shared walks (tests/kb-nav-ignore-cases.json)");
-        // round 11: 2 000 rules like *aaa...ab over 300 long names took 9 s and ignored a cancel
-        Path h = Files.createTempDirectory("kb-walk-h-");
+        check(true, "without a git answer the plain walk lists exactly the pinned files, labelled, in every mode");
+        Path w = materialise(c, false);
         try {
-            StringBuilder g = new StringBuilder();
-            for (int i = 0; i < 2000; i++) {
-                g.append('*').append("a".repeat(115)).append('b').append(i % 10 == 0 ? "c" : "").append('\n');
+            for (int i = 0; i < 500; i++) {
+                Files.writeString(w.resolve("core/f" + i + ".py"), "");
             }
-            Files.writeString(h.resolve(".gitignore"), g);
-            for (int i = 0; i < 300; i++) {
-                Files.writeString(h.resolve("a".repeat(250) + String.format("%03d", i)), "x");
-            }
-            long t0 = System.nanoTime();
-            KbWalk.Result all = KbWalk.walk(h, "", 20_000, null);
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            check(ms < 3000 && all.steps() <= KbWalk.STEP_BUDGET + 1000 && (all.files().size() == 301 || (all.capped() && all.budget())),
-                    "a hostile .gitignore: " + ms + " ms, " + all.steps() + " steps, " + all.files().size() + " files, capped=" + all.capped() + " budget=" + all.budget());
-            long[] t1 = {System.nanoTime()};
-            KbWalk.Result c = KbWalk.walk(h, "", 20_000, () -> System.nanoTime() - t1[0] > 20_000_000L, Long.MAX_VALUE);
-            long cms = (System.nanoTime() - t1[0]) / 1_000_000;
-            check(c.cancelled() && cms < 500, "a cancel is heard between entries: " + cms + " ms");
-            KbWalk.Result small = KbWalk.walk(h, "", 20_000, null, 1000);
-            check(small.capped() && small.budget() && small.files().size() < 301, "a spent budget is a cut, never a complete list");
-            KbWalk.Result cut = KbWalk.walk(h, "", 100, null, Long.MAX_VALUE);
-            check(cut.files().size() == 100 && cut.capped() && !cut.budget(), "the walk stops at its cap and says so");
+            int[] n = {0};
+            KbWalk.Result cut = KbWalk.list(w, "", 10_000, () -> ++n[0] > 50, false);
+            check(cut.cancelled() && cut.files().size() < 60, "the plain walk reads the cancel before every entry (" + cut.files().size() + " files)");
         } finally {
-            rm(h);
-        }
-        // round 11: skip-list folders are reported, never silently empty; tracked build outputs are walked
-        Path k = Files.createTempDirectory("kb-walk-k-");
-        try {
-            for (String f : new String[]{"node_modules/m/i.js", "src/node_modules/n.js", "src/a.py", "build/x.whl", "ign/node_modules/z.js"}) {
-                Files.createDirectories(k.resolve(f).getParent());
-                Files.writeString(k.resolve(f), "");
-            }
-            Files.writeString(k.resolve(".gitignore"), "ign/\n");
-            KbWalk.Result top = KbWalk.walk(k, "node_modules", 100, null);
-            KbWalk.Result src = KbWalk.walk(k, "src", 100, null);
-            KbWalk.Result all = KbWalk.walk(k, "", 100, null);
-            check(top.files().isEmpty() && top.skipped().equals(List.of("node_modules")) && src.files().equals(List.of("src/a.py"))
-                    && src.skipped().equals(List.of("src/node_modules")) && all.skipped().equals(List.of("node_modules", "src/node_modules"))
-                    && all.files().contains("build/x.whl"), "skipped folders are reported (" + all.skipped() + "), build/ is walked");
-            ProjectPaths.Listing l = ProjectPaths.listGlob(k, "node_modules/**", 50_000, 200);
-            check(l.hits().isEmpty() && l.incomplete() && l.emptyNotice("node_modules/**", "k").contains("not looked into: node_modules"),
-                    "a glob into a skipped folder is incomplete, not empty: " + l.emptyNotice("node_modules/**", "k"));
-        } finally {
-            rm(k);
+            rm(w);
         }
         // a folder entry is walked into only when it is a plain folder whose real path is where its name says (no link, no junction)
         Path lex = Path.of("/r/a");
         check(KbWalk.descend(true, false, false, lex, lex) && !KbWalk.descend(false, false, true, lex, lex) && !KbWalk.descend(true, true, false, lex, lex)
                         && !KbWalk.descend(true, false, false, lex, Path.of("/elsewhere")) && !KbWalk.descend(true, false, false, lex, null),
                 "descend: a plain folder yes; a reparse point (\"other\"), a link, a real path elsewhere or unreadable: no");
-        Path j = Files.createTempDirectory("kb-walk-j-");
-        Path out = Files.createTempDirectory("kb-walk-out-");
-        try {
-            Files.writeString(out.resolve("secret.txt"), "x");
-            Files.createDirectories(j.resolve("in"));
-            Files.writeString(j.resolve("in/a.txt"), "x");
-            Files.createSymbolicLink(j.resolve("link"), out);
-            KbWalk.Result r = KbWalk.walk(j, "", 100, null);
-            check(r.files().equals(List.of("in/a.txt")), "a folder link is not walked into: " + r.files());
-        } finally {
-            rm(j);
-            rm(out);
-        }
         // round 10: a realistically large checkout - the glob's files are found, no false "incomplete"
         Path big = bigTree(Integer.parseInt(System.getenv().getOrDefault("KB_WALK_SIBLING_FILES", "8000")));
         try {
@@ -173,9 +209,6 @@ public final class KbWalkE2E {
                 check(l.hits().size() == Integer.parseInt(gl[1]) && !l.incomplete(), gl[0] + " in a checkout with 64 000 files in .claude/worktrees, .venv, __pycache__, node_modules, .ldd: "
                         + l.hits().size() + " files, " + (l.incomplete() ? "INCOMPLETE (" + l.stopped() + ")" : "complete") + ", " + ms + " ms");
             }
-            KbWalk.Result whole = KbWalk.walk(big, "", 20_000, null);
-            check(!whole.capped() && whole.files().size() == 162 && whole.files().stream().noneMatch(f -> f.startsWith(".claude/") || f.contains("__pycache__") || f.startsWith(".venv/")),
-                    "the whole checkout is 162 files once the skipped and ignored folders are left out: " + whole.files().size());
         } finally {
             rm(big);
         }

@@ -221,11 +221,13 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
         ProjectPaths.Listing listing;
         try {
             // links are not followed into other folders, and a link to a file outside the folder is never listed (ProjectPaths.listGlob);
-            // the walk runs under a cancellable progress, off the UI thread, and stops when the person cancels (round 11)
+            // the walk runs under a cancellable progress, off the UI thread, and stops when the person cancels (round 11); git lists the
+            // files in a trusted project only (round 12)
             String rest = split[1];
             listing = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
                 com.intellij.openapi.progress.ProgressIndicator ind = com.intellij.openapi.progress.ProgressManager.getInstance().getProgressIndicator();
-                return ProjectPaths.listGlob(base, rest, 50_000, 200, () -> ind != null && ind.isCanceled());
+                return ProjectPaths.listGlob(base, rest, 50_000, 200, () -> ind != null && ind.isCanceled(),
+                        com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(nav.project()));
             }, "Listing " + KbNav.cut(glob, 80), true, nav.project());
         } catch (java.io.IOException | RuntimeException e) {
             nav.notify(glob + " could not be listed: " + e.getMessage());

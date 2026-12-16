@@ -192,13 +192,17 @@ public final class ProjectPaths {
      * {@code maxHits} returned.
      */
     public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
-        return listGlob(base, globRest, maxSeen, maxHits, (java.util.function.BooleanSupplier) null);
+        return listGlob(base, globRest, maxSeen, maxHits, null, false);
     }
 
-    /** {@link #listGlob(Path, String, int, int)} that stops when {@code cancelled} says so (the progress of the click). */
-    public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, java.util.function.BooleanSupplier cancelled) throws IOException {
-        // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
-        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET), cancelled);
+    /**
+     * {@link #listGlob(Path, String, int, int)} that stops when {@code cancelled} says so (the progress of the click), with git's own file
+     * list when {@code trusted} (a trusted project) - KbWalk.
+     */
+    public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, java.util.function.BooleanSupplier cancelled, boolean trusted)
+            throws IOException {
+        // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole list
+        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET), cancelled, trusted);
     }
 
     /** The literal folder a glob's files must lie in: its leading segments up to the first one with a wildcard (VS Code expandEntry). */
@@ -214,22 +218,22 @@ public final class ProjectPaths {
         return String.join("/", lit);
     }
 
-    /**
-     * {@link #listGlob(Path, String, int, int)} charged to {@code budget}. The walk is {@link KbWalk} from the glob's literal prefix (review
-     * 2026-12-16 round 10: Files.walk from the repository root spent the 50 000-file cap in .claude/worktrees, .venv and __pycache__
-     * before it reached the glob's folder) - the folders of shared/nav/walk-skip.json and the repository's .gitignore'd files are never
-     * looked at, exactly as in VS Code.
-     */
     static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget) throws IOException {
-        return listGlob(base, globRest, maxSeen, maxHits, budget, null);
+        return listGlob(base, globRest, maxSeen, maxHits, budget, null, false);
     }
 
-    static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget, java.util.function.BooleanSupplier cancelled)
-            throws IOException {
+    /**
+     * {@link #listGlob(Path, String, int, int)} charged to {@code budget}: the files {@link KbWalk} lists below the glob's literal prefix
+     * (git's view in a trusted project, else the plain walk - the listing is then {@code approx}, "may include ignored files"), each
+     * matched with {@link KbGlob#fnmatch}, kept when it is a file whose real path lies inside {@code base}.
+     */
+    static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget, java.util.function.BooleanSupplier cancelled,
+                            boolean trusted) throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
         String stopped = null;
-        KbWalk.Result w = KbWalk.walk(base, literalPrefix(globRest), maxSeen, cancelled);
+        String prefix = literalPrefix(globRest);
+        KbWalk.Result w = KbWalk.list(base, prefix, maxSeen, cancelled, trusted);
         for (String rel : w.files()) {
             Path p = base.resolve(rel);
             // a file is left: say why the listing stops before it (review 2026-12-16 round 8 - it used to stop silently)
@@ -241,33 +245,33 @@ public final class ProjectPaths {
                 stopped = "too much to look through at once";
                 break;
             }
-            if (KbGlob.fnmatch(rel, globRest, budget) && inside(realBase, p)) {
+            // git also lists a tracked file deleted in the working tree: only existing files
+            if (KbGlob.fnmatch(rel, globRest, budget) && Files.isRegularFile(p) && inside(realBase, p)) {
                 hits.add(p);
             } else if (budget.exhausted()) {
                 stopped = "too much to look through at once";     // this file's match could not be finished
                 break;
             }
         }
-        // the walk's own cuts (round 11): a cancel, the .gitignore matching budget, the file cap, and folders it never looks into
-        // (node_modules, .venv, ... - shared/nav/walk-skip.json) that are not .gitignore'd: never "matches no file" over those
         if (stopped == null && w.cancelled()) {
             stopped = "cancelled";
-        } else if (stopped == null && w.budget()) {
-            stopped = "too much to look through at once";
         } else if (stopped == null && w.capped()) {
             stopped = "only the first " + maxSeen + " files were looked at";
-        } else if (stopped == null && !w.skipped().isEmpty()) {
-            stopped = "not looked into: " + String.join(", ", w.skipped().subList(0, Math.min(3, w.skipped().size())))
-                    + (w.skipped().size() > 3 ? " and " + (w.skipped().size() - 3) + " more" : "");
+        } else if (stopped == null && w.startSkipped()) {
+            stopped = "not looked into: " + prefix;          // a folder the plain walk never enters (shared/nav/walk-skip.json)
         }
-        return new Listing(hits, stopped);
+        return new Listing(hits, stopped, w.approx());
     }
 
     /**
      * The files a glob lists and, when the walk stopped before the last file (the match budget ran out, or the file or hit cap was
      * reached), why: {@code stopped} is null only for a complete list. A stopped empty list is never "matches no file".
      */
-    public record Listing(List<Path> hits, String stopped) {
+    public record Listing(List<Path> hits, String stopped, boolean approx) {
+        public Listing(List<Path> hits, String stopped) {
+            this(hits, stopped, false);
+        }
+
         public boolean incomplete() {
             return stopped != null;
         }
@@ -277,13 +281,14 @@ public final class ProjectPaths {
             if (!hits.isEmpty()) {
                 return null;
             }
-            return stopped == null ? glob + " matches no file in " + folder + "."
+            return stopped == null ? glob + " matches no file in " + folder + (approx ? " (looked up without git, so ignored files were included)" : "") + "."
                     : glob + ": no file found before the lookup stopped (" + stopped + ") - the list is incomplete, not empty.";
         }
 
         /** The title of the list. */
         public String title(String glob, String files) {
-            return stopped == null ? glob + ": " + files : glob + ": " + files + " (incomplete - " + stopped + ")";
+            String t = stopped == null ? glob + ": " + files : glob + ": " + files + " (incomplete - " + stopped + ")";
+            return approx ? t + " (may include ignored files)" : t;
         }
     }
 

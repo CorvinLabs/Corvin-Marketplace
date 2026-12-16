@@ -111,16 +111,16 @@ public final class ClientE2E {
                     "a folder link out of the folder is not walked");
             // review 2026-12-16 round 8: a walk the budget (or a cap) cut short says so - never "matches no file", never a silent part-list
             ProjectPaths.Listing whole = ProjectPaths.listGlob(root, "docs/*", 50_000, 200);
-            check(!whole.incomplete() && whole.emptyNotice("docs/*", "r") == null && whole.title("docs/*", "2 files").equals("docs/*: 2 files"),
+            check(!whole.incomplete() && whole.emptyNotice("docs/*", "r") == null && whole.title("docs/*", "2 files").equals("docs/*: 2 files (may include ignored files)") && whole.approx(),
                     "a complete list is not marked: " + whole);
-            check(ProjectPaths.listGlob(root, "nothing/*", 50_000, 200).emptyNotice("nothing/*", "r").equals("nothing/* matches no file in r."),
+            check(ProjectPaths.listGlob(root, "nothing/*", 50_000, 200).emptyNotice("nothing/*", "r").equals("nothing/* matches no file in r (looked up without git, so ignored files were included)."),
                     "a complete empty list matches no file");
             ProjectPaths.Listing cut = ProjectPaths.listGlob(root, "docs/*", 50_000, 200, new KbGlob.Budget(1));
             check(cut.incomplete() && cut.hits().isEmpty() && cut.emptyNotice("docs/*", "r").contains("the list is incomplete, not empty")
                     && cut.emptyNotice("docs/*", "r").contains("too much to look through at once") && !cut.emptyNotice("docs/*", "r").contains("matches no file"),
                     "a budget that runs out is a stopped lookup, not an empty one: " + cut.emptyNotice("docs/*", "r"));
             ProjectPaths.Listing capped = ProjectPaths.listGlob(root, "docs/*", 50_000, 1);
-            check(capped.incomplete() && capped.hits().size() == 1 && capped.title("docs/*", "1 file").equals("docs/*: 1 file (incomplete - the list stops at the first 1 matches)"),
+            check(capped.incomplete() && capped.hits().size() == 1 && capped.title("docs/*", "1 file").equals("docs/*: 1 file (incomplete - the list stops at the first 1 matches) (may include ignored files)"),
                     "a list cut at the hit cap says it is incomplete: " + capped);
             check(ProjectPaths.resolveConfined(List.of(root), List.of(root), "docs/notes.md", false).file() == null,
                     "opening a listed name is checked again: a link out is refused at open time too");
