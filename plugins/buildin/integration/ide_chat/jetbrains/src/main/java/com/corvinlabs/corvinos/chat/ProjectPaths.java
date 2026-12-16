@@ -192,8 +192,13 @@ public final class ProjectPaths {
      * {@code maxHits} returned.
      */
     public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
+        return listGlob(base, globRest, maxSeen, maxHits, (java.util.function.BooleanSupplier) null);
+    }
+
+    /** {@link #listGlob(Path, String, int, int)} that stops when {@code cancelled} says so (the progress of the click). */
+    public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, java.util.function.BooleanSupplier cancelled) throws IOException {
         // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
-        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET));
+        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET), cancelled);
     }
 
     /** The literal folder a glob's files must lie in: its leading segments up to the first one with a wildcard (VS Code expandEntry). */
@@ -216,10 +221,15 @@ public final class ProjectPaths {
      * looked at, exactly as in VS Code.
      */
     static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget) throws IOException {
+        return listGlob(base, globRest, maxSeen, maxHits, budget, null);
+    }
+
+    static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget, java.util.function.BooleanSupplier cancelled)
+            throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
         String stopped = null;
-        KbWalk.Result w = KbWalk.walk(base, literalPrefix(globRest), maxSeen, null);
+        KbWalk.Result w = KbWalk.walk(base, literalPrefix(globRest), maxSeen, cancelled);
         for (String rel : w.files()) {
             Path p = base.resolve(rel);
             // a file is left: say why the listing stops before it (review 2026-12-16 round 8 - it used to stop silently)
@@ -238,8 +248,17 @@ public final class ProjectPaths {
                 break;
             }
         }
-        if (stopped == null && w.capped()) {
+        // the walk's own cuts (round 11): a cancel, the .gitignore matching budget, the file cap, and folders it never looks into
+        // (node_modules, .venv, ... - shared/nav/walk-skip.json) that are not .gitignore'd: never "matches no file" over those
+        if (stopped == null && w.cancelled()) {
+            stopped = "cancelled";
+        } else if (stopped == null && w.budget()) {
+            stopped = "too much to look through at once";
+        } else if (stopped == null && w.capped()) {
             stopped = "only the first " + maxSeen + " files were looked at";
+        } else if (stopped == null && !w.skipped().isEmpty()) {
+            stopped = "not looked into: " + String.join(", ", w.skipped().subList(0, Math.min(3, w.skipped().size())))
+                    + (w.skipped().size() > 3 ? " and " + (w.skipped().size() - 3) + " more" : "");
         }
         return new Listing(hits, stopped);
     }

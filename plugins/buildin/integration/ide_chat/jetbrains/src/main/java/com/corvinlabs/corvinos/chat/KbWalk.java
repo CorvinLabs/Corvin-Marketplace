@@ -23,18 +23,30 @@ import java.util.function.BooleanSupplier;
  * The files of a folder as the knowledge-base navigation sees them - the Java twin of shared/nav/kb-walk.cjs (review 2026-12-16 round 10:
  * listGlob walked the whole repository with Files.walk, skipping only .git and node_modules, so in a real checkout .claude/worktrees, .venv
  * and __pycache__ filled the 50 000-file cap before a glob's own files). A walk starts at a folder below a root, never follows a folder
- * link, skips the folders of shared/nav/walk-skip.json (resource kbnav/walk-skip.json) and everything the repository's .gitignore files
- * (the root's, the nested ones, .git/info/exclude) ignore, visits names in sorted order and stops after {@code max} files with
- * {@code capped}. The same rules, limits and unsupported constructs as kb-walk.cjs; both are held to tests/kb-nav-ignore-cases.json.
+ * link or a junction ({@link #descend}), skips the folders of shared/nav/walk-skip.json (resource kbnav/walk-skip.json) - and reports the
+ * ones .gitignore does not hide - and everything the repository's .gitignore files (the root's, the nested ones, .git/info/exclude)
+ * ignore, visits names in sorted order and stops after {@code max} files or STEP_BUDGET matching steps with {@code capped}, or when
+ * {@code cancelled} says so (asked before every entry). The same rules, limits and unsupported constructs as kb-walk.cjs; both are held to
+ * tests/kb-nav-ignore-cases.json.
  */
 public final class KbWalk {
     private KbWalk() {
     }
 
     static final int MAX_IGNORE_BYTES = 256 * 1024;
-    static final int MAX_RULES = 2000;
-    static final int MAX_RULE = 1024;
+    /** Rules in ALL .gitignore files of a walk together (kb-walk.cjs MAX_RULES). */
+    static final int MAX_RULES = 500;
+    static final int MAX_RULE = 256;
     static final int MAX_DEPTH = 32;
+    /** Matching steps per walk (kb-walk.cjs STEP_BUDGET): past it the walk stops with {@code capped} and {@code budget}. */
+    static final long STEP_BUDGET = 50_000_000L;
+
+    /** The work account of one walk. */
+    static final class Ctx {
+        long steps;
+        long budget = STEP_BUDGET;
+        int rules;
+    }
 
     static final Set<String> SKIP_NAMES = new HashSet<>();
     static final Set<String> SKIP_PATHS = new HashSet<>();
@@ -56,8 +68,12 @@ public final class KbWalk {
         }
     }
 
-    /** The result of a walk: rel paths from the root ("/"-separated), whether more files were left, whether a cancel stopped it. */
-    public record Result(List<String> files, boolean capped, boolean cancelled) {
+    /**
+     * The result of a walk: rel paths from the root ("/"-separated); {@code capped} when more files were left or the matching budget ran
+     * out ({@code budget}); whether a cancel stopped it; the folders of the skip list that were left out (the start itself included) - a
+     * lookup that found nothing must not call that "no file".
+     */
+    public record Result(List<String> files, boolean capped, boolean budget, boolean cancelled, List<String> skipped, long steps) {
     }
 
     // ---- segment tokens: LIT c, ANY, STAR, SET (neg, ranges lo,hi,...) ----
@@ -168,13 +184,16 @@ public final class KbWalk {
         return out.toArray(new Tok[0]);
     }
 
-    static boolean segMatch(Tok[] toks, String name) {
+    static boolean segMatch(Tok[] toks, String name, Ctx ctx) {
         int[] s = name.codePoints().toArray();
         int p = 0;
         int k = 0;
         int starP = -1;
         int starK = 0;
         while (k < s.length) {
+            if (ctx != null && ++ctx.steps > ctx.budget) {
+                return false;                       // the walk stops after this entry and reports the cut
+            }
             if (p < toks.length && toks[p].t != STAR && toks[p].ok(s[k])) {
                 p++;
                 k++;
@@ -195,7 +214,7 @@ public final class KbWalk {
     }
 
     /** One rule: segs holds Tok[] per segment, or null for a {@code **} segment. */
-    record Rule(boolean neg, boolean dirOnly, boolean anchored, Tok[][] segs, String head, int minSegs) {
+    record Rule(boolean neg, boolean dirOnly, boolean anchored, Tok[][] segs, String head, int minSegs, boolean bytewise) {
     }
 
     static Rule parseRule(String line) {
@@ -260,7 +279,10 @@ public final class KbWalk {
             head = b.toString();
         }
         int min = (int) Arrays.stream(a).filter(x -> x != null).count() + (a[a.length - 1] == null ? 1 : 0);
-        return new Rule(neg, dirOnly, anchored, a, head, min);
+        // `?` and `[...]` count code points here and bytes in git: such a rule is "unknown" against a name that is not ASCII and never hides
+        // a file (it does not ignore, a negation does re-include) - kb-walk.cjs, round 11
+        boolean bytewise = Arrays.stream(a).anyMatch(x -> x != null && Arrays.stream(x).anyMatch(t -> t.t == ANY || t.t == SET));
+        return new Rule(neg, dirOnly, anchored, a, head, min, bytewise);
     }
 
     static List<Rule> parseIgnore(String text) {
@@ -277,7 +299,7 @@ public final class KbWalk {
         return rules;
     }
 
-    static boolean segsMatch(Tok[][] ps, List<String> ts) {
+    static boolean segsMatch(Tok[][] ps, List<String> ts, Ctx ctx) {
         int nP = ps.length;
         int nT = ts.size();
         boolean[] next = new boolean[nT + 1];
@@ -295,7 +317,7 @@ public final class KbWalk {
                 }
             } else {
                 for (int j = 0; j < nT; j++) {
-                    cur[j] = next[j + 1] && segMatch(ps[i], ts.get(j));
+                    cur[j] = next[j + 1] && segMatch(ps[i], ts.get(j), ctx);
                 }
             }
             next = cur;
@@ -303,23 +325,39 @@ public final class KbWalk {
         return next[0];
     }
 
-    static boolean ruleMatches(Rule r, List<String> rel, boolean isDir) {
+    private static boolean nonAscii(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean ruleMatches(Rule r, List<String> rel, boolean isDir, Ctx ctx) {
+        if (ctx != null) {
+            ctx.steps++;
+        }
         if (r.dirOnly && !isDir) {
             return false;
         }
         if (!r.anchored) {
-            return r.segs[0] == null || segMatch(r.segs[0], rel.get(rel.size() - 1));
+            if (r.segs[0] == null) {
+                return true;
+            }
+            String name = rel.get(rel.size() - 1);
+            return r.bytewise && nonAscii(name) ? r.neg : segMatch(r.segs[0], name, ctx);
         }
         if (rel.size() < r.minSegs || (r.head != null && !rel.get(0).equals(r.head))) {
             return false;
         }
-        return segsMatch(r.segs, rel);
+        return r.bytewise && rel.stream().anyMatch(KbWalk::nonAscii) ? r.neg : segsMatch(r.segs, rel, ctx);
     }
 
     record Ignore(List<String> dir, List<Rule> rules) {
     }
 
-    static boolean ignoredBy(List<Ignore> stack, List<String> rel, boolean isDir) {
+    static boolean ignoredBy(List<Ignore> stack, List<String> rel, boolean isDir, Ctx ctx) {
         boolean out = false;
         for (Ignore g : stack) {
             if (g.dir.size() >= rel.size() || !rel.subList(0, g.dir.size()).equals(g.dir)) {
@@ -327,7 +365,7 @@ public final class KbWalk {
             }
             List<String> sub = rel.subList(g.dir.size(), rel.size());
             for (Rule r : g.rules) {
-                if (ruleMatches(r, sub, isDir)) {
+                if (ruleMatches(r, sub, isDir, ctx)) {
                     out = !r.neg;
                 }
             }
@@ -359,43 +397,84 @@ public final class KbWalk {
         return p;
     }
 
-    /** The walk (see the class comment); {@code cancelled} is asked per folder (null: never). */
+    /** The walk (see the class comment) with the default step budget; {@code cancelled} is asked before every entry (null: never). */
     public static Result walk(Path root, String startRel, int max, BooleanSupplier cancelled) {
-        List<String> files = new ArrayList<>();
+        return walk(root, startRel, max, cancelled, STEP_BUDGET);
+    }
+
+    /**
+     * Whether a folder entry is walked into: a plain folder only - never a link, never a Windows junction or other reparse point (which
+     * NIO reports as "other", not as a link), and never anything whose real path is not where its name says it is.
+     */
+    static boolean descend(boolean isDir, boolean isLink, boolean isOther, Path lexicalReal, Path real) {
+        return isDir && !isLink && !isOther && real != null && real.equals(lexicalReal);
+    }
+
+    private static final class State {
+        final List<String> files = new ArrayList<>();
+        final List<String> skipped = new ArrayList<>();
+        final Ctx ctx = new Ctx();
+        boolean capped;
+        boolean budget;
+        boolean cancelled;
+        Path realRoot;
+    }
+
+    static Result walk(Path root, String startRel, int max, BooleanSupplier cancelled, long budget) {
+        State st = new State();
+        st.ctx.budget = budget;
         List<String> start = new ArrayList<>();
         for (String s : (startRel == null ? "" : startRel).split("/")) {
             if (!s.isEmpty()) {
                 start.add(s);
             }
         }
+        try {
+            st.realRoot = root.toRealPath();
+        } catch (IOException | RuntimeException e) {
+            return result(st);
+        }
         List<Ignore> stack = new ArrayList<>();
         if (Files.isDirectory(root.resolve(".git"), LinkOption.NOFOLLOW_LINKS)) {
-            List<Rule> r = readIgnore(root.resolve(".git").resolve("info").resolve("exclude"));
-            if (r != null) {
+            List<Rule> r = keep(st, readIgnore(root.resolve(".git").resolve("info").resolve("exclude")));
+            if (r != null && !r.isEmpty()) {
                 stack.add(new Ignore(List.of(), r));
             }
         }
         for (int d = 0; d <= start.size(); d++) {
             List<String> segs = List.copyOf(start.subList(0, d));
-            if (d > 0 && (skipDir(segs) || ignoredBy(stack, segs, true))) {
-                return new Result(files, false, false);
+            if (d > 0 && skipDir(segs)) {
+                st.skipped.add(String.join("/", segs));          // the start lies in a skipped folder: say so
+                return result(st);
             }
-            List<Rule> r = readIgnore(at(root, segs).resolve(".gitignore"));
+            if (d > 0 && ignoredBy(stack, segs, true, st.ctx)) {
+                return result(st);                                 // ... in an ignored one: git lists nothing there
+            }
+            List<Rule> r = keep(st, readIgnore(at(root, segs).resolve(".gitignore")));
             if (r != null && !r.isEmpty()) {
                 stack.add(new Ignore(segs, r));
             }
         }
-        boolean[] state = {false, false};   // capped, cancelled
-        visit(root, start, 0, stack, start.size(), max, cancelled, files, state);
-        return new Result(files, state[0], state[1]);
+        visit(root, start, 0, stack, start.size(), max, cancelled, st);
+        return result(st);
+    }
+
+    private static Result result(State st) {
+        return new Result(st.files, st.capped, st.budget, st.cancelled, st.skipped, st.ctx.steps);
+    }
+
+    /** At most MAX_RULES rules from all .gitignore files of a walk together. */
+    private static List<Rule> keep(State st, List<Rule> r) {
+        if (r == null) {
+            return null;
+        }
+        List<Rule> k = r.subList(0, Math.min(r.size(), Math.max(0, MAX_RULES - st.ctx.rules)));
+        st.ctx.rules += k.size();
+        return k;
     }
 
     private static boolean visit(Path root, List<String> segs, int depth, List<Ignore> own, int startLen, int max, BooleanSupplier cancelled,
-                                 List<String> files, boolean[] state) {
-        if (cancelled != null && cancelled.getAsBoolean()) {
-            state[1] = true;
-            return false;
-        }
+                                 State state) {
         Path dir = at(root, segs);
         List<Path> entries = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
@@ -407,7 +486,7 @@ public final class KbWalk {
         }
         List<Ignore> st = own;
         if (segs.size() > startLen) {
-            List<Rule> r = readIgnore(dir.resolve(".gitignore"));
+            List<Rule> r = keep(state, readIgnore(dir.resolve(".gitignore")));
             if (r != null && !r.isEmpty()) {
                 st = new ArrayList<>(own);
                 st.add(new Ignore(List.copyOf(segs), r));
@@ -415,33 +494,59 @@ public final class KbWalk {
         }
         entries.sort((a, b) -> a.getFileName().toString().compareTo(b.getFileName().toString()));
         for (Path e : entries) {
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                state.cancelled = true;
+                return false;
+            }
+            if (state.ctx.steps > state.ctx.budget) {
+                state.capped = true;
+                state.budget = true;
+                return false;
+            }
+            String name = e.getFileName().toString();
             List<String> child = new ArrayList<>(segs);
-            child.add(e.getFileName().toString());
+            child.add(name);
             BasicFileAttributes a;
             try {
                 a = Files.readAttributes(e, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             } catch (IOException | RuntimeException x) {
                 continue;
             }
-            boolean isDir = a.isDirectory();
             boolean isFile = a.isRegularFile();
             if (a.isSymbolicLink()) {
-                isFile = Files.isRegularFile(e);       // a link to a file is listed; a folder link is never followed
-                isDir = false;
+                isFile = Files.isRegularFile(e);       // a link to a file is listed (the caller checks where it leads)
             }
-            if (isDir) {
-                if (depth >= MAX_DEPTH || skipDir(child) || ignoredBy(st, child, true)) {
+            if (a.isDirectory() || a.isOther()) {
+                if (depth >= MAX_DEPTH) {
                     continue;
                 }
-                if (!visit(root, child, depth + 1, st, startLen, max, cancelled, files, state)) {
+                if (skipDir(child)) {
+                    if (!name.equals(".git") && !ignoredBy(st, child, true, state.ctx)) {
+                        state.skipped.add(String.join("/", child));
+                    }
+                    continue;
+                }
+                if (ignoredBy(st, child, true, state.ctx)) {
+                    continue;
+                }
+                Path real;
+                try {
+                    real = e.toRealPath();
+                } catch (IOException | RuntimeException x) {
+                    real = null;
+                }
+                if (!descend(a.isDirectory(), a.isSymbolicLink(), a.isOther(), at(state.realRoot, child), real)) {
+                    continue;
+                }
+                if (!visit(root, child, depth + 1, st, startLen, max, cancelled, state)) {
                     return false;
                 }
-            } else if (isFile && !ignoredBy(st, child, false)) {
-                if (files.size() >= max) {
-                    state[0] = true;
+            } else if (isFile && !ignoredBy(st, child, false, state.ctx)) {
+                if (state.files.size() >= max) {
+                    state.capped = true;
                     return false;
                 }
-                files.add(String.join("/", child));
+                state.files.add(String.join("/", child));
             }
         }
         return true;

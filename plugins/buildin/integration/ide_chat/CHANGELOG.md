@@ -96,7 +96,10 @@ Both editors:
   `.claude/worktrees`, ... - one list, `shared/nav/walk-skip.json`) and everything your `.gitignore` files ignore. In a real CorvinOS
   checkout PyCharm showed "no file found ... incomplete" for every ordinary glob (the 50 000-file cap was spent in worktree copies and
   caches before the glob's folder), and VS Code's References searched a random 5 000 of 203 000 files without saying so; now the globs
-  list all their files in under 50 ms and References search the 11 000 files that matter, and say so when they had to stop.
+  list all their files in under 50 ms and References search the 11 000 files that matter, and say so when they had to stop. Build
+  outputs a repository tracks (`build/`, `dist/`) are listed; a folder the editors never look into (`node_modules`, `.venv`, caches) is
+  named in the list instead of being reported as "no file"; a crafted `.gitignore` cannot stall the editor (the walk has a work budget,
+  can be cancelled, and says when it stopped).
 - **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
   backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
   before emphasis around it).

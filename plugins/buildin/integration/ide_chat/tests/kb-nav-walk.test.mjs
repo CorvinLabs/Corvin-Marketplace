@@ -27,13 +27,14 @@ function materialise(files, git) {
   return d;
 }
 
-test("the walk lists exactly the files git lists (the shared cases), from every start folder", async () => {
+test("the walk lists exactly the pinned files - git's, plus where bytes vs code points decide, never fewer - from every start folder", async () => {
   for (const t of C.trees) {
     const d = materialise(t.files, false);
     try {
       for (const [start, exp] of Object.entries(t.expect)) {
         const r = await W.walk(d, start, { max: 10000 });
         assert.deepEqual(r.files, exp, `${t.name} from "${start}"`);
+        assert.ok(t.git[start].every((f) => exp.includes(f)), `${t.name} from "${start}": every file git lists is listed`);
         assert.equal(r.capped, false);
       }
     } finally { rmSync(d, { recursive: true, force: true }); }
@@ -47,27 +48,66 @@ test("the shared cases are git's own answers", { skip: !hasGit && "git is not in
     try {
       const ls = spawnSync("git", ["-C", d, "ls-files", "-o", "--exclude-standard", "-z"], { encoding: "utf8" }).stdout.split("\0").filter(Boolean).sort();
       const kept = ls.filter((f) => { const s = f.split("/"); for (let i = 1; i < s.length; i++) if (skip.names.includes(s[i - 1]) || skip.paths.includes(s.slice(0, i).join("/"))) return false; return true; });
-      assert.deepEqual(kept, t.expect[""], t.name);
+      assert.deepEqual(kept, t.git[""], t.name);
     } finally { rmSync(d, { recursive: true, force: true }); }
   }
 });
 
-test("the walk stops at its cap and says so, and stays linear on a hostile .gitignore", async () => {
-  const files = { ".gitignore": `${"*a".repeat(400)}b\n${Array.from({ length: 1999 }, (_, i) => (i % 2 ? `x${i}/**/y*z[!q]` : `**/x${i}/**/y*z[!q]/**`)).join("\n")}\n` };
+test("the walk stops at its cap and says so", async () => {
+  const files = {};
   for (let i = 0; i < 300; i++) files[`d/f${i}.txt`] = "";
-  files[`d/${"a".repeat(200)}.txt`] = "";
   const d = materialise(files, false);
   try {
-    const t0 = performance.now();
-    const all = await W.walk(d, "", { max: 10000 });
-    const ms = performance.now() - t0;
-    assert.equal(all.files.length, 302, "nothing is ignored by those rules");
-    assert.ok(ms < 2000, `2 000 hostile rules over 302 files: ${Math.round(ms)} ms`);
     const cut = await W.walk(d, "d", { max: 100 });
     assert.equal(cut.files.length, 100);
     assert.equal(cut.capped, true);
-    const exact = await W.walk(d, "d", { max: 301 });
-    assert.equal(exact.capped, false, "exactly max files: not capped");
+    assert.equal((await W.walk(d, "d", { max: 300 })).capped, false, "exactly max files: not capped");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// round 11: 2 000 rules like *aaa...ab over 300 long names took 33 s in one synchronous stretch, deaf to a cancel
+function hostile() {
+  const files = { ".gitignore": Array.from({ length: 2000 }, (_, i) => `*${"a".repeat(115)}b${i % 10 ? "" : "c"}`).join("\n") + "\n" };
+  for (let i = 0; i < 300; i++) files[`${"a".repeat(250)}${String(i).padStart(3, "0")}`] = "x";
+  return materialise(files, false);
+}
+
+test("a hostile .gitignore: bounded work, the event loop runs, a cancel is heard, the cut is reported", async () => {
+  const d = hostile();
+  try {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    const t0 = performance.now();
+    const r = await W.walk(d, "", { max: 20000 });
+    const ms = performance.now() - t0;
+    clearInterval(timer);
+    console.log(`[walk] hostile .gitignore: ${Math.round(ms)} ms, ${r.files.length} files, ${r.steps} steps, capped=${r.capped} budget=${r.budget}, ${ticks} timer ticks`);
+    assert.ok(ms < 3000, `hard time budget: ${Math.round(ms)} ms`);
+    assert.ok(r.steps <= W.STEP_BUDGET + 1000, `the work stays within the step budget (${r.steps})`);
+    assert.ok(r.files.length === 301 || (r.capped && r.budget), "either every file is listed or the walk says the budget stopped it");
+    assert.ok(ticks >= 5, `timers ran during the walk (${ticks})`);
+    let cancel = false;
+    const token = { get isCancellationRequested() { return cancel; } };
+    setTimeout(() => { cancel = true; }, 20);
+    const t1 = performance.now();
+    const c = await W.walk(d, "", { max: 20000, budget: 1e12, token });
+    const cms = performance.now() - t1;
+    assert.ok(c.cancelled && cms < 500, `a cancel is heard between entries (${Math.round(cms)} ms, cancelled=${c.cancelled})`);
+    const small = await W.walk(d, "", { max: 20000, budget: 1000 });
+    assert.ok(small.capped && small.budget && small.files.length < 301, "a spent budget is a cut, never a complete list");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("folders of the skip list are reported, never silently empty; tracked build outputs are walked", async () => {
+  const d = materialise({ "node_modules/m/i.js": "", "src/node_modules/n.js": "", "src/a.py": "", "build/x.whl": "", "ign/node_modules/z.js": "", ".gitignore": "ign/\n" }, false);
+  try {
+    const top = await W.walk(d, "node_modules", { max: 100 });
+    assert.deepEqual([top.files, top.skipped], [[], ["node_modules"]], "a start inside a skipped folder says so");
+    const src = await W.walk(d, "src", { max: 100 });
+    assert.deepEqual([src.files, src.skipped], [["src/a.py"], ["src/node_modules"]]);
+    const all = await W.walk(d, "", { max: 100 });
+    assert.deepEqual(all.skipped, ["node_modules", "src/node_modules"], "an ignored folder's node_modules is not reported (git hides it anyway)");
+    assert.ok(all.files.includes("build/x.whl"), "build/ is walked");
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

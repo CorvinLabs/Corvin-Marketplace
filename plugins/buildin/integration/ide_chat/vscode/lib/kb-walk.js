@@ -9,7 +9,9 @@
 // `/` for folders only, a `/` anywhere else anchors the rule to its .gitignore's folder, `*` `?` `[...]` within one path segment, `**/`,
 // `/**/`, `/**`, backslash escapes, the deepest .gitignore and the last rule winning, nothing re-included below an ignored folder.
 // Not implemented (a rule using them is dropped - the walk then sees MORE files than git, never fewer): POSIX classes such as [[:alpha:]],
-// core.excludesFile and core.ignoreCase.
+// core.excludesFile and core.ignoreCase; a rule with `?` or `[...]` is not applied to a name that is not ASCII (git matches bytes, this
+// code points), so it neither hides nor re-hides such a name. Limits: 500 rules of 256 characters across all .gitignore files of a walk,
+// STEP_BUDGET matching steps per walk (then `capped` + `budget`).
 "use strict";
 
 const fs = require("fs");
@@ -25,8 +27,13 @@ const SKIP_NAMES = new Set(SKIP.names);
 const SKIP_PATHS = new Set(SKIP.paths);
 
 const MAX_IGNORE_BYTES = 256 * 1024;  // a larger .gitignore is not read (its folder is walked as if it had none)
-const MAX_RULES = 2000;               // rules per .gitignore; the rest are dropped
-const MAX_RULE = 1024;                // characters per rule; a longer one is dropped
+const MAX_RULES = 500;                // rules in ALL .gitignore files of a walk together; the rest are dropped
+const MAX_RULE = 256;                 // characters per rule; a longer one is dropped
+// .gitignore matching work per walk (one step per rule tried and per matcher step): past it the walk stops and says so (`capped`,
+// `budget`). Round 11: 2 000 rules like *aaa...ab over 300 long names cost 33 s; a real CorvinOS checkout needs about 9 million.
+const STEP_BUDGET = 50000000;
+const YIELD_EVERY = 64;               // entries between two yields to the event loop (the cancellation token is read per entry) ...
+const YIELD_STEPS = 1000000;          // ... or matching steps, whichever comes first
 const MAX_DEPTH = 32;                 // folders below the start
 
 /** One segment pattern (no `/`) as tokens: {t:"lit",c} {t:"any"} {t:"star"} {t:"set",neg,ranges:[[lo,hi]]}; null when unsupported. */
@@ -86,11 +93,12 @@ function tokOk(t, c) {
   return inSet !== t.neg;
 }
 
-/** A name against segment tokens: one star back-track pointer, linear in practice and never exponential. */
-function segMatch(toks, name) {
+/** A name against segment tokens: one star back-track pointer, never exponential; each step is charged to `ctx.steps`. */
+function segMatch(toks, name, ctx) {
   const s = Array.from(name, (ch) => ch.codePointAt(0));
   let p = 0, k = 0, starP = -1, starK = 0;
   while (k < s.length) {
+    if (ctx && ++ctx.steps > ctx.budget) return false;     // the walk stops after this entry and reports the cut
     if (p < toks.length && toks[p].t !== "star" && tokOk(toks[p], s[k])) { p++; k++; }
     else if (p < toks.length && toks[p].t === "star") { starP = p++; starK = k; }
     else if (starP >= 0) { p = starP + 1; k = ++starK; }
@@ -129,7 +137,10 @@ function parseRule(line) {
   // cheap rejections before the segment matcher: the literal first segment, and how many segments a path needs at least
   const head = segs[0] !== "**" && segs[0].every((t) => t.t === "lit") ? String.fromCodePoint(...segs[0].map((t) => t.c)) : null;
   const minSegs = segs.filter((g) => g !== "**").length + (segs[segs.length - 1] === "**" ? 1 : 0);
-  return { neg, dirOnly, anchored, segs, head, minSegs };
+  // `?` and `[...]` count code points here and bytes in git: against a name that is not ASCII such a rule is "unknown", and an unknown
+  // rule never hides a file - it does not ignore, and a negation does re-include (more files than git, never fewer; round 11)
+  const bytewise = segs.some((g) => g !== "**" && g.some((t) => t.t === "any" || t.t === "set"));
+  return { neg, dirOnly, anchored, segs, head, minSegs, bytewise };
 }
 
 function parseIgnore(text) {
@@ -137,13 +148,13 @@ function parseIgnore(text) {
   for (const line of String(text).split("\n")) {
     const r = parseRule(line);
     if (r) rules.push(r);
-    if (rules.length >= MAX_RULES) break;
+    if (rules.length >= MAX_RULES) break;           // walk() also caps the rules of all files together
   }
   return rules;
 }
 
 /** Pattern segments against path segments; `**` matches zero or more segments, a trailing `**` one or more. Dynamic programming. */
-function segsMatch(ps, ts) {
+function segsMatch(ps, ts, ctx) {
   const P = ps.length, T = ts.length;
   // ok[j] = ps[i..] matches ts[j..], computed from the back
   let next = new Uint8Array(T + 1);
@@ -160,7 +171,7 @@ function segsMatch(ps, ts) {
         cur[j] = last ? (j < T ? 1 : 0) : any;
       }
     } else {
-      for (let j = 0; j < T; j++) cur[j] = next[j + 1] && segMatch(ps[i], ts[j]) ? 1 : 0;
+      for (let j = 0; j < T; j++) cur[j] = next[j + 1] && segMatch(ps[i], ts[j], ctx) ? 1 : 0;
     }
     next = cur;
   }
@@ -168,15 +179,22 @@ function segsMatch(ps, ts) {
 }
 
 /** Does `rule` match `rel` (segments relative to its .gitignore's folder)? */
-function ruleMatches(rule, relSegs, isDir) {
+const NON_ASCII = /[^\x00-\x7f]/;
+function ruleMatches(rule, relSegs, isDir, ctx) {
+  if (ctx) ctx.steps++;
   if (rule.dirOnly && !isDir) return false;
-  if (!rule.anchored) return rule.segs[0] === "**" || segMatch(rule.segs[0], relSegs[relSegs.length - 1]);
+  const unknown = (segs) => rule.bytewise && segs.some((g) => NON_ASCII.test(g));
+  if (!rule.anchored) {
+    if (rule.segs[0] === "**") return true;
+    const name = relSegs[relSegs.length - 1];
+    return unknown([name]) ? rule.neg : segMatch(rule.segs[0], name, ctx);
+  }
   if (relSegs.length < rule.minSegs || (rule.head !== null && relSegs[0] !== rule.head)) return false;
-  return segsMatch(rule.segs, relSegs);
+  return unknown(relSegs) ? rule.neg : segsMatch(rule.segs, relSegs, ctx);
 }
 
 /** Ignored by the stack of .gitignore files [{dir: segments from the root, rules}] (root first; the last match wins). */
-function ignoredBy(stack, relSegs, isDir) {
+function ignoredBy(stack, relSegs, isDir, ctx) {
   let out = false;
   for (const g of stack) {
     if (g.dir.length >= relSegs.length) continue;
@@ -184,7 +202,7 @@ function ignoredBy(stack, relSegs, isDir) {
     for (let i = 0; i < g.dir.length; i++) if (g.dir[i] !== relSegs[i]) { under = false; break; }
     if (!under) continue;
     const sub = relSegs.slice(g.dir.length);
-    for (const r of g.rules) if (ruleMatches(r, sub, isDir)) out = !r.neg;
+    for (const r of g.rules) if (ruleMatches(r, sub, isDir, ctx)) out = !r.neg;
   }
   return out;
 }
@@ -202,29 +220,36 @@ async function readIgnore(file) {
 }
 
 /**
- * The files below `root`/`startRel` (rel paths from root, "/"-separated): at most `max`, `capped` when more exist. `opts.token` (a
- * cancellation token) is checked per folder; `opts.cancelled` is set when it stopped the walk. Never throws for an unreadable folder.
+ * The files below `root`/`startRel` (rel paths from root, "/"-separated): at most `max`, `capped` when more exist or the matching budget
+ * ran out (`budget`). `skipped` names the folders of the skip list that were left out (the start itself included): a lookup that finds
+ * nothing must not call that "no file". `opts.token` (a cancellation token) is read before every entry; the walk yields to the event loop
+ * every YIELD_EVERY entries or YIELD_STEPS matching steps; `cancelled` says it stopped the walk. Never throws for an unreadable folder.
  */
 async function walk(root, startRel = "", opts = {}) {
   const max = opts.max ?? 2000;
   const token = opts.token;
-  const out = { files: [], capped: false, cancelled: false, folders: 0 };
+  const ctx = { steps: 0, budget: opts.budget ?? STEP_BUDGET, rules: 0 };
+  const out = { files: [], capped: false, budget: false, cancelled: false, folders: 0, skipped: [], steps: 0 };
+  // at most MAX_RULES rules from all .gitignore files of this walk together
+  const keep = (r) => { if (!r) return null; const k = r.slice(0, Math.max(0, MAX_RULES - ctx.rules)); ctx.rules += k.length; return k; };
   const start = String(startRel || "").split("/").filter(Boolean);
   const stack = [];
   // .git/info/exclude and the root .gitignore, then every .gitignore on the way down to the start folder
   try {
     if ((await fs.promises.lstat(path.join(root, ".git"))).isDirectory()) {
-      const r = await readIgnore(path.join(root, ".git", "info", "exclude"));
-      if (r) stack.push({ dir: [], rules: r });
+      const r = keep(await readIgnore(path.join(root, ".git", "info", "exclude")));
+      if (r && r.length) stack.push({ dir: [], rules: r });
     }
   } catch { /* no .git folder */ }
   for (let d = 0; d <= start.length; d++) {
     const segs = start.slice(0, d);
-    if (d > 0 && (skipDir(segs) || ignoredBy(stack, segs, true))) return out;   // the start lies in a skipped or ignored folder
-    const r = await readIgnore(path.join(root, ...segs, ".gitignore"));
+    if (d > 0 && skipDir(segs)) { out.skipped.push(segs.join("/")); return out; }   // the start lies in a skipped folder: say so
+    if (d > 0 && ignoredBy(stack, segs, true, ctx)) return out;                    // ... in an ignored one: git lists nothing there
+    const r = keep(await readIgnore(path.join(root, ...segs, ".gitignore")));
     if (r && r.length) stack.push({ dir: segs, rules: r });
   }
   let stop = false;
+  let lastYield = 0;
   const visit = async (segs, depth, ownStack) => {
     if (stop) return;
     if (token && token.isCancellationRequested) { out.cancelled = true; stop = true; return; }
@@ -233,12 +258,19 @@ async function walk(root, startRel = "", opts = {}) {
     out.folders++;
     let st = ownStack;
     if (segs.length > start.length) {
-      const r = await readIgnore(path.join(root, ...segs, ".gitignore"));
+      const r = keep(await readIgnore(path.join(root, ...segs, ".gitignore")));
       if (r && r.length) st = [...ownStack, { dir: segs, rules: r }];
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    let n = 0;
     for (const e of entries) {
       if (stop) return;
+      if (token && token.isCancellationRequested) { out.cancelled = true; stop = true; return; }
+      if (++n % YIELD_EVERY === 0 || ctx.steps - lastYield > YIELD_STEPS) {
+        lastYield = ctx.steps;
+        await new Promise((res) => setImmediate(res));
+      }
+      if (ctx.steps > ctx.budget) { out.capped = true; out.budget = true; stop = true; return; }
       const child = [...segs, e.name];
       let isDir = e.isDirectory();
       let isFile = e.isFile();
@@ -248,16 +280,19 @@ async function walk(root, startRel = "", opts = {}) {
         isDir = false;
       }
       if (isDir) {
-        if (depth >= MAX_DEPTH || skipDir(child) || ignoredBy(st, child, true)) continue;
+        if (depth >= MAX_DEPTH) continue;
+        if (skipDir(child)) { if (e.name !== ".git" && !ignoredBy(st, child, true, ctx)) out.skipped.push(child.join("/")); continue; }
+        if (ignoredBy(st, child, true, ctx)) continue;
         await visit(child, depth + 1, st);
-      } else if (isFile && !ignoredBy(st, child, false)) {
+      } else if (isFile && !ignoredBy(st, child, false, ctx)) {
         if (out.files.length >= max) { out.capped = true; stop = true; return; }
         out.files.push(child.join("/"));
       }
     }
   };
   await visit(start, 0, stack);
+  out.steps = ctx.steps;
   return out;
 }
 
-module.exports = { walk, parseIgnore, ignoredBy, segMatch, segTokens, SKIP, MAX_DEPTH, MAX_RULES, MAX_RULE, MAX_IGNORE_BYTES };
+module.exports = { walk, parseIgnore, ignoredBy, segMatch, segTokens, SKIP, MAX_DEPTH, MAX_RULES, MAX_RULE, MAX_IGNORE_BYTES, STEP_BUDGET };

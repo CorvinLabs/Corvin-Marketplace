@@ -1,5 +1,5 @@
 {
-  "_comment": "Folders the editor never walks when it lists a knowledge-base glob's files or searches the open folders for an id (both hosts: vscode/lib/kb-walk.js, KbWalk.java). By NAME anywhere in the tree (`names`) or by path from the folder walked (`paths`). On top of these, each repository's .gitignore files are honoured (shared/nav/kb-walk.cjs); tests/kb-nav-walk.test.mjs and KbWalkE2E pin both hosts to this file.",
-  "names": [".git", "node_modules", ".venv", "venv", "__pycache__", ".corvin", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox", ".ldd", "dist", "build", "out"],
+  "_comment": "Folders the editor never walks when it lists a knowledge-base glob's files or searches the open folders for an id (both hosts: vscode/lib/kb-walk.js, KbWalk.java). Only folders that are never source in practice - version-control data, installed packages, interpreter caches and environments, and Claude Code's worktree copies of the repository; build outputs such as build/, dist/ or out/ are NOT here (some repositories track them) - .gitignore decides for those. By NAME anywhere (`names`) or by path from the folder walked (`paths`). A lookup that skipped such a folder says so instead of reporting 'no file'. Each repository's .gitignore files are honoured on top (shared/nav/kb-walk.cjs).",
+  "names": [".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox"],
   "paths": [".claude/worktrees"]
 }

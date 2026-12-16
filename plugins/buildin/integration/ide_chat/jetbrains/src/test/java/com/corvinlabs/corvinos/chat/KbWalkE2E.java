@@ -85,7 +85,9 @@ public final class KbWalkE2E {
                     List<String> exp = new ArrayList<>();
                     e.getValue().getAsJsonArray().forEach(x -> exp.add(x.getAsString()));
                     KbWalk.Result r = KbWalk.walk(d, e.getKey(), 10_000, null);
-                    if (!r.files().equals(exp) || r.capped()) {
+                    List<String> git = new ArrayList<>();
+                    t.getAsJsonObject("git").getAsJsonArray(e.getKey()).forEach(x -> git.add(x.getAsString()));
+                    if (!r.files().equals(exp) || r.capped() || !exp.containsAll(git)) {
                         check(false, t.get("name").getAsString() + " from \"" + e.getKey() + "\": " + r.files() + " != " + exp);
                     }
                     n++;
@@ -94,28 +96,71 @@ public final class KbWalkE2E {
                 rm(d);
             }
         }
-        check(n >= 15, "the walk lists exactly git's files in the " + n + " shared walks (tests/kb-nav-ignore-cases.json)");
-        // a hostile .gitignore stays cheap
+        check(n >= 20, "the walk lists exactly the pinned files (git's, never fewer) in the " + n + " shared walks (tests/kb-nav-ignore-cases.json)");
+        // round 11: 2 000 rules like *aaa...ab over 300 long names took 9 s and ignored a cancel
         Path h = Files.createTempDirectory("kb-walk-h-");
         try {
-            StringBuilder g = new StringBuilder("*a".repeat(400)).append("b\n");
-            for (int i = 0; i < 1999; i++) {
-                g.append(i % 2 == 1 ? "x" + i + "/**/y*z[!q]" : "**/x" + i + "/**/y*z[!q]/**").append('\n');
+            StringBuilder g = new StringBuilder();
+            for (int i = 0; i < 2000; i++) {
+                g.append('*').append("a".repeat(115)).append('b').append(i % 10 == 0 ? "c" : "").append('\n');
             }
             Files.writeString(h.resolve(".gitignore"), g);
-            Files.createDirectories(h.resolve("d"));
             for (int i = 0; i < 300; i++) {
-                Files.writeString(h.resolve("d/f" + i + ".txt"), "");
+                Files.writeString(h.resolve("a".repeat(250) + String.format("%03d", i)), "x");
             }
-            Files.writeString(h.resolve("d/" + "a".repeat(200) + ".txt"), "");
             long t0 = System.nanoTime();
-            KbWalk.Result all = KbWalk.walk(h, "", 10_000, null);
+            KbWalk.Result all = KbWalk.walk(h, "", 20_000, null);
             long ms = (System.nanoTime() - t0) / 1_000_000;
-            check(all.files().size() == 302 && ms < 2000, "2 000 hostile rules over 302 files: " + all.files().size() + " files, " + ms + " ms");
-            KbWalk.Result cut = KbWalk.walk(h, "d", 100, null);
-            check(cut.files().size() == 100 && cut.capped() && !KbWalk.walk(h, "d", 301, null).capped(), "the walk stops at its cap and says so; exactly max files is not a cut");
+            check(ms < 3000 && all.steps() <= KbWalk.STEP_BUDGET + 1000 && (all.files().size() == 301 || (all.capped() && all.budget())),
+                    "a hostile .gitignore: " + ms + " ms, " + all.steps() + " steps, " + all.files().size() + " files, capped=" + all.capped() + " budget=" + all.budget());
+            long[] t1 = {System.nanoTime()};
+            KbWalk.Result c = KbWalk.walk(h, "", 20_000, () -> System.nanoTime() - t1[0] > 20_000_000L, Long.MAX_VALUE);
+            long cms = (System.nanoTime() - t1[0]) / 1_000_000;
+            check(c.cancelled() && cms < 500, "a cancel is heard between entries: " + cms + " ms");
+            KbWalk.Result small = KbWalk.walk(h, "", 20_000, null, 1000);
+            check(small.capped() && small.budget() && small.files().size() < 301, "a spent budget is a cut, never a complete list");
+            KbWalk.Result cut = KbWalk.walk(h, "", 100, null, Long.MAX_VALUE);
+            check(cut.files().size() == 100 && cut.capped() && !cut.budget(), "the walk stops at its cap and says so");
         } finally {
             rm(h);
+        }
+        // round 11: skip-list folders are reported, never silently empty; tracked build outputs are walked
+        Path k = Files.createTempDirectory("kb-walk-k-");
+        try {
+            for (String f : new String[]{"node_modules/m/i.js", "src/node_modules/n.js", "src/a.py", "build/x.whl", "ign/node_modules/z.js"}) {
+                Files.createDirectories(k.resolve(f).getParent());
+                Files.writeString(k.resolve(f), "");
+            }
+            Files.writeString(k.resolve(".gitignore"), "ign/\n");
+            KbWalk.Result top = KbWalk.walk(k, "node_modules", 100, null);
+            KbWalk.Result src = KbWalk.walk(k, "src", 100, null);
+            KbWalk.Result all = KbWalk.walk(k, "", 100, null);
+            check(top.files().isEmpty() && top.skipped().equals(List.of("node_modules")) && src.files().equals(List.of("src/a.py"))
+                    && src.skipped().equals(List.of("src/node_modules")) && all.skipped().equals(List.of("node_modules", "src/node_modules"))
+                    && all.files().contains("build/x.whl"), "skipped folders are reported (" + all.skipped() + "), build/ is walked");
+            ProjectPaths.Listing l = ProjectPaths.listGlob(k, "node_modules/**", 50_000, 200);
+            check(l.hits().isEmpty() && l.incomplete() && l.emptyNotice("node_modules/**", "k").contains("not looked into: node_modules"),
+                    "a glob into a skipped folder is incomplete, not empty: " + l.emptyNotice("node_modules/**", "k"));
+        } finally {
+            rm(k);
+        }
+        // a folder entry is walked into only when it is a plain folder whose real path is where its name says (no link, no junction)
+        Path lex = Path.of("/r/a");
+        check(KbWalk.descend(true, false, false, lex, lex) && !KbWalk.descend(false, false, true, lex, lex) && !KbWalk.descend(true, true, false, lex, lex)
+                        && !KbWalk.descend(true, false, false, lex, Path.of("/elsewhere")) && !KbWalk.descend(true, false, false, lex, null),
+                "descend: a plain folder yes; a reparse point (\"other\"), a link, a real path elsewhere or unreadable: no");
+        Path j = Files.createTempDirectory("kb-walk-j-");
+        Path out = Files.createTempDirectory("kb-walk-out-");
+        try {
+            Files.writeString(out.resolve("secret.txt"), "x");
+            Files.createDirectories(j.resolve("in"));
+            Files.writeString(j.resolve("in/a.txt"), "x");
+            Files.createSymbolicLink(j.resolve("link"), out);
+            KbWalk.Result r = KbWalk.walk(j, "", 100, null);
+            check(r.files().equals(List.of("in/a.txt")), "a folder link is not walked into: " + r.files());
+        } finally {
+            rm(j);
+            rm(out);
         }
         // round 10: a realistically large checkout - the glob's files are found, no false "incomplete"
         Path big = bigTree(Integer.parseInt(System.getenv().getOrDefault("KB_WALK_SIBLING_FILES", "8000")));

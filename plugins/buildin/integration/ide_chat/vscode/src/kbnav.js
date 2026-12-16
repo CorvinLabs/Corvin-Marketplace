@@ -1185,8 +1185,8 @@ class KbNav {
     // the shared walk from the glob's literal prefix (review 2026-12-16 round 10: findFiles ignores .gitignore, so worktree copies and
     // caches filled the cap; JetBrains walks the same way, KbWalk.java), at most EXPAND_CAP files - `capped` when more were left
     // (round 9: that was a silent cut, and an ordinary entry like core/**/x.py in a large checkout read as "the path is gone")
-    let capped = false;
-    try { const w = await this.walkFiles(base, prefix, EXPAND_CAP, token); hits = w.uris; capped = w.capped; } catch { hits = []; }
+    let w = { uris: [], capped: false, budget: false, skipped: [] };
+    try { w = await this.walkFiles(base, prefix, EXPAND_CAP, token); hits = w.uris; } catch { hits = []; }
     const uris = [];
     for (const u of hits) {
       if (b.exhausted) break;
@@ -1201,7 +1201,11 @@ class KbNav {
     // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish), or the file
     // search hit its cap: the list is incomplete, never "the path is gone" (review 2026-12-16 rounds 8 and 9) - with the reason
     if (b.exhausted) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET };
-    if (capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at` };
+    // the walk's own cuts (round 11): the .gitignore matching budget, the file cap, and folders it never looks into (node_modules, .venv,
+    // ... - shared/nav/walk-skip.json) that are not .gitignore'd: never "the path is gone" over those
+    if (w.budget) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET };
+    if (w.capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at` };
+    if (w.skipped && w.skipped.length) return { base, uris, stopped: true, reason: `not looked into: ${w.skipped.slice(0, 3).join(", ")}${w.skipped.length > 3 ? ` and ${w.skipped.length - 3} more` : ""}` };
     return { base, uris };
   }
 
@@ -1249,7 +1253,7 @@ class KbNav {
       }
     }
     const scan = await this.textOccurrences(at.r, res, (loc) => add("text", loc), token);
-    if (scan && scan.capped) incomplete.add(`only the first ${TEXT_SCAN_CAP} files were searched`);
+    if (scan && scan.capped) incomplete.add(scan.budget ? KbNav.STOP_BUDGET : `only the first ${TEXT_SCAN_CAP} files were searched`);
     if (out.length >= REF_CAP) incomplete.add(`only the first ${REF_CAP} places are listed`);
     if (incomplete.size) this.notify(`References of ${at.text} are incomplete (${[...incomplete].join("; ")}).`, "warn");
     this.lastReferences = { ref: at.text, ...groups, incomplete: [...incomplete] };
@@ -1277,7 +1281,7 @@ class KbNav {
       let w;
       try { w = await this.walkFiles(f.uri.fsPath, "", TEXT_SCAN_CAP - files.length, token); } catch { continue; }
       files.push(...w.uris);
-      if (w.capped) { stats.capped = true; break; }
+      if (w.capped) { stats.capped = true; stats.budget = !!w.budget; break; }
     }
     stats.files = files.length;
     for (const u of files) {
@@ -1309,12 +1313,12 @@ class KbNav {
 
   /**
    * The files below `root`/`startRel` as the navigation sees them: shared/nav/kb-walk.cjs (folder links not followed, the folders of
-   * walk-skip.json and .gitignore'd files skipped - KbWalk.java in JetBrains), at most `max`: {uris, capped, cancelled}. A method so a test
+   * walk-skip.json and .gitignore'd files skipped - KbWalk.java in JetBrains), at most `max`: {uris, capped, budget, cancelled, skipped}. A method so a test
    * can hand a lookup a large file list.
    */
   async walkFiles(root, startRel, max, token) {
     const w = await Walk.walk(root, startRel, { max, token });
-    return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, cancelled: w.cancelled };
+    return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, budget: w.budget, cancelled: w.cancelled, skipped: w.skipped };
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------
