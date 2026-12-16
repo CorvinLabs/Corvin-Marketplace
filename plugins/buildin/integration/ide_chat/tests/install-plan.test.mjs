@@ -299,7 +299,28 @@ test("the Windows Claude Code install sets TLS 1.2 and turns a failure into a me
   assert.equal(c.shell, "powershell.exe");
 });
 
-const PWSH = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : [])].find((p) => existsSync(p));
+// VS Code resolves its own variables (${env:X}, ${config:X}, ${workspaceFolder}, ...) in a terminal's shellArgs before the shell sees
+// them. ${env:ProgramFiles(x86)} in the Windows script became a bare C:\Program Files (x86): a parse error, exit 1 before the first
+// line ran (2026-12-16, Repair after an uninstall). No argument may carry anything VS Code would rewrite.
+const VSCODE_VAR = /\$\{(?:(?:env|config|command|input):|(?:workspaceFolder|workspaceFolderBasename|workspaceRoot|userHome|file|fileBasename|fileDirname|fileExtname|relativeFile|cwd|execPath|pathSeparator|lineNumber|selectedText|defaultBuildTask|\/)\})/;
+test("no install command carries a VS Code variable, which the terminal would substitute before the shell runs", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  const plans = [];
+  for (const platform of ["win32", "linux", "darwin"]) {
+    const dir = platform === "win32" ? "C:\\co" : "/home/x/CorvinOS";
+    const sep = platform === "win32" ? "\\" : "/";
+    plans.push(installPlan({ dir, platform }), installPlan({ dir, platform, withClaudeCode: true }),
+      installPlan({ dir, platform, probe: table([dir + sep + ".git"]) }),
+      installPlan({ dir, platform, probe: table(["install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"].map((f) => dir + sep + f)) }));
+    plans.push(installCommand(platform));
+  }
+  for (const p of plans) for (const a of p.args) assert.doesNotMatch(a, VSCODE_VAR, a.slice(0, 200));
+  assert.match("x ${env:ProgramFiles(x86)} y", VSCODE_VAR, "positive control");
+  assert.doesNotMatch('"${PATH:+$PATH:}" ${TMPDIR:-/tmp}', VSCODE_VAR, "shell parameter expansion is not a VS Code variable");
+});
+
+const PWSH = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : []),
+  ...(isWin ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")] : [])].find((p) => existsSync(p));
 test("a real PowerShell parses every Windows script without a single error, for awkward folder names", { skip: !PWSH && "no pwsh available (set PWSH)" }, () => {
   const scripts = [];
   for (const dir of ["C:\\Users\\John Doe\\CorvinOS", "C:\\Users\\Jörg Müller\\CorvinOS", "C:\\Users\\O'Brien\\CorvinOS", "D:\\a b\\c d\\CorvinOS"]) {

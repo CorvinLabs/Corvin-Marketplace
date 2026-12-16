@@ -263,7 +263,7 @@ public final class CorvinSetup {
             List<String> steps = new ArrayList<>();
             steps.add(TRANSCRIPT);
             // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
-            steps.add("$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + ${env:ProgramFiles(x86)} + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'");
+            steps.add("$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + [Environment]::GetEnvironmentVariable('ProgramFiles(x86)') + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'");
             steps.add("[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12");
             steps.add("$env:GIT_TERMINAL_PROMPT = '0'; $env:GIT_HTTP_LOW_SPEED_LIMIT = '1000'; $env:GIT_HTTP_LOW_SPEED_TIME = '30'");
             steps.add("if (-not (Get-Command git -ErrorAction SilentlyContinue)) { " + say(GIT_MISSING, true) + "; exit 1 }");

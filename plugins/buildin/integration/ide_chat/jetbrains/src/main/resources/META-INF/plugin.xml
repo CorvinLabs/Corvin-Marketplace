@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.4</version>
+  <version>0.5.5</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,7 +25,11 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.4:</p>
+  <change-notes><![CDATA[<p>0.5.5:</p>
+  <ul>
+    <li><b>The Windows install no longer stops at once with exit code 1.</b> The Git for Windows lookup in the install command is now read inside PowerShell.</li>
+  </ul>
+  <p>0.5.4:</p>
   <ul>
     <li><b>"Ready" means the console's web interface serves.</b> The tool window calls the console ready only when its health check answers and its web interface is served; otherwise it names the state and the reason and offers Retry.</li>
     <li><b>The connection row is two status dots</b> (Claude Code and the Corvin console), with the words in the tooltip.</li>

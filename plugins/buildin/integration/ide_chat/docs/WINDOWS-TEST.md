@@ -1,4 +1,4 @@
-# Testing the CorvinOS chat 0.5.4 on a clean Windows machine
+# Testing the CorvinOS chat 0.5.5 on a clean Windows machine
 
 This guide is for a tester who starts with a Windows computer that has never seen CorvinOS. It checks that the VS Code extension sets
 CorvinOS up by itself, shows what it is doing, and that the chat works afterwards. It takes about 20 minutes (the download and
@@ -12,7 +12,7 @@ install are most of it).
 - No CorvinOS installed: no `CorvinOS` folder in your user folder, no `.corvin` folder, nothing listening on port 8765
   (`netstat -ano | findstr :8765` prints nothing).
 - Internet access to github.com.
-- The file `corvinos-chat-0.5.4.vsix` (from `dist/` of the release).
+- The file `corvinos-chat-0.5.5.vsix` (from `dist/` of the release).
 
 Note: the automatic setup downloads CorvinOS from GitHub `main`. That `main` does not yet contain the changes that exist only on the
 developer's machine (the single voice owner per turn, and the autostart changes). So on this test the console is the pushed one: the
@@ -24,7 +24,7 @@ and is not a failure of this test.
 Either:
 
 ```powershell
-code --install-extension corvinos-chat-0.5.4.vsix
+code --install-extension corvinos-chat-0.5.5.vsix
 ```
 
 or in VS Code: *Extensions* view, the `...` menu, *Install from VSIX...*, pick the file. Then open an empty window or any folder.

@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.5.5 (2026-12-16)
+
+Install and Repair work again on Windows.
+
+- **The Windows install no longer stops at once with exit code 1.** The install command named `${env:ProgramFiles(x86)}` to find Git for Windows, and VS Code replaces `${env:...}` in a terminal's arguments before PowerShell sees them: the result was an unquoted `C:\Program Files (x86)`, a syntax error, so PowerShell ended before the first line ran and no log was written. Install, Repair and the download after an uninstall all failed this way. The path is now read inside PowerShell. A test fails on any install command that carries something VS Code would substitute.
+
 ## 0.5.4 (2026-12-15)
 
 The console is only "ready" when its web interface serves, the connection row is two dots, and every answer is spoken once (VS Code and PyCharm).
