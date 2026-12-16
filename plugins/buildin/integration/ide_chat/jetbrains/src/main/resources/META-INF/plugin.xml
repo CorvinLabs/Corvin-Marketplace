@@ -107,7 +107,7 @@
     <li>The project assistant says so when the folder already has its own docs/ folder, instead of failing after the project was registered.</li>
   </ul>
   <p>0.1.1: the plugin is listed as "CorvinOS".</p>
-  <p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
+  <p>0.1.0: first release. Chat with voice summary, slash commands, setup card, Corvin project
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
