@@ -26,8 +26,8 @@ function waitFor(pred, ms, what) {
     tick();
   });
 }
-const activePath = () => { const e = vscode.window.activeTextEditor; return e && e.document.uri.scheme === "file" ? real(e.document.uri.fsPath) : null; };
 const kbFile = (dir, prefix) => real(path.join(dir, fs.readdirSync(dir).find((f) => f.startsWith(prefix))));
+const activePath = () => { const e = vscode.window.activeTextEditor; return e && e.document.uri.scheme === "file" ? real(e.document.uri.fsPath) : null; };
 const pct = (xs, q) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 async function closeAll() { await vscode.commands.executeCommand("workbench.action.closeAllEditors"); }
 /** The text a link or hover covers. */
@@ -75,7 +75,23 @@ async function runUntrusted() {
   assert.strictEqual(nav.notices.length, n + 1);
   assert.match(nav.notices.at(-1).message, /not available in Restricted Mode/);
   assert.deepStrictEqual(spawned, [], "no git started in Restricted Mode");
-  console.log("[nav] RESTRICTED MODE: links and hovers on, the decision behind a line refused without starting git");
+  // the anchor index stays on (it reads the console); the commits: lenses and commit diffs are off
+  const lenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", repoFile, 10)).filter((l) => l.command && /^corvinos\./.test(l.command.command));
+  assert.ok(lenses.some((l) => /ADR-0001/.test(l.command.title)), "the line-1 lens stays on in Restricted Mode");
+  const adr1 = vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0001-"));
+  await vscode.workspace.openTextDocument(adr1);
+  const kbl = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", adr1, 20)).filter((l) => l.command && l.command.command === "corvinos.openKbEntry");
+  const fields = [...new Set(kbl.map((l) => l.command.arguments[0].field))].sort();
+  assert.deepStrictEqual(fields, ["docs", "paths"], "no commits: lens in Restricted Mode");
+  for (const k of Object.keys(saved)) cp[k] = function (...a) { if (String(new Error().stack).includes(`${path.sep}vscode${path.sep}src${path.sep}`)) spawned.push(k); return saved[k].apply(this, a); };
+  const m = nav.notices.length;
+  assert.strictEqual(await nav.openCommit(FX.sha, real(FX.repo)), false);
+  assert.strictEqual(await nav.openEvidence(FX.corvin.evTask, "commit"), false);
+  for (const k of Object.keys(saved)) cp[k] = saved[k];
+  assert.strictEqual(nav.notices.length, m + 2);
+  assert.match(nav.notices.at(-1).message, /not available in Restricted Mode/);
+  assert.deepStrictEqual(spawned, [], "no git started for a commit diff in Restricted Mode");
+  console.log("[nav] RESTRICTED MODE: links, hovers and the anchor lenses on; the decision behind a line, commits: lenses and commit diffs refused without starting git");
 }
 
 async function run() {
@@ -304,6 +320,8 @@ async function run() {
   assert.ok(symNames.includes("ADR-0001 Fixture decision one") && symNames.includes("ADR-0002 Fixture decision two"), JSON.stringify(symNames));
   const s1 = syms.find((x) => x.name === "ADR-0001 Fixture decision one");
   assert.strictEqual(real(s1.location.uri.fsPath), corvinAdr1);
+  const formerHit = (await vscode.commands.executeCommand("vscode.executeWorkspaceSymbolProvider", "ADR-0150")).find((x) => x.name === "ADR-0002 Fixture decision two");
+  assert.ok(formerHit && /renumbered from ADR-0150/.test(formerHit.containerName), "a renumbered entry is found by its former id (the anchor index's former_ids)");
   const byId = await vscode.commands.executeCommand("vscode.executeWorkspaceSymbolProvider", "T-0001");
   assert.ok(byId.some((x) => x.name === "T-0001 Fixture task"), "an entry is found by its id");
   console.log(`[nav] workspace symbols: "Fixture decision" -> ${symNames.length} entries; in the provider ${nav.stats.symbols.toFixed(3)} ms, through executeWorkspaceSymbolProvider ${symMs.toFixed(1)} ms`);
@@ -316,11 +334,179 @@ async function run() {
   nav.lastLinePick = null;
   const linePending = vscode.commands.executeCommand("corvinos.decisionForLine");
   await waitFor(() => nav.lastLinePick, 15000, "the pick of the decision behind the line");
-  assert.deepStrictEqual(nav.lastLinePick.items.map((i) => i.label), ["ADR-0001"], "the commit 'feat: layout per ADR-0001' offers ADR-0001");
+  assert.deepStrictEqual(nav.lastLinePick.items.map((i) => i.label), ["ADR-0001", "ADR-0002"], "the commit 'feat: layout per ADR-0001' offers ADR-0001, and ADR-0002 lists the commit");
   assert.match(nav.lastLinePick.items[0].detail, /Fixture decision one/, "the operator's ADR-0001 (the code repo is no project)");
+  assert.match(nav.lastLinePick.items[1].description, /lists this commit/, "ADR-0002 is offered from its commits: (a 9-character prefix of the SHA)");
   await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
   assert.strictEqual(await linePending, null);
   results.decisionForLine = "ok";
+
+  // ---- T-0601: the anchor index (ETag, 304), the repo map, folder matching by remote, line-1 lenses ----
+  const { validate } = require("../../tests/json-schema-mini.cjs");
+  const anchorsSchema = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "tests", "fixtures", "kb_nav", "anchors.schema.json"), "utf8"));
+  const reposSchema = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "tests", "fixtures", "kb_nav", "repos.schema.json"), "utf8"));
+  // the real console's answers fit the contract the plugin parses (the same schema files the console's own tests pin)
+  const rawAnchors = await client.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=corvin");
+  assert.strictEqual(rawAnchors.status, 200);
+  assert.deepStrictEqual(validate(anchorsSchema, rawAnchors.body), [], "GET anchors?project=corvin matches anchors.schema.json");
+  assert.strictEqual(rawAnchors.etag, rawAnchors.body.etag, "the ETag header equals the body's etag");
+  const rawDemo = await client.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=demo");
+  assert.deepStrictEqual(validate(anchorsSchema, rawDemo.body), [], "GET anchors?project=demo matches anchors.schema.json");
+  const rawRepos = await client.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos");
+  assert.deepStrictEqual(validate(reposSchema, rawRepos), [], "GET ide-nav/repos matches repos.schema.json");
+  assert.strictEqual(rawRepos.stored, true);
+  await assert.rejects(async () => client.api("PUT", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", { repos: [] }), (e) => e.code === "not_allowed", "the repo map's PUT is never relayed");
+  await assert.rejects(async () => client.api("GET", "/v1/console/plugins/corvin-knowledge/anchors?project=corvin&x=1"), (e) => e.code === "not_allowed");
+  nav.anchors.clear();
+  await nav.refresh("suite");
+  assert.ok(nav.anchors.has("corvin") && nav.anchors.has("demo"), `anchor indexes: ${[...nav.anchors.keys()]}`);
+  assert.strictEqual(nav.anchorStatus.get("corvin"), 200, "first read: 200 with the index");
+  const heldIndex = nav.anchors.get("corvin").index;
+  assert.strictEqual(nav.anchors.get("corvin").index.anchorRepo, "fixture-code", "the stored repo map anchors the operator KB to fixture-code");
+  const t304 = process.hrtime.bigint();
+  await nav.refresh("suite");
+  const ms304 = Number(process.hrtime.bigint() - t304) / 1e6;
+  assert.strictEqual(nav.anchorStatus.get("corvin"), 304, "the refetch with the stored ETag gets 304");
+  assert.strictEqual(nav.lastAnchorsStatus, 304);
+  assert.strictEqual(nav.anchors.get("corvin").index, heldIndex, "and the index is unchanged (the same object)");
+  console.log(`[nav] anchors: corvin ${heldIndex.entities.length} entities / ${heldIndex.anchorCount} anchors, ETag ${nav.anchors.get("corvin").etag}; refresh with 304s ${ms304.toFixed(1)} ms`);
+  results.anchors304 = "ok";
+  assert.strictEqual(nav.repoOfDir(real(FX.repo)), "fixture-code", "the folder named 'repo' is matched to fixture-code by its git remote");
+  // line-1 lenses on the code file ADR-0001, ADR-0002 (a glob) and CONCEPT-0001 name in paths:
+  await closeAll();
+  const lenses = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", repoFile, 10);
+  const ours = lenses.filter((l) => l.command && /^corvinos\./.test(l.command.command));
+  console.log(`[nav] lenses on kb_layout.py: ${JSON.stringify(ours.map((l) => [l.range.start.line, l.command.title]))}`);
+  const cl = ours.find((l) => l.command.command === "corvinos.adrsForFile");
+  assert.ok(cl, "a constrain lens");
+  assert.strictEqual(cl.range.start.line, 0, "on line 1");
+  assert.match(cl.command.title, /^2 decisions · 1 concept constrain this file: ADR-0001, ADR-0002, CONCEPT-0001/);
+  const tl = ours.find((l) => l.command.command === "corvinos.tasksForFile");
+  assert.ok(tl && tl.command.title === "1 task recorded · 1 inferred", tl && tl.command.title);
+  const untouched = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(FX.repo, "other/untouched.py")));   // the command needs a model
+  const noLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", untouched.uri, 10))
+    .filter((l) => l.command && /^corvinos\./.test(l.command.command));
+  assert.deepStrictEqual(noLens, [], "a file no entry names has no lens");
+  const bigLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.Uri.file(path.join(FX.repo, "core/big_file.py")), 10))
+    .filter((l) => l.command && l.command.command === "corvinos.adrsForFile");
+  assert.match(bigLens[0].command.title, /^1 decision constrains this file: ADR-0002$/, "core/*.py: fnmatch's * crosses / , ADR-0001's paths do not name big_file.py");
+  // ADRs for this file (the lens's own command) and Tasks touching this file (two labelled groups, never merged)
+  const pa = vscode.commands.executeCommand(cl.command.command, ...cl.command.arguments);
+  await waitFor(() => nav.lastFilePick && nav.lastFilePick.uri === repoFile.toString(), 10000, "the pick of the constraining entries");
+  assert.deepStrictEqual(nav.lastFilePick.items.map((i) => i.label).sort(), ["ADR-0001", "ADR-0002", "CONCEPT-0001"]);
+  await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+  await pa;
+  assert.strictEqual(path.basename(activePath() || "").startsWith("ADR-000"), true, "accepting the pick opens the decision");
+  const pt = vscode.commands.executeCommand(tl.command.command, ...tl.command.arguments);
+  await waitFor(() => nav.lastTasksPick && nav.lastTasksPick.uri === repoFile.toString(), 10000, "the tasks pick");
+  assert.deepStrictEqual(nav.lastTasksPick.recorded, [FX.corvin.evTaskId], "recorded: the task whose done evidence names the file");
+  assert.deepStrictEqual(nav.lastTasksPick.inferred, [FX.corvin.taskId], "inferred: the other task of the epic that implements ADR-0001");
+  assert.deepStrictEqual(nav.lastTasksPick.groups, ["Recorded: the done evidence names this file", "Inferred: from a decision that constrains this file"]);
+  await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+  assert.strictEqual(await pt, null);
+  results.lenses = "ok";
+  // freshness: kb index rewrites a knowledge base's graph inside the workspace -> the watcher refetches (a new ETag: 200)
+  const demoGraph = path.join(FX.demo.path, "docs", "kb", "graph", "entities.jsonl");
+  const kicks = nav.watcherKicks || 0;
+  nav.anchorStatus.delete("demo");
+  const now = new Date();
+  fs.utimesSync(demoGraph, now, now);
+  await waitFor(() => (nav.watcherKicks || 0) > kicks && nav.anchorStatus.get("demo") === 200, 15000, "the watcher on the demo KB's graph to refetch its anchors");
+  console.log("[nav] the demo KB's graph changed on disk: the anchor index was refetched (200, new ETag)");
+  results.watcher = "ok";
+
+  // ---- T-0602: References on an id: paths: matches, the evidence files of its tasks, text occurrences ----
+  await vscode.window.showTextDocument(doc);
+  const refs = await vscode.commands.executeCommand("vscode.executeReferenceProvider", repoFile, offsetOf(doc, "ADR-0001"));
+  const refFiles = [...new Set(refs.map((r) => real(r.uri.fsPath)))];
+  console.log(`[nav] References of ADR-0001: ${refs.length} locations; groups ${JSON.stringify({ paths: nav.lastReferences.paths, evidence: nav.lastReferences.evidence, text: nav.lastReferences.text.length })}`);
+  assert.ok(refFiles.includes(real(repoFile.fsPath)), "its paths: file");
+  assert.ok(refFiles.includes(real(path.join(FX.repo, "tests/test_layout.py"))), "the e2e test its task's evidence names");
+  assert.ok(refFiles.includes(real(path.join(FX.repo, "docs/notes.md"))), "a text occurrence");
+  assert.deepStrictEqual(nav.lastReferences.paths, ["repo/core/projects/kb_layout.py:1"], "paths: group");
+  assert.ok(nav.lastReferences.evidence.includes("repo/tests/test_layout.py:1"), "evidence group");
+  assert.ok(nav.lastReferences.text.some((x) => x.startsWith("repo/docs/notes.md:")), "text group");
+  assert.ok(!refFiles.some((f) => /big_file\.py$/.test(f) && nav.lastReferences.paths.some((p) => p.includes("big_file"))), "ADR-0001 does not govern big_file.py");
+  nav.lastReferences = null;
+  const unknownRefs = await vscode.commands.executeCommand("vscode.executeReferenceProvider", repoFile, offsetOf(doc, "ADR-0999"));
+  assert.deepStrictEqual([unknownRefs.length, nav.lastReferences], [0, null], "an unknown id has no references");
+  results.references = "ok";
+
+  // ---- T-0603: lenses on a knowledge-base file's paths:, docs:, commits:; the commit as a multi-file diff ----
+  await closeAll();
+  const adrDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(corvinAdr1));
+  await vscode.window.showTextDocument(adrDoc);
+  const kbLenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", adrDoc.uri, 20)).filter((l) => l.command && l.command.command === "corvinos.openKbEntry");
+  const fieldsSeen = [...new Set(kbLenses.map((l) => l.command.arguments[0].field))];
+  console.log(`[nav] lenses on ADR-0001's file: ${JSON.stringify(kbLenses.map((l) => [l.range.start.line + 1, l.command.title]))}`);
+  assert.deepStrictEqual(fieldsSeen.sort(), ["commits", "docs", "paths"], "paths:, docs: and commits: each carry lenses");
+  const lineOf = (needle) => adrDoc.getText().split("\n").findIndex((l) => l.replace(/\r$/, "") === needle);
+  const lensAt = (needle) => kbLenses.find((l) => l.range.start.line === lineOf(needle));
+  assert.strictEqual(lensAt("  - core/projects/kb_layout.py").command.title, "open");
+  assert.strictEqual(lensAt("  - core/projects/").command.title, "reveal folder");
+  await vscode.commands.executeCommand("corvinos.openKbEntry", ...lensAt("  - core/projects/kb_layout.py").command.arguments);
+  await waitFor(() => activePath() === real(repoFile.fsPath), 10000, "the paths: entry opened in the folder mapped to fixture-code");
+  await vscode.commands.executeCommand("corvinos.openKbEntry", ...lensAt("  - docs/notes.md").command.arguments);
+  await waitFor(() => activePath() === real(path.join(FX.repo, "docs/notes.md")), 10000, "the docs: entry");
+  const commitLens = lensAt(`  - ${FX.sha}`);
+  assert.strictEqual(commitLens.command.title, `Open commit ${FX.sha.slice(0, 9)}`);
+  nav.lastCommitOpen = null;
+  assert.strictEqual(await vscode.commands.executeCommand("corvinos.openKbEntry", ...commitLens.command.arguments), true, JSON.stringify(nav.notices.slice(-2)));
+  assert.strictEqual(nav.lastCommitOpen.sha, FX.sha);
+  await waitFor(() => {
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    return tab && (vscode.TabInputTextMultiDiff ? tab.input instanceof vscode.TabInputTextMultiDiff : tab.label.includes(FX.sha.slice(0, 9))) && tab;
+  }, 10000, "the multi-file diff of the fixture commit");
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+  console.log(`[nav] commit lens opened "${tab.label}" (${tab.input && tab.input.constructor ? tab.input.constructor.name : typeof tab.input}, ${tab.input && tab.input.textDiffs ? tab.input.textDiffs.length : "?"} files)`);
+  assert.strictEqual(nav.lastCommitOpen.files, 4, "every file the commit changed is in the diff (4 files; the fifth came with the root commit)");
+  assert.match(tab.label, /\(4 files\)/, "VS Code's multi-diff editor counts the same four");
+  // an unknown SHA: one notification, nothing opens
+  await closeAll();
+  const adr2Doc = await vscode.workspace.openTextDocument(vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0002-")));
+  const l2 = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", adr2Doc.uri, 20)).filter((l) => l.command && l.command.command === "corvinos.openKbEntry");
+  const dead = l2.find((l) => l.command.title === "Open commit deadbeefd");
+  assert.ok(dead, "the unknown commit has a lens");
+  const nd = nav.notices.length;
+  assert.strictEqual(await vscode.commands.executeCommand("corvinos.openKbEntry", ...dead.command.arguments), false);
+  assert.strictEqual(nav.notices.length, nd + 1, "exactly one notification");
+  assert.match(nav.notices.at(-1).message, /not in this checkout .*\(fetch\?\)/);
+  assert.strictEqual(vscode.window.tabGroups.activeTabGroup.activeTab, undefined, "nothing opened");
+  // a root commit (no parent): its files as added
+  const rootLens = l2.find((l) => l.command.title === `Open commit ${FX.rootSha.slice(0, 9)}`);
+  assert.strictEqual(await vscode.commands.executeCommand("corvinos.openKbEntry", ...rootLens.command.arguments), true, JSON.stringify(nav.notices.slice(-1)));
+  assert.deepStrictEqual([nav.lastCommitOpen.sha, nav.lastCommitOpen.files], [FX.rootSha, 1], "the root commit's one file");
+  await closeAll();
+  // the lens arguments carry a position, never the entry text: a forged index opens nothing
+  assert.strictEqual(await vscode.commands.executeCommand("corvinos.openKbEntry", { uri: adrDoc.uri.toString(), project: "corvin", field: "paths", index: 99 }), false);
+  assert.strictEqual(await vscode.commands.executeCommand("corvinos.openKbEntry", { uri: repoFile.toString(), project: "corvin", field: "paths", index: 0 }), false, "a code file is no KB entry");
+  results.kbFileLenses = "ok";
+
+  // ---- T-0604: evidence chips: the host's answer and the opening (the webview sends a uid and a kind only) ----
+  const kp = posts.length;
+  await ctl.onMessage({ type: "navEvidenceGet", project: "corvin" });
+  const ev = posts.slice(kp).find((m) => m.type === "navEvidence" && m.project === "corvin");
+  assert.ok(ev, "navEvidence answered");
+  assert.deepStrictEqual(ev.items[FX.corvin.evTask], { call_site: "kb_layout.py", e2e_test: "test_layout.py", commit: FX.sha.slice(0, 9) });
+  assert.ok(!JSON.stringify(ev).includes("/"), "names and a short id only, never a path");
+  assert.strictEqual(Object.keys(ev.items).length, 1, "only the task with evidence");
+  await closeAll();
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "call_site", path: "/etc/passwd" });
+  await waitFor(() => activePath() === real(repoFile.fsPath), 10000, "the code chip: the call site from the anchor index (a path from the webview is ignored)");
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "e2e_test" });
+  await waitFor(() => activePath() === real(path.join(FX.repo, "tests/test_layout.py")), 10000, "the test chip");
+  nav.lastCommitOpen = null;
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "commit" });
+  assert.ok(nav.lastCommitOpen && nav.lastCommitOpen.sha === FX.sha, "the commit chip: the 9-character id resolved to the commit's diff");
+  await closeAll();
+  const ne = nav.notices.length;
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.adr1, kind: "call_site" });
+  assert.strictEqual(nav.notices.length, ne + 1, "a uid without evidence: one notification");
+  await ctl.onMessage({ type: "openEvidence", uid: "../../etc/passwd", kind: "call_site" });
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "path" });
+  assert.strictEqual(nav.notices.length, ne + 1, "a malformed uid or kind is ignored");
+  assert.strictEqual(activePath(), null, "nothing opened by them");
+  results.chips = "ok";
 
   // ---- T-0606: the URI handler (navigate only) ----
   const snap = () => {
@@ -350,6 +536,14 @@ async function run() {
   await sleep(1100);
   assert.strictEqual(await nav.handleUri(U("ref=ADR-0001")), true);
   assert.strictEqual(activePath(), corvinAdr1, "the link opened the KB file");
+  // its paths: are offered as a pick, never opened unasked (ADR-2353 rule 1)
+  await waitFor(() => nav.lastPathsOffer && nav.lastPathsOffer.id === "ADR-0001", 10000, "the pick of ADR-0001's paths");
+  assert.deepStrictEqual(nav.lastPathsOffer.items, ["repo/core/projects/kb_layout.py", "repo/core/projects"]);
+  await sleep(300);
+  assert.strictEqual(activePath(), corvinAdr1, "nothing opened while the pick is shown");
+  await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+  await waitFor(() => activePath() === real(repoFile.fsPath), 10000, "the picked file opened");
+  await closeAll();
   await sleep(1100);
   assert.strictEqual(await nav.handleUri(U("ref=ADR-0001&project=demo")), true);
   assert.strictEqual(activePath(), demoAdr1, "with project=demo: the demo project's entry");

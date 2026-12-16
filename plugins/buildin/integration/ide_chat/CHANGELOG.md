@@ -21,6 +21,24 @@ Move between your code and the knowledge base in the editor itself (Corvin-Knowl
 - Tests: `vscode/test/nav-e2e.sh` runs the navigation in the real VS Code against its own sandbox console (trusted and Restricted Mode);
   `vscode/test/nav-sample.mjs` measures how many decision ids in 200 CorvinOS files resolve.
 
+Phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
+
+- **Line 1 of every file says what governs it.** "2 decisions · 1 concept constrain this file" from the entries whose `paths:` name the file,
+  and "1 task recorded · 1 inferred": tasks whose done evidence names the file, kept apart from tasks inferred from an epic that implements one
+  of those decisions. Click either for the list.
+- **Find All References on an id**: the files the entry governs, the code and tests its tasks recorded, and every place the entry is named.
+- **A knowledge-base file leads to its code.** Lenses on `paths:` (open, reveal a folder, pick a glob's matches), on `docs:` (kept separate)
+  and on `commits:` - a commit opens as one multi-file diff through VS Code's Git extension (trusted windows only).
+- **Evidence chips on task cards.** A finished task shows "code", "test" and "commit"; a click opens the call site, the end-to-end test or the
+  commit. The card sends only the task's id; where it leads comes from the editor's own copy of the knowledge base.
+- **Open the decision behind this line** also offers the decisions whose `commits:` list that commit.
+- **A link from outside** opens the entry and then offers its governed files as a pick (nothing opens unasked).
+- Folders are matched to repositories by their git remote (read from `.git/config`), then by name, then by your choice
+  (*Choose the repository of a folder for knowledge-base links*). The anchor index is fetched with its ETag (an unchanged index costs one 304)
+  and refreshed when `kb index` rewrites a knowledge base inside the workspace.
+- Ctrl+T also finds a renumbered entry by its former id.
+- The relay allowlist gains two reads (the anchor index and the repo map); the repo map's write stays in the console.
+
 ## 0.5.6 (2026-12-16)
 
 This release joins the two 0.5.5 lines: the published Windows install fix (0.5.5, below) and the Repair work that was built alongside it. Everything the new Repair, update and uninstall steps run on Windows reads its folders inside PowerShell, so none of them carries a variable VS Code would substitute.

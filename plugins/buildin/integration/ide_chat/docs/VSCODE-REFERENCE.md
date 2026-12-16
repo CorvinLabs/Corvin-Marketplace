@@ -18,14 +18,17 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.autoInstall` | `true` | Start, install or repair CorvinOS by itself when the extension starts and no console answers (not in Restricted Mode or a remote window) |
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 | `corvinos.console.openIn` | `editor` | Where the Console symbol opens the console: an editor tab, or the system `browser` |
-| `corvinos.kbNavigation` | `true` | Corvin references in every file are navigable: Ctrl+click links, hover, Go to Definition and Ctrl+T on knowledge-base ids, `corvin://kb/<project>/<id>`, `kb:<uid>`, `repo:<Repo>/<path>#L42` and `path:line`. The knowledge graph is read from the console (read only). Off: no links, hovers, definitions or symbols, and `vscode://corvinos.corvinos-chat/open` links are refused |
+| `corvinos.kbNavigation` | `true` | Corvin references in every file are navigable: Ctrl+click links, hover, Go to Definition, Find All References and Ctrl+T on knowledge-base ids, `corvin://kb/<project>/<id>`, `kb:<uid>`, `repo:<Repo>/<path>#L42` and `path:line`; lenses on line 1 of a file a decision governs and on a knowledge-base file's `paths:`, `docs:`, `commits:`. The knowledge graph and the anchor index are read from the console (read only). Off: no links, hovers, definitions, references, lenses or symbols, and `vscode://corvinos.corvinos-chat/open` links are refused |
 | `corvinos.reviewPrompt` | `true` | Ask once, after the first answer that finished without an error, for a Marketplace rating. Nothing is sent; **Rate** opens the listing in your browser. Only VS Code itself asks (not VSCodium, Cursor and the like) |
 
 Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the chat (left, right, editor tab or a menu), Attach to Chat, Attach the active file, Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
 project, Check setup, Reconnect, Install CorvinOS, Open the console in the browser, Toggle full-screen chat, Show the project's tasks, Show the knowledge base, Show the projects,
 New project from a template, Open the decision behind this line (also in the editor's context menu; trusted windows only), Refresh
-knowledge-base links. Used by links and hovers, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`) and
-`corvinos.askAbout` (`{ref}`: "Explain <ref>" in the message box; it is never sent by itself).
+knowledge-base links, Decisions and concepts that constrain this file (`corvinos.adrsForFile`), Tasks that touch this file
+(`corvinos.tasksForFile`), Choose the repository of a folder for knowledge-base links (`corvinos.pickRepoForFolder`). Used by links, hovers and
+lenses, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`), `corvinos.askAbout` (`{ref}`: "Explain <ref>" in the message
+box; it is never sent by itself) and `corvinos.openKbEntry` (`{uri, project, field, index}`: an entry of a knowledge-base file's `paths:`, `docs:`
+or `commits:`, by position).
 
 ## Navigation between code and the knowledge bases
 
@@ -35,14 +38,28 @@ knowledge-base links. Used by links and hovers, not in the palette: `corvinos.op
 - **Which entry**: the knowledge base of the file you are in (a project's folder, or Corvin's own checkout), then the chat's project, then
   Corvin's; the hover names every other knowledge base that knows the id. Two live entries with one id are never guessed: you pick.
 - **Hover**: id, type, status, title, knowledge base, "also in", *Open*, *Ask in chat*.
-- **Go to Definition** (F12) opens the entry's file; **Ctrl+T** finds entries by id or title.
-- **Open the decision behind this line**: the ids named by the commit that last changed the line (git blame of that one line). Off in
-  Restricted Mode, where links and hovers stay on.
+- **Go to Definition** (F12) opens the entry's file; **Ctrl+T** finds entries by id or title, and a renumbered entry by its former id.
+- **Line 1 of a code file** (CodeLens): "2 decisions · 1 concept constrain this file: ADR-0001, ADR-0002, CONCEPT-0001" (from their `paths:`;
+  click for the list) and "1 task recorded · 1 inferred" (click for the tasks in two groups: *recorded* - the task's done evidence names this
+  file; *inferred* - its epic implements a decision that constrains the file). A file no entry names has no lens.
+- **Find All References** (Shift+F12) on an id: the files its `paths:` name, the code and test files its tasks recorded as evidence, then every
+  place the same entry is written in the open folders (at most 50 per file, 500 in all).
+- **In a knowledge-base file** (CodeLens on the frontmatter): `paths:` entries *open* a file, *reveal folder* for `folder/`, *pick a match* for a
+  glob; `docs:` entries open the doc (a separate group); `commits:` entries *Open commit* as one multi-file diff (VS Code's Git extension; trusted
+  windows only; a commit the clone does not have says "not in this checkout (fetch?)").
+- **Which folder is which repository**: the console's repo map names repositories by their git remote; VS Code matches an open folder by the
+  remote in its `.git/config`, then by its name. When nothing matches, *Choose the repository of a folder for knowledge-base links* remembers
+  your choice for this workspace.
+- **Open the decision behind this line**: the ids named by the commit that last changed the line (git blame of that one line), plus every
+  decision whose `commits:` list that commit. Off in Restricted Mode, where links, hovers, references and the `paths:`/`docs:` lenses stay on;
+  the `commits:` lenses and commit diffs are off there too.
 - **From outside**: `vscode://corvinos.corvinos-chat/open?ref=<entry id, corvin://kb/... or kb:<uid>>[&project=<id>]` opens that entry and
-  nothing else (no file paths, at most one link per second, a status bar note says a link did it).
-- Limits: files above 1 MB and minified files are not scanned; the knowledge graph is read from the console in the background (first use, then
-  at most once a minute on window focus, or with *Refresh knowledge-base links*). Which code an ADR governs (its `paths:`), "ADRs for this
-  file" and "Tasks touching this file" come with the console's anchor index (next release).
+  nothing else (no file paths, at most one link per second, a status bar note says a link did it); the files of its `paths:` are then offered
+  as a pick - nothing opens unless you pick it.
+- Limits: files above 1 MB and minified files are not scanned; the knowledge graph and the anchor index are read from the console in the
+  background (first use, then at most once a minute on window focus, when the workbench reloads a graph, when `kb index` rewrites the graph of a
+  knowledge base inside the workspace, or with *Refresh knowledge-base links*; an unchanged index costs one 304). A console without the anchor
+  index (older CorvinOS) keeps links, hovers and definitions; lenses, references beyond text and chips need it.
 
 ## Screenshots
 

@@ -66,7 +66,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not. Links, hovers and Go to Definition on Corvin references (decision, concept and task ids, repo:<Repo>/<path>) stay on: they only read and open files of the open folders. Open the decision behind this line is off: it reads the git history."
+      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
     },
     "virtualWorkspaces": true
   },
@@ -226,6 +226,26 @@
         "command": "corvinos.refreshKbLinks",
         "title": "Refresh knowledge-base links",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.adrsForFile",
+        "title": "Decisions and concepts that constrain this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.tasksForFile",
+        "title": "Tasks that touch this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openKbEntry",
+        "title": "Open an entry of a knowledge-base file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.pickRepoForFolder",
+        "title": "Choose the repository of a folder for knowledge-base links",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -262,6 +282,10 @@
         },
         {
           "command": "corvinos.askAbout",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.openKbEntry",
           "when": "false"
         }
       ]

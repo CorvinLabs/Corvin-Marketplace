@@ -492,10 +492,14 @@ function activateHarness(ext) {
     registerDefinitionProvider: () => { h.navProviders.push("definition"); return disp(); },
     registerHoverProvider: () => { h.navProviders.push("hover"); return disp(); },
     registerWorkspaceSymbolProvider: () => { h.navProviders.push("symbols"); return disp(); },
+    registerCodeLensProvider: () => { h.navProviders.push("codelens"); return disp(); },
+    registerReferenceProvider: () => { h.navProviders.push("references"); return disp(); },
   };
+  // the anchor index announces its changes (CodeLens refresh, task chips) through an EventEmitter
+  vscodeStub.EventEmitter = class { constructor() { this.fns = []; this.event = (fn) => { this.fns.push(fn); return disp(); }; } fire(v) { for (const f of this.fns) f(v); } dispose() {} };
   vscodeStub.commands.registerCommand = (id, fn) => { h.commands[id] = fn; return disp(); };
   Object.assign(vscodeStub.workspace, {
-    registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp,
+    registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp, onDidGrantWorkspaceTrust: disp,
     onDidChangeConfiguration: (fn) => { h.config.push(fn); return disp(); },
   });
   vscodeStub.StatusBarAlignment = { Right: 2 };
@@ -560,9 +564,10 @@ test("finding 6: the extension activates on startup (status bar visible at once)
     assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
     assert.equal(h.bar.shown, true, "the status bar item is shown");
     // the knowledge-base navigation is registered from activate() (and reads nothing until a provider is used)
-    assert.deepEqual(h.navProviders, ["links", "definition", "hover", "symbols"]);
+    assert.deepEqual(h.navProviders, ["links", "definition", "hover", "symbols", "codelens", "references"]);
     assert.ok(h.uriHandler && typeof h.uriHandler.handleUri === "function", "the vscode://corvinos.corvinos-chat URI handler is registered");
-    for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine"]) assert.ok(h.commands[c], `${c} is registered`);
+    for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine", "corvinos.adrsForFile",
+      "corvinos.tasksForFile", "corvinos.openKbEntry", "corvinos.pickRepoForFolder"]) assert.ok(h.commands[c], `${c} is registered`);
     assert.ok(h.api.nav, "activate() returns the navigation for the suite");
     assert.ok(pkg.activationEvents.includes("onUri"), "a vscode:// link can start the extension");
   } finally { globalThis.fetch = realFetch; net.Socket.prototype.connect = realConnect; }

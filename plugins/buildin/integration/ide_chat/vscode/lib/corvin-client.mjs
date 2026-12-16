@@ -123,6 +123,10 @@ const API_ALLOW = [
   ["GET", new RegExp(`^/v1/console/task-tracking/team/members\\?scope=project:${PID}$`)],
   ["GET", new RegExp(`^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:${PID}(?:&week=\\d{4}-W\\d{2})?$`)],
   ["GET", /^\/v1\/console\/task-tracking\/items\/[A-Za-z0-9][A-Za-z0-9._:-]{0,79}\/kb-history$/],
+  // code <-> knowledge-base navigation (Corvin-Knowledge ADR-2352 decision 7): one knowledge base's read-only anchor index (paths, docs,
+  // commits, task evidence) and the tenant's repo map. Reads only; the repo map's PUT is console-only and never relayed.
+  ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/anchors\\?project=${PID}$`)],
+  ["GET", /^\/v1\/console\/plugins\/corvin-knowledge\/ide-nav\/repos$/],
   ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
 ];
 
@@ -279,9 +283,10 @@ export class CorvinClient {
     return who;
   }
 
-  async _request(method, path, body, { retry = true, raw = false, form, timeoutMs } = {}) {
+  async _request(method, path, body, { retry = true, raw = false, form, timeoutMs, ifNoneMatch } = {}) {
     if (!this.cookie && retry) await this.login();
     const headers = this._headers();
+    if (ifNoneMatch && method === "GET") headers["if-none-match"] = ifNoneMatch;
     if (method !== "GET") headers["x-csrf-token"] = this.csrf ?? "";
     let payload;
     if (form) payload = form;
@@ -299,8 +304,9 @@ export class CorvinClient {
     if ((r.status === 401 || r.status === 403) && retry) {
       this.cookie = null;
       await this.login();
-      return this._request(method, path, body, { retry: false, raw, form, timeoutMs });
+      return this._request(method, path, body, { retry: false, raw, form, timeoutMs, ifNoneMatch });
     }
+    if (r.status === 304 && ifNoneMatch) return raw ? r : { notModified: true };
     if (!r.ok) {
       let raw = "";
       try { raw = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
@@ -443,6 +449,21 @@ export class CorvinClient {
   api(method, path, body) {
     if (!isAllowedApi(method, path)) throw new CorvinError(`Not allowed: ${method} ${path}`, { code: "not_allowed" });
     return this._request(method, path, body);
+  }
+
+  /**
+   * A read through the relay allowlist with `If-None-Match`: {status: 304} when the console's copy is the one the caller holds, else
+   * {status: 200, etag, body}. Refuses anything outside the allowlist, like `api`.
+   */
+  async apiConditional(path, etag) {
+    if (!isAllowedApi("GET", path)) throw new CorvinError(`Not allowed: GET ${path}`, { code: "not_allowed" });
+    const r = await this._request("GET", path, undefined, { raw: true, ifNoneMatch: typeof etag === "string" && etag ? etag : undefined });
+    const tag = r.headers.get("etag");
+    if (r.status === 304) return { status: 304, etag: tag || etag || null };
+    const text = await r.text();
+    let body;
+    try { body = text ? JSON.parse(text) : {}; } catch { throw new CorvinError("The console returned an unreadable answer", { status: r.status, code: "bad_answer" }); }
+    return { status: r.status, etag: tag, body };
   }
 
   /** The Corvin project registered at a folder, or null. Paths are compared after resolving links. */

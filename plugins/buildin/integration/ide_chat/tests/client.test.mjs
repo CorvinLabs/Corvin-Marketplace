@@ -190,3 +190,51 @@ test("a 422 that is not about the claim is not swallowed: the plain request fail
   await assert.rejects(c.tts("hello", "en", "abc123", { turnId: "t-1", origin: true }), (e) => e.status === 422);
   assert.notEqual(c._claimUnsupported, true);
 });
+
+// Corvin-Knowledge ADR-2352 decision 7 / T-0601: the relay allowlist gains exactly two reads for code <-> KB navigation, nothing else
+test("the anchor index and the repo map are relayed read-only; every neighbour of the two rules is refused", async () => {
+  const { isAllowedApi } = await import("../shared/client/corvin-client.mjs");
+  for (const [m, p] of [
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=corvin"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=my-app-2"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"],
+  ]) assert.ok(isAllowedApi(m, p), `${m} ${p}`);
+  for (const [m, p] of [
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1"],            // T-0601 acceptance criterion 5
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project="],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=../x"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=Corvin"],
+    ["GET", `/v1/console/plugins/corvin-knowledge/anchors?project=${"a".repeat(29)}`],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors?project=corvin#x"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/anchors/x?project=corvin"],
+    ["POST", "/v1/console/plugins/corvin-knowledge/anchors?project=corvin"],
+    ["PUT", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"],                   // the repo map's write is console-only
+    ["POST", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"],
+    ["DELETE", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos?x=1"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/ide-nav"],
+    ["GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos/"],
+  ]) assert.ok(!isAllowedApi(m, p), `${m} ${p} must be refused`);
+});
+
+test("apiConditional sends If-None-Match, answers {status: 304} without a body, and refuses a path outside the allowlist", async () => {
+  const seen = [];
+  const etag = "\"nav1-0123456789abcdef\"";
+  const c = new CorvinClient({ fetchImpl: async (url, init) => {
+    seen.push({ url, inm: init.headers["if-none-match"] });
+    if (init.headers["if-none-match"] === etag) return new Response(null, { status: 304, headers: { etag } });
+    return new Response(JSON.stringify({ kb: { project: "corvin" }, entities: [] }), { status: 200, headers: { etag, "content-type": "application/json" } });
+  } });
+  c.cookie = "x";
+  const first = await c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=corvin");
+  assert.equal(first.status, 200);
+  assert.equal(first.etag, etag);
+  assert.equal(first.body.kb.project, "corvin");
+  const again = await c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", first.etag);
+  assert.deepEqual(again, { status: 304, etag });
+  assert.deepEqual(seen.map((s) => s.inm), [undefined, etag]);
+  await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1"), (e) => e.code === "not_allowed");
+  await assert.rejects(c.apiConditional("/v1/console/chat/sessions"), (e) => e.code === "not_allowed");
+  assert.equal(seen.length, 2, "a refused path never reaches the network");
+});

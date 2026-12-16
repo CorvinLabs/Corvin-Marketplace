@@ -6,7 +6,8 @@
 #   3. a registered project "demo" with its own knowledge base, created through the console's API (nav-fixture.mjs project),
 #   4. VS Code's Electron binary with this extension in development mode and vscode/test/nav-suite.js (run.js, CORVIN_E2E_SUITE=nav),
 #      headless (no DISPLAY, no WAYLAND_DISPLAY: it never opens on the person's desktop),
-#   5. the console stopped by its PIDs (never pkill -f) and the temp folder removed.
+#   5. the console stopped by its PIDs (never pkill -f) and the temp folder removed. Only a process whose environment carries THIS run's
+#      CORVIN_HOME counts as ours: another sandbox harness on 8799 (the JetBrains one) is neither used nor stopped.
 # Usage: VSCODE_BIN=<VS Code Electron binary> KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> bash vscode/test/nav-e2e.sh
 # Exit: the suite's exit code; 2 = refused (the operator's console, or port 8799 taken), 3 = the sandbox console did not start.
 set -u
@@ -31,15 +32,25 @@ NODE="${NODE:-node}"
 
 R="$(mktemp -d "${TMPDIR:-/tmp}/corvinos-nav-e2e.XXXXXX")"
 SERVE_PID=""
+# Is process $1 OUR sandbox console? Its command line names port 8799 AND its environment carries this run's CORVIN_HOME. Another
+# sandbox console on 8799 (a second harness - the JetBrains one uses the same port) is never touched, never used and never stopped.
+ours() {
+  [ -r "/proc/$1/cmdline" ] && [ -r "/proc/$1/environ" ] || return 1
+  tr '\0' ' ' < "/proc/$1/cmdline" | grep -q -- '--port 8799' || return 1
+  tr '\0' '\n' < "/proc/$1/environ" | grep -qx "CORVIN_HOME=$R/home"
+}
+listeners() { ss -ltnpH 'sport = :8799' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u; }
 stop_console() {
-  # by PID: the corvinos-serve parent we started, then the uvicorn child that listens on 8799 - each checked by its own cmdline
+  # by PID: the corvinos-serve parent we started, then the uvicorn child that listens on 8799 - each checked by ours()
   local pids="$SERVE_PID" p
-  for p in $(ss -ltnpH 'sport = :8799' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do pids="$pids $p"; done
-  for p in $pids; do
-    [ -r "/proc/$p/cmdline" ] || continue
-    if tr '\0' ' ' < "/proc/$p/cmdline" | grep -q -- '--port 8799'; then kill "$p" 2>/dev/null; fi
+  for p in $(listeners); do pids="$pids $p"; done
+  for p in $pids; do ours "$p" && kill "$p" 2>/dev/null; done
+  for _ in $(seq 1 30); do
+    local left=""
+    for p in $(listeners); do ours "$p" && left=1; done
+    [ -z "$left" ] && break
+    sleep 0.5
   done
-  for _ in $(seq 1 30); do ss -ltn 2>/dev/null | grep -q '127.0.0.1:8799 ' || break; sleep 0.5; done
 }
 cleanup() {
   stop_console
@@ -61,6 +72,11 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 [ -n "$up" ] || { echo "[nav-e2e] the sandbox console did not start:" >&2; tail -20 "$R/console.log" >&2; exit 3; }
+# the console that answers must be the one this run started: a second harness may have taken the port in between (then this run stops,
+# before it writes anything into a console that is not its own)
+mine=""
+for p in $(listeners); do ours "$p" && mine=1; done
+if [ -z "$mine" ]; then echo "[nav-e2e] refused: port 8799 answers, but not with this run's console (another sandbox took the port)" >&2; exit 2; fi
 echo "[nav-e2e] sandbox console up on $URL (CORVIN_HOME=$R/home)"
 "$NODE" "$here/nav-fixture.mjs" project "$R" "$URL" || exit 3
 
@@ -74,6 +90,6 @@ if [ "$rc" = 0 ]; then
   rc=$?
 fi
 stop_console
-if ss -ltn 2>/dev/null | grep -q '127.0.0.1:8799 '; then echo "[nav-e2e] the sandbox console is still listening" >&2; rc=${rc:-1}; [ "$rc" = 0 ] && rc=1; fi
+for p in $(listeners); do if ours "$p"; then echo "[nav-e2e] the sandbox console is still listening" >&2; [ "$rc" = 0 ] && rc=1; fi; done
 echo "[nav-e2e] suite exit $rc"
 exit $rc

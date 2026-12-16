@@ -39,6 +39,25 @@ function write(p, text) {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
 }
+/** Sets (or replaces) one top-level frontmatter key of a knowledge-base file: `lines` are the YAML lines of its value block. */
+function setFront(file, key, lines) {
+  const text = readFileSync(file, "utf8");
+  const end = text.indexOf("\n---", 4);
+  const head = text.slice(0, end).split("\n");
+  const out = [];
+  let skipping = false;
+  let done = false;
+  for (const l of head) {
+    if (skipping && (/^\s/.test(l) || /^-\s/.test(l))) continue;
+    skipping = false;
+    if (l.startsWith(`${key}:`)) { out.push(...lines); skipping = true; done = true; continue; }
+    out.push(l);
+  }
+  if (!done) out.push(...lines);
+  writeFileSync(file, `${out.join("\n")}${text.slice(end)}`);
+}
+const fileOf = (dir, id) => join(dir, readdirSync(dir).find((f) => f.startsWith(`${id}-`) && f.endsWith(".md")));
+
 const entity = (id, uid, title, status, extra = "") =>
   `---\nid: ${id}\nuid: ${uid}\ntitle: '${title.replace(/'/g, "''")}'\nstatus: ${status}\ncreated: '2026-12-16T10:00:00+00:00'\n${extra}---\n\n# ${id} — ${title}\n\nFixture entry of the navigation suite.\n`;
 
@@ -110,8 +129,42 @@ if (mode === "kb") {
   const adr2 = kb(K, scripts, "new", "decision", "--title", "Fixture decision two");
   const concept = kb(K, scripts, "new", "concept", "--title", "Fixture concept");
   const ini = kb(K, scripts, "new", "initiative", "--title", "Fixture initiative");
-  const epic = kb(K, scripts, "new", "epic", "--title", "Fixture epic", "--initiative", ini.id);
+  // the epic implements ADR-0001: its tasks are "inferred" for every file ADR-0001's paths: name (ADR-2351 decision 8)
+  const epic = kb(K, scripts, "new", "epic", "--title", "Fixture epic", "--initiative", ini.id, "--link", `implements=${adr1.id}`);
   const task = kb(K, scripts, "new", "task", "--title", "Fixture task", "--epic", epic.id);
+  const evTask = kb(K, scripts, "new", "task", "--title", "Fixture evidence task", "--epic", epic.id);
+
+  // ---- a code repository: origin remote names "fixture-code", one commit whose message names an ADR (written before the anchors,
+  // which list its SHA) ----
+  const R = join(root, "repo");
+  write(join(R, "core/projects/kb_layout.py"), layoutPy(adr1.uid));
+  write(join(R, "core/big_file.py"), bigFile());
+  write(join(R, "docs/notes.md"), "# Notes\n\nSee ADR-0001 and T-0001; the twin ADR-0007.\n");
+  write(join(R, "tests/test_layout.py"), "# The end-to-end test the fixture evidence task records.\ndef test_layout():\n    assert True\n");
+  write(join(R, "other/untouched.py"), "# A file no knowledge-base entry names.\n");
+  git(R, "init", "-q");
+  git(R, "symbolic-ref", "HEAD", "refs/heads/main");
+  git(R, "remote", "add", "origin", "https://github.com/CorvinLabs/fixture-code.git");
+  git(R, "add", "other/untouched.py");
+  git(R, "commit", "-qm", "chore: start the fixture repository");                  // the root commit (no parent: diff-tree --root)
+  const rootSha = run("git", ["-C", R, "rev-parse", "HEAD"]).trim();
+  git(R, "add", "-A");
+  git(R, "commit", "-qm", "feat: layout per ADR-0001");
+  const sha = run("git", ["-C", R, "rev-parse", "HEAD"]).trim();
+
+  // ---- the anchors (ADR-2352): paths/docs/commits of decisions and a concept, a done task's evidence ----
+  const dec = join(K, "decisions");
+  setFront(fileOf(dec, adr1.id), "paths", ["paths:", "  - core/projects/kb_layout.py", "  - core/projects/"]);
+  setFront(fileOf(dec, adr1.id), "docs", ["docs:", "  - docs/notes.md"]);
+  setFront(fileOf(dec, adr1.id), "commits", ["commits:", `  - ${sha}`]);
+  setFront(fileOf(dec, adr2.id), "paths", ["paths:", "  - core/*.py"]);
+  setFront(fileOf(dec, adr2.id), "renumbered_from", ["renumbered_from:", "  - ADR-0150"]);
+  setFront(fileOf(dec, adr2.id), "commits", ["commits:", `  - ${sha.slice(0, 9)}`, "  - deadbeefdeadbeef", `  - ${rootSha}`]);
+  setFront(fileOf(join(K, "concepts"), concept.id), "paths", ["paths:", "  - core/projects/kb_layout.py"]);
+  const evFile = fileOf(join(K, "kb/tasks"), evTask.id);
+  setFront(evFile, "status", ["status: done"]);
+  setFront(evFile, "definition_of_done", ["definition_of_done: the fixture layout file exists and its test passes"]);
+  setFront(evFile, "done_evidence", [`done_evidence: {"call_site": "core/projects/kb_layout.py", "commit": "${sha.slice(0, 9)}", "e2e_test": "tests/test_layout.py", "exit_code": "0", "repo": "fixture-code"}`]);
   // two live files carry ADR-0007 (ambiguous: never guessed); ADR-0008 has a superseded twin (the live one wins); a title with markup
   write(join(K, "decisions/ADR-0007-twin-live-one.md"), entity("ADR-0007", "01M9ZG0000000000000000TWNA", "Twin live one", "accepted"));
   write(join(K, "decisions/ADR-0007-twin-live-two.md"), entity("ADR-0007", "01M9ZG0000000000000000TWNB", "Twin live two", "proposed"));
@@ -137,19 +190,10 @@ if (mode === "kb") {
   const twins = graph.filter((e) => e.id === "ADR-0007");
   if (twins.length !== 2) throw new Error(`the fixture lost its ADR-0007 twins: ${JSON.stringify(twins)}`);
 
-  // ---- a code repository: origin remote names "fixture-code", one commit whose message names an ADR ----
-  const R = join(root, "repo");
-  write(join(R, "core/projects/kb_layout.py"), layoutPy(adr1.uid));
-  write(join(R, "core/big_file.py"), bigFile());
-  write(join(R, "docs/notes.md"), "# Notes\n\nSee ADR-0001 and T-0001; the twin ADR-0007.\n");
-  git(R, "init", "-q");
-  git(R, "symbolic-ref", "HEAD", "refs/heads/main");
-  git(R, "remote", "add", "origin", "https://github.com/CorvinLabs/fixture-code.git");
-  git(R, "add", "-A");
-  git(R, "commit", "-qm", "feat: layout per ADR-0001");
   Object.assign(fixture, {
-    root, kb: K, repo: R, engine: scripts,
-    corvin: { adr1: adr1.uid, adr2: adr2.uid, concept: concept.uid, task: task.uid, taskId: task.id, real,
+    root, kb: K, repo: R, engine: scripts, sha, rootSha,
+    corvin: { adr1: adr1.uid, adr2: adr2.uid, concept: concept.uid, conceptId: concept.id, task: task.uid, taskId: task.id, epicId: epic.id,
+      evTask: evTask.uid, evTaskId: evTask.id, real,
       twins: ["01M9ZG0000000000000000TWNA", "01M9ZG0000000000000000TWNB"], eightLive: "01M9ZG0000000000000000E1GB", markup: "01M9ZG0000000000000000MKP9" },
   });
   save();
@@ -162,6 +206,12 @@ if (mode === "project") {
   const c = new CorvinClient({ baseUrl: consoleUrl });
   await c.login();
   fixture.chatsBefore = (await c.listSessions()).length;
+  // the repo map (ADR-2352 decision 5): the code repository is anchored to the operator's knowledge base by its remote - the folder is
+  // named "repo", so the editor must match it by the remote it reads from .git/config. A console-only write (CSRF, audit-first); the
+  // plugin never relays it.
+  const map = await c._request("PUT", "/v1/console/plugins/corvin-knowledge/ide-nav/repos",
+    { repos: [{ name: "fixture-code", remotes: ["https://github.com/CorvinLabs/fixture-code.git"], kb: "corvin" }] });
+  if (!map || map.stored !== true || map.repos[0].remotes[0] !== "github.com/CorvinLabs/fixture-code") throw new Error(`repo map not stored: ${JSON.stringify(map)}`);
   // a managed, knowledge-only project: its folder lives in the sandbox HOME of the console (never the person's projects root)
   const plan = await c.api("POST", "/v1/console/projects/plan", { template: "knowledge-only", title: "Demo", project_id: "demo", storage: "managed" });
   const made = await c.api("POST", "/v1/console/projects", { plan_id: plan.plan_id });

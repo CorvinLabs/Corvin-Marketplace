@@ -239,6 +239,8 @@
   const STATUS = { open: "open", in_progress: "doing", blocked: "blocked", complete: "done", done: "done", cancelled: "cancelled", archived: "archived" };
   const norm = (s) => (s === "complete" ? "done" : String(s || "open"));
   const taskCache = new Map();
+  // evidence chips on task cards (T-0604): per project, uid -> {call_site?, e2e_test?, commit?} labels from the host (caps.navChips)
+  const navEvidence = new Map();
   let taskFilter = "";
   let taskStatus = "";
   // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
@@ -289,6 +291,9 @@
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
       ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reloads: tvReloads.get(ctx.pid) || 0,
+      // the chips a card shows: only with a host that opens them (caps.navChips); a click sends the uid and the kind, never a path
+      evidenceChips: (i) => { if (!ctx.caps.navChips) return null; const u = uidOf(i); const m = navEvidence.get(ctx.pid); return (u && m && m[u]) || null; },
+      openEvidence: (uid, kind) => post({ type: "openEvidence", uid, kind }),
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -324,6 +329,7 @@
         $("tasks-host").hidden = false;
         $("tasks-host").textContent = "Reading the tasks...";
       }
+      if (ctx.caps.navChips) post({ type: "navEvidenceGet", project: pid });
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
       if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
@@ -1271,9 +1277,21 @@
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
       ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
-        resolveRef: m.caps.resolveRef === true };
+        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true };
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
+    } else if (m.type === "navEvidence" && PID_RE.test(String(m.project)) && m.items && typeof m.items === "object") {
+      // which tasks carry done evidence (T-0604): per uid the chip labels only (file names, a short commit id) - never a path
+      const items = {};
+      for (const [uid, c] of Object.entries(m.items).slice(0, 5000)) {
+        if (!/^[0-9A-Z]{26}$/.test(uid) || !c || typeof c !== "object") continue;
+        const one = {};
+        for (const k of ["call_site", "e2e_test", "commit"]) if (typeof c[k] === "string" && c[k]) one[k] = c[k].slice(0, 80);
+        if (Object.keys(one).length) items[uid] = one;
+      }
+      const before = JSON.stringify(navEvidence.get(m.project) || {});
+      navEvidence.set(m.project, items);
+      if (m.project === ctx.pid && view === "tasks" && reader.hidden && taskView === "board" && JSON.stringify(items) !== before) drawTaskView();
     } else if (m.type === "refResolved" && Number.isSafeInteger(m.rid)) {
       const done = refWaits.get(m.rid);
       if (!done) return;

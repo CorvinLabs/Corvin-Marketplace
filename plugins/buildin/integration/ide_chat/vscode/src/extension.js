@@ -607,7 +607,7 @@ class ChatController {
     const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
     switch (m.type) {
       case "ready":
-        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav } });
+        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav, navChips: !!this.nav } });
         this.post({ type: "fullscreen", on: !!this._full });
         await this.init();
         break;
@@ -764,6 +764,26 @@ class ChatController {
           out = { hits: [], chosen: null, ambiguous: false };
         }
         this.post({ type: "refResolved", rid, ...out });
+        break;
+      }
+      case "navEvidenceGet": {
+        // the task board asks which of a project's tasks carry done evidence (T-0604): names and short ids only, never paths
+        const pid = str(m.project, 28);
+        if (!this.nav || !/^[a-z0-9][a-z0-9-]{0,27}$/.test(pid)) return;
+        this._navEvidencePid = pid;
+        try {
+          await this.nav.ensureKb(pid);
+          if (!this.nav.anchors.has(pid)) await this.nav.refreshAnchorsOf(pid);
+        } catch { /* sent empty below */ }
+        this.post({ type: "navEvidence", project: pid, items: this.nav.evidenceChips(pid) });
+        break;
+      }
+      case "openEvidence": {
+        // a chip on a task card: the uid and the kind only; the path or commit comes from the host's anchor index (T-0604)
+        if (!this.nav) return;
+        const uid = str(m.uid, 26);
+        const kind = str(m.kind, 12);
+        try { await this.nav.openEvidence(uid, kind); } catch (e) { this.post({ type: "info", message: `The evidence could not be opened: ${e && e.message ? e.message : e}` }); }
         break;
       }
       case "openDiff":
@@ -2416,8 +2436,12 @@ function registerNavigation(context, ctl) {
     client = { url, c: new CorvinClient({ baseUrl: url }) };
     return client.c;
   };
-  const nav = new KbNav({ makeClient, ctl, isCorvinSource });
+  const nav = new KbNav({ makeClient, ctl, isCorvinSource, globalState: context.globalState, workspaceState: context.workspaceState });
   ctl.nav = nav;
+  // a changed anchor index: the task board's chips follow (only for the project the board asked about)
+  context.subscriptions.push(nav.onAnchorsChanged(() => {
+    if (ctl._navEvidencePid) ctl.post({ type: "navEvidence", project: ctl._navEvidencePid, items: nav.evidenceChips(ctl._navEvidencePid) });
+  }), { dispose: () => nav.dispose() });
   const selector = [{ scheme: "file" }, { scheme: "untitled" }, { scheme: "git" }];
   let providers = [];
   const sync = () => {
@@ -2430,6 +2454,9 @@ function registerNavigation(context, ctl) {
         vscode.languages.registerDefinitionProvider(selector, { provideDefinition: (doc, pos) => nav.provideDefinition(doc, pos) }),
         vscode.languages.registerHoverProvider(selector, { provideHover: (doc, pos) => nav.provideHover(doc, pos) }),
         vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: (q) => nav.provideWorkspaceSymbols(q) }),
+        // the anchor index (ADR-2352): line-1 lenses on code files, frontmatter lenses on KB files, References on ids
+        vscode.languages.registerCodeLensProvider({ scheme: "file" }, { onDidChangeCodeLenses: nav.onAnchorsChanged, provideCodeLenses: (doc) => nav.provideCodeLenses(doc) }),
+        vscode.languages.registerReferenceProvider(selector, { provideReferences: (doc, pos, ctx, token) => nav.provideReferences(doc, pos, ctx, token) }),
       ];
     } else if (!on && providers.length) {
       for (const d of providers) d.dispose();
@@ -2447,6 +2474,10 @@ function registerNavigation(context, ctl) {
       await ctl.reveal(`Explain ${ref.trim()}: `);           // into the composer only; the person sends it
     }),
     vscode.commands.registerCommand("corvinos.decisionForLine", () => nav.decisionForLine()),
+    vscode.commands.registerCommand("corvinos.adrsForFile", (arg) => nav.adrsForFile(arg)),
+    vscode.commands.registerCommand("corvinos.tasksForFile", (arg) => nav.tasksForFile(arg)),
+    vscode.commands.registerCommand("corvinos.openKbEntry", (arg) => nav.openKbEntry(arg)),
+    vscode.commands.registerCommand("corvinos.pickRepoForFolder", (arg) => nav.pickRepoForFolder(arg)),
     vscode.commands.registerCommand("corvinos.refreshKbLinks", async () => {
       await nav.refresh("command");
       const n = [...nav.kbs.values()].reduce((a, k) => a + k.ents.length, 0);
@@ -2454,10 +2485,11 @@ function registerNavigation(context, ctl) {
     }),
     vscode.window.registerUriHandler({ handleUri: (uri) => nav.handleUri(uri) }),
     vscode.window.onDidChangeWindowState((st) => { if (st.focused) nav.touch(); }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => { if (nav.loadedAt) nav.refresh("folders").catch(() => {}); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { nav._dirRepo.clear(); if (nav.loadedAt) nav.refresh("folders").catch(() => {}); }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => nav._anchorsChanged.fire()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("corvinos.kbNavigation")) sync();
-      if (e.affectsConfiguration("corvinos.consoleUrl")) { nav.kbs = new Map(); nav.loadedAt = 0; }
+      if (e.affectsConfiguration("corvinos.consoleUrl")) { nav.kbs = new Map(); nav.anchors = new Map(); nav.loadedAt = 0; }
     }),
   );
   return nav;

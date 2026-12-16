@@ -70,6 +70,24 @@
       meta.appendChild(r);
     }
     c.appendChild(meta);
+    // evidence chips (Corvin-Knowledge T-0604): where a finished task's work lives - the host opens it from its own anchor index
+    const chips = env.evidenceChips ? env.evidenceChips(it) : null;
+    const uid = chips && env.uidOf ? env.uidOf(it) : null;
+    if (chips && uid) {
+      const row = el("div", "tvb-chips");
+      for (const [kind, label, what] of [["call_site", "code", "the call site"], ["e2e_test", "test", "the end-to-end test"], ["commit", "commit", "the commit"]]) {
+        if (!chips[kind]) continue;
+        const b = el("button", "tvb-chip", label);
+        b.type = "button";
+        b.dataset.kind = kind;
+        b.title = `Open ${what}: ${chips[kind]}`;
+        b.setAttribute("aria-label", `Open ${what} ${chips[kind]}`);
+        b.addEventListener("click", (e) => { e.stopPropagation(); env.openEvidence(uid, kind); });
+        b.addEventListener("keydown", (e) => e.stopPropagation());
+        row.appendChild(b);
+      }
+      if (row.childNodes.length) c.appendChild(row);
+    }
     if (it.status === "in_progress" && it.progress != null) {
       const row = el("div", "tvb-prog");
       row.append(TV.progressBar(it.progress, it.status), el("span", "tvb-pct", `${Math.round(Number(it.progress) || 0)}%`));
