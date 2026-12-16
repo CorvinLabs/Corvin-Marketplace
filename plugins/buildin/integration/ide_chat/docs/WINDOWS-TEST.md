@@ -1,9 +1,9 @@
-# Testing the CorvinOS chat 0.5.6 on a clean Windows machine
+# Testing the CorvinOS chat 0.6.0 on a clean Windows machine
 
 This guide is for a tester who starts with a Windows computer that has never seen CorvinOS. It checks that the VS Code extension sets
 CorvinOS up by itself, shows what it is doing, and that the chat works afterwards. It takes about 20 minutes (the download and
-install are most of it). 0.5.6 contains both 0.5.5 lines: the Windows install fix published as 0.5.5 and the repair work built
-alongside it. Three further checks (repair, update of an existing folder, leftovers of an earlier install) follow; they
+install are most of it). 0.6.0 adds two-way navigation between code, the knowledge base and tasks, on top of 0.5.6 (the Windows install fix and the
+repair work). Three further checks (repair, update of an existing folder, leftovers of an earlier install) follow; they
 take about 15 minutes more.
 
 ## Before you start
@@ -15,7 +15,7 @@ take about 15 minutes more.
   folder, nothing listening on port 8765 (`netstat -ano | findstr :8765` prints nothing). If any of them is there, do the reset
   below first.
 - Internet access to github.com.
-- The file `corvinos-chat-0.5.6.vsix` (from `dist/` of the release).
+- The file `corvinos-chat-0.6.0.vsix` (from `dist/` of the release).
 
 Note: the automatic setup downloads CorvinOS from GitHub `main`. Changes that exist only on a developer's machine are not in it; the
 console is the pushed one.
@@ -25,7 +25,7 @@ console is the pushed one.
 Either:
 
 ```powershell
-code --install-extension corvinos-chat-0.5.6.vsix
+code --install-extension corvinos-chat-0.6.0.vsix
 ```
 
 or in VS Code: *Extensions* view, the `...` menu, *Install from VSIX...*, pick the file. Then open an empty window or any folder.
@@ -57,7 +57,7 @@ part of the CorvinOS install.
 - Set `corvinos.autoInstall` to `false`, remove the install (see below), reload: nothing is installed by itself, and the chat offers an
   *Install CorvinOS* button instead.
 - No hint anywhere names `scripts/console-deploy.sh`, `journalctl` or another `.sh` script.
-- **The install terminal does not end at once with exit code 1** (fixed in 0.5.5, kept in 0.5.6). Before 0.5.5 VS Code replaced
+- **The install terminal does not end at once with exit code 1** (fixed in 0.5.5, kept in 0.6.0). Before 0.5.5 VS Code replaced
   `${env:ProgramFiles(x86)}` in the install command with an unquoted `C:\Program Files (x86)`, PowerShell stopped on a syntax error
   before its first line and no log was written. Expected now: the **CorvinOS install** terminal shows the clone and `install.ps1`
   working, and `%TEMP%\corvinos-setup-<time>.log` exists. The same holds for the **CorvinOS repair** terminal below, its update step,
@@ -96,7 +96,7 @@ When an earlier CorvinOS was removed only in part (for example its folder delete
 `%USERPROFILE%\.config\corvin-voice`. A new install then stops with exit code 3: the console's boot check refuses an audit chain that
 does not match them (`chain_replaced`). That check is deliberate and cannot be switched off.
 
-Expected in 0.5.6: after such an install the chat says that leftovers of an earlier CorvinOS installation block the start, and names
+Expected in 0.6.0: after such an install the chat says that leftovers of an earlier CorvinOS installation block the start, and names
 the uninstaller:
 
 ```powershell
@@ -106,6 +106,22 @@ powershell -ExecutionPolicy Bypass -File $HOME\CorvinOS\uninstall.ps1
 It backs up first and asks before it removes anything. After it, press *Install* again. The extension itself never deletes anything,
 never runs the uninstaller and never touches the audit files; check that nothing in `%USERPROFILE%\.config\corvin-voice` changed
 before you ran the uninstaller yourself.
+
+## Navigation between code, knowledge base and tasks (new in 0.6.0)
+
+Open any folder with source files and a CorvinOS project. These checks work with the console the automatic setup installs:
+
+- A reference such as `ADR-0001`, `T-0001` or `docs/readme.md:12` in a code file, a Markdown file or a chat answer is a link. Ctrl+click
+  (or F12) opens the knowledge-base entry or the file. Hovering shows its title and status.
+- Ctrl+T finds a knowledge-base entry by title or id; "CorvinOS: Decision behind this line" (editor context menu) lists the decisions
+  named in the commit that last changed the line (needs git).
+- Shift+F12 on an id lists the places that name it. A long list says "incomplete" instead of silently cutting.
+- Turning the setting `corvinos.kbNavigation` off removes the links, hovers, lenses and the URI handler.
+
+**Known limit of this test round:** the lenses "N decisions constrain this file", the task evidence chips and the "Open in VS Code"
+links in the console need a console that has the anchor index endpoint. The automatic setup downloads CorvinOS from GitHub `main`,
+and that endpoint is not on `main` yet, so these three things stay absent on a fresh Windows machine. That is expected for this
+round, not a failure. Please note whether the links, hover, F12 and Shift+F12 above work.
 
 ## Reset between runs (touches nothing else)
 
