@@ -138,6 +138,11 @@ test("kb.skipped_reasons: parsed when served (sum = skipped), null from a consol
   unread.kb.error_reason = "graph_unreadable";
   assert.deepEqual(validate(ANCHORS, unread), [], "graph_unreadable is a valid payload");
   assert.equal(A.anchorsNotice(A.parseAnchors(unread).kb, false), "Corvin links for corvin: the console could not index this knowledge base (graph unreadable); file lenses and evidence chips are off.");
+  // core round 8: build_failed (an unexpected error during the build) is in the enum too; named like any other reason
+  const failed = clone(budget);
+  failed.kb.error_reason = "build_failed";
+  assert.deepEqual(validate(ANCHORS, failed), [], "build_failed is a valid payload");
+  assert.equal(A.anchorsNotice(A.parseAnchors(failed).kb, false), "Corvin links for corvin: the console could not index this knowledge base (build failed); file lenses and evidence chips are off.");
   // ANY error_reason is accepted (core adds graph_unreadable, later more): never a refusal, a non-string reads as none
   for (const [v, want] of [["graph_unreadable", "graph_unreadable"], ["a_reason_from_2027", "a_reason_from_2027"], [3, null], [null, null], ["", null]]) {
     const y = clone(budget);
