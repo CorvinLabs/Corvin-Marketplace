@@ -35,7 +35,7 @@ fi
 case "$PORT" in 8765|*[!0-9]*|"") echo "[jb-e2e] refused: port $PORT" >&2; exit 2 ;; esac
 if [ "$URL" != "http://127.0.0.1:$PORT" ]; then echo "[jb-e2e] refused: the sandbox console is started on http://127.0.0.1:$PORT only" >&2; exit 2; fi
 waited=0
-while ss -ltn 2>/dev/null | grep -q '127.0.0.1:$PORT '; do
+while ss -ltn 2>/dev/null | grep -q "127.0.0.1:$PORT "; do
   if [ "$waited" -ge "${JB_E2E_WAIT:-0}" ]; then echo "[jb-e2e] refused: port $PORT is already in use" >&2; exit 2; fi
   sleep 5; waited=$((waited + 5))
 done
@@ -75,7 +75,7 @@ stop_console() {
   local pids="$SERVE_PID" p
   for p in $(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do pids="$pids $p"; done
   for p in $pids; do stop_pid_if "$p" "--port $PORT"; done
-  for _ in $(seq 1 30); do ss -ltn 2>/dev/null | grep -q '127.0.0.1:$PORT ' || break; sleep 0.5; done
+  for _ in $(seq 1 30); do ss -ltn 2>/dev/null | grep -q "127.0.0.1:$PORT " || break; sleep 0.5; done
 }
 stop_ide() {
   local p
@@ -312,14 +312,14 @@ esac
 xdo key Escape
 
 # T-0610 AC1: Code Vision above line 1 names the ADR (and the tasks, recorded and inferred apart)
-cv="$(wait_log "CorvinOS nav: code vision .*kb_layout.py -> \[1:1 decision" 60)"
+cv="$(wait_log "CorvinOS nav: code vision .*kb_layout.py -> \[1:[0-9]+ decisions?" 60)"
 if [ -n "$cv" ]; then pass "T-0610 Code Vision on the fixture file: ${cv##*-> }"; else fail "T-0610 no Code Vision entry for the fixture file"; fi
 calm
 aim "$CODE" 1 1
 shot 05-code-vision-file
 if [ -n "${cx:-}" ]; then
   xdo mousemove "$((cx + 12))" "$((cy - lh / 2 - 2))" sleep 0.5 click 1
-  if wait_log "CorvinOS nav: code vision clicked: 1 decision" 10 >/dev/null; then
+  if wait_log "CorvinOS nav: code vision clicked: [0-9]+ decisions?" 10 >/dev/null; then
     sleep 1.5; shot 06-code-vision-list
     xdo key Return
     if wait_log "CorvinOS nav: opened .*ADR-0001-.* for code vision ADR-0001" 15 >/dev/null; then pass "T-0610 the Code Vision list opens ADR-0001"; else fail "T-0610 the Code Vision list did not open ADR-0001"; fi
@@ -329,7 +329,7 @@ if [ -n "${cx:-}" ]; then
 fi
 
 # T-0610 AC2: on the ADR file, the paths: entry opens the fixture code file
-pl="$(grep -n -- '^- core/projects/kb_layout.py' "$ADR1" | head -1 | cut -d: -f1)"
+pl="$(grep -n -E -- '^ *- core/projects/kb_layout.py' "$ADR1" | head -1 | cut -d: -f1)"
 calm
 open_at "$ADR1" "$pl" 1
 kv="$(wait_log "CorvinOS nav: code vision .*ADR-0001-.*->" 30)"
@@ -372,7 +372,10 @@ if [ -n "${PLAYWRIGHT_DIR:-}" ]; then
   if echo "$cdp" | grep -q '"step":"resolveRef","ok":true'; then pass "T-0609 the reader's openId is answered by ChatPanel's resolveRef and shows ADR-0001"; else fail "T-0609 resolveRef through the reader"; fi
   if wait_log "CorvinOS nav: resolveRef ADR-0001 .* -> corvin/ADR-0001" 5 >/dev/null; then pass "T-0609 the host log names the resolved entry"; else fail "T-0609 no resolveRef log line"; fi
   if grep -E -q "CorvinOS nav e2e: caret .*core/projects/kb_layout.py:13:" "$LOG"; then pass "T-0609 openAt with kbProject=corvin opened core/projects/kb_layout.py at line 13 in the repo-map folder"; else fail "T-0609 openAt.kbProject"; fi
-  if wait_log "CorvinOS nav: opened .*docs/notes.md:1 for evidence e2e_test of T-0001" 10 >/dev/null; then pass "T-0610 the evidence chip message opens the task's recorded test file"; else fail "T-0610 openEvidence"; fi
+  if echo "$cdp" | grep -q '"step":"navEvidence","ok":true'; then pass "T-0610 navEvidenceGet is answered with the task's chips (code, test; file names only, no commit)"; else fail "T-0610 navEvidence"; fi
+  ev_test="$("$NODE" -e 'const f=require(process.argv[1]); process.stdout.write(f.jb.e2eTest + " " + f.jb.evTaskId)' "$R/fixture.json")"
+  if wait_log "CorvinOS nav: opened .*${ev_test% *}:1 for evidence e2e_test of ${ev_test#* }" 10 >/dev/null; then pass "T-0610 the evidence chip message opens the task's recorded test file"; else fail "T-0610 openEvidence"; fi
+  if grep -q "for evidence test of" "$LOG"; then fail "T-0610 the chip label 'test' was taken as a kind"; else pass "T-0610 the chip label 'test' is not a kind (ignored; one set call_site/e2e_test/commit)"; fi
   sleep 1; shot 12-reader-and-evidence
 else
   fail "T-0609/T-0610 webview steps: PLAYWRIGHT_DIR is not set"

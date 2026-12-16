@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.6.0 (2026-12-16)
+
+Navigation between code and the knowledge bases, in VS Code and in PyCharm / IntelliJ.
+
+- **Corvin references are links in every file** (ids, `corvin://kb/<project>/...`, `kb:<uid>`, `repo:` paths): Ctrl+click, hover or Quick
+  Documentation, Go to Definition, and entries found by id or title (VS Code Ctrl+T, JetBrains Search Everywhere tab "Corvin KB"). When several
+  knowledge bases share a number, the project's own entry wins and the others are named; two live entries are never guessed.
+- **Line 1 says what governs the file** (VS Code CodeLens, JetBrains Code Vision): the decisions and concepts whose `paths:` name it and the
+  tasks that touch it, recorded and inferred kept apart; a knowledge-base file leads to its `paths:` and `docs:`.
+- **Evidence chips on task cards** open the recorded call site and end-to-end test (VS Code also the commit's diff).
+- **Links into the editor**: `vscode://corvinos.corvinos-chat/open?ref=<entry>` and `jetbrains://<product>/corvinos/open?ref=<entry>`, navigate only.
+- **VS Code only**: Find All References on an id, a knowledge-base file's `commits:` as one multi-file diff, *Open the decision behind this line*.
+- **A notice when the console's anchor index cannot help** (not indexed, truncated, or many entries skipped), with the console's reason counts.
+- Needs a CorvinOS console with the anchor index; with an older console the editors keep the 0.5 behaviour.
+
 ## 0.5.6 (2026-12-16)
 
 Contains both 0.5.5 lines: the Windows install fix (0.5.5, below) and Repair CorvinOS from the IDE when its web interface is gone, platform-correct next steps, and a re-run that brings the checkout's fixes in (VS Code and PyCharm).

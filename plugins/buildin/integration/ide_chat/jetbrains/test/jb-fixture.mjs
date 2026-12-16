@@ -53,7 +53,14 @@ function frontmatter(path, replace, add) {
   writeFileSync(path, t);
 }
 
-if (mode === "anchors") {
+if (mode === "anchors" && fixture.corvin && fixture.corvin.evTask) {
+  // the VS Code fixture of 0.6.0 carries the anchors itself (ADR-0001 paths/docs/commits, ADR-0002 core/*.py, a concept, the epic implementing
+  // ADR-0001, an evidence task): the JetBrains run uses the SAME data (parity) and only records what its assertions name
+  Object.assign(fixture, { jb: { sha: fixture.sha, evTask: fixture.corvin.evTask, evTaskId: fixture.corvin.evTaskId, callSite: "core/projects/kb_layout.py",
+    e2eTest: "tests/test_layout.py", task2: fixture.corvin.task, task2Id: fixture.corvin.taskId } });
+  writeFileSync(FIX, `${JSON.stringify(fixture, null, 1)}\n`);
+  console.log(`[jb-fixture] anchors: the VS Code fixture's own (evidence task ${fixture.corvin.evTaskId}, inferred ${fixture.corvin.taskId}); nothing added`);
+} else if (mode === "anchors") {
   const sha = run("git", ["-C", fixture.repo, "rev-parse", "HEAD"]).trim();
   frontmatter(fileOf("decisions", "ADR-0001"), {
     paths: "paths:\n- core/projects/kb_layout.py\n- core/\n- core/*.py",
@@ -69,7 +76,8 @@ if (mode === "anchors") {
   kb("index");
   git(fixture.kb, "add", "-A");
   git(fixture.kb, "commit", "-qm", "fixture: graph", "--allow-empty");
-  Object.assign(fixture, { jb: { sha, task2: t2.uid, task2Id: t2.id } });
+  Object.assign(fixture, { jb: { sha, task2: t2.uid, task2Id: t2.id, evTask: fixture.corvin.task, evTaskId: fixture.corvin.taskId,
+    callSite: "core/projects/kb_layout.py", e2eTest: "docs/notes.md" } });
   writeFileSync(FIX, `${JSON.stringify(fixture, null, 1)}\n`);
   console.log(`[jb-fixture] anchors: ADR-0001 paths/docs/commits, E-001 implements ADR-0001, T-0001 evidence (${sha.slice(0, 9)}), ${t2.id} inferred`);
 }

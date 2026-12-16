@@ -6,6 +6,13 @@
 const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
+// a stack frame in THIS extension's own sources: <checkout>/vscode/src/ in development mode, <extensions>/corvinos.corvinos-chat-<v>/src/
+// when the packaged .vsix is tested (VSIX=..., test/run.js) - the spawn counters must see the installed package's calls too
+const ownSrc = (stack) => {
+  const ext = require("vscode").extensions.getExtension("corvinos.corvinos-chat");
+  const dir = ext ? path.join(ext.extensionPath, "src") + path.sep : `${path.sep}vscode${path.sep}src${path.sep}`;
+  return stack.includes(dir);
+};
 const assert = require("assert");
 const { spawn } = require("child_process");
 
@@ -66,7 +73,7 @@ async function runUntrusted() {
   const saved = {};
   for (const k of ["spawn", "exec", "execFile", "fork"]) {
     saved[k] = cp[k];
-    cp[k] = function (...a) { if (String(new Error().stack).includes(`${path.sep}vscode${path.sep}src${path.sep}`)) spawned.push(k); return saved[k].apply(this, a); };
+    cp[k] = function (...a) { if (ownSrc(String(new Error().stack))) spawned.push(k); return saved[k].apply(this, a); };
   }
   ed.selection = new vscode.Selection(new vscode.Position(12, 0), new vscode.Position(12, 0));
   const n = nav.notices.length;
@@ -83,7 +90,7 @@ async function runUntrusted() {
   const kbl = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", adr1, 20)).filter((l) => l.command && l.command.command === "corvinos.openKbEntry");
   const fields = [...new Set(kbl.map((l) => l.command.arguments[0].field))].sort();
   assert.deepStrictEqual(fields, ["docs", "paths"], "no commits: lens in Restricted Mode");
-  for (const k of Object.keys(saved)) cp[k] = function (...a) { if (String(new Error().stack).includes(`${path.sep}vscode${path.sep}src${path.sep}`)) spawned.push(k); return saved[k].apply(this, a); };
+  for (const k of Object.keys(saved)) cp[k] = function (...a) { if (ownSrc(String(new Error().stack))) spawned.push(k); return saved[k].apply(this, a); };
   const m = nav.notices.length;
   assert.strictEqual(await nav.openCommit(FX.sha, real(FX.repo)), false);
   assert.strictEqual(await nav.openEvidence(FX.corvin.evTask, "commit"), false);
@@ -504,9 +511,62 @@ async function run() {
   assert.strictEqual(nav.notices.length, ne + 1, "a uid without evidence: one notification");
   await ctl.onMessage({ type: "openEvidence", uid: "../../etc/passwd", kind: "call_site" });
   await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "path" });
+  // the ONE set of kinds (call_site, e2e_test, commit - KbAnchorContract.EVIDENCE_KINDS in JetBrains): the chip labels are not kinds
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "code" });
+  await ctl.onMessage({ type: "openEvidence", uid: FX.corvin.evTask, kind: "test" });
   assert.strictEqual(nav.notices.length, ne + 1, "a malformed uid or kind is ignored");
   assert.strictEqual(activePath(), null, "nothing opened by them");
   results.chips = "ok";
+
+  // ---- the anchor-index notice: graph_state "error" / many skipped rows / an index in an unexpected form -> ONE warning each, with the
+  //      console's reason counts (the same sentence as JetBrains, tests/kb-nav-notice-cases.json); a repeat of the same state stays quiet.
+  //      The real fetchAnchors path in the real window, fed by a stand-in client (the sandbox console's knowledge bases index cleanly). ----
+  {
+    const A_TOO_LARGE = (p) => `Corvin links for ${p}: the console refuses this knowledge base's anchor index as too large, so file lenses and evidence chips are off (links by id still work).`;
+    const R0 = { no_path: 0, not_found: 0, outside_kb: 0, not_markdown: 0, too_large: 0, unreadable: 0, frontmatter: 0, duplicate: 0 };
+    const body = (kb, extra = {}) => ({ kb: { project: "zz-notice", anchor_repo: null, graph_state: "ok", built_at: null, entities: 0, anchors: 0,
+      skipped: 0, skipped_reasons: { ...R0 }, capped: 0, error_reason: null, ...kb }, etag: "\"nav2-0123456789abcdef\"", truncated: false, entities: [], ...extra });
+    const stub = (b) => ({ apiConditional: async () => ({ status: 200, etag: b.etag, body: b }) });
+    const n0 = nav.notices.length;
+    await nav.fetchAnchors(stub(body({ graph_state: "error", skipped: 5, skipped_reasons: { ...R0, not_found: 3, frontmatter: 2 } })), "zz-notice");
+    assert.strictEqual(nav.notices.length, n0 + 1, "graph_state error: one notice");
+    assert.strictEqual(nav.notices[n0].level, "warn");
+    assert.strictEqual(nav.notices[n0].message, "Corvin links for zz-notice: the console could not index this knowledge base - all 5 entries were skipped (not found: 3, frontmatter: 2).");
+    await nav.fetchAnchors(stub(body({ graph_state: "error", skipped: 5, skipped_reasons: { ...R0, not_found: 3, frontmatter: 2 } })), "zz-notice");
+    assert.strictEqual(nav.notices.length, n0 + 1, "the same state again: no second notice");
+    await nav.fetchAnchors(stub(body({ entities: 30, skipped: 12, skipped_reasons: { ...R0, outside_kb: 12 } })), "zz-notice");
+    assert.match(nav.notices[n0 + 1].message, /12 of 42 knowledge-base entries were skipped by the console \(outside kb: 12\)/);
+    assert.ok(nav.anchors.has("zz-notice"), "a nav2 ETag and an unknown later field are accepted: the index is kept");
+    await nav.fetchAnchors(stub(body({ entities: 30, skipped: 1, skipped_reasons: { ...R0, not_found: 1 }, later_field: true })), "zz-notice");
+    assert.strictEqual(nav.notices.length, n0 + 2, "a healthy index says nothing");
+    const broken = body({});
+    broken.kb.skipped_reasons = { ...R0, not_found: 1 };              // does not add up to skipped = 0
+    await nav.fetchAnchors(stub(broken), "zz-notice");
+    assert.match(nav.notices[n0 + 2].message, /Corvin links for zz-notice: the anchor index is not in the expected form: kb.skipped_reasons do not sum/);
+    // 413: an index the console refuses as too large even truncated
+    const tooLarge = { apiConditional: async () => { const e = new Error("HTTP 413"); e.status = 413; throw e; } };
+    await nav.fetchAnchors(tooLarge, "zz-notice");
+    assert.strictEqual(nav.notices[n0 + 3].message, A_TOO_LARGE("zz-notice"), "413: one notice");
+    assert.ok(!nav.anchors.has("zz-notice"), "413: no stale index kept");
+    await nav.fetchAnchors(tooLarge, "zz-notice");
+    assert.strictEqual(nav.notices.length, n0 + 4, "413 again: quiet");
+    // 503 + Retry-After: the index is being built - no notice, ONE retry after the given delay, never a second while one is pending
+    const notReady = { apiConditional: async () => { const e = new Error("HTTP 503"); e.status = 503; e.retryAfter = "1"; throw e; } };
+    nav.lastAnchorsRetry = null;
+    await nav.fetchAnchors(notReady, "zz-wait");
+    assert.deepStrictEqual(nav.lastAnchorsRetry, { pid: "zz-wait", ms: 1000 }, "503: one retry scheduled after Retry-After");
+    nav.lastAnchorsRetry = null;
+    await nav.fetchAnchors(notReady, "zz-wait");
+    assert.strictEqual(nav.lastAnchorsRetry, null, "a second 503 while the retry is pending schedules nothing");
+    assert.strictEqual(nav.notices.length, n0 + 4, "503: no notice");
+    await new Promise((r) => setTimeout(r, 1600));
+    assert.strictEqual(nav._anchorsRetry.get("zz-wait").used, true, "the retry ran");
+    await nav.fetchAnchors(notReady, "zz-wait");
+    assert.strictEqual(nav.lastAnchorsRetry, null, "after the one retry: no further retry until an answer arrives");
+    nav.anchors.delete("zz-notice");
+    nav.anchors.delete("zz-wait");
+  }
+  results.anchorsNotice = "ok";
 
   // ---- T-0606: the URI handler (navigate only) ----
   const snap = () => {
@@ -527,7 +587,7 @@ async function run() {
     // through this extension's own sources counts
     cp[k] = function (...a) {
       const stack = String(new Error().stack);
-      if (stack.includes(`${path.sep}vscode${path.sep}src${path.sep}`)) spawned.push([k, String(a[0]), stack.split("\n").slice(1, 4).join(" | ")]);
+      if (ownSrc(stack)) spawned.push([k, String(a[0]), stack.split("\n").slice(1, 4).join(" | ")]);
       return saved[k].apply(this, a);
     };
   }

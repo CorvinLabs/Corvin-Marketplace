@@ -18,6 +18,9 @@ const require = createRequire(join(dir, "package.json"));
 const { chromium } = require("playwright-core");
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
 const out = (o) => console.log(JSON.stringify(o));
+// the task with done evidence (jb-fixture.mjs records it: the VS Code fixture's evidence task, or T-0001 of an older fixture)
+const ev = fixture.jb && fixture.jb.evTask ? fixture.jb : { evTask: fixture.corvin.task, callSite: "core/projects/kb_layout.py", e2eTest: "docs/notes.md" };
+const base = (p) => p.split("/").pop();
 
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
 let page = null;
@@ -32,7 +35,7 @@ out({ step: "page", ok: true, url: page.url().slice(0, 60) });
 // the host must have announced resolveRef and navChips (caps)
 await page.evaluate(() => {
   window.__navSeen = [];
-  window.addEventListener("message", (e) => { if (e.data && (e.data.type === "refResolved" || e.data.type === "caps")) window.__navSeen.push(e.data); });
+  window.addEventListener("message", (e) => { if (e.data && (e.data.type === "refResolved" || e.data.type === "caps" || e.data.type === "navEvidence")) window.__navSeen.push(e.data); });
 });
 
 // 1. the reader opens an id: workbench openId -> resolveRef (host) -> refResolved -> the reader shows the entity
@@ -58,8 +61,25 @@ await page.evaluate(() => window.corvinHostPost(JSON.stringify({ type: "openAt",
 out({ step: "openAt", sent: true });
 await new Promise((r) => setTimeout(r, 2500));
 
-// 3. an evidence chip: the uid only; the host takes the path from the anchor index
-await page.evaluate((uid) => window.corvinHostPost(JSON.stringify({ type: "openEvidence", uid, kind: "e2e_test" })), fixture.corvin.task);
-out({ step: "openEvidence", sent: true, uid: fixture.corvin.task });
+// 3a. the task board asks which tasks carry evidence (caps.navChips): the host answers navEvidence with file NAMES - call site and test,
+//     no commit (commit diffs are a JetBrains gap, so no chip that can only say so)
+await page.evaluate(() => window.corvinHostPost(JSON.stringify({ type: "navEvidenceGet", project: "corvin" })));
+let chips = null;
+try {
+  chips = await page.waitForFunction(() => (window.__navSeen || []).find((m) => m.type === "navEvidence" && m.project === "corvin") || null, null, { timeout: 30000 });
+  chips = await chips.jsonValue();
+} catch { chips = null; }
+const mine = chips && chips.items ? chips.items[ev.evTask] : null;
+out({ step: "navEvidence", ok: !!mine && mine.call_site === base(ev.callSite) && mine.e2e_test === base(ev.e2eTest) && !("commit" in mine)
+  && !JSON.stringify(chips.items).includes("/"), items: chips ? chips.items : null });
+
+// 3b. the chip LABEL "test" is not a kind (one set: call_site, e2e_test, commit): the host ignores it
+await page.evaluate((uid) => window.corvinHostPost(JSON.stringify({ type: "openEvidence", uid, kind: "test" })), ev.evTask);
+out({ step: "openEvidenceLabel", sent: true });
+await new Promise((r) => setTimeout(r, 1500));
+
+// 3c. an evidence chip: the uid only; the host takes the path from the anchor index
+await page.evaluate((uid) => window.corvinHostPost(JSON.stringify({ type: "openEvidence", uid, kind: "e2e_test" })), ev.evTask);
+out({ step: "openEvidence", sent: true, uid: ev.evTask });
 await new Promise((r) => setTimeout(r, 2500));
 process.exit(0);           // never browser.close(): over CDP it could close the IDE's own JCEF browser

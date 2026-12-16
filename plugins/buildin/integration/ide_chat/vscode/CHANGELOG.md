@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.6.0 (2026-12-16)
+
+Move between your code and the knowledge base in the editor itself: Corvin references are links in every file, line 1 says which decisions,
+concepts and tasks govern the file, and task cards open the code, test and commit of finished work.
+
+VS Code, phase P1 (ADR-2351, ADR-2353):
+
+- **Corvin references in every file are links.** A decision or concept id in a comment, `corvin://kb/<project>/ADR-0001`, `kb:<uid>`,
+  `repo:<Repo>/<path>#L42`, `path:line` and `file.py::name` become Ctrl+click links in VS Code, with a hover (title, status, which knowledge
+  base, which other knowledge bases also know the id) and Go to Definition. Task, epic and initiative ids are links only when a knowledge base
+  knows them. Ctrl+T finds knowledge-base entries by id or title. Setting `corvinos.kbNavigation` (on by default) switches all of it off.
+- **The right entry when several knowledge bases share a number.** A project's code opens the project's own ADR-0001, Corvin's source opens
+  Corvin's; the hover names the others, and two live entries with one number are never guessed - you pick.
+- **One grammar for every view.** The chat, the Knowledge reader and the editor decide what is a reference with the same module
+  (`kb-refs.js`, pinned by a shared case file); a Markdown link's target is never a reference, a `..` path never a link.
+- **The reader asks the editor's resolver** (VS Code): an id in an answer opens the entry of the project you are in and names the other
+  knowledge bases. A path from a project's `paths:` now opens in that project's folder instead of whichever open folder has the same path.
+- **Open the decision behind this line**: the knowledge-base ids named by the commit that last changed the line under the cursor (trusted
+  windows only).
+- **Links into VS Code from outside**: `vscode://corvinos.corvinos-chat/open?ref=<entry>` opens that entry's file and does nothing else - no
+  file paths from outside, no commands, no chat, at most one link per second, a status bar note when a link opened something.
+- Tests: `vscode/test/nav-e2e.sh` runs the navigation in the real VS Code against its own sandbox console (trusted and Restricted Mode);
+  `vscode/test/nav-sample.mjs` measures how many decision ids in 200 CorvinOS files resolve.
+
+VS Code, phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
+
+- **Line 1 of every file says what governs it.** "2 decisions · 1 concept constrain this file" from the entries whose `paths:` name the file,
+  and "1 task recorded · 1 inferred": tasks whose done evidence names the file, kept apart from tasks inferred from an epic that implements one
+  of those decisions. Click either for the list.
+- **Find All References on an id**: the files the entry governs, the code and tests its tasks recorded, and every place the entry is named.
+- **A knowledge-base file leads to its code.** Lenses on `paths:` (open, reveal a folder, pick a glob's matches), on `docs:` (kept separate)
+  and on `commits:` - a commit opens as one multi-file diff through VS Code's Git extension (trusted windows only).
+- **Evidence chips on task cards.** A finished task shows "code", "test" and "commit"; a click opens the call site, the end-to-end test or the
+  commit. The card sends only the task's id; where it leads comes from the editor's own copy of the knowledge base.
+- **Open the decision behind this line** also offers the decisions whose `commits:` list that commit.
+- **A link from outside** opens the entry and then offers its governed files as a pick (nothing opens unasked).
+- Folders are matched to repositories by their git remote (read from `.git/config`), then by name, then by your choice
+  (*Choose the repository of a folder for knowledge-base links*). The anchor index is fetched with its ETag (an unchanged index costs one 304)
+  and refreshed when `kb index` rewrites a knowledge base inside the workspace.
+- Ctrl+T also finds a renumbered entry by its former id.
+- The relay allowlist gains two reads (the anchor index and the repo map); the repo map's write stays in the console.
+
+Also:
+
+- **The anchor index tells you when it cannot help.** When the console could not index a knowledge base (every entry skipped, or the build
+  exceeded its work budget), served it truncated or refused it as too large, or skipped many entries (at least 10, or a quarter), the editor
+  says so once, with the console's reason counts (not found, frontmatter, duplicate, ...), instead of showing fewer lenses without a word. An
+  index in an unexpected form is named the same way. While the console is still building an index ("503, retry after"), the editor waits and
+  tries once more, without a message.
+- **One contract with the console's current anchor index**: `kb.skipped_reasons` (eight counts that add up to `kb.skipped`), `kb.capped`
+  and `kb.error_reason` are read; later additions are ignored instead of switching the lenses off, and the ETag is treated as opaque (`nav1`, `nav2`, ...).
+- **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
+  accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
+
 ## 0.5.6 (2026-12-16)
 
 This release joins the two 0.5.5 lines: the published Windows install fix (0.5.5, below) and the Repair work that was built alongside it. Everything the new Repair, update and uninstall steps run on Windows reads its folders inside PowerShell, so none of them carries a variable VS Code would substitute.

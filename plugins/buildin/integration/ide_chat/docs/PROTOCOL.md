@@ -24,7 +24,7 @@
 | `GET /v1/console/task-tracking/items?scope=project:<id>` | Workbench *Tasks*: one project's board (initiatives, epics, tasks, `rollup`, `external_ref` `kb:<uid>[@<id>]`); read-only |
 | `GET /v1/console/plugins/corvin-knowledge/graph?project=<id>` | Workbench *Knowledge*: `entities[{id,label,type,title,status,file}]`, `relations[{from_id,to_id,relation}]`, `repo_path` |
 | `GET /v1/console/plugins/corvin-knowledge/doc/<uid>?project=<id>` | The reader: `entity`, `frontmatter` (`paths:`), `markdown`, `outgoing[]`, `incoming[]` |
-| `GET /v1/console/plugins/corvin-knowledge/anchors?project=<id>` (`If-None-Match`) | Editor navigation (ADR-2352, CorvinOS with the anchor index): one knowledge base's `kb{project, anchor_repo, graph_state, built_at, entities, anchors, skipped}`, `etag`, `truncated`, `entities[{key, id, type, status, title, realization, former_ids, paths, docs, commits, evidence{call_site, e2e_test, commit, repo} or null, parent, rels{implements, depends_on, supersedes}}]`; ETag `"nav1-<16 hex>"`, 304 without a body; 404 unknown project (an older console: the editor keeps the P1 behaviour); 422 bad project; 413 graph too large; a missing graph is 200 with `entities: []`. Read-only, not audited |
+| `GET /v1/console/plugins/corvin-knowledge/anchors?project=<id>` (`If-None-Match`) | Editor navigation (ADR-2352, CorvinOS with the anchor index): one knowledge base's `kb{project, anchor_repo, graph_state, built_at, entities, anchors, skipped, skipped_reasons{no_path, not_found, outside_kb, not_markdown, too_large, unreadable, frontmatter, duplicate}, capped, error_reason}`, `etag`, `truncated`, `entities[{key, id, type, status, title, realization, former_ids, paths, docs, commits, evidence{call_site, e2e_test, commit, repo} or null, parent, rels{implements, depends_on, supersedes}}]`; ETag `"nav<N>-<16 hex>"` (opaque to the editors), 304 without a body; `truncated: true` = every entity without paths, docs, commits, evidence, former_ids and rels; 404 unknown project (an older console: the editor keeps the P1 behaviour); 422 bad project; 413 index too large even truncated (the editors say so once); 503 + `Retry-After` while another request builds the index and nothing is cached (the editors retry once after the delay, clamped to 1..30 s, and say nothing); a missing graph is 200 with `entities: []`. Read-only, not audited |
 | `GET /v1/console/plugins/corvin-knowledge/ide-nav/repos` | Editor navigation: the tenant's repo map `{version: 1, stored, repos[{name, remotes[host/owner/repo], kb}]}` (`stored: false` = a default computed on the fly). Its `PUT` is console-only and never relayed |
 
 Every mutating call carries `x-csrf-token`. The Java client forces HTTP/1.1: the JDK's default h2c
@@ -203,7 +203,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 
 | Direction | Message | Meaning |
 |---|---|---|
-| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder, resolveRef, navChips?}}` | What this host can do; the view hides the rest. `resolveRef: true` (both hosts): the view asks the host's resolver instead of searching itself (see "Navigation" below); `navChips: true` (JetBrains so far): the host answers `openEvidence` |
+| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder, resolveRef, navChips?}}` | What this host can do; the view hides the rest. `resolveRef: true` (both hosts): the view asks the host's resolver instead of searching itself (see "Navigation" below); `navChips: true` (both hosts): the host answers `navEvidenceGet` and `openEvidence` |
 | view -> host | `{type:"wbContext"}` | Asks for the project context |
 | host -> view | `{type:"wbContext", attached:{id,title}\|null, folder:{id}\|null, sep}` | The chat's project, the open folder's project, the path separator |
 | view -> host | `{type:"api", id:"w<n>", method, path, body?}` | The same allowlisted relay as the setup card; the three GET routes above are added, each with a validated project id |
@@ -305,9 +305,24 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
 - **Evidence chips on task cards (T-0604):** the host announces `caps.navChips`. View -> host `{type:"navEvidenceGet", project}` when the board
   reads a project's tasks; host -> view `{type:"navEvidence", project, items:{<uid>: {call_site?, e2e_test?, commit?}}}` - per task the file NAMES
   and a 9-character commit id, never a path (sent again when the anchor index changes). A card whose `external_ref` is `kb:<uid>` with an entry
-  shows the chips "code", "test", "commit"; a click posts `{type:"openEvidence", uid, kind}` (`kind` = `call_site` | `e2e_test` | `commit`) and
-  nothing else. The host looks the uid up in its anchor index and opens the file inside its repository's open folder (the KB's own repository for
-  evidence without `repo`), or the commit's diff (trusted windows only). A host without `caps.navChips` (JetBrains until its port) gets no chips.
+  shows the chips "code", "test", "commit" for the kinds the host listed; a click posts `{type:"openEvidence", uid, kind}` and nothing else.
+  **`kind` is one of exactly three words, `call_site` | `e2e_test` | `commit` (the task's `done_evidence` keys)** - the chip LABELS "code" and
+  "test" are not kinds, and both hosts ignore any other word (VS Code `anchors.js EVIDENCE_KINDS`, JetBrains `KbAnchorContract.EVIDENCE_KINDS`;
+  `tests/anchors.test.mjs` and `KbAnchorContractE2E` compare both lists with the webview's chip list, `vscode/test/nav-suite.js` sends "code" and
+  "test" to the real host). The host looks the uid up in its anchor index and opens the file inside its repository's open folder (the KB's own
+  repository for evidence without `repo`), or the commit's diff (trusted windows only). The JetBrains host lists no `commit` (no commit diffs
+  there), so its cards show "code" and "test" only; an `openEvidence` with `commit` gets a notice. A host without `caps.navChips` gets no chips.
+- **Reading the anchor index (both hosts):** the parser requires the contract's fields and types and ignores fields it does not know (the console's
+  schema grows additively; a strict reader turned the lenses off when `kb.skipped_reasons` appeared). The ETag is opaque (`"nav<N>-..."`, any
+  builder version) and only sent back in `If-None-Match`. `kb.skipped_reasons` (eight counts: `no_path`, `not_found`, `outside_kb`,
+  `not_markdown`, `too_large`, `unreadable`, `frontmatter`, `duplicate` - a missing `duplicate` reads as 0) must add up to `kb.skipped` when
+  present; `kb.capped` is a count; `kb.error_reason` is `null`, `"all_skipped"` or `"budget_exceeded"`; a console that predates them gives
+  `null`. **Notice:** when `kb.graph_state` is `"error"` (with `error_reason` `budget_exceeded`: "the build exceeded its work budget"), the body
+  is `truncated`, the console answers 413, or at least 10 rows (or a quarter of the graph's rows) were skipped, the host shows ONE warning per
+  knowledge base and state with the console's reason counts, largest first - the same sentence in both hosts (`anchorsNotice` /
+  `KbAnchorContract.notice`, pinned by `tests/kb-nav-notice-cases.json`). A 503 with `Retry-After` is "not ready yet": no notice, the held index
+  stays, ONE retry after the delay (`retryAfterSeconds`: whole seconds clamped to 1..30, else 5 - the same cases in both hosts), no further
+  retry until an answer arrives. An index in an unexpected form is named once too (VS Code), and the editor then keeps the P1 behaviour.
 - **The decision behind a line (T-0605)** also offers every entity whose `commits:` list the blamed commit (an entry may be a 7-40 character
   prefix), labelled "lists this commit".
 - **Deep link `vscode://corvinos.corvinos-chat/open?ref=<urlencoded reference>[&project=<id>]`** (`window.registerUriHandler`, activation event
@@ -342,9 +357,10 @@ Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.
 
 - **Same contract** for `resolveRef`, `refResolved` and `openAt.kbProject` as the VS Code host above. `openAt` with `kbProject`: for `corvin`
   the folders whose repo-map entry names `corvin` (or a Corvin source checkout), for a project its registered folder.
-- **View -> host `{type:"openEvidence", uid, kind}`** (`kind` = `call_site`, `e2e_test` or `commit`; the chip names `code` and `test` are accepted
-  too), announced by `caps.navChips`: the host looks the uid up in the anchor index and opens the path recorded there inside the open folder of
-  the evidence's repository - never a path from the page. `commit`: a notice (commit diffs are a JetBrains gap).
+- **Evidence chips** (`caps.navChips`): `navEvidenceGet` is answered with `navEvidence` (call site and test file names; no `commit`), and
+  `{type:"openEvidence", uid, kind}` takes the same three kinds as VS Code (`call_site`, `e2e_test`, `commit`; anything else is ignored): the host
+  looks the uid up in the anchor index and opens the path recorded there inside the open folder of the evidence's repository - never a path from
+  the page. `commit`: a notice (commit diffs are a JetBrains gap). The board's chips are refreshed when the board reloads (no push on an index change).
 - **Console API used**: the two read rules of ADR-2352 decision 7 are in BOTH allowlists - `GET /v1/console/plugins/corvin-knowledge/anchors?
   project=<id>` and `GET /v1/console/plugins/corvin-knowledge/ide-nav/repos` (`CorvinClient.API_ALLOW` in Java; the JavaScript list in
   `shared/client/corvin-client.mjs`). `ClientE2E` pins that a widened path (`anchors?project=a&x=1`, no project, the `PUT`) is refused. The anchor

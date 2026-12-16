@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.5.6";
+    public static final String CLIENT_VERSION = "0.6.0";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -46,7 +46,7 @@ public final class CorvinClient {
     private static final Pattern TURN = Pattern.compile("[A-Za-z0-9_:.-]{1,128}");
     private static final Pattern LANG = Pattern.compile("[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*");
 
-    public static final class CorvinException extends Exception {
+    public static class CorvinException extends Exception {
         public final int status;
         public final String code;
         /** The console's structured reason ({message, reason_class}) when it sent one, else null. */
@@ -65,6 +65,16 @@ public final class CorvinClient {
 
         public CorvinException(String message) {
             this(message, 0, "");
+        }
+    }
+
+    /** A 503 of a conditional read: the console has no answer YET; {@code retryAfter} is its raw Retry-After header (or null). */
+    public static final class NotReady extends CorvinException {
+        public final String retryAfter;
+
+        public NotReady(String message, String retryAfter) {
+            super(message, 503, "http_503");
+            this.retryAfter = retryAfter;
         }
     }
 
@@ -490,6 +500,12 @@ public final class CorvinClient {
             String tag = r.headers().firstValue("etag").orElse(null);
             if (r.statusCode() == 304) {
                 return new Conditional(304, null, tag == null ? etag : tag);
+            }
+            if (r.statusCode() == 503) {
+                // "not ready yet" (the anchor index is being built, no cache): the caller retries once after Retry-After
+                String ra = r.headers().firstValue("retry-after").orElse(null);
+                CorvinException e = httpError("GET", path, r.statusCode(), r.body());
+                throw new NotReady(e.getMessage(), ra == null ? null : (ra.length() > 64 ? ra.substring(0, 64) : ra));
             }
             if (r.statusCode() < 200 || r.statusCode() >= 300) {
                 throw httpError("GET", path, r.statusCode(), r.body());

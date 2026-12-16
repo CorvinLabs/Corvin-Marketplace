@@ -34,7 +34,7 @@ CorvinOS; the plugins relay, render and record.
 | Line 1 of a file: which decisions and concepts constrain it (`paths:`) and which tasks touch it (recorded evidence vs inferred from the epic), lenses on a knowledge-base file's `paths:` / `docs:` - from the console's anchor index | yes | yes (Code Vision) |
 | Find All References on an id | yes | not yet |
 | A knowledge-base file's `commits:` entries open as one multi-file diff | yes | not yet |
-| Task cards show evidence chips (code, test, commit) that open where the work lives | yes | yes for code and test; a commit chip says "not available" |
+| Task cards show evidence chips (code, test, commit) that open where the work lives | yes | yes for code and test (no commit chip) |
 | A notice when the anchor index cannot be built or skips many files (the reasons counted) | yes | yes |
 | Open the decision behind this line (git blame of the line -> the ids its commit names, and the decisions whose `commits:` list it; trusted windows only) | yes | not yet |
 | Links into the editor: `vscode://corvinos.corvinos-chat/open?ref=<id>[&project=<id>]` opens the entry's file - and does nothing else | yes | yes: `jetbrains://<product>/corvinos/open?ref=<id>` (from a browser only with JetBrains Toolbox) |
@@ -47,9 +47,9 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.5.6.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.5.6.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.5.6.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.6.0.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.6.0.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.0.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
@@ -98,8 +98,8 @@ other software by itself, so this is one click, not automatic. Details: [ADR-000
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.5.6.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.5.6.zip ../dist/corvinos-chat-jetbrains-0.5.6.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.0.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.0.zip ../dist/corvinos-chat-jetbrains-0.6.0.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -113,7 +113,7 @@ VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CO
 CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> CORVIN_SRC=<CorvinOS checkout> ./test.sh)   # Java client against a test console; grammar and glob parity
 KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir> bash jetbrains/test/ide-e2e.sh   # navigation in a real PyCharm on Xvfb, own sandbox console on 8798
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.5.6.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.0.zip <IDE dir>
 ```
 
 The live tests need a running console and create and delete their own chats. Run them only against a
@@ -121,13 +121,15 @@ The live tests need a running console and create and delete their own chats. Run
 50 chats and creating one more deletes the oldest. `jetbrains/test.sh` refuses port 8765 for that reason.
 `CORVIN_E2E_TURN=0` skips the one model turn each suite makes.
 
-`vscode/test/nav-e2e.sh` starts its OWN console: `corvinos-serve` on 127.0.0.1:8799 with `HOME`, `CORVIN_HOME`, `XDG_CONFIG_HOME` and an
+`vscode/test/nav-e2e.sh` starts its OWN console: `corvinos-serve` on 127.0.0.1:8799 (`NAV_E2E_PORT` picks another sandbox port) with `HOME`, `CORVIN_HOME`, `XDG_CONFIG_HOME` and an
 absolute `CORVIN_AUDIT_ANCHOR_KEY` inside a fresh temp folder, `CORVIN_KB_REPO` = a fixture knowledge base built there (`nav-fixture.mjs`:
 the three engine files COPIED from `KB_SCRIPTS`, read only; a few real decisions copied), `FORGE_ROOT` unset. It refuses `CORVIN_URL` on 8765
 (exit 2, checked by the script itself before anything starts) and a taken port 8799, creates a project `demo` through the console's API,
 runs `vscode/test/nav-suite.js` in VS Code headless (no `DISPLAY`/`WAYLAND_DISPLAY`) - once trusted, once in Restricted Mode - creates no
 chat, stops the console by its PIDs and removes the folder. The console needs the anchor index (CorvinOS with ADR-2352); to test a CorvinOS
-checkout that is not the installed one, point `CORVINOS_SERVE` at a wrapper that puts that checkout first on `PYTHONPATH`.
+checkout that is not the installed one, set `PYTHONPATH` with that checkout's folders first (both harnesses hand it to the console) or
+point `CORVINOS_SERVE` at a wrapper that does. Both harnesses accept the console's anchor index of 0.6.0's contract (`kb.skipped_reasons`,
+`kb.capped`, an opaque `nav<N>` ETag).
 `vscode/test/nav-sample.mjs --p2` / `--chips` measure the anchor lenses and the evidence chips against a sandbox console on a COPY of a real
 knowledge base (`NAV_CONSOLE`, never 8765). `tests/anchors.test.mjs` pins the glob semantics and the payload against the console's contract files
 in `tests/fixtures/kb_nav/` (with `CORVINOS_DIR` set it also checks they are byte-identical to the CorvinOS copies). `tests/install-plan.test.mjs` runs the

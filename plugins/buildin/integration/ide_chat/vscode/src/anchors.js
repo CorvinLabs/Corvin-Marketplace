@@ -15,7 +15,12 @@ const REPO_PREFIX_RE = /^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})\//;
 const PID_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
 const REPO_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/;
-const ETAG_RE = /^"nav1-[0-9a-f]{16}"$/;
+// the ETag is opaque to the editor (the console's builder version may change: nav1, nav2, ...): a short printable string, compared only
+const ETAG_RE = /^[\x21-\x7e]{1,128}$/;
+// why the console skipped entity rows (anchors.schema.json kb.skipped_reasons; they sum to kb.skipped)
+const SKIP_REASONS = ["no_path", "not_found", "outside_kb", "not_markdown", "too_large", "unreadable", "frontmatter", "duplicate"];
+// "duplicate" came last (a console between the two builds does not send it: read as 0)
+const SKIP_OPTIONAL = new Set(["duplicate"]);
 const ABS_RE = /^(?:[/\\~]|[A-Za-z]:[/\\])/;
 const GRAPH_STATES = new Set(["ok", "empty", "missing", "error"]);
 const EVIDENCE_KINDS = ["call_site", "e2e_test", "commit"];
@@ -189,21 +194,42 @@ const strings = (v, max = 500) => (Array.isArray(v) ? v.filter((x) => typeof x =
 const relpaths = (v) => strings(v).filter((x) => !ABS_RE.test(x));
 
 /**
- * Checks a 200 body against the contract (anchors.schema.json, builder nav1) and returns a cleaned copy. Throws AnchorsInvalid on a
- * shape that is not the contract (an older or a foreign console) - the caller then falls back to the P1 behaviour. Unknown extra
- * fields are refused at the top and the kb level (additionalProperties: false), and absolute paths never enter the index.
+ * Checks a 200 body against the contract (anchors.schema.json) and returns a cleaned copy. Throws AnchorsInvalid on a shape that is
+ * not the contract (a foreign console, a wrong type or a missing field) - the caller then falls back to the P1 behaviour. Fields the
+ * contract adds later are ignored, not refused (the console's schema grows additively; a strict reader broke on kb.skipped_reasons),
+ * and they are not copied. The ETag is opaque. `kb.skipped_reasons` is checked when present (seven counts summing to kb.skipped); a
+ * console that predates it gives `null`; `kb.capped` (list entries dropped above the console's per-list cap) likewise. A truncated index
+ * carries no paths, docs, commits, evidence, former_ids or rels: missing or empty lists are read as empty. Absolute paths never enter the
+ * index.
  */
 function parseAnchors(body) {
   const bad = (why) => { throw new AnchorsInvalid(`the anchor index is not in the expected form: ${why}`); };
   if (!body || typeof body !== "object" || Array.isArray(body)) bad("not an object");
-  for (const k of Object.keys(body)) if (!["kb", "etag", "truncated", "entities"].includes(k)) bad(`unknown field ${k}`);
   const kb = body.kb;
-  if (!kb || typeof kb !== "object") bad("no kb");
-  for (const k of Object.keys(kb)) if (!["project", "anchor_repo", "graph_state", "built_at", "entities", "anchors", "skipped"].includes(k)) bad(`unknown kb field ${k}`);
+  if (!kb || typeof kb !== "object" || Array.isArray(kb)) bad("no kb");
   if (typeof kb.project !== "string" || !PID_RE.test(kb.project)) bad("kb.project");
   if (kb.anchor_repo !== null && (typeof kb.anchor_repo !== "string" || !REPO_NAME_RE.test(kb.anchor_repo))) bad("kb.anchor_repo");
   if (!GRAPH_STATES.has(kb.graph_state)) bad("kb.graph_state");
   for (const k of ["entities", "anchors", "skipped"]) if (!Number.isInteger(kb[k]) || kb[k] < 0) bad(`kb.${k}`);
+  if (kb.built_at !== null && typeof kb.built_at !== "string") bad("kb.built_at");
+  let reasons = null;
+  if (kb.skipped_reasons !== undefined) {
+    const r = kb.skipped_reasons;
+    if (!r || typeof r !== "object" || Array.isArray(r)) bad("kb.skipped_reasons");
+    reasons = {};
+    let sum = 0;
+    for (const k of SKIP_REASONS) {
+      const v = r[k] === undefined && SKIP_OPTIONAL.has(k) ? 0 : r[k];
+      if (!Number.isInteger(v) || v < 0) bad(`kb.skipped_reasons.${k}`);
+      reasons[k] = v;
+      sum += v;
+    }
+    if (sum !== kb.skipped) bad("kb.skipped_reasons do not sum to kb.skipped");
+  }
+  // list entries the console dropped above its per-list cap; absent from a console that predates it
+  if (kb.capped !== undefined && (!Number.isInteger(kb.capped) || kb.capped < 0)) bad("kb.capped");
+  // why graph_state is "error" because of the build ("all_skipped", "budget_exceeded"; a later word is kept as a word, shown generically)
+  if (kb.error_reason !== undefined && kb.error_reason !== null && (typeof kb.error_reason !== "string" || !/^[a-z_]{1,40}$/.test(kb.error_reason))) bad("kb.error_reason");
   if (body.etag !== null && (typeof body.etag !== "string" || !ETAG_RE.test(body.etag))) bad("etag");
   if (typeof body.truncated !== "boolean") bad("truncated");
   if (!Array.isArray(body.entities)) bad("entities");
@@ -222,7 +248,10 @@ function parseAnchors(body) {
       rels: { implements: strings(rels.implements, 64), depends_on: strings(rels.depends_on, 64), supersedes: strings(rels.supersedes, 64) },
     });
   }
-  return { kb: { ...kb }, etag: body.etag, truncated: body.truncated, entities: ents };
+  const kbOut = { project: kb.project, anchor_repo: kb.anchor_repo, graph_state: kb.graph_state, built_at: kb.built_at,
+    entities: kb.entities, anchors: kb.anchors, skipped: kb.skipped, skipped_reasons: reasons, capped: kb.capped === undefined ? null : kb.capped,
+    error_reason: kb.error_reason === undefined ? null : kb.error_reason };
+  return { kb: kbOut, etag: body.etag, truncated: body.truncated, entities: ents };
 }
 
 /** One compiled pattern, bucketed by its first literal segment so a file is tested against few patterns. */
@@ -431,5 +460,53 @@ function lensTitles(constraining, tasks) {
   return out;
 }
 
+/**
+ * The sentence an editor shows when the anchor index is not usable, was served truncated, or skipped many entries (one wording for
+ * both hosts: the JetBrains port is KbNav.anchorsNotice, both pinned by tests/kb-nav-notice-cases.json). null = nothing to say. "Many" =
+ * at least 10 rows, or at least a quarter of the rows the graph had. The reasons are the console's own counts, largest first, zero counts
+ * left out. Order: error, then truncated, then skipped rows.
+ */
+/**
+ * The delay before the ONE retry of an anchor index the console answered 503 with Retry-After ("being built, no cache yet"): the header's
+ * whole seconds, clamped to 1..30; an HTTP date, a missing or unreadable value: 5. Same rule as KbAnchorContract.retryAfterSeconds.
+ */
+function retryAfterSeconds(header) {
+  const t = typeof header === "string" ? header.trim() : "";
+  if (!/^[0-9]{1,6}$/.test(t)) return 5;
+  return Math.min(30, Math.max(1, Number(t)));
+}
+
+/** The sentence for a 413: the console refuses an index that is still too large after truncation (same wording as KbAnchorContract). */
+function anchorsTooLargeNotice(project) {
+  return `Corvin links for ${project}: the console refuses this knowledge base's anchor index as too large, so file lenses and evidence chips are off (links by id still work).`;
+}
+
+function anchorsNotice(kb, truncated = false) {
+  if (!kb || typeof kb !== "object") return null;
+  const why = () => {
+    const r = kb.skipped_reasons;
+    if (!r) return "";
+    const parts = SKIP_REASONS.map((k, i) => [k, r[k] || 0, i]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[2] - b[2]);
+    return parts.length ? ` (${parts.map(([k, n]) => `${k.replace(/_/g, " ")}: ${n}`).join(", ")})` : "";
+  };
+  const skipped = Number.isInteger(kb.skipped) ? kb.skipped : 0;
+  const total = skipped + (Number.isInteger(kb.entities) ? kb.entities : 0);
+  if (kb.graph_state === "error") {
+    if (kb.error_reason === "budget_exceeded") {
+      return `Corvin links for ${kb.project}: the console stopped indexing this knowledge base - the build exceeded its work budget${why()}; file lenses and evidence chips are off.`;
+    }
+    return skipped > 0
+      ? `Corvin links for ${kb.project}: the console could not index this knowledge base - all ${skipped} entries were skipped${why()}.`
+      : `Corvin links for ${kb.project}: the console could not read this knowledge base's graph.`;
+  }
+  if (truncated === true) {
+    return `Corvin links for ${kb.project}: the knowledge base is too large for the anchor index - its entries come without paths, docs, commits and evidence, so file lenses and evidence chips are off.`;
+  }
+  if (skipped > 0 && (skipped >= 10 || skipped * 4 >= total)) {
+    return `Corvin links for ${kb.project}: ${skipped} of ${total} knowledge-base entries were skipped by the console${why()}; links to them will not work.`;
+  }
+  return null;
+}
+
 module.exports = { translate, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
-  splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE };
+  splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds };

@@ -1,0 +1,358 @@
+{
+ "comment": "The anchor-index notice of both hosts (vscode/src/anchors.js anchorsNotice, jetbrains KbNav.anchorsNotice): kb fields as the console serves them, the body's truncated flag, and the exact sentence (null = no notice). Read by tests/anchors.test.mjs and jetbrains KbNavNoticeE2E. retry_after: [Retry-After header, the seconds before the one retry of a 503].",
+ "cases": [
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "ok",
+    "entities": 120,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": null
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "ok",
+    "entities": 120,
+    "skipped": 3,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 3,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": null
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "ok",
+    "entities": 120,
+    "skipped": 10,
+    "skipped_reasons": {
+     "no_path": 1,
+     "not_found": 4,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 1,
+     "unreadable": 0,
+     "frontmatter": 4,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for corvin: 10 of 130 knowledge-base entries were skipped by the console (not found: 4, frontmatter: 4, no path: 1, too large: 1); links to them will not work."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "ok",
+    "entities": 6,
+    "skipped": 2,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 2,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for demo: 2 of 8 knowledge-base entries were skipped by the console (outside kb: 2); links to them will not work."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "ok",
+    "entities": 7,
+    "skipped": 2,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 2,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": null
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "error",
+    "entities": 0,
+    "skipped": 5,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 5,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for demo: the console could not index this knowledge base - all 5 entries were skipped (not found: 5)."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "error",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for demo: the console could not read this knowledge base's graph."
+  },
+  {
+   "kb": {
+    "project": "old",
+    "graph_state": "ok",
+    "entities": 0,
+    "skipped": 4
+   },
+   "expected": "Corvin links for old: 4 of 4 knowledge-base entries were skipped by the console; links to them will not work."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "missing",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": null
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "empty",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": null
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "ok",
+    "entities": 900,
+    "skipped": 30,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 10,
+     "too_large": 0,
+     "unreadable": 10,
+     "frontmatter": 10,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for corvin: 30 of 930 knowledge-base entries were skipped by the console (not markdown: 10, unreadable: 10, frontmatter: 10); links to them will not work."
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "ok",
+    "entities": 5000,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "truncated": true,
+   "expected": "Corvin links for corvin: the knowledge base is too large for the anchor index - its entries come without paths, docs, commits and evidence, so file lenses and evidence chips are off."
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "error",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "truncated": true,
+   "expected": "Corvin links for corvin: the console could not read this knowledge base's graph."
+  },
+  {
+   "kb": {
+    "project": "corvin",
+    "graph_state": "error",
+    "error_reason": "budget_exceeded",
+    "entities": 0,
+    "skipped": 0,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 0
+    }
+   },
+   "expected": "Corvin links for corvin: the console stopped indexing this knowledge base - the build exceeded its work budget; file lenses and evidence chips are off."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "error",
+    "error_reason": "all_skipped",
+    "entities": 0,
+    "skipped": 4,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 1,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 3
+    }
+   },
+   "expected": "Corvin links for demo: the console could not index this knowledge base - all 4 entries were skipped (duplicate: 3, not found: 1)."
+  },
+  {
+   "kb": {
+    "project": "demo",
+    "graph_state": "ok",
+    "error_reason": null,
+    "entities": 20,
+    "skipped": 12,
+    "skipped_reasons": {
+     "no_path": 0,
+     "not_found": 0,
+     "outside_kb": 0,
+     "not_markdown": 0,
+     "too_large": 0,
+     "unreadable": 0,
+     "frontmatter": 0,
+     "duplicate": 12
+    }
+   },
+   "expected": "Corvin links for demo: 12 of 32 knowledge-base entries were skipped by the console (duplicate: 12); links to them will not work."
+  }
+ ],
+ "retry_after": [
+  [
+   null,
+   5
+  ],
+  [
+   "",
+   5
+  ],
+  [
+   "0",
+   1
+  ],
+  [
+   "1",
+   1
+  ],
+  [
+   "7",
+   7
+  ],
+  [
+   " 12 ",
+   12
+  ],
+  [
+   "30",
+   30
+  ],
+  [
+   "31",
+   30
+  ],
+  [
+   "999999",
+   30
+  ],
+  [
+   "-3",
+   5
+  ],
+  [
+   "1.5",
+   5
+  ],
+  [
+   "Wed, 21 Oct 2026 07:28:00 GMT",
+   5
+  ],
+  [
+   "abc",
+   5
+  ]
+ ]
+}

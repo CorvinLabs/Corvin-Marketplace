@@ -23,6 +23,8 @@ CorvinOS runs on your computer and uses your Claude Code sign-in; this extension
   graph of decisions (ADRs), concepts and plans, with search and a reader, right next to the chat.
 - **Context engineering.** The assistant gets the right context per request instead of everything: your active file, the selection,
   open editors and your project's knowledge.
+- **Code and knowledge, linked.** Decision, concept and task ids in any file are links with a hover; line 1 of a file names the decisions
+  and tasks that govern it; Find All References on an id; task cards open the code, test and commit of finished work.
 - **Changes as diffs.** Every edit shows with line numbers; one click opens VS Code's side-by-side diff.
 - **The whole console in your IDE.** The real CorvinOS console as an editor tab, in your theme.
 
@@ -68,6 +70,11 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   The project button in the message box row does the same from the chat: a searchable list of every project, the chat's own marked, one
   click attaches one; a project that cannot be attached yet (still being set up) is shown greyed with the reason. Ids such as `ADR-0042`
   or `T-0007` in answers open the reader.
+- **Move between code and the knowledge base.** Corvin references in every file (`ADR-0042` in a comment, `corvin://kb/<project>/...`,
+  `kb:<uid>`, `repo:<Repo>/<path>#L42`) are Ctrl+click links with a hover and Go to Definition; Ctrl+T finds entries by id or title. Line 1
+  of a file says which decisions and concepts constrain it and which tasks touch it; Find All References on an id lists what it governs; a
+  knowledge-base file's `paths:`, `docs:` and `commits:` lead to the code and the commit's diff; *Open the decision behind this line* asks
+  git blame. Needs a CorvinOS console with the anchor index; the setting `corvinos.kbNavigation` switches it off.
 - **Full screen.** The maximize symbol gives the chat the whole window; press it again to go back.
 - **Always at the newest message.** The chat follows every answer to its end; scroll up to read and it stays put, with a button back down.
 - **Changes as diffs.** Every edit shows with line numbers; click a row to jump to the line, or the diff symbol for VS Code's side-by-side diff. `src/app.py:42` and code names in answers are links too.

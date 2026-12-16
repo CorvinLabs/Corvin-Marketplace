@@ -537,7 +537,7 @@ public final class ClientE2E {
 
     /**
      * The anchor index and the repo map of the console (ADR-2352, T-0610) through the client's conditional read: a 200 with the schema's
-     * top-level keys and an ETag of the form "nav1-<16 hex>", then a 304 for the same ETag; the repo map has version 1. An older console
+     * top-level keys and an ETag of the form "nav<N>-<16 hex>" (the builder version N may change), then a 304 for the same ETag; the repo map has version 1. An older console
      * without the routes answers 404: said, not failed.
      */
     private static void liveAnchors(CorvinClient c) throws Exception {
@@ -553,8 +553,17 @@ public final class ClientE2E {
         }
         JsonObject b = first.body().getAsJsonObject();
         check(first.status() == 200 && b.has("kb") && b.has("etag") && b.has("truncated") && b.has("entities"), "anchors: 200 with kb, etag, truncated, entities");
-        check(first.etag() != null && first.etag().matches("\"nav1-[0-9a-f]{16}\"") && first.etag().equals(b.get("etag").getAsString()),
-                "anchors: the ETag header is \"nav1-<16 hex>\" and equals the body's etag (" + first.etag() + ")");
+        String state = b.getAsJsonObject("kb").has("graph_state") ? b.getAsJsonObject("kb").get("graph_state").getAsString() : "";
+        if (b.get("etag").isJsonNull()) {
+            // the contract for a knowledge base without a graph (a fresh sandbox): 200, entities [], etag null - nothing to revalidate
+            check("missing".equals(state) && b.getAsJsonArray("entities").isEmpty() && first.etag() == null,
+                    "anchors: a knowledge base without a graph is 200 with entities [] and a null ETag (graph_state " + state + ")");
+            JsonObject repos = c.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", null).getAsJsonObject();
+            check(repos.has("version") && repos.get("version").getAsInt() == 1 && repos.get("repos").isJsonArray(), "repo map: version 1 with a repos list");
+            return;
+        }
+        check(first.etag() != null && first.etag().matches("\"nav[0-9]+-[0-9a-f]{16}\"") && first.etag().equals(b.get("etag").getAsString()),
+                "anchors: the ETag header is \"nav<N>-<16 hex>\" and equals the body's etag (" + first.etag() + ")");
         CorvinClient.Conditional again = c.apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", first.etag());
         check(again.status() == 304 && again.body() == null, "anchors: If-None-Match with the same ETag answers 304 without a body");
         JsonObject repos = c.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", null).getAsJsonObject();

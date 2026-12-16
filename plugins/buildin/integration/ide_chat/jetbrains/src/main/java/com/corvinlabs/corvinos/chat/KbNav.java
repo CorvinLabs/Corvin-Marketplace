@@ -119,13 +119,22 @@ public final class KbNav implements Disposable {
                          List<String> docs, List<String> commits, Evidence evidence, String parent, List<String> implementsRel) {
     }
 
-    /** One knowledge base's anchor index with the ETag it was served under. */
+    /** One knowledge base's anchor index with the ETag it was served under (the ETag is opaque: nav1, nav2, ... are all fine). */
     static final class AnchorKb {
         final String project;
         final String anchorRepo;
         final String etag;
         final boolean truncated;
         final List<Anchor> ents;
+        /** kb.graph_state ("ok", "empty", "missing", "error"; "" from a console without it), the counts, and the reasons (null = not served). */
+        String graphState = "";
+        int indexed;
+        int skipped;
+        /** list entries the console dropped above its per-list cap (0 from a console that predates kb.capped) */
+        int capped;
+        /** kb.error_reason ("all_skipped", "budget_exceeded") when graph_state is "error" because of the build, else null */
+        String errorReason;
+        Map<String, Integer> skippedReasons;
 
         AnchorKb(String project, String anchorRepo, String etag, boolean truncated, List<Anchor> ents) {
             this.project = project;
@@ -270,8 +279,23 @@ public final class KbNav implements Disposable {
             if (r.status() == 304 && held != null) {
                 return held;
             }
-            return parseAnchors(pid, r.body(), r.etag());
-        } catch (CorvinClient.CorvinException | RuntimeException e) {
+            anchorsRetry.remove(pid, Boolean.FALSE);   // an answer: a later 503 may retry again (a pending retry stays pending)
+            AnchorKb a = parseAnchors(pid, r.body(), r.etag());
+            anchorsNoticeOnce(pid, anchorsNotice(a));
+            return a;
+        } catch (CorvinClient.NotReady e) {
+            // 503 + Retry-After: the console is still building the index - not an error: keep what is held, no notice, ONE retry
+            scheduleAnchorsRetry(pid, e.retryAfter);
+            return held;
+        } catch (CorvinClient.CorvinException e) {
+            LOG.info("CorvinOS nav: the anchor index of " + pid + " could not be read: " + e.getMessage());
+            if (e.status == 413) {
+                // the console refuses an index that is too large even truncated: say so once, and drop the held copy (it is stale)
+                anchorsNoticeOnce(pid, KbAnchorContract.tooLargeNotice(pid));
+                return null;
+            }
+            return held;
+        } catch (RuntimeException e) {
             LOG.info("CorvinOS nav: the anchor index of " + pid + " could not be read: " + e.getMessage());
             return held;
         }
@@ -307,8 +331,60 @@ public final class KbNav implements Disposable {
         }
         boolean truncated = o.has("truncated") && o.get("truncated").isJsonPrimitive() && o.get("truncated").getAsBoolean();
         String tag = etag != null ? etag : str(o, "etag");
-        return new AnchorKb(pid, anchorRepo.isEmpty() || !KbRefs.REPO_RE.matcher(anchorRepo).matches() ? null : anchorRepo,
+        AnchorKb out = new AnchorKb(pid, anchorRepo.isEmpty() || !KbRefs.REPO_RE.matcher(anchorRepo).matches() ? null : anchorRepo,
                 tag.isEmpty() ? null : tag, truncated, Collections.unmodifiableList(ents));
+        out.graphState = cut(str(kb, "graph_state"), 20);
+        out.indexed = Math.max(KbAnchorContract.count(kb, "entities"), 0);
+        out.skipped = Math.max(KbAnchorContract.count(kb, "skipped"), 0);
+        out.capped = Math.max(KbAnchorContract.count(kb, "capped"), 0);
+        out.skippedReasons = KbAnchorContract.skippedReasons(kb, out.skipped);
+        out.errorReason = KbAnchorContract.errorReason(kb);
+        return out;
+    }
+
+    static String anchorsNotice(AnchorKb a) {
+        return a == null ? null : KbAnchorContract.notice(a.project, a.graphState, a.errorReason, a.indexed, a.skipped, a.skippedReasons, a.truncated);
+    }
+
+    private final Map<String, String> anchorsNoticed = new java.util.concurrent.ConcurrentHashMap<>();
+    /** pid -> TRUE while a retry after a 503 is pending, FALSE once it ran (no second retry until an answer arrives). */
+    private final Map<String, Boolean> anchorsRetry = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** One retry of a knowledge base's anchor index after a 503 "not ready yet" (delay from Retry-After, 1..30 s); never a second one. */
+    private void scheduleAnchorsRetry(String pid, String retryAfter) {
+        if (anchorsRetry.putIfAbsent(pid, Boolean.TRUE) != null) {
+            return;
+        }
+        int s = KbAnchorContract.retryAfterSeconds(retryAfter);
+        LOG.info("CorvinOS nav: the anchor index of " + pid + " is not ready yet; one retry in " + s + " s");
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> {
+            anchorsRetry.put(pid, Boolean.FALSE);
+            if (disposed || project.isDisposed()) {
+                return;
+            }
+            try {
+                AnchorKb a = fetchAnchors(client(), pid);
+                if (a != null) {
+                    Map<String, AnchorKb> na = new LinkedHashMap<>(anchors);
+                    na.put(pid, a);
+                    anchors = Collections.unmodifiableMap(na);
+                }
+            } catch (CorvinClient.CorvinException | RuntimeException e) {
+                LOG.info("CorvinOS nav: the retry of " + pid + "'s anchor index failed: " + e.getMessage());
+            }
+        }, s, TimeUnit.SECONDS);
+    }
+
+    /** A warning about one knowledge base's anchor index, once per distinct sentence (a 304 or the same state again stays quiet). */
+    private void anchorsNoticeOnce(String pid, String message) {
+        if (message == null) {
+            anchorsNoticed.remove(pid);
+            return;
+        }
+        if (message.equals(anchorsNoticed.put(pid, message))) {
+            return;
+        }
+        notify(message, NotificationType.WARNING);
     }
 
     static List<RepoEntry> parseRepoMap(JsonElement body) {
@@ -1264,12 +1340,51 @@ public final class KbNav implements Disposable {
     }
 
     /**
+     * The task board's chips (T-0604 contract {@code navEvidenceGet} -> {@code navEvidence}): per task uid the chip labels only - the
+     * file names of the call site and the end-to-end test, never a path. No {@code commit} chip: commit diffs are a JetBrains gap
+     * (README "Parity"), and a chip that can only say so is not offered. Off the EDT.
+     */
+    public JsonObject evidenceChips(String pid) {
+        JsonObject out = new JsonObject();
+        if (pid == null || !PID_RE.matcher(pid).matches()) {
+            return out;
+        }
+        ensureKb(pid);
+        AnchorKb a = anchors.get(pid);
+        if (a == null) {
+            return out;
+        }
+        for (Anchor e : a.ents) {
+            if (!"task".equals(e.type()) || e.evidence() == null || !KbRefs.ULID_RE.matcher(e.key()).matches()) {
+                continue;
+            }
+            JsonObject c = new JsonObject();
+            if (e.evidence().callSite() != null) {
+                c.addProperty("call_site", cut(baseName(e.evidence().callSite()), 80));
+            }
+            if (e.evidence().e2eTest() != null) {
+                c.addProperty("e2e_test", cut(baseName(e.evidence().e2eTest()), 80));
+            }
+            if (c.size() > 0) {
+                out.add(e.key(), c);
+            }
+        }
+        return out;
+    }
+
+    private static String baseName(String p) {
+        String s = p.replace('\\', '/');
+        int i = s.lastIndexOf('/', s.endsWith("/") ? s.length() - 2 : s.length());
+        return i < 0 ? s : s.substring(i + 1);
+    }
+
+    /**
      * The chat's evidence chip (T-0604 contract {@code {type: "openEvidence", uid, kind}}): the uid is looked up in the anchor index and
-     * the path comes from there - never from the webview. {@code kind} is {@code call_site}, {@code e2e_test} or {@code commit} (also
-     * accepted: the chip names {@code code} and {@code test}). Off the EDT.
+     * the path comes from there - never from the webview. {@code kind} is one of {@link KbAnchorContract#EVIDENCE_KINDS} ({@code call_site},
+     * {@code e2e_test}, {@code commit} - the webview's and the VS Code host's set; anything else is ignored). Off the EDT.
      */
     public void openEvidence(String uid, String kind) {
-        if (uid == null || !KbRefs.ULID_RE.matcher(uid).matches()) {
+        if (uid == null || !KbRefs.ULID_RE.matcher(uid).matches() || !KbAnchorContract.isEvidenceKind(kind)) {
             return;
         }
         ready();
@@ -1283,7 +1398,7 @@ public final class KbNav implements Disposable {
                     notify(e.id() + " records no evidence.");
                     return;
                 }
-                String k = "code".equals(kind) ? "call_site" : "test".equals(kind) ? "e2e_test" : kind;
+                String k = kind;
                 if ("commit".equals(k)) {
                     notify("Commit " + ev.commit() + " of " + e.id() + ": commit diffs are not available in JetBrains IDEs yet (see the README's parity list).");
                     return;

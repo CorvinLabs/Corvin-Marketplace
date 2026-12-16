@@ -9,10 +9,14 @@
 #   5. the console stopped by its PIDs (never pkill -f) and the temp folder removed. Only a process whose environment carries THIS run's
 #      CORVIN_HOME counts as ours: another sandbox harness on 8799 (the JetBrains one) is neither used nor stopped.
 # Usage: VSCODE_BIN=<VS Code Electron binary> KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> bash vscode/test/nav-e2e.sh
-# Exit: the suite's exit code; 2 = refused (the operator's console, or port 8799 taken), 3 = the sandbox console did not start.
+#   NAV_E2E_PORT=<port> (default 8799) puts the sandbox console on another port; PYTHONPATH, when set, is handed to the console (to run a
+#   CorvinOS worktree's console code before the installed one).
+# Exit: the suite's exit code; 2 = refused (the operator's console, or the port taken), 3 = the sandbox console did not start.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
-URL="${CORVIN_URL:-http://127.0.0.1:8799}"
+PORT="${NAV_E2E_PORT:-8799}"   # another free sandbox port when 8799 is someone else's (never 8765)
+case "$PORT" in 8765|*[!0-9]*|"") echo "[nav-e2e] refused: port $PORT" >&2; exit 2 ;; esac
+URL="${CORVIN_URL:-http://127.0.0.1:$PORT}"
 case "$URL" in
   *:8765|*:8765/*) echo "[nav-e2e] refused: $URL is the operator's console; the suite runs only against a sandbox console" >&2; exit 2 ;;
 esac
@@ -23,8 +27,8 @@ if [ -z "${NAV_E2E_SELF_CHECK:-}" ]; then
   if [ "$sc" -ne 2 ]; then echo "[nav-e2e] self-check failed: CORVIN_URL=:8765 gave exit $sc, not 2" >&2; exit 1; fi
   echo "[nav-e2e] self-check: CORVIN_URL=http://127.0.0.1:8765 is refused with exit 2"
 fi
-if [ "$URL" != "http://127.0.0.1:8799" ]; then echo "[nav-e2e] refused: the sandbox console is started on http://127.0.0.1:8799 only" >&2; exit 2; fi
-if ss -ltn 2>/dev/null | grep -q '127.0.0.1:8799 '; then echo "[nav-e2e] refused: port 8799 is already in use" >&2; exit 2; fi
+if [ "$URL" != "http://127.0.0.1:$PORT" ]; then echo "[nav-e2e] refused: the sandbox console is started on http://127.0.0.1:$PORT only" >&2; exit 2; fi
+if ss -ltn 2>/dev/null | grep -q "127.0.0.1:$PORT "; then echo "[nav-e2e] refused: port $PORT is already in use" >&2; exit 2; fi
 SERVE="${CORVINOS_SERVE:-$(command -v corvinos-serve || true)}"
 [ -x "$SERVE" ] || { echo "[nav-e2e] corvinos-serve not found (set CORVINOS_SERVE)" >&2; exit 3; }
 : "${KB_SCRIPTS:?set KB_SCRIPTS to the scripts folder of a Corvin-Knowledge checkout (read only; the engine is copied)}"
@@ -36,10 +40,10 @@ SERVE_PID=""
 # sandbox console on 8799 (a second harness - the JetBrains one uses the same port) is never touched, never used and never stopped.
 ours() {
   [ -r "/proc/$1/cmdline" ] && [ -r "/proc/$1/environ" ] || return 1
-  tr '\0' ' ' < "/proc/$1/cmdline" | grep -q -- '--port 8799' || return 1
+  tr '\0' ' ' < "/proc/$1/cmdline" | grep -q -- "--port $PORT" || return 1
   tr '\0' '\n' < "/proc/$1/environ" | grep -qx "CORVIN_HOME=$R/home"
 }
-listeners() { ss -ltnpH 'sport = :8799' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u; }
+listeners() { ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u; }
 stop_console() {
   # by PID: the corvinos-serve parent we started, then the uvicorn child that listens on 8799 - each checked by ours()
   local pids="$SERVE_PID" p
@@ -63,7 +67,7 @@ mkdir -p "$R/fh/.config" "$R/home"
 ( cd "$R" && exec env -i PATH="/usr/bin:/bin" HOME="$R/fh" LANG=C.UTF-8 \
     GIT_AUTHOR_NAME=nav-e2e GIT_AUTHOR_EMAIL=nav-e2e@corvin.local GIT_COMMITTER_NAME=nav-e2e GIT_COMMITTER_EMAIL=nav-e2e@corvin.local \
     CORVIN_HOME="$R/home" XDG_CONFIG_HOME="$R/fh/.config" CORVIN_AUDIT_ANCHOR_KEY="$R/anchor.key" CORVIN_KB_REPO="$R/kb" \
-    CORVIN_CONSOLE_NO_AUTOBUILD=1 "$SERVE" --port 8799 --no-browser ) > "$R/console.log" 2>&1 < /dev/null &
+    CORVIN_CONSOLE_NO_AUTOBUILD=1 ${PYTHONPATH:+PYTHONPATH="$PYTHONPATH"} "$SERVE" --port "$PORT" --no-browser ) > "$R/console.log" 2>&1 < /dev/null &
 SERVE_PID=$!
 up=""
 for _ in $(seq 1 120); do
@@ -76,7 +80,7 @@ done
 # before it writes anything into a console that is not its own)
 mine=""
 for p in $(listeners); do ours "$p" && mine=1; done
-if [ -z "$mine" ]; then echo "[nav-e2e] refused: port 8799 answers, but not with this run's console (another sandbox took the port)" >&2; exit 2; fi
+if [ -z "$mine" ]; then echo "[nav-e2e] refused: port $PORT answers, but not with this run's console (another sandbox took the port)" >&2; exit 2; fi
 echo "[nav-e2e] sandbox console up on $URL (CORVIN_HOME=$R/home)"
 "$NODE" "$here/nav-fixture.mjs" project "$R" "$URL" || exit 3
 

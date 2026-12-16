@@ -25,6 +25,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbRefs.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbGlob.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/KbAnchorContract.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbAnchorContractE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobE2E.java" \
@@ -69,6 +71,10 @@ if [ -n "${CORVIN_SRC:-}" ] && [ -f "$CORVIN_SRC/core/console/corvin_console/kb_
 else
   echo "SKIP glob parity with Python: set CORVIN_SRC to a CorvinOS checkout that has core/console/corvin_console/kb_nav_index.py"
 fi
+
+# The anchor-index contract both hosts share: the notice for an unusable / truncated / heavily skipped index (tests/kb-nav-notice-cases.json,
+# the cases anchors.js is tested with), the schema's skip reasons, and the ONE set of evidence kinds (webview = VS Code = JetBrains).
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbAnchorContractE2E "$here/.."
 
 # Parity: the install scripts of both IDEs must be byte-identical (tests/print-plans.mjs creates the folders and prints the plans).
 if command -v node >/dev/null 2>&1; then

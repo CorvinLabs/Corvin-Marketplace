@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-16)
 
-Move between your code and the knowledge base in the editor itself (Corvin-Knowledge CONCEPT-0146, phase P1; ADR-2351, ADR-2353).
+Move between your code and the knowledge base in the editor itself, in VS Code and in JetBrains IDEs (Corvin-Knowledge CONCEPT-0146).
+
+VS Code, phase P1 (ADR-2351, ADR-2353):
 
 - **Corvin references in every file are links.** A decision or concept id in a comment, `corvin://kb/<project>/ADR-0001`, `kb:<uid>`,
   `repo:<Repo>/<path>#L42`, `path:line` and `file.py::name` become Ctrl+click links in VS Code, with a hover (title, status, which knowledge
@@ -21,7 +23,7 @@ Move between your code and the knowledge base in the editor itself (Corvin-Knowl
 - Tests: `vscode/test/nav-e2e.sh` runs the navigation in the real VS Code against its own sandbox console (trusted and Restricted Mode);
   `vscode/test/nav-sample.mjs` measures how many decision ids in 200 CorvinOS files resolve.
 
-Phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
+VS Code, phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
 
 - **Line 1 of every file says what governs it.** "2 decisions · 1 concept constrain this file" from the entries whose `paths:` name the file,
   and "1 task recorded · 1 inferred": tasks whose done evidence names the file, kept apart from tasks inferred from an epic that implements one
@@ -38,6 +40,39 @@ Phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
   and refreshed when `kb index` rewrites a knowledge base inside the workspace.
 - Ctrl+T also finds a renumbered entry by its former id.
 - The relay allowlist gains two reads (the anchor index and the repo map); the repo map's write stays in the console.
+
+JetBrains IDEs (PyCharm, IntelliJ; phase P5, ADR-2351, ADR-2352, ADR-2353):
+
+- **Corvin references are links in PyCharm too**: Ctrl+click / Go to Declaration on an id in a comment or plain text, Quick Documentation
+  (title, status, knowledge base, "also in"), and a Search Everywhere tab "Corvin KB" that finds entries by id, title or former id. The
+  grammar is a Java port of `kb-refs.js`; both read the same 74 cases and must find byte-identical references.
+- **Code Vision on line 1**: the decisions and concepts whose `paths:` name the file and the tasks that touch it (recorded and inferred,
+  labelled); on a knowledge-base file its `paths:` and `docs:` entries. The glob rule is a Java port of the console's, checked against the
+  console's 23 cases and Python's `fnmatch`.
+- **The chat's reader asks the IDE's resolver** (the project's entry first, the other knowledge bases named, a pick between two live entries),
+  and a `paths:` link with `kbProject` opens in that project's folder - as in VS Code.
+- **Evidence chips on task cards**: "code" and "test" open the recorded call site and end-to-end test (no "commit" chip in JetBrains, see the
+  gaps below).
+- **Links into the IDE**: `jetbrains://<product>/corvinos/open?ref=<entry>` opens the entry (navigate only, one link per second; from a
+  browser this needs JetBrains Toolbox).
+- **Ids in commit messages** link to the console's Knowledge reader (*Add Knowledge-Base Issue Links...*).
+
+Both editors:
+
+- **The anchor index tells you when it cannot help.** When the console could not index a knowledge base (every entry skipped, or the build
+  exceeded its work budget), served it truncated or refused it as too large, or skipped many entries (at least 10, or a quarter), the editor
+  says so once, with the console's reason counts (not found, frontmatter, duplicate, ...), instead of showing fewer lenses without a word. An
+  index in an unexpected form is named the same way. While the console is still building an index ("503, retry after"), the editor waits and
+  tries once more, without a message.
+- **One contract with the console's current anchor index**: `kb.skipped_reasons` (eight counts that add up to `kb.skipped`), `kb.capped`
+  and `kb.error_reason` are read; later additions are ignored instead of switching the lenses off, and the ETag is treated as opaque (`nav1`, `nav2`, ...).
+- **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
+  accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
+
+Not in JetBrains yet (parity gaps, see jetbrains/README.md "Parity"): Find Usages on an id; a knowledge-base file's `commits:` as a diff and
+the "commit" evidence chip; *Open the decision behind this line*; command links (*Ask in chat*) in the documentation popup; refresh on window
+focus or a file watcher (JetBrains refreshes on use after 60 s); a read-only view of a knowledge-base file that is not on this machine; the
+console's *Open in VS Code* link has no JetBrains twin (by decision). The P1-P3 acceptance numbers were measured in VS Code only.
 
 ## 0.5.6 (2026-12-16)
 

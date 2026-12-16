@@ -1215,11 +1215,24 @@ public final class ChatPanel implements Disposable {
                     post(o);
                 });
             }
+            case "navEvidenceGet" -> {
+                // the task board asks which of a project's tasks carry done evidence (T-0604): file names only, never paths
+                String pid = str(m, "project", 28);
+                if (KbNav.PID_RE.matcher(pid).matches()) {
+                    pool("Reading the task evidence", () -> {
+                        JsonObject o = new JsonObject();
+                        o.addProperty("type", "navEvidence");
+                        o.addProperty("project", pid);
+                        o.add("items", KbNav.get(project).evidenceChips(pid));
+                        post(o);
+                    });
+                }
+            }
             case "openEvidence" -> {
                 // an evidence chip of a task card (T-0604 contract): the uid only; the path comes from the anchor index, never from the page
                 String uid = str(m, "uid", 26);
                 String kind = str(m, "kind", 12);
-                if (KbRefs.ULID_RE.matcher(uid).matches() && kind.matches("call_site|e2e_test|commit|code|test")) {
+                if (KbRefs.ULID_RE.matcher(uid).matches() && KbAnchorContract.isEvidenceKind(kind)) {
                     pool("Opening the evidence", () -> KbNav.get(project).openEvidence(uid, kind));
                 }
             }

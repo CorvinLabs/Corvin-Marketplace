@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.5.6";
+export const CLIENT_VERSION = "0.6.0";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -67,12 +67,13 @@ function transportError(e, where) {
 }
 
 export class CorvinError extends Error {
-  constructor(message, { status, code, detail } = {}) {
+  constructor(message, { status, code, detail, retryAfter } = {}) {
     super(message);
     this.name = "CorvinError";
     this.status = status;
     this.code = code;
     this.detail = detail; // the console's structured reason (message, reason_class), when it sent one
+    this.retryAfter = retryAfter ?? null; // the raw Retry-After header of an error answer (a 503 "not ready yet"), else null
   }
 }
 
@@ -308,12 +309,13 @@ export class CorvinClient {
     }
     if (r.status === 304 && ifNoneMatch) return raw ? r : { notModified: true };
     if (!r.ok) {
+      const retryAfter = r.headers && typeof r.headers.get === "function" ? r.headers.get("retry-after") : null;
       let raw = "";
       try { raw = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
       const structured = raw && typeof raw === "object" && typeof raw.message === "string" && raw.message ? { message: String(raw.message ?? "").slice(0, 400), reason_class: String(raw.reason_class ?? "").slice(0, 60) } : undefined;
       const text = typeof raw === "string" ? raw : String(raw?.message ?? JSON.stringify(raw)).slice(0, 300);
       // http_<status>: the console answered with an error (CorvinClient.java uses the same codes)
-      throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, code: `http_${r.status}`, detail: structured });
+      throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, code: `http_${r.status}`, detail: structured, retryAfter: retryAfter ? String(retryAfter).slice(0, 64) : null });
     }
     if (raw) return r;
     if (r.status === 204) return null;

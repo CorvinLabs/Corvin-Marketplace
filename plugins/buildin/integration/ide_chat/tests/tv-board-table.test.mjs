@@ -303,7 +303,7 @@ test("board: evidence chips (code, test, commit) on a task with done evidence; a
   assert.deepEqual(errors, []);
 });
 
-test("board: no chips without caps.navChips (an older host, or the JetBrains host until T-0610)", { skip }, async (t) => {
+test("board: no chips without caps.navChips (an older host)", { skip }, async (t) => {
   const { page, send } = await open(t, { caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: true } });
   assert.equal(await page.evaluate(() => window.__posted.filter((m) => m.type === "navEvidenceGet").length), 0, "it does not even ask");
   await send({ type: "navEvidence", project: "demo", items: { [EV_UID]: { call_site: "kb_layout.py" } } });

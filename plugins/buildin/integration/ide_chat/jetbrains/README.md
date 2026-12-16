@@ -34,8 +34,12 @@ reference is `KbRefs.java`, a line-by-line port of `shared/webview/kb-refs.js` p
   console's anchor index; a click lists them and opens the chosen entry. On a knowledge-base file one entry per `paths:` item (*open*, *reveal
   folder*, *list matches* for a glob) and per `docs:` item (*open doc*).
 - **Search Everywhere**: a **Corvin KB** tab finds entries by id or by the words of their title.
-- **The chat**: the Knowledge reader asks this host's resolver (`resolveRef`), `openAt` honours the reader's `kbProject`, and an evidence chip's
-  `openEvidence {uid, kind}` opens the task's recorded call site or test (the path comes from the anchor index, never from the page).
+- **The chat**: the Knowledge reader asks this host's resolver (`resolveRef`), `openAt` honours the reader's `kbProject`, and the task board's
+  evidence chips work (`caps.navChips`: `navEvidenceGet` is answered with the call-site and test file names; a chip's `openEvidence {uid, kind}`
+  opens the task's recorded call site or test - the path comes from the anchor index, never from the page). `kind` is `call_site`, `e2e_test`
+  or `commit` only, the same set as VS Code and the webview (`KbAnchorContract.EVIDENCE_KINDS`).
+- **Anchor-index notice**: when the console could not index a knowledge base, served its index truncated, or skipped many entries, one warning
+  per knowledge base and state names it with the console's reason counts (`KbAnchorContract.notice`, the same sentence as VS Code).
 - **Links from outside**: `jetbrains://<product>/corvinos/open?ref=<entity reference>[&project=<id>]` (`NavProtocolCommand`), navigate only, with
   the rules of the VS Code URI handler: an entry, never a path; a project the console lists; one link per second; "Opened from a link" in the
   status bar; every refusal one notification.
@@ -55,7 +59,7 @@ reference is `KbRefs.java`, a line-by-line port of `shared/webview/kb-refs.js` p
 | Go to References on an id (T-0602) | - | gap: Find Usages on a knowledge-base id is not implemented |
 | *Tasks touching this file* command | inside the Code Vision list (recorded and inferred labelled) | no separate command |
 | Workspace symbols (Ctrl+T) | Search Everywhere tab "Corvin KB" | uses the legacy `SearchEverywhereContributor`, deprecated in 2026.3 in favour of the Kotlin `SeItemsProvider` API (suppressed in one class; a follow-up) |
-| `commits:` lens: the commit's diff (T-0603) | - | gap: commit entries of a KB file get no Code Vision entry; the `commit` evidence chip says "not available" |
+| `commits:` lens: the commit's diff (T-0603) | - | gap: commit entries of a KB file get no Code Vision entry; task cards show no `commit` chip (an `openEvidence` with `commit` says "not available") |
 | Open the decision behind this line (git blame, T-0605) | - | gap |
 | Refresh on window focus and on a file watcher in a KB folder | on use after 60 s and on *Refresh* | no focus or file-watcher trigger |
 | A KB file on another machine: read-only virtual document | - | gap: a notice says the file is not on this machine |

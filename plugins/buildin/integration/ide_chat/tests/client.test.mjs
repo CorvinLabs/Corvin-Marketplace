@@ -238,3 +238,12 @@ test("apiConditional sends If-None-Match, answers {status: 304} without a body, 
   await assert.rejects(c.apiConditional("/v1/console/chat/sessions"), (e) => e.code === "not_allowed");
   assert.equal(seen.length, 2, "a refused path never reaches the network");
 });
+
+test("apiConditional: a 503 'index not ready yet' carries the console's Retry-After; a 413 is an error without one", async () => {
+  const c = new CorvinClient({ fetchImpl: async (url) => (/project=slow/.test(url)
+    ? new Response(JSON.stringify({ detail: "building" }), { status: 503, headers: { "retry-after": "7", "content-type": "application/json" } })
+    : new Response(JSON.stringify({ detail: "too large" }), { status: 413, headers: { "content-type": "application/json" } })) });
+  c.cookie = "x";
+  await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=slow"), (e) => e.status === 503 && e.retryAfter === "7");
+  await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=big"), (e) => e.status === 413 && e.retryAfter === null);
+});

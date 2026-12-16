@@ -787,19 +787,54 @@ class KbNav {
       this.anchorStatus.set(pid, status);
       this.lastAnchorsStatus = status;
       if (status === 404) this.anchors.delete(pid);      // gone (an older console, or the project was removed)
+      // 413: the console refuses an index that is too large even truncated - say so once instead of showing no lenses silently
+      if (status === 413) { this.anchors.delete(pid); this.anchorsNoticeOnce(pid, A.anchorsTooLargeNotice(pid)); }
+      // 503 with Retry-After: the console is still building the index (no cache yet) - not an error: keep what is held, say nothing,
+      // and retry ONCE after the given delay (1..30 s); a second 503 waits for the next ordinary refresh
+      if (status === 503) { this.scheduleAnchorsRetry(pid, e.retryAfter); return cur || null; }
       return null;
     }
     this.anchorStatus.set(pid, res.status);
     this.lastAnchorsStatus = res.status;
+    if (this._anchorsRetry) { const st = this._anchorsRetry.get(pid); if (st && !st.pending) this._anchorsRetry.delete(pid); }   // an answer: the next 503 may retry again
     if (res.status === 304 && cur) { cur.at = Date.now(); return cur; }
     if (res.status !== 200) return null;
     let parsed;
-    try { parsed = A.parseAnchors(res.body); } catch (e) { this.anchorError = e.message; return null; }
+    try { parsed = A.parseAnchors(res.body); } catch (e) {
+      this.anchorError = e.message;
+      this.anchorsNoticeOnce(pid, `Corvin links for ${pid}: ${e.message}; the file lenses and task links are off until the console serves a readable index.`);
+      return null;
+    }
     if (parsed.kb.project !== pid) return null;
+    // graph_state "error", a truncated index or many skipped rows: say so once (with the console's reason counts) instead of showing fewer lenses silently
+    this.anchorsNoticeOnce(pid, A.anchorsNotice(parsed.kb, parsed.truncated));
     const entry = { index: new A.AnchorIndex(parsed), etag: res.etag || parsed.etag || null, at: Date.now() };
     this.anchors.set(pid, entry);
     if (this.globalState && entry.etag) this.globalState.update(`corvinos.nav.anchorsEtag.${pid}`, entry.etag);
     return entry;
+  }
+
+  /** One retry of a knowledge base's anchor index after a 503 "not ready yet"; never a second one until a fetch succeeds. */
+  scheduleAnchorsRetry(pid, retryAfter) {
+    if (!this._anchorsRetry) this._anchorsRetry = new Map();
+    const st = this._anchorsRetry.get(pid);
+    if (st && (st.pending || st.used)) return false;
+    const ms = A.retryAfterSeconds(retryAfter) * 1000;
+    const entry = { pending: true, used: false, ms, timer: null };
+    entry.timer = setTimeout(() => { entry.pending = false; entry.used = true; this.refreshAnchorsOf(pid); }, ms);
+    if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+    this._anchorsRetry.set(pid, entry);
+    this.lastAnchorsRetry = { pid, ms };
+    return true;
+  }
+
+  /** Shows a warning about one knowledge base's anchor index once per distinct sentence (a 304 or the same state again stays quiet). */
+  anchorsNoticeOnce(pid, message) {
+    if (!this._anchorsNoticed) this._anchorsNoticed = new Map();
+    if (!message) { this._anchorsNoticed.delete(pid); return; }
+    if (this._anchorsNoticed.get(pid) === message) return;
+    this._anchorsNoticed.set(pid, message);
+    this.notify(message, "warn");
   }
 
   /** Refetches the anchor index of one knowledge base (its graph was rewritten, or the workbench reloaded it). */
@@ -831,7 +866,11 @@ class KbNav {
     }
   }
 
-  dispose() { for (const w of this._watchers.values()) w.dispose(); this._watchers.clear(); }
+  dispose() {
+    for (const w of this._watchers.values()) w.dispose();
+    this._watchers.clear();
+    if (this._anchorsRetry) for (const st of this._anchorsRetry.values()) clearTimeout(st.timer);
+  }
 
   /** The names a folder can be matched to: the repo map's entries plus every knowledge base's anchor repository. */
   repoNames() {

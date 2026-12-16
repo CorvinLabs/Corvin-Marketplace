@@ -54,7 +54,8 @@ test("fnmatch corners agree with python3's fnmatch (POSIX)", (t) => {
 });
 
 const VALID = {
-  kb: { project: "corvin", anchor_repo: "CorvinOS", graph_state: "ok", built_at: "2026-12-16T12:00:00Z", entities: 4, anchors: 5, skipped: 0 },
+  kb: { project: "corvin", anchor_repo: "CorvinOS", graph_state: "ok", built_at: "2026-12-16T12:00:00Z", entities: 4, anchors: 5, skipped: 0,
+    skipped_reasons: { no_path: 0, not_found: 0, outside_kb: 0, not_markdown: 0, too_large: 0, unreadable: 0, frontmatter: 0, duplicate: 0 }, capped: 0, error_reason: null },
   etag: "\"nav1-3f9c2a1b7d4e8f60\"", truncated: false,
   entities: [
     { key: "01KYYNRSD8SGBVQ1HPWD7V0YSS", id: "ADR-0264", type: "decision", status: "accepted", title: "ADR Decision Graph", realization: "unplanned",
@@ -82,10 +83,13 @@ test("anchors.schema.json: a full payload is valid and parsed; every schema-inva
   const empty = { kb: { ...VALID.kb, graph_state: "missing", built_at: null, entities: 0, anchors: 0 }, etag: null, truncated: false, entities: [] };
   assert.deepEqual(validate(ANCHORS, empty), [], "a missing graph is 200 with entities [] and a null etag");
   assert.equal(A.parseAnchors(empty).entities.length, 0);
+  // refused by the schema AND by the parser: a wrong type, a missing field, reasons that do not add up
   const bad = [
-    (x) => { x.extra = 1; }, (x) => { delete x.truncated; }, (x) => { x.kb.project = "Bad_Project"; }, (x) => { x.kb.graph_state = "stale"; },
-    (x) => { x.etag = "\"nav2-3f9c2a1b7d4e8f60\""; }, (x) => { x.etag = "nav1-3f9c2a1b7d4e8f60"; }, (x) => { x.kb.entities = -1; },
-    (x) => { x.kb.anchor_repo = "../x"; }, (x) => { x.kb.surprise = true; }, (x) => { x.entities = {}; },
+    (x) => { delete x.truncated; }, (x) => { x.kb.project = "Bad_Project"; }, (x) => { x.kb.graph_state = "stale"; },
+    (x) => { x.kb.entities = -1; }, (x) => { x.kb.anchor_repo = "../x"; }, (x) => { x.entities = {}; }, (x) => { delete x.kb; },
+    (x) => { delete x.kb.skipped_reasons.frontmatter; }, (x) => { x.kb.skipped_reasons.not_found = -1; }, (x) => { x.kb.skipped_reasons.no_path = 1.5; },
+    (x) => { x.kb.skipped_reasons = [0, 0]; },
+    (x) => { x.kb.capped = -1; }, (x) => { x.kb.capped = "3"; }, (x) => { x.kb.error_reason = 3; }, (x) => { x.kb.skipped_reasons.duplicate = -1; },
   ];
   for (const mut of bad) {
     const x = clone(VALID);
@@ -93,6 +97,74 @@ test("anchors.schema.json: a full payload is valid and parsed; every schema-inva
     assert.ok(validate(ANCHORS, x).length > 0, `the schema refuses ${mut}`);
     assert.throws(() => A.parseAnchors(x), A.AnchorsInvalid, `the parser refuses ${mut}`);
   }
+  // the sum rule is the schema's description, not expressible in it: the parser checks it
+  const off = clone(VALID);
+  off.kb.skipped = 2;
+  off.kb.skipped_reasons.not_found = 1;
+  assert.throws(() => A.parseAnchors(off), /do not sum/);
+  // tolerated by the parser (the contract grows additively; the ETag is opaque - nav1, nav2, ...): an addition is ignored, not copied
+  for (const mut of [(x) => { x.extra = 1; }, (x) => { x.kb.surprise = true; }, (x) => { x.etag = "\"nav2-3f9c2a1b7d4e8f60\""; },
+    (x) => { x.etag = "\"nav17-00000000000000000000\""; }, (x) => { x.kb.skipped_reasons.later_reason = 0; }]) {
+    const x = clone(VALID);
+    mut(x);
+    const p = A.parseAnchors(x);
+    assert.equal(p.entities.length, 5, `${mut}`);
+    assert.ok(!("surprise" in p.kb) && !("extra" in p), "additions are not copied");
+    assert.ok(!("later_reason" in p.kb.skipped_reasons), "unknown reasons are not copied");
+  }
+  for (const etag of ["", "x".repeat(129), "nav1 1", "\"nav1\n\""]) {
+    const x = clone(VALID);
+    x.etag = etag;
+    assert.throws(() => A.parseAnchors(x), A.AnchorsInvalid, `an ETag that is no header value is refused: ${JSON.stringify(etag)}`);
+  }
+});
+
+test("kb.skipped_reasons: parsed when served (sum = skipped), null from a console that predates it", () => {
+  const x = clone(VALID);
+  x.kb.skipped = 3;
+  Object.assign(x.kb.skipped_reasons, { not_found: 2, frontmatter: 1 });
+  assert.deepEqual(validate(ANCHORS, x), []);
+  assert.deepEqual(A.parseAnchors(x).kb.skipped_reasons, { no_path: 0, not_found: 2, outside_kb: 0, not_markdown: 0, too_large: 0, unreadable: 0, frontmatter: 1, duplicate: 0 });
+  const interim = clone(x);
+  delete interim.kb.skipped_reasons.duplicate;                       // a console between the two builds: duplicate read as 0
+  assert.equal(A.parseAnchors(interim).kb.skipped_reasons.duplicate, 0);
+  const budget = clone(VALID);
+  Object.assign(budget.kb, { graph_state: "error", error_reason: "budget_exceeded", entities: 0, anchors: 0 });
+  budget.entities = [];
+  assert.deepEqual(validate(ANCHORS, budget), []);
+  assert.equal(A.parseAnchors(budget).kb.error_reason, "budget_exceeded");
+  const old = clone(VALID);
+  delete old.kb.skipped_reasons;
+  assert.equal(A.parseAnchors(old).kb.skipped_reasons, null);
+  assert.deepEqual(A.SKIP_REASONS, ANCHORS.properties.kb.properties.skipped_reasons.required, "the parser's reasons are the schema's, in its order");
+});
+
+test("the anchor-index notice (graph_state error, many skipped rows) - the shared cases of both hosts", () => {
+  const cases = JSON.parse(readFileSync(join(here, "kb-nav-notice-cases.json"), "utf8")).cases;
+  assert.ok(cases.length >= 10);
+  for (const c of cases) assert.equal(A.anchorsNotice(c.kb, c.truncated === true), c.expected, JSON.stringify(c));
+  assert.equal(A.anchorsTooLargeNotice("corvin"), "Corvin links for corvin: the console refuses this knowledge base's anchor index as too large, so file lenses and evidence chips are off (links by id still work).");
+  const java = readFileSync(join(here, "../jetbrains/src/main/java/com/corvinlabs/corvinos/chat/KbAnchorContract.java"), "utf8");
+  const jm = /tooLargeNotice\(String project\) \{\s*return "Corvin links for " \+ project \+ "(.*?)"\s*\+ "(.*?)";/s.exec(java);
+  assert.ok(jm, "KbAnchorContract.tooLargeNotice");
+  assert.equal(`Corvin links for X${jm[1]}${jm[2]}`, A.anchorsTooLargeNotice("X"), "the 413 sentence is the same in Java");
+  // a truncated index (the console empties paths, docs, commits, evidence, former_ids and rels) parses: empty lists, no evidence
+  const t = clone(VALID);
+  t.truncated = true;
+  for (const e of t.entities) { e.paths = []; e.docs = []; e.commits = []; e.evidence = null; e.former_ids = []; e.rels = {}; }
+  delete t.entities[1].rels;
+  const pt = A.parseAnchors(t);
+  assert.equal(pt.entities.length, 5);
+  assert.deepEqual(pt.entities[1].rels, { implements: [], depends_on: [], supersedes: [] });
+  assert.equal(A.anchorsNotice(pt.kb, pt.truncated), "Corvin links for corvin: the knowledge base is too large for the anchor index - its entries come without paths, docs, commits and evidence, so file lenses and evidence chips are off.");
+  assert.equal(pt.kb.capped, 0);
+  // through the parser: a console's error payload yields the notice with its reason counts
+  const x = clone(VALID);
+  Object.assign(x.kb, { graph_state: "error", entities: 0, anchors: 0, skipped: 5 });
+  x.kb.skipped_reasons.not_found = 5;
+  x.entities = [];
+  assert.deepEqual(validate(ANCHORS, x), []);
+  assert.equal(A.anchorsNotice(A.parseAnchors(x).kb), "Corvin links for corvin: the console could not index this knowledge base - all 5 entries were skipped (not found: 5).");
 });
 
 test("absolute machine paths never enter the index (the schema forbids them; the parser drops them anyway)", () => {
@@ -179,4 +251,23 @@ test("lookup speed: 4 000 patterns, 1 000 files under 1 s (about 1 ms per file a
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   assert.ok(n >= 1000);
   assert.ok(ms < 1000, `${ms.toFixed(1)} ms`);
+});
+
+test("ONE set of evidence kinds: the webview sends, VS Code and JetBrains accept exactly call_site, e2e_test, commit", () => {
+  const board = readFileSync(join(here, "../shared/webview/tv-board.js"), "utf8");
+  const m = /for \(const \[kind, label, what\] of \[(.*?)\]\) \{/.exec(board);
+  assert.ok(m, "the chip list of tv-board.js");
+  const sent = [...m[1].matchAll(/\["([a-z0-9_]+)",/g)].map((x) => x[1]);
+  assert.deepEqual(sent, A.EVIDENCE_KINDS);
+  const java = readFileSync(join(here, "../jetbrains/src/main/java/com/corvinlabs/corvinos/chat/KbAnchorContract.java"), "utf8");
+  const j = /EVIDENCE_KINDS = List\.of\((.*?)\);/.exec(java);
+  assert.ok(j, "KbAnchorContract.EVIDENCE_KINDS");
+  assert.deepEqual([...j[1].matchAll(/"([a-z0-9_]+)"/g)].map((x) => x[1]), A.EVIDENCE_KINDS);
+  for (const label of ["code", "test"]) assert.ok(!A.EVIDENCE_KINDS.includes(label), `the chip label ${label} is not a kind`);
+});
+
+test("503 + Retry-After (index being built): the one retry's delay, the same rule in both hosts", () => {
+  const cases = JSON.parse(readFileSync(join(here, "kb-nav-notice-cases.json"), "utf8")).retry_after;
+  assert.ok(cases.length >= 10);
+  for (const [h, want] of cases) assert.equal(A.retryAfterSeconds(h), want, JSON.stringify(h));
 });
