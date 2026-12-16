@@ -23,6 +23,12 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/ClaudeCheck.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/CorvinSetup.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/SpeakQueue.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/KbRefs.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/KbGlob.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbGlob.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PlatformFixesE2E.java" \
@@ -34,6 +40,35 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintConsoleReady.java"
 export LC_ALL=C.UTF-8
 JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
+
+# The reference grammar (Corvin-Knowledge ADR-2351, T-0608): every case of tests/kb-refs-cases.json through KbRefs.java, then the same
+# corpus through kb-refs.js and KbRefs.java side by side - the two outputs must be byte-identical.
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbRefsE2E "$here/../tests/kb-refs-cases.json"
+if command -v node >/dev/null 2>&1; then
+  node "$here/../tests/print-kb-refs.mjs" > "$tmp/refs-node.txt"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbRefs "$tmp/refs-node.txt" > "$tmp/refs-java.txt"
+  if diff "$tmp/refs-node.txt" "$tmp/refs-java.txt" > "$tmp/refs-diff.txt"; then
+    echo "PASS kb-refs parity: $(wc -l < "$tmp/refs-node.txt") inputs give byte-identical references in Node and Java"
+  else
+    echo "FAIL kb-refs parity: Node and Java find different references:"; head -c 3000 "$tmp/refs-diff.txt"; exit 1
+  fi
+else
+  echo "SKIP kb-refs parity: node was not found"
+fi
+# The glob rule of the anchor index (ADR-2352): the console's own glob cases, and - with a CorvinOS checkout in CORVIN_SRC - the pinned copy
+# compared with the console's fixture and every answer of kb_nav_index.glob_match_any / fnmatch.fnmatch repeated in Java.
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobE2E "$here/../tests/kb-nav-glob-cases.json"
+if [ -n "${CORVIN_SRC:-}" ] && [ -f "$CORVIN_SRC/core/console/corvin_console/kb_nav_index.py" ]; then
+  if cmp -s "$here/../tests/kb-nav-glob-cases.json" "$CORVIN_SRC/core/console/tests/fixtures/kb_nav/glob_cases.json"; then
+    echo "PASS glob cases: tests/kb-nav-glob-cases.json is byte-identical to the console's fixture"
+  else
+    echo "FAIL glob cases: tests/kb-nav-glob-cases.json differs from $CORVIN_SRC/core/console/tests/fixtures/kb_nav/glob_cases.json"; exit 1
+  fi
+  python3 -I "$here/../tests/print-kb-glob.py" "$CORVIN_SRC" > "$tmp/glob-py.txt"
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbGlob "$tmp/glob-py.txt"
+else
+  echo "SKIP glob parity with Python: set CORVIN_SRC to a CorvinOS checkout that has core/console/corvin_console/kb_nav_index.py"
+fi
 
 # Parity: the install scripts of both IDEs must be byte-identical (tests/print-plans.mjs creates the folders and prints the plans).
 if command -v node >/dev/null 2>&1; then

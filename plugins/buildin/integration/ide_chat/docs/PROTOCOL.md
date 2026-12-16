@@ -201,7 +201,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 
 | Direction | Message | Meaning |
 |---|---|---|
-| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder, resolveRef}}` | What this host can do; the view hides the rest (JetBrains sends none yet). `resolveRef: true` (VS Code): the view asks the host's resolver instead of searching itself (see "Navigation" below) |
+| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder, resolveRef, navChips?}}` | What this host can do; the view hides the rest. `resolveRef: true` (both hosts): the view asks the host's resolver instead of searching itself (see "Navigation" below); `navChips: true` (JetBrains so far): the host answers `openEvidence` |
 | view -> host | `{type:"wbContext"}` | Asks for the project context |
 | host -> view | `{type:"wbContext", attached:{id,title}\|null, folder:{id}\|null, sep}` | The chat's project, the open folder's project, the path separator |
 | view -> host | `{type:"api", id:"w<n>", method, path, body?}` | The same allowlisted relay as the setup card; the three GET routes above are added, each with a validated project id |
@@ -209,7 +209,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 | host -> view | `{type:"fullscreen", on}` | The state, to every view |
 | view -> host | `{type:"openKbFile", project, uid}` | Open an entity's Markdown file; the host finds it via the graph under `repo_path`/`<type dir>`/`file` and opens it only inside that knowledge base and the registered project folder |
 | view -> host | `{type:"revealPath", path}` | A folder named in an ADR's `paths:`: shown in the explorer / Project view (inside the open folders only) |
-| view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt`. VS Code honours `kbProject` (see "Navigation" below) |
+| view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt`. Both hosts honour `kbProject` (see "Navigation" below) |
 | view -> host | `{type:"pickParentFolder"}` / host -> view `{type:"pickedParentFolder", path}` | The parent folder of a new project; the view sends `location = <parent><sep><slug>` to `projects/plan` |
 | view -> host | `{type:"attachProjectId", pid}` | Use a listed project in this chat (the host checks it is registered) |
 | host -> view | `{type:"showView", view:"tasks"\|"kb"\|"projects"\|"newProject"}` | From the commands `CorvinOS: Show the project's tasks` etc. |
@@ -221,8 +221,8 @@ therefore may carry `limits.py`; a host looks it up in the open folders (see ADR
 ## Reference grammar (Corvin-Knowledge ADR-2351)
 
 ONE module decides what text is a reference: `shared/webview/kb-refs.js` (inlined into the webview of both IDEs by `scripts/build.mjs`, copied
-byte for byte to `vscode/lib/kb-refs.js` for the VS Code host). `tests/kb-refs-cases.json` pins every form; the JetBrains port will read the same
-file. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
+byte for byte to `vscode/lib/kb-refs.js` for the VS Code host). `tests/kb-refs-cases.json` pins every form; the JetBrains port
+(`jetbrains/.../KbRefs.java`) reads the same file in `KbRefsE2E`, and `jetbrains/test.sh` diffs `tests/print-kb-refs.mjs` against `PrintKbRefs`. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
 
 | kind | Form | Notes |
 |---|---|---|
@@ -267,7 +267,7 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   project id). **Host -> view `{type:"refResolved", rid, hits:[{project, key, id, type, title, status}], chosen, ambiguous}`**: `hits` = the
   winning KB's candidates first, then every other KB's; `chosen` = the index to open, `null` when nothing resolved or the person closed the pick
   (two live files: the pick happens in the IDE). The view opens `hits[chosen]` and names the other knowledge bases; a host without
-  `caps.resolveRef` (JetBrains, until its port) keeps the view's own search.
+  `caps.resolveRef` keeps the view's own search. The JetBrains host answers it the same way (`ChatPanel` case `resolveRef` -> `KbNav.resolveForView`; the pick is an IDE popup).
 - **`openAt {path, line, col, kbProject?}`**: with `kbProject`, a relative path is looked for first in that project's registered folder (for
   `corvin`: an open checkout of Corvin's source); not found there, or an unknown project: the open folders as before, and the host says
   "resolved in the open folders". A path `repo:<Repo>/<path>` opens only in the open folder that is a checkout of `<Repo>` (folder name, then the
@@ -296,3 +296,22 @@ counts, so those two checks are the hosts'. The three implementations (VS Code h
 dragged from the Project view is attached by the host (the embedded browser does not receive such a drop).
 
 `speakDone {id?}` releases the voice summary button; the hosts send it after a speech failure and for a waiting summary that was dropped.
+
+## Navigation in JetBrains IDEs (JetBrains host)
+
+Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.java` and its providers, documented in `jetbrains/README.md`.
+
+- **Same contract** for `resolveRef`, `refResolved` and `openAt.kbProject` as the VS Code host above. `openAt` with `kbProject`: for `corvin`
+  the folders whose repo-map entry names `corvin` (or a Corvin source checkout), for a project its registered folder.
+- **View -> host `{type:"openEvidence", uid, kind}`** (`kind` = `call_site`, `e2e_test` or `commit`; the chip names `code` and `test` are accepted
+  too), announced by `caps.navChips`: the host looks the uid up in the anchor index and opens the path recorded there inside the open folder of
+  the evidence's repository - never a path from the page. `commit`: a notice (commit diffs are a JetBrains gap).
+- **Console API used**: the two read rules of ADR-2352 decision 7 are in BOTH allowlists - `GET /v1/console/plugins/corvin-knowledge/anchors?
+  project=<id>` and `GET /v1/console/plugins/corvin-knowledge/ide-nav/repos` (`CorvinClient.API_ALLOW` in Java; the JavaScript list in
+  `shared/client/corvin-client.mjs`). `ClientE2E` pins that a widened path (`anchors?project=a&x=1`, no project, the `PUT`) is refused. The anchor
+  index is read with `If-None-Match` (`CorvinClient.apiGetIfNoneMatch`; a 304 keeps the index in memory).
+- **Protocol entry** `jetbrains://<product>/corvinos/open?ref=<entity reference>[&project=<id>]` (`NavProtocolCommand`, `jbProtocolCommand`):
+  the rules of the `vscode://` handler above - `ref` an entity reference only, keys `ref`/`project` only (a fragment counts as another key),
+  `project` listed by the console, one link per second, "Opened from a link: <ref>" in the status bar for 5 s, one notification per refusal.
+  No HTTP handler on the IDE's built-in server.
+

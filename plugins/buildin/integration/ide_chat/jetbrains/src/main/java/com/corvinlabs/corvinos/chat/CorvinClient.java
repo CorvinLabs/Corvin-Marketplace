@@ -242,6 +242,10 @@ public final class CorvinClient {
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/items\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/graph\\?project=" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=" + PID + "$")},
+            // IDE navigation (Corvin-Knowledge ADR-2352 decision 7): one knowledge base's anchor index and the tenant's repo map, read-only.
+            // The same two rules as the JavaScript list in shared/client/corvin-client.mjs; the repo map's PUT is never relayed.
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/anchors\\?project=" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/ide-nav/repos$")},
             // the task views (plugin ADR-0007), all read-only: team, one week of work, one card's history, the console's runs
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/team/members\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:" + PID + "(?:&week=\\d{4}-W\\d{2})?$")},
@@ -450,6 +454,52 @@ public final class CorvinClient {
 
     public boolean loggedIn() {
         return session != null;
+    }
+
+    /** A read with an entity tag: 304 (body null) when the console's copy still carries {@code etag}. */
+    public record Conditional(int status, JsonElement body, String etag) {
+    }
+
+    /**
+     * {@code GET path} with {@code If-None-Match: etag} (when given), for the anchor index (ADR-2352): the same allowlist as {@link #api},
+     * the same login retry; a 304 is an answer, not an error.
+     */
+    public Conditional apiGetIfNoneMatch(String path, String etag) throws CorvinException {
+        if (!isAllowedApi("GET", path)) {
+            throw new CorvinException("Not allowed: GET " + path, 0, "not_allowed");
+        }
+        for (int attempt = 0; ; attempt++) {
+            Session sess = session;
+            if (sess == null) {
+                login();
+                sess = session;
+            }
+            HttpRequest.Builder b = request(path, sess.cookie()).GET();
+            if (etag != null && etag.matches("\"[A-Za-z0-9._-]{1,80}\"")) {
+                b.header("If-None-Match", etag);
+            }
+            HttpResponse<byte[]> r = exchange(b.build());
+            if ((r.statusCode() == 401 || r.statusCode() == 403) && attempt == 0) {
+                synchronized (this) {
+                    if (session == sess) {
+                        login();
+                    }
+                }
+                continue;
+            }
+            String tag = r.headers().firstValue("etag").orElse(null);
+            if (r.statusCode() == 304) {
+                return new Conditional(304, null, tag == null ? etag : tag);
+            }
+            if (r.statusCode() < 200 || r.statusCode() >= 300) {
+                throw httpError("GET", path, r.statusCode(), r.body());
+            }
+            try {
+                return new Conditional(r.statusCode(), JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8)), tag);
+            } catch (RuntimeException e) {
+                throw new CorvinException("The console returned an unreadable answer", 0, "bad_answer");
+            }
+        }
     }
 
     private HttpResponse<byte[]> raw(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean retry)
