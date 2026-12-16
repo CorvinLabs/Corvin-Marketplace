@@ -133,6 +133,11 @@ test("kb.skipped_reasons: parsed when served (sum = skipped), null from a consol
   budget.entities = [];
   assert.deepEqual(validate(ANCHORS, budget), []);
   assert.equal(A.parseAnchors(budget).kb.error_reason, "budget_exceeded");
+  // core round 7: graph_unreadable is in the schema's enum; the parser reads it and the notice names it
+  const unread = clone(budget);
+  unread.kb.error_reason = "graph_unreadable";
+  assert.deepEqual(validate(ANCHORS, unread), [], "graph_unreadable is a valid payload");
+  assert.equal(A.anchorsNotice(A.parseAnchors(unread).kb, false), "Corvin links for corvin: the console could not index this knowledge base (graph unreadable); file lenses and evidence chips are off.");
   // ANY error_reason is accepted (core adds graph_unreadable, later more): never a refusal, a non-string reads as none
   for (const [v, want] of [["graph_unreadable", "graph_unreadable"], ["a_reason_from_2027", "a_reason_from_2027"], [3, null], [null, null], ["", null]]) {
     const y = clone(budget);
