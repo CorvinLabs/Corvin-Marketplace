@@ -26,6 +26,8 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbRefs.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbGlob.java" \
   "$here/src/main/java/com/corvinlabs/corvinos/chat/KbAnchorContract.java" \
+  "$here/src/main/java/com/corvinlabs/corvinos/chat/KbResolve.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbResolveE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbAnchorContractE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
@@ -75,6 +77,8 @@ fi
 # The anchor-index contract both hosts share: the notice for an unusable / truncated / heavily skipped index (tests/kb-nav-notice-cases.json,
 # the cases anchors.js is tested with), the schema's skip reasons, and the ONE set of evidence kinds (webview = VS Code = JetBrains).
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbAnchorContractE2E "$here/.."
+# The resolution rules (order of the knowledge bases, a renumbered id, where evidence lies): the cases kbresolve.js is tested with
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbResolveE2E "$here/.."
 
 # Parity: the install scripts of both IDEs must be byte-identical (tests/print-plans.mjs creates the folders and prints the plans).
 if command -v node >/dev/null 2>&1; then

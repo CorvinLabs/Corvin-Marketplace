@@ -38,6 +38,23 @@ function fileOf(dir, id) {
   if (!f) throw new Error(`no ${id} in ${d}`);
   return join(d, f);
 }
+/** Sets (or replaces) one top-level frontmatter key: `lines` are the YAML lines of its value block (as nav-fixture.mjs does). */
+function setFront(file, key, lines) {
+  const text = readFileSync(file, "utf8");
+  const end = text.indexOf("\n---", 4);
+  const head = text.slice(0, end).split("\n");
+  const out = [];
+  let skipping = false;
+  let done = false;
+  for (const l of head) {
+    if (skipping && (/^\s/.test(l) || /^-\s/.test(l))) continue;
+    skipping = false;
+    if (l.startsWith(`${key}:`)) { out.push(...lines); skipping = true; done = true; continue; }
+    out.push(l);
+  }
+  if (!done) out.push(...lines);
+  writeFileSync(file, `${out.join("\n")}${text.slice(end)}`);
+}
 /** Adds YAML lines just before the closing "---" of a frontmatter, replacing an empty `key: []` first. */
 function frontmatter(path, replace, add) {
   let t = readFileSync(path, "utf8");
@@ -56,10 +73,26 @@ function frontmatter(path, replace, add) {
 if (mode === "anchors" && fixture.corvin && fixture.corvin.evTask) {
   // the VS Code fixture of 0.6.0 carries the anchors itself (ADR-0001 paths/docs/commits, ADR-0002 core/*.py, a concept, the epic implementing
   // ADR-0001, an evidence task): the JetBrains run uses the SAME data (parity) and only records what its assertions name
+  // review 2026-12-16: (1) a done task whose evidence names NO repository - kb.py reads it relative to the knowledge base's own
+  // repository, not the anchor folder; under an epic of its own, so the counts of the fixture code file stay as they are; (2) a file in
+  // the code repository naming the renumbered ADR-0150 (ADR-0002's renumbered_from)
+  const epic = kb("new", "epic", "--title", "Fixture KB-repository epic", "--initiative", "I-01");
+  const kbTask = kb("new", "task", "--title", "Fixture KB-repository evidence task", "--epic", epic.id);
+  const tf = fileOf("kb/tasks", kbTask.id);
+  setFront(tf, "status", ["status: done"]);
+  setFront(tf, "definition_of_done", ["definition_of_done: the knowledge base's sources file exists"]);
+  setFront(tf, "done_evidence", ['done_evidence: {"call_site": "kb/_meta/sources.yaml", "e2e_test": "kb/_meta/sources.yaml", "exit_code": "0"}']);
+  git(fixture.kb, "add", "-A");
+  git(fixture.kb, "commit", "-qm", "fixture: a task with evidence in the knowledge base's own repository");
+  kb("index");
+  git(fixture.kb, "add", "-A");
+  git(fixture.kb, "commit", "-qm", "fixture: graph", "--allow-empty");
+  writeFileSync(join(fixture.repo, "docs", "renumbered.md"), "See ADR-0150 for the layout.\n");
   Object.assign(fixture, { jb: { sha: fixture.sha, evTask: fixture.corvin.evTask, evTaskId: fixture.corvin.evTaskId, callSite: "core/projects/kb_layout.py",
-    e2eTest: "tests/test_layout.py", task2: fixture.corvin.task, task2Id: fixture.corvin.taskId } });
+    e2eTest: "tests/test_layout.py", task2: fixture.corvin.task, task2Id: fixture.corvin.taskId,
+    kbTask: kbTask.uid, kbTaskId: kbTask.id, kbEvidence: "kb/_meta/sources.yaml", renumbered: join(fixture.repo, "docs", "renumbered.md") } });
   writeFileSync(FIX, `${JSON.stringify(fixture, null, 1)}\n`);
-  console.log(`[jb-fixture] anchors: the VS Code fixture's own (evidence task ${fixture.corvin.evTaskId}, inferred ${fixture.corvin.taskId}); nothing added`);
+  console.log(`[jb-fixture] anchors: the VS Code fixture's own (evidence task ${fixture.corvin.evTaskId}, inferred ${fixture.corvin.taskId}); added ${kbTask.id} (evidence in the KB repository), docs/renumbered.md`);
 } else if (mode === "anchors") {
   const sha = run("git", ["-C", fixture.repo, "rev-parse", "HEAD"]).trim();
   frontmatter(fileOf("decisions", "ADR-0001"), {

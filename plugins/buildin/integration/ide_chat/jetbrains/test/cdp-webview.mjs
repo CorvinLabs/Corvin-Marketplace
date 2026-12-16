@@ -82,4 +82,16 @@ await new Promise((r) => setTimeout(r, 1500));
 await page.evaluate((uid) => window.corvinHostPost(JSON.stringify({ type: "openEvidence", uid, kind: "e2e_test" })), ev.evTask);
 out({ step: "openEvidence", sent: true, uid: ev.evTask });
 await new Promise((r) => setTimeout(r, 2500));
+// 4. review 2026-12-16: evidence that names NO repository lies in the knowledge base's own repository (kb.py), not the anchor folder
+if (fixture.jb && fixture.jb.kbTask) {
+  await page.evaluate((uid) => window.corvinHostPost(JSON.stringify({ type: "openEvidence", uid, kind: "call_site" })), fixture.jb.kbTask);
+  out({ step: "openEvidenceKbRepo", sent: true, uid: fixture.jb.kbTask });
+  await new Promise((r) => setTimeout(r, 2500));
+}
+// 5. review 2026-12-16 (ADR-2353 rule 2): a kbProject path into a registered project folder that is NOT open in this window
+if (fixture.demo && fixture.demo.path) {
+  await page.evaluate(() => window.corvinHostPost(JSON.stringify({ type: "openAt", path: "core/projects/kb_layout.py", line: 2, kbProject: "demo" })));
+  out({ step: "openAtUnopenedProject", sent: true });
+  await new Promise((r) => setTimeout(r, 2500));
+}
 process.exit(0);           // never browser.close(): over CDP it could close the IDE's own JCEF browser

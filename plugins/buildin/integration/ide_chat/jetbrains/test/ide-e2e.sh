@@ -195,7 +195,8 @@ cat > "$R/ide/config/options/corvinos-chat.xml" <<EOF
   </component>
 </application>
 EOF
-# both the code repository and the fixture knowledge base are content roots of the test project (a KB file is a project file)
+# both the code repository and the fixture knowledge base are content roots of the test project (a KB file is a project file) - exactly
+# these two: \$MODULE_DIR\$/.. was the temp folder itself, which made the sandbox HOME (and the "demo" project folder in it) an open folder
 mkdir -p "$R/repo/.idea"
 cat > "$R/repo/.idea/modules.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -209,7 +210,7 @@ cat > "$R/repo/.idea/repo.iml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <module type="PYTHON_MODULE" version="4">
   <component name="NewModuleRootManager">
-    <content url="file://\$MODULE_DIR\$/.." />
+    <content url="file://$R/repo" />
     <content url="file://$R/kb" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
@@ -311,6 +312,19 @@ case "$doc" in
 esac
 xdo key Escape
 
+# review 2026-12-16 finding 2: a renumbered id (ADR-0150 -> ADR-0002, renumbered_from) resolves; the documentation says so
+REN="$R/repo/docs/renumbered.md"
+calm
+aim "$REN" 1 7
+xdo key ctrl+q
+rdoc="$(wait_log "CorvinOS nav: documentation for ADR-0150" 20)"
+sleep 1.5; shot 04b-quick-doc-renumbered
+case "$rdoc" in
+  *"ADR-0002"*"renumbered from ADR-0150"*) pass "review-2 Quick Documentation on ADR-0150 shows ADR-0002, renumbered from ADR-0150" ;;
+  *) fail "review-2 ADR-0150: ${rdoc:-no log line}" ;;
+esac
+xdo key Escape
+
 # T-0610 AC1: Code Vision above line 1 names the ADR (and the tasks, recorded and inferred apart)
 cv="$(wait_log "CorvinOS nav: code vision .*kb_layout.py -> \[1:[0-9]+ decisions?" 60)"
 if [ -n "$cv" ]; then pass "T-0610 Code Vision on the fixture file: ${cv##*-> }"; else fail "T-0610 no Code Vision entry for the fixture file"; fi
@@ -376,6 +390,20 @@ if [ -n "${PLAYWRIGHT_DIR:-}" ]; then
   ev_test="$("$NODE" -e 'const f=require(process.argv[1]); process.stdout.write(f.jb.e2eTest + " " + f.jb.evTaskId)' "$R/fixture.json")"
   if wait_log "CorvinOS nav: opened .*${ev_test% *}:1 for evidence e2e_test of ${ev_test#* }" 10 >/dev/null; then pass "T-0610 the evidence chip message opens the task's recorded test file"; else fail "T-0610 openEvidence"; fi
   if grep -q "for evidence test of" "$LOG"; then fail "T-0610 the chip label 'test' was taken as a kind"; else pass "T-0610 the chip label 'test' is not a kind (ignored; one set call_site/e2e_test/commit)"; fi
+  # review 2026-12-16 finding 1: evidence without a repository opens in the knowledge base's own repository
+  kbt="$("$NODE" -e 'const f=require(process.argv[1]); process.stdout.write(f.jb.kbTaskId || "")' "$R/fixture.json")"
+  if wait_log "CorvinOS nav: opened .*/kb/kb/_meta/sources.yaml:1 for evidence call_site of $kbt" 10 >/dev/null; then
+    pass "review-1 evidence of $kbt without a repository opens kb/_meta/sources.yaml in the knowledge base's own repository"
+  else fail "review-1 evidence without a repository was not opened in the knowledge base's repository"; fi
+  # review 2026-12-16 finding 4: openAt with kbProject=demo never opens a file of the demo folder, which is not open in this window
+  demo="$("$NODE" -e 'const f=require(process.argv[1]); process.stdout.write(f.demo.path)' "$R/fixture.json")"
+  if grep -F -q "CorvinOS nav e2e: selected $demo/" "$LOG" || grep -F -q "nav e2e: caret $demo/" "$LOG"; then
+    fail "review-4 a file of the unopened demo project folder was opened through openAt.kbProject"
+  else pass "review-4 openAt.kbProject=demo did not open anything of the demo folder (not open in this window)"; fi
+  # positive control: the step reached the host and was refused there (not merely lost)
+  if grep -E -q "CorvinOS nav e2e: openAt kbProject=demo .* -> .*not in a folder open in this window" "$LOG"; then
+    pass "review-4 the host refused the demo path: not in a folder open in this window"
+  else fail "review-4 no refusal of the demo path was logged (the openAt step did not reach the host, or it was not refused)"; fi
   sleep 1; shot 12-reader-and-evidence
 else
   fail "T-0609/T-0610 webview steps: PLAYWRIGHT_DIR is not set"

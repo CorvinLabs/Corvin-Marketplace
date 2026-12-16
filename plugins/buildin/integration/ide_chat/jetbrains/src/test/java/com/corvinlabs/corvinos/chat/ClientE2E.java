@@ -80,6 +80,20 @@ public final class ClientE2E {
             check(ProjectPaths.resolve(roots, outside.resolve("secret.txt").toString()).info().contains("outside the open folders"), "an absolute path outside the folder is refused with a sentence");
             check(ProjectPaths.resolve(roots, root.toString() + "/../elsewhere/secret.txt").file() == null, "an absolute path with .. is refused");
             check(ProjectPaths.resolve(roots, "leak/secret.txt").file() == null, "a link that leads out of the folder is not followed");
+            // ADR-2353 rule 2 (review 2026-12-16): a registered project folder only reaches what an OPEN folder holds too. Only src/sub is
+            // open: src/sub/b.py of the project folder opens, a.py (in the unopened part of the same project folder) does not
+            List<Path> openSub = List.of(root.resolve("src/sub"));
+            check(ProjectPaths.resolveConfined(roots, openSub, "src/sub/b.py", false).file() != null,
+                    "a project path inside the open part of the project folder opens");
+            ProjectPaths.Resolved hidden = ProjectPaths.resolveConfined(roots, openSub, "a.py", false);
+            check(hidden.file() == null && hidden.info().contains("not in a folder open in this window"),
+                    "a crafted path into the unopened part of a registered project folder is refused: " + hidden.info());
+            check(ProjectPaths.resolveConfined(roots, List.of(), "a.py", false).file() == null, "no open folder: nothing of the project folder opens");
+            check(ProjectPaths.resolveConfined(roots, List.of(root), "a.py", false).file() != null, "the whole project folder open: it opens");
+            check(ProjectPaths.resolveConfined(roots, List.of(root), "leak/secret.txt", false).file() == null, "confined: a link out stays refused");
+            check(!ProjectPaths.insideOpen(root, openSub), "a project folder whose SUBfolder is open is not an open project folder");
+            check(ProjectPaths.insideOpen(root.resolve("src"), List.of(root)) && ProjectPaths.insideOpen(root, List.of(root)),
+                    "a project folder that is, or lies in, an open folder is one");
             check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");
             check(ProjectPaths.resolve(roots, "src").file() == null, "a folder is not a file");
             check(ProjectPaths.resolveEntry(roots, "src/sub").file() != null && ProjectPaths.resolveEntry(roots, "src/sub/b.py").file() != null, "resolveEntry accepts a folder and a file inside the folder");

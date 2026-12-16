@@ -66,6 +66,10 @@ Both editors:
   tries once more, without a message.
 - **One contract with the console's current anchor index**: `kb.skipped_reasons` (eight counts that add up to `kb.skipped`), `kb.capped`
   and `kb.error_reason` are read; later additions are ignored instead of switching the lenses off, and the ETag is treated as opaque (`nav1`, `nav2`, ...).
+- **The same resolution rules in both editors** (one shared case file): a renumbered id (an entry's former number) opens the entry it
+  became and the hover says "renumbered from <old id>" - a live id always wins; the repo map's knowledge base for a repository is asked right
+  after a registered project folder; task evidence without a repository (or naming the knowledge base itself) opens in the knowledge base's
+  own repository, as the knowledge base reads it. JetBrains opens a project's `paths:` only inside folders open in the window.
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

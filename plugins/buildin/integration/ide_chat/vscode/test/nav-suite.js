@@ -18,6 +18,7 @@ const { spawn } = require("child_process");
 
 const FX = JSON.parse(fs.readFileSync(process.env.NAV_FIXTURE, "utf8"));
 const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+const Refs = require("../lib/kb-refs.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function waitFor(pred, ms, what) {
@@ -517,6 +518,50 @@ async function run() {
   assert.strictEqual(nav.notices.length, ne + 1, "a malformed uid or kind is ignored");
   assert.strictEqual(activePath(), null, "nothing opened by them");
   results.chips = "ok";
+
+  // ---- review 2026-12-16 (shared rules, tests/kb-nav-resolve-cases.json) in the real window; every part is checked and reported, then
+  //      the suite fails on the first (so a run against an older build names each defect) ----
+  {
+    const broken = [];
+    const part = async (name, fn) => { try { await fn(); console.log(`[nav] review: ${name}: ok`); } catch (e) { broken.push(`${name}: ${e.message}`); console.log(`[nav] review: ${name}: FAILED ${e.message}`); } };
+    await part("renumbered id", async () => {
+      // a renumbered id (renumbered_from -> the anchor index's former_ids) resolves to the entry it became; the hover names the old id
+      const tmpDoc = await vscode.workspace.openTextDocument({ content: "# moved: see ADR-0150 for the layout\n", language: "python" });
+      const hr = (await vscode.commands.executeCommand("vscode.executeHoverProvider", tmpDoc.uri, offsetOf(tmpDoc, "ADR-0150"))).flatMap((h) => h.contents).map((c) => c.value || c).join("\n").replace(/&nbsp;/g, " ");
+      assert.match(hr, /\*\*ADR-0002\*\*/, `ADR-0150 resolves to ADR-0002: ${hr.slice(0, 160)}`);
+      assert.match(hr, /renumbered from ADR-0150/, "the hover says it was renumbered");
+      const rr = nav.resolve(Refs.scan("ADR-0150")[0], { uri: tmpDoc.uri });
+      assert.strictEqual(rr.winner && rr.winner.hits[0].key, FX.corvin.adr2);
+    });
+    await part("repo map kb in the order", async () => {
+      // the repo map entry's kb is step 3 of the order: map fixture-code to demo and a bare ADR-0001 in the code repository is demo's
+      const savedMap = nav.repoMap;
+      nav.repoMap = (savedMap || []).map((e) => (e.name === "fixture-code" ? { ...e, kb: "demo" } : e));
+      nav._dirRepo.clear();
+      let ord;
+      let rd;
+      try {
+        ord = nav.contextOrder({ uri: repoFile });
+        rd = nav.resolve(Refs.scan("ADR-0001")[0], { uri: repoFile });
+      } finally {
+        nav.repoMap = savedMap;
+        nav._dirRepo.clear();
+      }
+      assert.deepStrictEqual(ord.slice(0, 2), ["demo", "corvin"], `the repo map's kb comes first for the code repository: ${ord}`);
+      assert.strictEqual(rd.winner && rd.winner.project, "demo", "ADR-0001 in the code repository resolves in the mapped knowledge base");
+      assert.strictEqual(nav.resolve(Refs.scan("ADR-0001")[0], { uri: repoFile }).winner.project, "corvin", "the stored map again: corvin");
+    });
+    await part("evidence in the KB repository", async () => {
+      // evidence without a repository, naming the KB's repository or the KB itself, lies in the knowledge base's own repository (kb.py)
+      const kbFileRel = "kb/_meta/sources.yaml";
+      for (const repo of [null, path.basename(FX.kb), "corvin"]) {
+        const u = nav.evidenceUri("corvin", { call_site: kbFileRel, repo }, "call_site", { quiet: true });
+        assert.ok(u && real(u.fsPath) === real(path.join(FX.kb, kbFileRel)), `evidence (repo ${repo}) opens in the KB repository: ${u && u.fsPath}`);
+      }
+    });
+    if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);
+  }
+  results.sharedRules = "ok";
 
   // ---- the anchor-index notice: graph_state "error" / many skipped rows / an index in an unexpected form -> ONE warning each, with the
   //      console's reason counts (the same sentence as JetBrains, tests/kb-nav-notice-cases.json); a repeat of the same state stays quiet.

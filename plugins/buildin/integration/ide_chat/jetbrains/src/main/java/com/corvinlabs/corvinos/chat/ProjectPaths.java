@@ -104,6 +104,39 @@ public final class ProjectPaths {
                 : p + " does not exist (any more) in the open folders.");
     }
 
+    /**
+     * A path of a knowledge base's folder ({@code bases}: a registered project folder, Corvin's checkout), kept ONLY when the folders open
+     * in this window accept the same file too (Corvin-Knowledge ADR-2353 rule 2): a registered project folder that is not open, or the
+     * part of it that is not open, is never reached through a knowledge-base path. VS Code confines the same way (open workspace folders).
+     */
+    public static Resolved resolveConfined(List<Path> bases, List<Path> openRoots, String p, boolean allowDirectory) {
+        Resolved r = resolve(bases, p, allowDirectory);
+        if (r.file() == null) {
+            return r;
+        }
+        String notOpen = p + " is not in a folder open in this window, so it is not opened from here.";
+        if (openRoots == null || openRoots.isEmpty()) {
+            return new Resolved(null, notOpen);
+        }
+        Resolved o = resolve(openRoots, real(r.file()).toString(), allowDirectory);
+        return o.file() != null ? r : new Resolved(null, notOpen);
+    }
+
+    /** True when {@code home} is one of the open folders or lies inside one (after following links). */
+    public static boolean insideOpen(Path home, List<Path> openRoots) {
+        if (home == null || openRoots == null) {
+            return false;
+        }
+        Path h = real(home);
+        for (Path r : openRoots) {
+            Path rr = real(r);
+            if (h.equals(rr) || inside(rr, h)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The word to search for: the last part of a dotted name ({@code Foo.bar()} gives {@code bar}); null for anything that is not a plain name. */
     public static String symbolQuery(String name) {
         if (name == null || name.isEmpty() || name.length() > 200 || !name.matches("[\\w$.()]+")) {

@@ -54,7 +54,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -150,7 +149,11 @@ public final class KbNav implements Disposable {
     }
 
     /** {winner: the KB that answers, others: every other KB that also knows the id (never hidden), ambiguous: two live files}. */
-    public record Hits(String project, String title, List<Ent> hits) {
+    public record Hits(String project, String title, List<Ent> hits, String alias) {
+        /** A live id's entries (no alias). */
+        public Hits(String project, String title, List<Ent> hits) {
+            this(project, title, hits, null);
+        }
     }
 
     public record Resolution(Hits winner, List<Hits> others, boolean ambiguous) {
@@ -587,58 +590,96 @@ public final class KbNav implements Disposable {
 
     // ---- resolution (ADR-2351 decisions 4-6) ---------------------------------------------------------------------------------------
 
-    /** The knowledge bases to ask, in order, for a reference written in {@code from} / shown in {@code fromProject}. */
+    /** The knowledge bases to ask, in order, for a reference written in {@code from} / shown in {@code fromProject} ({@link KbResolve#contextOrder}). */
     List<String> contextOrder(VirtualFile from, String fromProject) {
-        List<String> order = new ArrayList<>();
-        Consumer<String> add = pid -> {
-            if (pid != null && !order.contains(pid)) {
-                order.add(pid);
-            }
-        };
+        List<String> docKbs = new ArrayList<>();
+        List<String> projectKbs = new ArrayList<>();
+        String repoMapKb = null;
+        boolean corvinSource = false;
         if (from != null && from.isInLocalFileSystem()) {
             Path p = real(from.toNioPath());
             // 2. the KB the containing document belongs to
             for (Kb kb : kbs.values()) {
                 if (!kb.repo.isEmpty() && inside(real(Path.of(kb.repo)), p)) {
-                    add.accept(kb.project);
+                    docKbs.add(kb.project);
                 }
             }
-            // 3. the KB of the code repo the document lives in: a registered project folder, or the repo map's KB for this folder's repository
+            // 3. the KB of the code repo the document lives in: a registered project folder, the repo map's KB for this folder's repository,
+            //    Corvin's own source checkout -> corvin
             for (JsonObject pr : projects) {
                 String pid = str(pr, "id");
                 String path = str(pr, "path");
                 if (!pid.equals("corvin") && !path.isEmpty() && inside(real(Path.of(path)), p)) {
-                    add.accept(pid);
+                    projectKbs.add(pid);
                 }
             }
             Path root = rootOf(p);
             if (root != null) {
                 RepoEntry e = repoEntryOf(root);
                 if (e != null && e.kb() != null) {
-                    add.accept(e.kb());
+                    repoMapKb = e.kb();
+                }
+                corvinSource = DocsMove.isCorvinSource(root);
+            }
+        }
+        return KbResolve.contextOrder(new KbResolve.Facts(docKbs, projectKbs, repoMapKb, corvinSource, fromProject, chatProject));
+    }
+
+    /** The lookups {@link KbResolve#resolveInKb} asks of one knowledge base: by id (graph), by former id (the anchor index's former_ids). */
+    private record AliasCache(Kb kb, AnchorKb anchors, Map<String, List<KbResolve.E>> map) {
+    }
+
+    private final Map<String, AliasCache> aliasCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    KbResolve.Kb lookups(Kb kb) {
+        AnchorKb a = anchors.get(kb.project);
+        AliasCache c = aliasCache.get(kb.project);
+        Map<String, List<KbResolve.E>> alias;
+        if (c != null && c.kb() == kb && c.anchors() == a) {
+            alias = c.map();             // rebuilt only when the graph or the anchor index was reread
+        } else {
+            alias = new HashMap<>();
+            fillAliases(kb, a, alias);
+            aliasCache.put(kb.project, new AliasCache(kb, a, alias));
+        }
+        return lookupsWith(kb, alias);
+    }
+
+    private static void fillAliases(Kb kb, AnchorKb a, Map<String, List<KbResolve.E>> alias) {
+        if (a != null) {
+            for (Anchor x : a.ents) {
+                Ent g = kb.byKey.get(x.key());
+                if (g == null) {
+                    continue;
+                }
+                for (String f : x.formerIds()) {
+                    String n = KbRefs.normalise(f);
+                    alias.computeIfAbsent(n == null ? f : n, k -> new ArrayList<>()).add(new KbResolve.E(g.key(), g.id(), g.status()));
                 }
             }
         }
-        // 4. the project the reader shows / the chat is attached to
-        if (fromProject != null && PID_RE.matcher(fromProject).matches()) {
-            add.accept(fromProject);
-        }
-        add.accept(chatProject);
-        // 5. the built-in corvin KB
-        add.accept("corvin");
-        return order;
     }
 
-    /** Candidates for one id in one KB: kb_model.Index.resolve - superseded twins drop out, two live files stay two (ambiguous). */
-    static List<Ent> candidates(Kb kb, String id) {
-        List<Ent> hits = kb.byId.getOrDefault(id, List.of());
-        List<Ent> live = new ArrayList<>();
-        for (Ent h : hits) {
-            if (!"superseded".equals(h.status())) {
-                live.add(h);
+    private static KbResolve.Kb lookupsWith(Kb kb, Map<String, List<KbResolve.E>> alias) {
+        return new KbResolve.Kb(kb.project, id -> {
+            List<KbResolve.E> out = new ArrayList<>();
+            for (Ent e : kb.byId.getOrDefault(id, List.of())) {
+                out.add(new KbResolve.E(e.key(), e.id(), e.status()));
+            }
+            return out;
+        }, id -> alias.getOrDefault(id, List.of()));
+    }
+
+    private Hits hitsOf(KbResolve.Hit h) {
+        Kb kb = kbs.get(h.project());
+        List<Ent> ents = new ArrayList<>();
+        for (String k : h.keys()) {
+            Ent e = kb == null ? null : kb.byKey.get(k);
+            if (e != null) {
+                ents.add(e);
             }
         }
-        return live.isEmpty() ? hits : live;
+        return new Hits(h.project(), kb == null ? h.project() : kb.title, ents, h.alias());
     }
 
     /** Resolves an entity reference synchronously from memory. */
@@ -668,38 +709,28 @@ public final class KbNav implements Disposable {
         String id = r.kind.equals("qualified") ? r.ref : r.value;
         if (r.kind.equals("qualified")) {
             Kb kb = all.get(r.project);
-            List<Ent> hits = kb == null ? List.of() : candidates(kb, id);
-            return hits.isEmpty() ? Resolution.NONE : new Resolution(new Hits(kb.project, kb.title, hits), List.of(), hits.size() > 1);
-        }
-        List<String> order = contextOrder(from, fromProject);
-        List<String> asked = new ArrayList<>(order);
-        for (String pid : all.keySet()) {
-            if (!asked.contains(pid)) {
-                asked.add(pid);
-            }
-        }
-        Hits winner = null;
-        List<Hits> others = new ArrayList<>();
-        for (String pid : asked) {
-            Kb kb = all.get(pid);
             if (kb == null) {
-                continue;
+                return Resolution.NONE;
             }
-            List<Ent> hits = candidates(kb, id);
-            if (hits.isEmpty()) {
-                continue;
-            }
-            Hits h = new Hits(pid, kb.title, hits);
-            if (winner == null && order.contains(pid)) {
-                winner = h;
-            } else {
-                others.add(h);
-            }
+            Hits h = hitsOf(KbResolve.resolveInKb(lookups(kb), id));
+            return h.hits().isEmpty() ? Resolution.NONE : new Resolution(h, List.of(), h.hits().size() > 1);
         }
-        if (winner == null && !others.isEmpty()) {
-            winner = others.remove(0);       // only a KB outside the order knows it: still not hidden
+        // the shared rule (KbResolve.resolveId = kbresolve.resolveId): the first KB of the order that answers wins, a renumbered id
+        // through its former ids
+        List<KbResolve.Kb> ls = new ArrayList<>();
+        for (Kb kb : all.values()) {
+            ls.add(lookups(kb));
         }
-        return winner == null ? Resolution.NONE : new Resolution(winner, others, winner.hits().size() > 1);
+        KbResolve.Result out = KbResolve.resolveId(ls, contextOrder(from, fromProject), id);
+        if (out.winner() == null) {
+            return Resolution.NONE;
+        }
+        Hits winner = hitsOf(out.winner());
+        List<Hits> others = new ArrayList<>();
+        for (KbResolve.Hit h : out.others()) {
+            others.add(hitsOf(h));
+        }
+        return winner.hits().isEmpty() ? Resolution.NONE : new Resolution(winner, others, winner.hits().size() > 1);
     }
 
     /** Same, after making sure the data (and an explicitly named project's KB) is there. Off the EDT. */
@@ -984,10 +1015,10 @@ public final class KbNav implements Disposable {
             String path = p == null ? "" : str(p, "path");
             if (!path.isEmpty()) {
                 Path home = real(Path.of(path));
-                for (Path r : roots()) {
-                    if (insideOrSame(home, r) || insideOrSame(r, home)) {
-                        return home;
-                    }
+                // only a project folder that lies in (or is) a folder open in this window (ADR-2353 rule 2): an open SUBfolder of the
+                // project does not make the rest of the project folder reachable
+                if (ProjectPaths.insideOpen(home, roots())) {
+                    return home;
                 }
             }
         }
@@ -1019,6 +1050,16 @@ public final class KbNav implements Disposable {
         for (AnchorKb a : anchors.values()) {
             Path af = anchorFolder(a);
             boolean covered = af != null && af.equals(root);
+            // the file inside the knowledge base's own repository (evidence without a repository is relative to it, kb.py's rule)
+            Kb kbOf = kbs.get(a.project);
+            String kbRepo = kbOf == null ? null : kbOf.repo;
+            String kbRel = null;
+            if (kbRepo != null && !kbRepo.isEmpty() && Path.of(kbRepo).isAbsolute()) {
+                Path kr = real(Path.of(kbRepo));
+                if (inside(kr, p)) {
+                    kbRel = kr.relativize(p).toString().replace('\\', '/');
+                }
+            }
             String relRef = covered ? rel : "repo:" + repoName + "/" + rel;
             Set<String> matched = new LinkedHashSet<>();
             for (Anchor e : a.ents) {
@@ -1044,8 +1085,8 @@ public final class KbNav implements Disposable {
                     continue;
                 }
                 Evidence ev = e.evidence();
-                boolean recorded = ev != null && (evidenceNames(ev.callSite(), ev.repo(), a, covered, rel, repoName)
-                        || evidenceNames(ev.e2eTest(), ev.repo(), a, covered, rel, repoName));
+                boolean recorded = ev != null && (evidenceNames(ev.callSite(), ev.repo(), a, kbRepo, kbRel, rel, repoName)
+                        || evidenceNames(ev.e2eTest(), ev.repo(), a, kbRepo, kbRel, rel, repoName));
                 if (recorded) {
                     out.add(new FileLink(e, a.project, "recorded task"));
                 } else if (e.parent() != null && epics.contains(e.parent())) {
@@ -1056,15 +1097,15 @@ public final class KbNav implements Disposable {
         return out;
     }
 
-    private static boolean evidenceNames(String path, String evRepo, AnchorKb a, boolean covered, String rel, String repoName) {
+    private static boolean evidenceNames(String path, String evRepo, AnchorKb a, String kbRepo, String kbRel, String rel, String repoName) {
         if (path == null || path.isEmpty()) {
             return false;
         }
         String[] split = KbGlob.splitRepo(path.replace('\\', '/'));
         String repo = split[0] != null ? split[0] : evRepo;
         String rest = split[1];
-        if (repo == null || repo.equals(a.anchorRepo)) {
-            return covered && rest.equals(rel);
+        if (KbAnchorContract.evidenceInKbRepo(repo, kbRepo, a.project)) {
+            return kbRel != null && rest.equals(kbRel);       // the knowledge base's own repository (kb.py), not the anchor folder
         }
         return repo.equalsIgnoreCase(repoName) && rest.equals(rel);
     }
@@ -1127,10 +1168,42 @@ public final class KbNav implements Disposable {
         if (rest.isEmpty() || parts.contains("..")) {
             return null;
         }
-        ProjectPaths.Resolved r = rest.endsWith("/") ? ProjectPaths.resolveEntry(List.of(base), rest.substring(0, rest.length() - 1))
-                : ProjectPaths.resolve(List.of(base), rest);
+        boolean folder = rest.endsWith("/");
+        String q = folder ? rest.substring(0, rest.length() - 1) : rest;
+        ProjectPaths.Resolved r = ProjectPaths.resolveConfined(List.of(base), roots(), q, folder);
         if (r.file() == null) {
-            notify(entry + " does not exist in " + base.getFileName() + ".");
+            notify(ProjectPaths.resolve(List.of(base), q).file() != null ? r.info() : entry + " does not exist in " + base.getFileName() + ".");
+            return null;
+        }
+        return r.file();
+    }
+
+    /**
+     * A task's done_evidence path (call site, test): relative to the knowledge base's OWN repository when the evidence names no repository,
+     * that repository's name or the knowledge base itself (kb.py's _repo_dir; {@link KbAnchorContract#evidenceInKbRepo}, the same rule as
+     * VS Code's kbresolve.evidenceBase); otherwise in the open folder of the named repository. The KB repository is opened like VS Code
+     * does (its own files, links followed and contained); a named repository only inside the open folders.
+     */
+    Path placeEvidencePath(String project, String entry, String evidenceRepo) {
+        String e = entry.replace('\\', '/');
+        String[] split = KbGlob.splitRepo(e);
+        String repo = split[0] != null ? split[0] : evidenceRepo;
+        String rest = split[1];
+        Kb kb = kbs.get(project);
+        if (!KbAnchorContract.evidenceInKbRepo(repo, kb == null ? null : kb.repo, project)) {
+            return placeKbPath(project, "repo:" + repo + "/" + rest, null);
+        }
+        if (kb == null || kb.repo.isEmpty() || !Path.of(kb.repo).isAbsolute()) {
+            notify("The knowledge base \"" + project + "\" is not on this machine, so " + rest + " cannot be opened here.");
+            return null;
+        }
+        if (rest.isEmpty() || List.of(rest.split("/")).contains("..")) {
+            return null;
+        }
+        Path base = real(Path.of(kb.repo));
+        ProjectPaths.Resolved r = ProjectPaths.resolve(List.of(base), rest);
+        if (r.file() == null) {
+            notify(rest + " does not exist in " + base.getFileName() + " (moved or deleted since the task was done).");
             return null;
         }
         return r.file();
@@ -1408,7 +1481,7 @@ public final class KbNav implements Disposable {
                     notify(e.id() + " records no " + ("e2e_test".equals(k) ? "test" : "call site") + ".");
                     return;
                 }
-                Path p = placeKbPath(a.project, path, ev.repo());
+                Path p = placeEvidencePath(a.project, path, ev.repo());
                 if (p != null) {
                     openFile(p, 1, 1, "evidence " + k + " of " + e.id());
                 }

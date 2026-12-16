@@ -1720,7 +1720,14 @@ public final class ChatPanel implements Disposable {
         nav.ready();
         List<java.nio.file.Path> bases = kbProjectBases(nav, kbProject);
         if (bases != null && !path.replace('\\', '/').contains("../")) {
-            ProjectPaths.Resolved r = ProjectPaths.resolve(bases, path);
+            // ADR-2353 rule 2: a file of the project's folder opens only when a folder open in this window holds it too
+            ProjectPaths.Resolved r = bases.isEmpty()
+                    ? new ProjectPaths.Resolved(null, "the folder of \"" + kbProject + "\" is not in a folder open in this window")
+                    : ProjectPaths.resolveConfined(bases, projectRoots(), path, false);
+            if (KbNav.E2E) {
+                KbNav.LOG.info("CorvinOS nav e2e: openAt kbProject=" + kbProject + " bases=" + bases + " open=" + projectRoots() + " -> "
+                        + (r.file() != null ? r.file() : r.info()));
+            }
             if (r.file() != null) {
                 VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(r.file());
                 if (vf != null && !vf.isDirectory()) {
@@ -1730,6 +1737,7 @@ public final class ChatPanel implements Disposable {
             }
         }
         info("info", bases == null ? "The project \"" + kbProject + "\" is not registered here; " + path + " was resolved in the open folders."
+                : bases.isEmpty() ? "The folder of \"" + kbProject + "\" is not open in this window; " + path + " was resolved in the open folders."
                 : path + " is not in the folder of \"" + kbProject + "\" here; it was resolved in the open folders.");
         openAt(path, line, col);
     }
@@ -1751,7 +1759,8 @@ public final class ChatPanel implements Disposable {
             return null;
         }
         String home = KbNav.str(p, "path");
-        if (!home.isEmpty() && java.nio.file.Path.of(home).isAbsolute()) {
+        // only a project folder that is, or lies in, a folder open in this window (an open subfolder does not open the rest of it)
+        if (!home.isEmpty() && java.nio.file.Path.of(home).isAbsolute() && ProjectPaths.insideOpen(java.nio.file.Path.of(home), projectRoots())) {
             out.add(java.nio.file.Path.of(home));
         }
         return out;

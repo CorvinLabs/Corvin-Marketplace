@@ -369,7 +369,7 @@ class AnchorIndex {
    * Tasks that touch the file: recorded (a task's done_evidence names it as call_site or e2e_test; evidence without a repo is the
    * knowledge base's own repository, as the kb engine reads it) and inferred (the task or its epic implements a decision whose `paths:`
    * match). Never merged: two lists, each entry with the reason (ADR-2351 decision 8).
-   * @param {{repo?: string|null, repoRel?: string, homeRel?: string, kbRel?: string}} loc (see relFor)
+   * @param {{repo?: string|null, repoRel?: string, homeRel?: string, kbRel?: string, kbRepoName?: string}} loc (see relFor)
    */
   tasksFor(loc) {
     const recorded = [];
@@ -379,7 +379,11 @@ class AnchorIndex {
     const kbRel = clean(loc && loc.kbRel);
     const keys = [];
     if (repoRel && loc.repo) keys.push(`${loc.repo.toLowerCase()}\0${repoRel}`, `\0repo:${loc.repo}/${repoRel}`);
-    if (kbRel) keys.push(`\0${kbRel}`);
+    // evidence relative to the knowledge base's own repository (kbresolve.evidenceBase): no repo, the KB's id, or its repository's name
+    if (kbRel) {
+      keys.push(`\0${kbRel}`, `${String(this.project || "").toLowerCase()}\0${kbRel}`);
+      if (loc.kbRepoName) keys.push(`${loc.kbRepoName.toLowerCase()}\0${kbRel}`);
+    }
     for (const k of keys) {
       for (const { ent, kind } of this.evidence.get(k) || []) {
         if (ent.type !== "task" || seen.has(ent.key)) continue;

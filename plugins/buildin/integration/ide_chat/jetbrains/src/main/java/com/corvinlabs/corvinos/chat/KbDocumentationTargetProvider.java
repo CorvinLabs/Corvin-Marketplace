@@ -98,6 +98,9 @@ public final class KbDocumentationTargetProvider implements DocumentationTargetP
             b.append("<p>").append(esc(res.winner().hits().size() + " live entries carry this id in " + res.winner().title() + ": "
                     + String.join("; ", parts) + ". Opening asks which one.")).append("</p>");
         }
+        if (res.winner().alias() != null) {
+            b.append("<p>").append(esc("renumbered from " + res.winner().alias())).append("</p>");
+        }
         if (r.kind.equals("uid") && r.id != null && !r.id.equals(e.id())) {
             b.append("<p>").append(esc("The reference says " + r.id + "; the entry is " + e.id() + " now.")).append("</p>");
         }

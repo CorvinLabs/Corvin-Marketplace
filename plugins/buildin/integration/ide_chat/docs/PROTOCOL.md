@@ -253,8 +253,12 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   reloads a graph (the same GET, fed into the index), and with **CorvinOS: Refresh knowledge-base links**. Providers never call the console.
 - **Resolution order for an id** (first knowledge base with a hit wins, the others are named): an explicit qualifier (`corvin://kb/<project>/`,
   `kb:<uid>`); the knowledge base the document belongs to (inside that KB's folder); the KB of the code folder (a registered project's folder,
-  or Corvin's own source checkout -> `corvin`); the project the reader shows / the chat is attached to; `corvin`. Within one KB: superseded twins
-  drop out; two live files for one id are **ambiguous** and the person picks (a Quick Pick; Go to Definition returns both locations).
+  then the repo map entry's `kb` for the document's repository, then Corvin's own source checkout -> `corvin`); the project the reader shows /
+  the chat is attached to; `corvin`. Within one KB (kb_model.Index.resolve): superseded twins drop out; two live files for one id are
+  **ambiguous** and the person picks (a Quick Pick; Go to Definition returns both locations); an id no entry carries resolves through the
+  entries renumbered FROM it (the anchor index's `former_ids`, from `renumbered_from`) and the hover says "renumbered from <old id>" - a live
+  id always wins over a former one. Both hosts run ONE implementation of these rules per language (`vscode/src/kbresolve.js`,
+  `jetbrains/.../KbResolve.java`) against `tests/kb-nav-resolve-cases.json`.
 - **Editor.** Document links (Ctrl+click) on ids, qualified ids, `kb:` uids, submodule decision paths, `repo:` paths, paths with a line suffix and
   `file::name` symbols in any `file`, `untitled` or `git` document (not above 1 MB, not minified, not under `node_modules`, `.git`, `dist`);
   `T-`/`E-`/`I-` ids only when a knowledge base knows them. The link target is `command:corvinos.openRef?[{"ref":"<matched text>","from":{"uri":
@@ -287,7 +291,9 @@ by `activate()` while the setting `corvinos.kbNavigation` is on (default).
   map name, then the folder name, then the person's pick (**CorvinOS: Choose the repository of a folder for knowledge-base links**, kept in
   `workspaceState`), then Corvin's own source checkout -> the `corvin` KB's `anchor_repo`. A file's place for a knowledge base: unqualified when
   its repository is the KB's `anchor_repo` (or, for a project KB without one, when it lies in the project's registered folder), `repo:<Repo>/<path>`
-  in any other named repository; done evidence without `repo` is relative to the knowledge base's own repository (kb.py's rule).
+  in any other named repository; done evidence without `repo` - or whose `repo` is the knowledge base's own repository folder name or the
+  knowledge base's id - is relative to the knowledge base's own repository (kb.py's rule; `kbresolve.evidenceBase` /
+  `KbAnchorContract.evidenceInKbRepo`, the same cases in both hosts).
 - **Line-1 lenses on a code file (T-0601):** "N decisions · M concepts constrain this file: <up to 3 ids>" (`paths:` only - `docs:` stays a
   separate group, ADR-0264; superseded and rejected entries counted apart) -> `corvinos.adrsForFile` (a pick, grouped by knowledge base); "K tasks
   recorded · L inferred" -> `corvinos.tasksForFile` (two labelled groups, never merged: *recorded* = a task's `done_evidence` names the file as
@@ -356,7 +362,10 @@ dragged from the Project view is attached by the host (the embedded browser does
 Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.java` and its providers, documented in `jetbrains/README.md`.
 
 - **Same contract** for `resolveRef`, `refResolved` and `openAt.kbProject` as the VS Code host above. `openAt` with `kbProject`: for `corvin`
-  the folders whose repo-map entry names `corvin` (or a Corvin source checkout), for a project its registered folder.
+  the folders whose repo-map entry names `corvin` (or a Corvin source checkout), for a project its registered folder - only when that folder
+  is, or lies in, a folder open in this window, and a file opens only when an open folder holds it too (`ProjectPaths.resolveConfined`,
+  ADR-2353 rule 2); the same confinement holds for the anchor folder of a project knowledge base. Task evidence without a repository opens in
+  the knowledge base's own repository, as in VS Code.
 - **Evidence chips** (`caps.navChips`): `navEvidenceGet` is answered with `navEvidence` (call site and test file names; no `commit`), and
   `{type:"openEvidence", uid, kind}` takes the same three kinds as VS Code (`call_site`, `e2e_test`, `commit`; anything else is ignored): the host
   looks the uid up in the anchor index and opens the path recorded there inside the open folder of the evidence's repository - never a path from

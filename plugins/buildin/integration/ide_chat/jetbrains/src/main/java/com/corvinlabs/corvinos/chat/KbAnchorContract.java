@@ -35,6 +35,25 @@ public final class KbAnchorContract {
         return kind != null && EVIDENCE_KINDS.contains(kind);
     }
 
+    /**
+     * Whether a task's done_evidence path is relative to the knowledge base's OWN repository (kb.py's _repo_dir): no repository named, the
+     * name of the knowledge base's repository folder ({@code kbRepoPath}'s last part, case-insensitive), or the knowledge base's id. Any
+     * other name is a repository of its own. The same rule as VS Code's kbresolve.evidenceBase (tests/kb-nav-resolve-cases.json).
+     */
+    public static boolean evidenceInKbRepo(String evRepo, String kbRepoPath, String kbProject) {
+        if (evRepo == null || evRepo.isEmpty()) {
+            return true;
+        }
+        if (kbRepoPath != null && !kbRepoPath.isEmpty()) {
+            String t = kbRepoPath.replaceAll("[\\\\/]+$", "");
+            String base = t.substring(Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\')) + 1);
+            if (!base.isEmpty() && evRepo.equalsIgnoreCase(base)) {
+                return true;
+            }
+        }
+        return kbProject != null && evRepo.equals(kbProject);
+    }
+
     /** A non-negative integer field, or -1 (absent, not a number, negative or fractional). */
     public static int count(JsonObject o, String k) {
         JsonElement e = o == null ? null : o.get(k);

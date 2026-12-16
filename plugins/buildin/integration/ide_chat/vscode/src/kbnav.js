@@ -17,6 +17,7 @@ const fs = require("fs");
 const path = require("path");
 const Refs = require("../lib/kb-refs.js");
 const A = require("./anchors.js");
+const R = require("./kbresolve.js");
 
 const PID_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
 /** Where kb.py writes each type (sources.yaml of the template); the same table openKbFile used. */
@@ -260,35 +261,47 @@ class KbNav {
 
   // ---- resolution (ADR-2351 decisions 4-6) ---------------------------------------------------------------------------------------
 
-  /** The knowledge bases to ask, in order, for a reference written in `from.uri` / shown in `from.project`. */
+  /** The knowledge bases to ask, in order, for a reference written in `from.uri` / shown in `from.project` (kbresolve.contextOrder). */
   contextOrder(from) {
-    const order = [];
-    const add = (pid) => { if (pid && !order.includes(pid)) order.push(pid); };
+    const facts = { docKbs: [], projectKbs: [], repoMapKb: null, corvinSource: false, fromProject: from && from.project, chatProject: this.chatProject };
     const uri = from && from.uri ? (typeof from.uri === "string" ? vscode.Uri.parse(from.uri) : from.uri) : null;
     if (uri && uri.scheme === "file") {
       const p = realpath(uri.fsPath);
       // 2. the KB the containing document belongs to
-      for (const kb of this.kbs.values()) if (kb.repo && inside(realpath(kb.repo), p)) add(kb.project);
-      // 3. the KB of the code repo the document lives in: a registered project folder, or Corvin's own checkout -> corvin
+      for (const kb of this.kbs.values()) if (kb.repo && inside(realpath(kb.repo), p)) facts.docKbs.push(kb.project);
+      // 3. the KB of the code repo the document lives in: a registered project folder, the repo map's `kb` for the document's repository,
+      //    Corvin's own checkout -> corvin
       for (const pr of this.projects) {
-        if (pr.id !== "corvin" && typeof pr.path === "string" && pr.path && inside(realpath(pr.path), p)) add(pr.id);
+        if (pr.id !== "corvin" && typeof pr.path === "string" && pr.path && inside(realpath(pr.path), p)) facts.projectKbs.push(pr.id);
       }
       const folder = vscode.workspace.getWorkspaceFolder(uri);
-      if (folder && folder.uri.scheme === "file" && this.isCorvinSource(folder.uri.fsPath)) add("corvin");
+      if (folder && folder.uri.scheme === "file") {
+        const name = this.repoOfDir(this.gitRootOf(p, folder.uri.fsPath));
+        const entry = name ? (this.repoMap || []).find((e) => e.name === name) : null;
+        if (entry && entry.kb) facts.repoMapKb = entry.kb;
+        facts.corvinSource = this.isCorvinSource(folder.uri.fsPath);
+      }
     }
-    // 4. the project the reader shows / the chat is attached to
-    if (from && from.project && PID_RE.test(from.project)) add(from.project);
-    add(this.chatProject);
-    // 5. the built-in corvin KB
-    add("corvin");
-    return order;
+    return R.contextOrder(facts);
   }
 
-  /** Candidates for one id in one KB: kb_model.Index.resolve - superseded twins drop out, two live files stay two (ambiguous). */
-  static candidates(kb, id) {
-    const hits = kb.byId.get(id) || [];
-    const live = hits.filter((h) => h.status !== "superseded");
-    return live.length ? live : hits;
+  /** The lookups kbresolve.resolveInKb asks of one knowledge base: by id (graph), by former id (the anchor index's former_ids). */
+  lookups(kb) {
+    const held = this.anchors.get(kb.project);
+    let alias = held && held.index._aliasKb === kb ? held.index._aliasMap : null;   // rebuilt when either side was reread
+    if (held && !alias) {
+      alias = new Map();
+      for (const e of held.index.entities) {
+        for (const f of e.formerIds || []) {
+          const n = Refs.normalise(f) || f;
+          if (!alias.has(n)) alias.set(n, []);
+          if (kb.byKey.has(e.key)) alias.get(n).push(kb.byKey.get(e.key));
+        }
+      }
+      held.index._aliasMap = alias;
+      held.index._aliasKb = kb;
+    }
+    return { project: kb.project, byId: (id) => kb.byId.get(id) || [], byAlias: (id) => (alias && alias.get(id)) || [] };
   }
 
   /**
@@ -310,23 +323,19 @@ class KbNav {
     const id = r.kind === "qualified" ? r.ref : r.value;
     if (r.kind === "qualified") {
       const kb = this.kbs.get(r.project);
-      const hits = kb ? KbNav.candidates(kb, id) : [];
-      if (hits.length) res.winner = { project: kb.project, title: kb.title, hits };
+      const one = kb ? R.resolveInKb(this.lookups(kb), id) : { keys: [], alias: null };
+      const hits = one.keys.map((k) => kb.byKey.get(k)).filter(Boolean);
+      if (hits.length) res.winner = { project: kb.project, title: kb.title, hits, alias: one.alias };
       res.ambiguous = hits.length > 1;
       res.order = [r.project];
       return res;
     }
     res.order = this.contextOrder(from);
-    const asked = [...res.order, ...[...this.kbs.keys()].filter((p) => !res.order.includes(p))];
-    for (const pid of asked) {
-      const kb = this.kbs.get(pid);
-      if (!kb) continue;
-      const hits = KbNav.candidates(kb, id);
-      if (!hits.length) continue;
-      if (!res.winner && res.order.includes(pid)) res.winner = { project: pid, title: kb.title, hits };
-      else res.others.push({ project: pid, title: kb.title, hits });
-    }
-    if (!res.winner && res.others.length) res.winner = res.others.shift();    // only a KB outside the order knows it: still not hidden
+    // the shared rule (kbresolve.resolveId): the first KB of the order that answers wins, a renumbered id through its former ids
+    const out = R.resolveId([...this.kbs.values()].map((kb) => this.lookups(kb)), res.order, id);
+    const hitsOf = (h) => { const kb = this.kbs.get(h.project); return { project: h.project, title: kb.title, hits: h.keys.map((k) => kb.byKey.get(k)).filter(Boolean), alias: h.alias }; };
+    if (out.winner) res.winner = hitsOf(out.winner);
+    res.others = out.others.map(hitsOf);
     res.ambiguous = !!res.winner && res.winner.hits.length > 1;
     return res;
   }
@@ -656,6 +665,10 @@ class KbNav {
       md.appendMarkdown("\n\n");
       md.appendText(`${res.winner.hits.length} live entries carry this id in ${res.winner.title}: ${res.winner.hits.map((h) => `${h.title} (${h.status})`).join("; ")}. Opening asks which one.`);
     }
+    if (res.winner.alias) {
+      md.appendMarkdown("\n\n");
+      md.appendText(`renumbered from ${res.winner.alias}`);
+    }
     if (r.kind === "uid" && r.id && r.id !== e.id) {
       md.appendMarkdown("\n\n");
       md.appendText(`The reference says ${r.id}; the entry is ${e.id} now.`);
@@ -984,7 +997,7 @@ class KbNav {
     const kb = this.kbs.get(pid);
     if (kb && kb.repo && path.isAbsolute(kb.repo)) {
       const r = realpath(kb.repo);
-      if (inside(r, file)) loc.kbRel = path.relative(r, file).split(path.sep).join("/");
+      if (inside(r, file)) { loc.kbRel = path.relative(r, file).split(path.sep).join("/"); loc.kbRepoName = path.basename(r); }
     }
     return loc;
   }
@@ -1234,8 +1247,9 @@ class KbNav {
     if (!rest || rest.split("/").includes("..") || /^[/~]|^[A-Za-z]:/.test(rest)) return say(`${p} is not a path inside a repository.`);
     let base = null;
     const kb = this.kbs.get(pid);
-    const kbName = kb && kb.repo ? path.basename(kb.repo) : null;
-    if (!repo || (kbName && repo === kbName)) base = kb && kb.repo && path.isAbsolute(kb.repo) ? realpath(kb.repo) : null;
+    // kbresolve.evidenceBase (kb.py's _repo_dir): no repo, the KB's own repository's name or the KB's id -> the KB's own repository
+    const where = R.evidenceBase(repo, kb && kb.repo, pid);
+    if (where.kb) { repo = null; base = kb && kb.repo && path.isAbsolute(kb.repo) ? realpath(kb.repo) : null; }
     else base = this.dirOfRepo(repo);
     if (!base) return say(`${repo || "The knowledge base's repository"} is not open in this window, so ${rest} cannot be opened here.`);
     const file = path.join(base, ...rest.split("/"));
@@ -1272,8 +1286,7 @@ class KbNav {
       if (!sha || !A.SHA_RE.test(sha)) { this.notify("The task records no commit."); return false; }
       const repo = hit.e.evidence.repo;
       const kb = this.kbs.get(hit.pid);
-      const kbName = kb && kb.repo ? path.basename(kb.repo) : null;
-      const base = !repo || repo === kbName ? (kb && kb.repo && path.isAbsolute(kb.repo) ? realpath(kb.repo) : null) : this.dirOfRepo(repo);
+      const base = R.evidenceBase(repo, kb && kb.repo, hit.pid).kb ? (kb && kb.repo && path.isAbsolute(kb.repo) ? realpath(kb.repo) : null) : this.dirOfRepo(repo);
       if (!base) { this.notify(`${repo || "The knowledge base's repository"} is not open in this window, so the commit cannot be shown here.`); return false; }
       return this.openCommit(sha, base);
     }
