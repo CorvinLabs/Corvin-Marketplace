@@ -190,15 +190,20 @@ public final class ProjectPaths {
      * as VS Code's expandEntry and placeKbPath already refuse it (review 2026-12-16 round 5). At most {@code maxSeen} files are looked at
      * and {@code maxHits} returned; .git and node_modules are skipped.
      */
-    public static List<Path> listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
+    public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
+        // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
+        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET));
+    }
+
+    /** {@link #listGlob(Path, String, int, int)} charged to {@code budget}. */
+    static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget) throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
-        // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
-        KbGlob.Budget budget = new KbGlob.Budget(20 * KbGlob.STEP_BUDGET);
+        String stopped = null;
         try (java.util.stream.Stream<Path> s = Files.walk(base, 12)) {
             java.util.Iterator<Path> it = s.iterator();
             int seen = 0;
-            while (it.hasNext() && seen < maxSeen && hits.size() < maxHits) {
+            while (it.hasNext()) {
                 Path p = it.next();
                 String rel = base.relativize(p).toString().replace('\\', '/');
                 if (rel.isEmpty() || rel.startsWith(".git/") || rel.contains("/.git/") || rel.startsWith("node_modules/") || rel.contains("/node_modules/")) {
@@ -207,16 +212,53 @@ public final class ProjectPaths {
                 if (!isFile(p)) {
                     continue;
                 }
-                seen++;
-                if (budget.exhausted()) {
+                // a file is left: say why the walk stops before it (review 2026-12-16 round 8 - it used to stop silently)
+                if (hits.size() >= maxHits) {
+                    stopped = "the list stops at the first " + maxHits + " matches";
                     break;
                 }
+                if (seen >= maxSeen) {
+                    stopped = "only the first " + maxSeen + " files were looked at";
+                    break;
+                }
+                if (budget.exhausted()) {
+                    stopped = "too much to look through at once";
+                    break;
+                }
+                seen++;
                 if (KbGlob.fnmatch(rel, globRest, budget) && inside(realBase, p)) {
                     hits.add(p);
+                } else if (budget.exhausted()) {
+                    stopped = "too much to look through at once";     // this file's match could not be finished
+                    break;
                 }
             }
         }
-        return hits;
+        return new Listing(hits, stopped);
+    }
+
+    /**
+     * The files a glob lists and, when the walk stopped before the last file (the match budget ran out, or the file or hit cap was
+     * reached), why: {@code stopped} is null only for a complete list. A stopped empty list is never "matches no file".
+     */
+    public record Listing(List<Path> hits, String stopped) {
+        public boolean incomplete() {
+            return stopped != null;
+        }
+
+        /** What Code Vision says when there is nothing to list (null when there are hits). */
+        public String emptyNotice(String glob, String folder) {
+            if (!hits.isEmpty()) {
+                return null;
+            }
+            return stopped == null ? glob + " matches no file in " + folder + "."
+                    : glob + ": no file found before the lookup stopped (" + stopped + ") - the list is incomplete, not empty.";
+        }
+
+        /** The title of the list. */
+        public String title(String glob, String files) {
+            return stopped == null ? glob + ": " + files : glob + ": " + files + " (incomplete - " + stopped + ")";
+        }
     }
 
     /** True when {@code home} is one of the open folders or lies inside one (after following links). */

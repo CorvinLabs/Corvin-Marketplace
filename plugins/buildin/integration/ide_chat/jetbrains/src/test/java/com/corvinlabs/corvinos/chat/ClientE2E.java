@@ -102,13 +102,26 @@ public final class ClientE2E {
             Files.createSymbolicLink(root.resolve("docs/inner.md"), root.resolve("a.py"));             // a file link that stays inside
             Files.createSymbolicLink(root.resolve("docs/linked"), outside);                             // a folder link out
             List<String> listed = new java.util.ArrayList<>();
-            for (Path h : ProjectPaths.listGlob(root, "docs/*", 50_000, 200)) {
+            for (Path h : ProjectPaths.listGlob(root, "docs/*", 50_000, 200).hits()) {
                 listed.add(root.relativize(h).toString().replace('\\', '/'));
             }
             java.util.Collections.sort(listed);
             check(listed.equals(List.of("docs/inner.md", "docs/real.md")), "the glob list keeps only files really inside the folder: " + listed);
-            check(ProjectPaths.listGlob(root, "leak/*", 50_000, 200).isEmpty() && ProjectPaths.listGlob(root, "*secret*", 50_000, 200).isEmpty(),
+            check(ProjectPaths.listGlob(root, "leak/*", 50_000, 200).hits().isEmpty() && ProjectPaths.listGlob(root, "*secret*", 50_000, 200).hits().isEmpty(),
                     "a folder link out of the folder is not walked");
+            // review 2026-12-16 round 8: a walk the budget (or a cap) cut short says so - never "matches no file", never a silent part-list
+            ProjectPaths.Listing whole = ProjectPaths.listGlob(root, "docs/*", 50_000, 200);
+            check(!whole.incomplete() && whole.emptyNotice("docs/*", "r") == null && whole.title("docs/*", "2 files").equals("docs/*: 2 files"),
+                    "a complete list is not marked: " + whole);
+            check(ProjectPaths.listGlob(root, "nothing/*", 50_000, 200).emptyNotice("nothing/*", "r").equals("nothing/* matches no file in r."),
+                    "a complete empty list matches no file");
+            ProjectPaths.Listing cut = ProjectPaths.listGlob(root, "docs/*", 50_000, 200, new KbGlob.Budget(1));
+            check(cut.incomplete() && cut.hits().isEmpty() && cut.emptyNotice("docs/*", "r").contains("the list is incomplete, not empty")
+                    && cut.emptyNotice("docs/*", "r").contains("too much to look through at once") && !cut.emptyNotice("docs/*", "r").contains("matches no file"),
+                    "a budget that runs out is a stopped lookup, not an empty one: " + cut.emptyNotice("docs/*", "r"));
+            ProjectPaths.Listing capped = ProjectPaths.listGlob(root, "docs/*", 50_000, 1);
+            check(capped.incomplete() && capped.hits().size() == 1 && capped.title("docs/*", "1 file").equals("docs/*: 1 file (incomplete - the list stops at the first 1 matches)"),
+                    "a list cut at the hit cap says it is incomplete: " + capped);
             check(ProjectPaths.resolveConfined(List.of(root), List.of(root), "docs/notes.md", false).file() == null,
                     "opening a listed name is checked again: a link out is refused at open time too");
             check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");

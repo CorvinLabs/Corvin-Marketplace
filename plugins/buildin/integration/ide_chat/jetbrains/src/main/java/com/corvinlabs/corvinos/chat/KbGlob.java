@@ -36,14 +36,108 @@ public final class KbGlob {
     }
 
     /** One {@code paths:} entry prepared ONCE when the anchor index is read: its repository, rest and compiled glob (null for a folder). */
-    public record Pat(String repo, String rest, boolean folder, Compiled glob) {
+    public static final class Pat {
+        final String repo;
+        final String rest;
+        final boolean folder;
+        /** the pattern itself when it has no * ? [ (it IS its literal: never compiled) */
+        final String lit;
+        /** a literal last / first code point every matching name must have (-1: none) - checked before any compile */
+        final int lastCp;
+        final int firstCp;
+        /** compiled on its first query ({@link Index#globFor}); NOT_YET until then, null when it is never to be compiled */
+        volatile Object glob = NOT_YET;
+
+        Pat(String repo, String rest) {
+            this.repo = repo;
+            this.rest = rest;
+            this.folder = rest.endsWith("/");
+            boolean wild = rest.indexOf('*') >= 0 || rest.indexOf('?') >= 0 || rest.indexOf('[') >= 0;
+            this.lit = !folder && !wild ? rest : null;
+            boolean any = !folder && lit == null && !rest.isEmpty();
+            char last = any ? rest.charAt(rest.length() - 1) : 0;
+            char first = any ? rest.charAt(0) : 0;
+            this.lastCp = any && last != '*' && last != '?' && last != ']' ? rest.codePointBefore(rest.length()) : -1;
+            this.firstCp = any && first != '*' && first != '?' && first != '[' ? rest.codePointAt(0) : -1;
+        }
+
+        public String repo() {
+            return repo;
+        }
+
+        public String rest() {
+            return rest;
+        }
+
+        public boolean folder() {
+            return folder;
+        }
     }
 
-    /** {@link Pat} of a pattern (the same split as {@link #matchAny}; a pattern above MAX_GLOB is kept but never matches). */
+    static final Object NOT_YET = new Object();
+
+    /**
+     * {@link Pat} of a pattern (the same split as {@link #matchAny}). Nothing is compiled here (review 2026-12-16 round 8: compiling every
+     * entry when the index was read cost 0.15-0.8 GB and 1.4 s on an 8 MiB index): see {@link Index#globFor}.
+     */
     public static Pat prepare(String pattern) {
         String[] ps = splitRepo(pattern.replace('\\', '/'));
-        boolean folder = ps[1].endsWith("/");
-        return new Pat(ps[0], ps[1], folder, folder || ps[1].length() > MAX_GLOB ? null : new Compiled(compile(ps[1])));
+        return new Pat(ps[0], ps[1]);
+    }
+
+    /** Pattern characters one index compiles at most - the same as anchors.js MAX_COMPILED_CHARS. */
+    public static final long MAX_COMPILED_CHARS = 2_000_000L;
+    /**
+     * Budget steps one compiled pattern character costs in an {@link Index} (anchors.js COMPILE_COST): a compile allocates, a match step
+     * does not, so one query compiles at most STEP_BUDGET / COMPILE_COST characters and filling the cap takes several queries.
+     */
+    public static final long COMPILE_COST = 8;
+
+    /** The compile account of one anchor index: lazily compiled patterns, at most MAX_COMPILED_CHARS characters. */
+    public static final class Index {
+        private long compiledChars;
+        private volatile boolean capHit;
+
+        public boolean capHit() {
+            return capHit;
+        }
+
+        public synchronized long compiledChars() {
+            return compiledChars;
+        }
+
+        /**
+         * The compiled glob of a pattern: compiled on first use, charged its length to {@code budget}, then kept; past the index's cap it is
+         * not compiled and never matches (capHit). null when the budget cannot pay (not kept: a later query may) or the cap is reached.
+         */
+        Compiled globFor(Pat p, Budget budget) {
+            Object g = p.glob;
+            if (g != NOT_YET) {
+                return (Compiled) g;
+            }
+            synchronized (this) {
+                g = p.glob;
+                if (g != NOT_YET) {
+                    return (Compiled) g;
+                }
+                if (p.rest.length() > MAX_GLOB) {
+                    p.glob = null;
+                    return null;
+                }
+                if (compiledChars + p.rest.length() > MAX_COMPILED_CHARS) {
+                    capHit = true;
+                    p.glob = null;
+                    return null;
+                }
+                if (budget != null && !budget.spend((long) p.rest.length() * COMPILE_COST)) {
+                    return null;
+                }
+                Compiled c = new Compiled(compile(p.rest));
+                compiledChars += p.rest.length();
+                p.glob = c;
+                return c;
+            }
+        }
     }
 
     /**
@@ -51,6 +145,12 @@ public final class KbGlob {
      * on every Code Vision pass once the compile cache was full), every pattern charged to {@code budget}.
      */
     public static boolean matchAnyPrepared(String rel, List<Pat> patterns, String anchorRepo, Budget budget) {
+        return matchAnyPrepared(rel, patterns, anchorRepo, budget, null);
+    }
+
+    /** {@link #matchAnyPrepared(String, List, String, Budget)} compiling through {@code index}'s account (null: a private one). */
+    public static boolean matchAnyPrepared(String rel, List<Pat> patterns, String anchorRepo, Budget budget, Index index) {
+        Index ix = index != null ? index : new Index();
         String r = rel.replace('\\', '/');
         String[] rs = splitRepo(r);
         String rRepo = anchorRepo != null && anchorRepo.equals(rs[0]) ? null : rs[0];
@@ -69,7 +169,25 @@ public final class KbGlob {
                 }
                 continue;
             }
-            if (p.glob() != null && matchCompiled(rRest, p.glob(), budget)) {
+            if (p.lit != null) {
+                if (budget != null && !budget.spend(1)) {
+                    return false;
+                }
+                if (rRest.equals(p.lit)) {
+                    return true;
+                }
+                continue;
+            }
+            // before any compile: the literal last / first character (anchors.js does the same checks, charged 1)
+            if (budget != null && !budget.spend(1)) {
+                return false;
+            }
+            if ((p.lastCp >= 0 && (rRest.isEmpty() || rRest.codePointBefore(rRest.length()) != p.lastCp))
+                    || (p.firstCp >= 0 && (rRest.isEmpty() || rRest.codePointAt(0) != p.firstCp))) {
+                continue;
+            }
+            Compiled g = ix.globFor(p, budget);
+            if (g != null && matchCompiled(rRest, g, budget)) {
                 return true;
             }
         }
@@ -231,7 +349,8 @@ public final class KbGlob {
         }
         int pos = g.prefix.length();
         int limit = name.length() - g.suffix.length();
-        for (String seg : g.segments) {
+        for (int si = 0, from = 0; si < g.segEnds.length; from = g.segEnds[si++]) {
+            String seg = g.segText.substring(from, g.segEnds[si]);
             if (budget != null && !budget.spend((long) (limit - pos) + seg.length())) {
                 return false;
             }
@@ -241,7 +360,8 @@ public final class KbGlob {
             }
             pos = found + seg.length();
         }
-        Tok[] toks = g.toks;
+        int[] code = g.code;
+        int n = code.length;
         int[] s = name.codePoints().toArray();
         int p = 0;
         int k = 0;
@@ -251,10 +371,10 @@ public final class KbGlob {
             if (budget != null && !budget.spend(1)) {
                 return false;
             }
-            if (p < toks.length && toks[p].t != STAR && toks[p].matches(s[k])) {
+            if (p < n && code[p] != Compiled.P_STAR && g.matches(code[p], s[k])) {
                 p++;
                 k++;
-            } else if (p < toks.length && toks[p].t == STAR) {
+            } else if (p < n && code[p] == Compiled.P_STAR) {
                 starP = p;
                 starK = k;
                 p++;
@@ -266,47 +386,114 @@ public final class KbGlob {
                 return false;
             }
         }
-        while (p < toks.length && toks[p].t == STAR) {
+        while (p < n && code[p] == Compiled.P_STAR) {
             p++;
         }
-        return p == toks.length;
+        return p == n;
     }
 
-    /** A compiled pattern: its tokens, the whole pattern when it has no wildcard, and the literal runs that must start and end a name. */
+    /**
+     * A compiled pattern, PACKED (review 2026-12-16 round 8: an object per token, class and literal run cost 0.15-0.8 GB on an 8 MiB index;
+     * anchors.js packs the same way): an all-literal pattern keeps only its string; any other one int per token - a literal code point
+     * (>= 0), STAR -1, ANY -2, NONE -3, a class -(4 + its offset in {@code setData}, where it is stored as negated(0/1), range count, then
+     * lo, hi pairs) - the literal runs that must start and end a name, and the literal runs between them as ONE string with their end
+     * offsets (a few bytes per pattern character, whatever the shape).
+     */
     public static final class Compiled {
-        final Tok[] toks;
+        static final int P_STAR = -1;
+        static final int P_ANY = -2;
+        static final int P_NONE = -3;
+        final int[] code;
+        final int[] setData;
         final String literal;
         final String prefix;
         final String suffix;
-        final List<String> segments;
+        /** The literal runs between the first and the last non-literal token, concatenated; run i ends at {@code segEnds[i]}. */
+        final String segText;
+        final int[] segEnds;
 
         Compiled(Tok[] toks) {
-            this.toks = toks;
             int pre = 0;
             while (pre < toks.length && toks[pre].t == LIT) {
                 pre++;
+            }
+            if (pre == toks.length) {
+                this.literal = lits(toks, 0, pre);
+                this.code = null;
+                this.setData = null;
+                this.prefix = null;
+                this.suffix = null;
+                this.segText = null;
+                this.segEnds = null;
+                return;
             }
             int suf = toks.length;
             while (suf > pre && toks[suf - 1].t == LIT) {
                 suf--;
             }
+            this.literal = null;
             this.prefix = lits(toks, 0, pre);
             this.suffix = lits(toks, suf, toks.length);
-            this.literal = pre == toks.length ? prefix : null;
-            List<String> segs = new ArrayList<>();
+            StringBuilder segs = new StringBuilder();
+            int[] ends = new int[16];
+            int nSeg = 0;
             for (int q = pre; q < suf; ) {
                 if (toks[q].t != LIT) {
                     q++;
                     continue;
                 }
-                int e = q;
-                while (e < suf && toks[e].t == LIT) {
-                    e++;
+                while (q < suf && toks[q].t == LIT) {
+                    segs.appendCodePoint(toks[q++].c);
                 }
-                segs.add(lits(toks, q, e));
-                q = e;
+                if (nSeg == ends.length) {
+                    ends = java.util.Arrays.copyOf(ends, nSeg * 2);
+                }
+                ends[nSeg++] = segs.length();
             }
-            this.segments = segs;
+            this.segText = segs.toString();
+            this.segEnds = java.util.Arrays.copyOf(ends, nSeg);
+            int[] c = new int[toks.length];
+            int[] sd = new int[16];
+            int nSd = 0;
+            for (int i = 0; i < toks.length; i++) {
+                Tok t = toks[i];
+                if (t.t == SET) {
+                    int need = 2 + t.ranges.length;
+                    if (nSd + need > sd.length) {
+                        sd = java.util.Arrays.copyOf(sd, Math.max(sd.length * 2, nSd + need));
+                    }
+                    c[i] = -(4 + nSd);
+                    sd[nSd++] = t.neg ? 1 : 0;
+                    sd[nSd++] = t.ranges.length / 2;
+                    System.arraycopy(t.ranges, 0, sd, nSd, t.ranges.length);
+                    nSd += t.ranges.length;
+                } else {
+                    c[i] = t.t == LIT ? t.c : t.t == STAR ? P_STAR : t.t == ANY ? P_ANY : P_NONE;
+                }
+            }
+            this.code = c;
+            this.setData = java.util.Arrays.copyOf(sd, nSd);
+        }
+
+        boolean matches(int code, int cp) {
+            if (code >= 0) {
+                return code == cp;
+            }
+            if (code == P_ANY) {
+                return true;
+            }
+            if (code == P_NONE || code == P_STAR) {
+                return false;
+            }
+            int o = -code - 4;
+            boolean in = false;
+            for (int r = o + 2, e = o + 2 + 2 * setData[o + 1]; r < e; r += 2) {
+                if (cp >= setData[r] && cp <= setData[r + 1]) {
+                    in = true;
+                    break;
+                }
+            }
+            return in != (setData[o] == 1);
         }
 
         private static String lits(Tok[] toks, int from, int to) {

@@ -319,3 +319,30 @@ test("503 + Retry-After (index being built): the one retry's delay, the same rul
   assert.ok(cases.length >= 10);
   for (const [h, want] of cases) assert.equal(A.retryAfterSeconds(h), want, JSON.stringify(h));
 });
+
+test("the index's lazy, pre-checked glob matching answers exactly what fnmatch answers (Python's fuzz pairs through AnchorIndex.matching)", (t) => {
+  const py = spawnSync("python3", ["-I", join(here, "glob-fuzz.py"), "6000", "7"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (py.status !== 0) { t.skip(`python3 not available: ${py.stderr}`); return; }
+  const pairs = py.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.pat && c.name && !c.pat.endsWith("/") && !/^[/~]/.test(c.pat) && !c.name.startsWith("/")
+    && !c.pat.includes("\\") && !c.name.includes("\\"));          // the index reads "\\" as a separator in both (the console's rule); "/" and "~" patterns never enter it
+  const ents = pairs.map((c, i) => ({ key: `K${i}`, id: `ADR-${String(i % 10000).padStart(4, "0")}`, type: "decision", status: "accepted", title: "t", realization: null,
+    former_ids: [], paths: [c.pat], docs: [], commits: [], evidence: null, parent: null, rels: { implements: [], depends_on: [], supersedes: [] } }));
+  const ix = new A.AnchorIndex(A.parseAnchors({ kb: { project: "corvin", anchor_repo: "CorvinOS", graph_state: "ok", built_at: null, entities: ents.length, anchors: ents.length, skipped: 0 },
+    etag: null, truncated: false, entities: ents }));
+  // the bucket an index files a pattern under (compile() in anchors.js): its first segment when that is literal and a "/" follows, else "*"
+  const bucketOf = (pat) => { const f = pat.split("/")[0]; return f && !/[*?[]/.test(f) && pat.includes("/") ? f : "*"; };
+  let bad = 0, n = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const c = pairs[i];
+    const hits = new Set(ix.matching({ repo: "CorvinOS", repoRel: c.name }, "paths").map((e) => e.key));
+    for (const j of [i, (i * 7) % pairs.length, (i * 13 + 5) % pairs.length]) {
+      const other = pairs[j];
+      const b = bucketOf(other.pat);
+      if (b !== "*" && b !== c.name.split("/")[0]) continue;      // a pattern of another first-segment bucket is never asked for this name
+      n++;
+      if (hits.has(`K${j}`) !== A.fnmatch(c.name, other.pat)) bad++;
+    }
+  }
+  assert.ok(n > 3000, `${n} comparisons`);
+  assert.equal(bad, 0);
+});

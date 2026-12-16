@@ -12,15 +12,20 @@ import { join } from "node:path";
 import { CorvinClient, ChatConnection } from "../shared/client/corvin-client.mjs";
 
 const dir = process.env.CORVIN_E2E_PROJECT_DIR;
-const base = process.env.CORVIN_URL ?? "http://127.0.0.1:8765";
-const up = dir && (await fetch(`${base}/console/`).then((r) => r.ok, () => false));
+import liveConsole from "./live-console.cjs";
+
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const base = target.base;
+const up = dir && base && (await fetch(`${base}/console/`).then((r) => r.ok, () => false));
 let roomy = false;
 if (up) {
   const probe = new CorvinClient({ baseUrl: base });
   await probe.login();
   roomy = (await probe.listSessions()).length <= 48;
 }
-const skip = !dir ? "set CORVIN_E2E_PROJECT_DIR to run" : !up ? "no console running" : !roomy && "console is at its chat limit";
+const skip = !dir ? "set CORVIN_E2E_PROJECT_DIR to run" : !base ? target.skip || target.refused : !up ? "no console running" : !roomy && "console is at its chat limit";
 const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
 
 test("retrofit a folder, attach a chat, the assistant writes a file, Corvin commits it", { skip, timeout: 400000 }, async () => {

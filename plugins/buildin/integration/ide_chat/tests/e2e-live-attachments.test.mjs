@@ -5,8 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CorvinClient, LIMITS, flattenAttachmentName, withAttachments, ATTACH_HEADER } from "../shared/client/corvin-client.mjs";
 
-const base = process.env.CORVIN_URL ?? "http://127.0.0.1:8765";
-const up = await fetch(`${base}/console/`).then((r) => r.ok, () => false);
+import liveConsole from "./live-console.cjs";
+
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const base = target.base;
+const up = !!base && (await fetch(`${base}/console/`).then((r) => r.ok, () => false));
 const CHAT_CAP = 50;
 let roomy = false;
 if (up) {
@@ -14,7 +19,7 @@ if (up) {
   await probe.login();
   roomy = (await probe.listSessions()).length <= CHAT_CAP - 2;
 }
-const skip = !up ? "no console running" : !roomy && "console is at its chat limit; a test chat would delete a real one";
+const skip = !base ? target.skip || target.refused : !up ? "no console running" : !roomy && "console is at its chat limit; a test chat would delete a real one";
 
 async function withChat(fn) {
   const c = new CorvinClient({ baseUrl: base });

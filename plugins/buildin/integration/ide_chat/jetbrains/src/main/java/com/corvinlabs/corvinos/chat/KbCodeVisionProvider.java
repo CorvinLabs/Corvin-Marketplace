@@ -218,16 +218,18 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
             nav.notify("The folder " + glob + " is relative to is not open in this window.");
             return;
         }
-        List<Path> hits;
+        ProjectPaths.Listing listing;
         try {
             // links are not followed into other folders, and a link to a file outside the folder is never listed (ProjectPaths.listGlob)
-            hits = ProjectPaths.listGlob(base, split[1], 50_000, 200);
+            listing = ProjectPaths.listGlob(base, split[1], 50_000, 200);
         } catch (java.io.IOException | RuntimeException e) {
             nav.notify(glob + " could not be listed: " + e.getMessage());
             return;
         }
-        if (hits.isEmpty()) {
-            nav.notify(glob + " matches no file in " + base.getFileName() + ".");
+        List<Path> hits = listing.hits();
+        String empty = listing.emptyNotice(glob, String.valueOf(base.getFileName()));
+        if (empty != null) {
+            nav.notify(empty);
             return;
         }
         List<String> labels = new ArrayList<>();
@@ -235,7 +237,7 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
             labels.add(base.relativize(h).toString());
         }
         ApplicationManager.getApplication().invokeLater(() -> JBPopupFactory.getInstance().createPopupChooserBuilder(labels)
-                .setTitle(glob + ": " + plural(hits.size(), "file"))
+                .setTitle(listing.title(glob, plural(hits.size(), "file")))
                 .setItemChosenCallback(label -> {
                     // checked again when chosen: the file must still be inside the folder after following links, and in an open folder
                     String rel = base.relativize(hits.get(labels.indexOf(label))).toString();

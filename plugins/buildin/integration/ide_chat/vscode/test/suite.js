@@ -25,7 +25,8 @@ async function run() {
   // Run only while the extension's own new chat cannot evict a real one, and never touch a chat
   // that existed before the run.
   const { CorvinClient } = await import("../lib/corvin-client.mjs");
-  const base = process.env.CORVIN_URL || "http://127.0.0.1:8765";
+  const base = process.env.CORVIN_URL;               // run.js starts this suite only with CORVIN_URL set (tests/live-console.cjs)
+  assert.ok(base, "CORVIN_URL names the console (never the default)");
   const probe = new CorvinClient({ baseUrl: base });
   await probe.login();
   const before = new Set((await probe.listSessions()).map((s) => s.sid));

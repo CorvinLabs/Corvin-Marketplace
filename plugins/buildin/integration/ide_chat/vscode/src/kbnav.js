@@ -1017,6 +1017,10 @@ class KbNav {
       const constraining = index.constraining(loc, budget);
       const tasks = index.tasksFor(loc, budget);
       if (budget.exhausted) this.globBudgetNotice(pid, uri);
+      if (index.compileCapHit && !(this._compileCapNoticed || (this._compileCapNoticed = new Set())).has(pid)) {
+        this._compileCapNoticed.add(pid);
+        this.notify(`Corvin links for ${pid}: the knowledge base holds more paths: patterns than the editor compiles (${A.MAX_COMPILED_CHARS} characters) - some decisions and tasks are not shown on files.`, "warn");
+      }
       if (!constraining.length && !tasks.recorded.length && !tasks.inferred.length) continue;
       const kb = this.kbs.get(pid);
       out.push({ pid, title: kb ? kb.title : pid, index, loc, constraining, tasks });
@@ -1172,7 +1176,9 @@ class KbNav {
     for (const sgm of segs.slice(0, -1)) { if (/[*?[]/.test(sgm)) break; lit.push(sgm); }
     const prefix = lit.join("/");
     let hits = [];
-    try { hits = await vscode.workspace.findFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token); } catch { hits = []; }
+    // `token || undefined`: findFiles reads a null token's isCancellationRequested and throws - every caller without a progress (the
+    // paths offered after a link, "open" on one entry) listed no glob match at all until round 8
+    try { hits = await vscode.workspace.findFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token || undefined); } catch { hits = []; }
     const uris = [];
     for (const u of hits) {
       if (b.exhausted) break;
@@ -1184,7 +1190,9 @@ class KbNav {
       if (A.fnmatch(rel, rest, b)) uris.push(u);
     }
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
-    return { base, uris };
+    // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish): the list
+    // is incomplete, never "the path is gone" (review 2026-12-16 round 8)
+    return b.exhausted ? { base, uris, stopped: true } : { base, uris };
   }
 
   // ---- References (T-0602) ----------------------------------------------------------------------------------------------------------
@@ -1275,7 +1283,7 @@ class KbNav {
 
   /** The files a text scan looks at: VS Code's findFiles (kept as a method so a test can hand the scan a large file list). */
   listFiles(include, exclude, max, token) {
-    return vscode.workspace.findFiles(include, exclude, max, token);
+    return vscode.workspace.findFiles(include, exclude, max, token || undefined);   // a null token makes findFiles throw
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------
@@ -1479,7 +1487,7 @@ class KbNav {
       for (const it of entries) {
         if ((token && token.isCancellationRequested) || budget.exhausted) break;
         const x = await this.expandEntry(own.pid, it.value, token, budget);
-        done++;
+        if (!x.stopped) done++;                        // an entry the budget cut short is not done
         if (!x.uris.length && !x.stopped) missing.push(it.value);
         for (const u of x.uris) options.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : it.value === vscode.workspace.asRelativePath(u, false) ? "" : it.value, u, folder: !!x.folder });
       }
@@ -1489,11 +1497,12 @@ class KbNav {
     } else {
       await expandAll(null);
     }
-    const stopped = done < entries.length;
+    const stopped = done < entries.length || budget.exhausted;
     if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${budget.exhausted ? " (too much to look through at once)" : ""} - the list shows what was found so far.`, "warn");
     this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted };
     if (!options.length) {
-      this.notify(`${entries.map((e) => e.value).join(", ").slice(0, 200)}: nothing to open in this window (the repository is not open, or the path is gone).`);
+      // a lookup that stopped has already said so: "the path is gone" would be a guess about what it never reached
+      if (!stopped) this.notify(`${entries.map((e) => e.value).join(", ").slice(0, 200)}: nothing to open in this window (the repository is not open, or the path is gone).`);
       return false;
     }
     let chosen = options.length === 1 ? options[0] : await vscode.window.showQuickPick(options, { placeHolder: `${a.field === "paths" ? "Constrained files" : "Docs"} of this entry`, matchOnDescription: true });

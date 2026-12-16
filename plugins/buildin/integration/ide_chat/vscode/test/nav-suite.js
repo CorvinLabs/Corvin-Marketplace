@@ -649,6 +649,37 @@ async function run() {
         `the action stopped on the shared budget: ${JSON.stringify(nav.lastKbEntryPick)}`);
       assert.ok(nav.notices.slice(n0).some((x) => /Stopped after 0 of \d+ entries/.test(x.message)), "and said so");
     });
+    // ---- review round 8, finding 2: a budget that runs out INSIDE an entry (a file it never reached, a match it could not finish) is a
+    //      stopped lookup - never "missing", never "the path is gone" ----
+    await part("a budget that runs out inside an entry", async () => {
+      const K = nav.constructor;
+      // with no cancellation token (the paths offered after a link, "open" on one entry): a null token made findFiles throw and the
+      // glob listed nothing (found in round 8)
+      const full = await nav.expandEntry("corvin", "core/*.py", null, null);
+      const show = (r) => JSON.stringify({ stopped: r.stopped, n: r.uris.length, base: r.base, missing: r.missing });
+      assert.ok(full.uris.length >= 1 && !full.stopped, `with an action budget of its own the entry finds its files: ${show(full)}`);
+      const x = await nav.expandEntry("corvin", "core/*.py", null, { left: 2, exhausted: false });
+      assert.strictEqual(x.stopped, true, `expandEntry says it stopped: ${show(x)}`);
+      const adr2 = await vscode.workspace.openTextDocument(vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0002-")));
+      const saved = K.actionBudget;
+      const n0 = nav.notices.length;
+      let r;
+      K.actionBudget = () => ({ left: 2, exhausted: false });     // enough to start the entry, not to finish it
+      nav.noProgress = true;
+      try {
+        r = await vscode.commands.executeCommand("corvinos.openKbEntry", { uri: adr2.uri.toString(), project: "corvin", field: "paths", index: -1 });
+      } finally {
+        K.actionBudget = saved;
+        nav.noProgress = false;
+      }
+      assert.strictEqual(r, false, "nothing to open");
+      const pick = nav.lastKbEntryPick;
+      assert.ok(pick && pick.stopped === true && pick.budgetExhausted === true && pick.missing.length === 0 && pick.done === 0,
+        `stopped, not missing: ${JSON.stringify(pick)}`);
+      const said = nav.notices.slice(n0).map((m) => m.message);
+      assert.ok(said.some((m) => /Stopped after 0 of 1 entries \(too much to look through at once\)/.test(m)), `says it stopped: ${JSON.stringify(said)}`);
+      assert.ok(!said.some((m) => /path is gone/.test(m)), `and never that the path is gone: ${JSON.stringify(said)}`);
+    });
     if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);
   }
   results.sharedRules = "ok";

@@ -83,7 +83,13 @@ Both editors:
 - **Every path through untrusted text has a limit.** The frontmatter of a knowledge-base file is read without regular expressions (a long
   blank run in a list item cost seconds per pass), the glob check of one file has a step budget (a knowledge base with a thousand crafted
   patterns now costs milliseconds, and a notice says when the list could not be finished), an over-long path entry is dropped instead of
-  cut, and the chat's Markdown no longer slows down on a repeated "[a](".
+  cut, and the chat's Markdown no longer slows down on a repeated "[a](". A large anchor index stays small in memory: a `paths:` glob is
+  compiled only when a file first needs it, packed, and at most 2 000 000 characters of patterns per knowledge base (one notice past that) -
+  an ~8 MiB crafted index used 0.15-0.8 GB and up to 1.4 s when it was read, now at most ~14 MB and 22 ms in either editor.
+- **A lookup that ran out of its budget says so.** "Open one of N", References and PyCharm's list of a glob's files no longer call an entry
+  "gone" or "matches no file" when the lookup stopped before it was finished; an incomplete list is marked as incomplete. A glob entry
+  opened on its own or offered after a link now lists its files in VS Code (it listed none: the lookup ran without a cancellation token,
+  which VS Code's file search rejects).
 - **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
   backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
   before emphasis around it).

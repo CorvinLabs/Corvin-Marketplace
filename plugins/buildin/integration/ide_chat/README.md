@@ -118,7 +118,11 @@ java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.0.z
 
 The live tests need a running console and create and delete their own chats. Run them only against a
 **test console** (`CORVIN_URL=http://127.0.0.1:<port>`), never against your own: a console keeps at most
-50 chats and creating one more deletes the oldest. `jetbrains/test.sh` refuses port 8765 for that reason.
+50 chats and creating one more deletes the oldest. None of them picks a console on its own: without `CORVIN_URL`
+the live tests (`tests/e2e-live-*.test.mjs`, `tests/e2e-slash-commands.test.mjs`) are skipped and `vscode/test/run.js`
+does not start the chat suite; a `CORVIN_URL` on port 8765 (your own console) is refused - the live tests fail with
+the reason, `run.js` exits 2 - unless `CORVIN_E2E_ALLOW_LIVE_CONSOLE=1` says that port really is a test console
+(`tests/live-console.cjs`, pinned by `tests/live-console.test.mjs`). `jetbrains/test.sh` refuses port 8765 too.
 `CORVIN_E2E_TURN=0` skips the one model turn each suite makes.
 
 `vscode/test/nav-e2e.sh` starts its OWN console: `corvinos-serve` on 127.0.0.1:8799 (`NAV_E2E_PORT` picks another sandbox port) with `HOME`, `CORVIN_HOME`, `XDG_CONFIG_HOME` and an

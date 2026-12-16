@@ -1,5 +1,5 @@
 {
- "comment": "Worst-case inputs for every entry point that processes knowledge-base, model or file text on the editor's thread (review 2026-12-16 round 6). Each case must finish within its budget in BOTH runtimes: tests/worst-case.test.mjs (Node: kbresolve.frontmatterLists, AnchorIndex.matching with its glob budget) and jetbrains WorstCaseE2E (KbAnchorContract.frontmatterLists, KbGlob.matchAny with its budget). The reference grammar and single globs have their own files: tests/kb-refs-perf.json and tests/kb-nav-glob-perf.json. A line is [text, repeat]; a document is a list of lines.",
+ "comment": "Worst-case inputs for every entry point that processes knowledge-base, model or file text on the editor's thread (review 2026-12-16 round 6). Each case must finish within its budget in BOTH runtimes: tests/worst-case.test.mjs (Node: kbresolve.frontmatterLists, AnchorIndex.matching with its glob budget) and jetbrains WorstCaseE2E (KbAnchorContract.frontmatterLists, KbGlob.matchAny with its budget). The reference grammar and single globs have their own files: tests/kb-refs-perf.json and tests/kb-nav-glob-perf.json. A line is [text, repeat]; a document is a list of lines. `index`: an anchor index of ~8 MiB of 2 040-character patterns (the review's shapes) is read and queried 20 times; the heap it adds stays within index_budget_mb and reading it plus each query within index_budget_ms (Node: tests/worst-case-index.mjs run with --expose-gc; Java: WorstCaseE2E).",
  "budget_ms": 300,
  "frontmatter": [
   {
@@ -43845,6 +43845,37 @@
     ]
    ],
    "expect_exhausted": false
+  }
+ ],
+ "index_budget_mb": 64,
+ "index_budget_ms": 200,
+ "index": [
+  {
+   "name": "8 MiB of literal patterns",
+   "piece": "a"
+  },
+  {
+   "name": "8 MiB of class patterns",
+   "piece": "[a]"
+  },
+  {
+   "name": "8 MiB of ? patterns",
+   "piece": "?"
+  },
+  {
+   "name": "8 MiB of *a patterns",
+   "piece": "*a"
+  },
+  {
+   "name": "8 MiB of wildcard-first *a patterns (all in the * bucket)",
+   "piece": "*a",
+   "wild": true
+  },
+  {
+   "name": "8 MiB of wildcard-first patterns ending in * (every query compiles until the budget, then the cap)",
+   "piece": "?a",
+   "wild": true,
+   "tail": "*"
   }
  ]
 }

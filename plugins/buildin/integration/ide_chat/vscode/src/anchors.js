@@ -133,18 +133,19 @@ function compileGlob(patStr) {
   return toks;
 }
 
-function tokMatches(tok, cp) {
-  switch (tok.t) {
-    case ANY: return true;
-    case LIT: return tok.c === cp;
-    case NONE: return false;
-    case SET: {
-      let inSet = false;
-      for (const [lo, hi] of tok.ranges) if (cp >= lo && cp <= hi) { inSet = true; break; }
-      return inSet !== tok.neg;
-    }
-    default: return false;
-  }
+/**
+ * A compiled pattern is PACKED (review 2026-12-16 round 8: objects per token cost 0.15-0.8 GB on an 8 MiB index): one Int32 per token -
+ * a literal code point (>= 0), STAR -1, ANY -2, NONE -3, and the k-th class -(4 + k) with its ranges in `sets`.
+ */
+const P_STAR = -1, P_ANY = -2, P_NONE = -3;
+function packMatches(code, sets, cp) {
+  if (code >= 0) return code === cp;
+  if (code === P_ANY) return true;
+  if (code === P_NONE || code === P_STAR) return false;
+  const set = sets[-code - 4];
+  let inSet = false;
+  for (let r = 0; r < set.ranges.length; r += 2) if (cp >= set.ranges[r] && cp <= set.ranges[r + 1]) { inSet = true; break; }
+  return inSet !== set.neg;
 }
 
 // a pattern longer than 2 * MAX_GLOB UTF-16 units never matches - the same 2 048 as MAX_ENTRY (the console's MAX_STRING_CHARS: a longer
@@ -152,28 +153,37 @@ function tokMatches(tok, cp) {
 const MAX_GLOB = 1024;
 const globCache = new Map();
 /** fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). */
-/** One pattern compiled once: tokens, the literal fast paths and segments. AnchorIndex keeps one per `paths:` / `docs:` entry. */
+/**
+ * One pattern compiled: an all-literal pattern is kept as its string only; any other as packed tokens (see packMatches) plus the literal
+ * fast paths (the run before the first and after the last non-literal token, the literal segments between, searched with KMP).
+ */
 function globOf(pat) {
-  {
-    const toks = compileGlob(pat);
-    // fast paths that never change the answer: an all-literal pattern is one comparison; the literal run before the first and after the
-    // last non-literal token must start and end the name; every literal run in between must occur, in order (searched with KMP)
-    let pre = 0;
-    while (pre < toks.length && toks[pre].t === LIT) pre++;
-    let suf = toks.length;
-    while (suf > pre && toks[suf - 1].t === LIT) suf--;
-    const str = (a, b) => String.fromCodePoint(...toks.slice(a, b).map((t) => t.c));
-    const segments = [];
-    for (let q = pre; q < suf;) {
-      if (toks[q].t !== LIT) { q++; continue; }
-      let e = q;
-      while (e < suf && toks[e].t === LIT) e++;
-      segments.push(str(q, e));
-      q = e;
-    }
-    return { glob: true, pat, toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length),
-      segments, astral: /[\uD800-\uDFFF]/.test(pat) };
+  const toks = compileGlob(pat);
+  let pre = 0;
+  while (pre < toks.length && toks[pre].t === LIT) pre++;
+  const str = (a, b) => String.fromCodePoint(...toks.slice(a, b).map((t) => t.c));
+  if (pre === toks.length) return { glob: true, pat, literal: str(0, pre) };
+  let suf = toks.length;
+  while (suf > pre && toks[suf - 1].t === LIT) suf--;
+  const segments = [];
+  for (let q = pre; q < suf;) {
+    if (toks[q].t !== LIT) { q++; continue; }
+    let e = q;
+    while (e < suf && toks[e].t === LIT) e++;
+    segments.push(str(q, e));
+    q = e;
   }
+  const code = new Int32Array(toks.length);
+  const sets = [];
+  toks.forEach((t, k) => {
+    if (t.t === LIT) code[k] = t.c;
+    else if (t.t === STAR) code[k] = P_STAR;
+    else if (t.t === ANY) code[k] = P_ANY;
+    else if (t.t === NONE) code[k] = P_NONE;
+    else { code[k] = -(4 + sets.length); sets.push({ neg: t.neg, ranges: Int32Array.from(t.ranges.flat()) }); }
+  });
+  return { glob: true, pat, literal: null, code, sets, prefix: str(0, pre), suffix: str(suf, toks.length), segments,
+    astral: /[\uD800-\uDFFF]/.test(pat) };
 }
 
 /**
@@ -212,6 +222,10 @@ function kmpIndexOf(hay, needle, from) {
 
 /** The work one query (one file, one lens pass) may spend on globs; the same number in Java (KbGlob.STEP_BUDGET). */
 const GLOB_STEP_BUDGET = 2000000;
+/** Pattern characters one anchor index compiles at most (a few bytes each once packed); the same number in KbGlob.MAX_COMPILED_CHARS. */
+const MAX_COMPILED_CHARS = 2000000;
+/** Budget steps one compiled pattern character costs in an index (the same number in KbGlob.COMPILE_COST). */
+const COMPILE_COST = 8;
 /** A fresh budget for one query: pass it to every fnmatch/matching call of that query. */
 const globBudget = () => ({ left: GLOB_STEP_BUDGET, exhausted: false });
 const spend = (budget, n) => {
@@ -243,7 +257,9 @@ function fnmatch(name, pat, budget) {
     if (found < 0) return false;
     pos = found + seg.length;
   }
-  const toks = g.toks;
+  const code = g.code;
+  const sets = g.sets;
+  const n = code.length;
   // code points: a UTF-16 unit is one when neither side holds a surrogate (the common case, no array is built)
   const plain = !g.astral && !/[\uD800-\uDFFF]/.test(name);
   const s = plain ? null : Array.from(name, (ch) => ch.codePointAt(0));
@@ -252,13 +268,13 @@ function fnmatch(name, pat, budget) {
   let p = 0, k = 0, starP = -1, starK = 0;
   while (k < len) {
     if (budget && !spend(budget, 1)) return false;
-    if (p < toks.length && toks[p].t !== STAR && tokMatches(toks[p], at(k))) { p++; k++; }
-    else if (p < toks.length && toks[p].t === STAR) { starP = p; starK = k; p++; }
+    if (p < n && code[p] !== P_STAR && packMatches(code[p], sets, at(k))) { p++; k++; }
+    else if (p < n && code[p] === P_STAR) { starP = p; starK = k; p++; }
     else if (starP >= 0) { p = starP + 1; starK++; k = starK; }
     else return false;
   }
-  while (p < toks.length && toks[p].t === STAR) p++;
-  return p === toks.length;
+  while (p < n && code[p] === P_STAR) p++;
+  return p === n;
 }
 
 /** kb_nav_index.glob_match_any, exactly (see the header). */
@@ -405,6 +421,16 @@ function parseAnchors(body) {
   return { kb: kbOut, etag: body.etag, truncated: body.truncated, entities: ents };
 }
 
+/** The last code point of a non-empty string (a surrogate pair counts as one). */
+function lastCodePoint(t) {
+  const lo = t.charCodeAt(t.length - 1);
+  if (lo >= 0xdc00 && lo <= 0xdfff && t.length >= 2) {
+    const hi = t.charCodeAt(t.length - 2);
+    if (hi >= 0xd800 && hi <= 0xdbff) return t.codePointAt(t.length - 2);
+  }
+  return lo;
+}
+
 /** One compiled pattern, bucketed by its first literal segment so a file is tested against few patterns. */
 function compile(pattern, ent, field, anchorRepo) {
   let [repo, rest] = splitRepo(pattern.replace(/\\/g, "/"));
@@ -412,9 +438,15 @@ function compile(pattern, ent, field, anchorRepo) {
   const first = rest.split("/")[0];
   const literal = first && !/[*?[]/.test(first) && rest.includes("/") ? first : null;
   const folder = rest.endsWith("/");
-  // compiled ONCE here, never per query (a pattern above the length limit never matches and is not compiled)
-  const glob = folder || rest.length > MAX_GLOB * 2 ? null : globOf(rest);
-  return { pattern, repo, rest, folder, first: literal, ent, field, glob };
+  // nothing is compiled while the index is read (review 2026-12-16 round 8: compiling every entry cost 0.15-0.8 GB and 1.4 s on an
+  // 8 MiB index): a pattern without * ? [ IS its literal; any other is compiled on its first query, charged to that query's budget and
+  // kept (AnchorIndex.globFor), within the index's compile cap
+  const lit = !folder && !/[*?[]/.test(rest) ? rest : null;
+  // before any compile: a pattern's last character is a literal unless it is "*", "?" or "]" (a class needs a "]" after its members),
+  // and its first unless it is "*", "?" or "[" - a name must end / start with it (one comparison, no compile)
+  const lastCp = !folder && lit === null && rest && !/[*?\]]$/.test(rest) ? lastCodePoint(rest) : -1;
+  const firstCp = !folder && lit === null && rest && !/^[*?[]/.test(rest) ? rest.codePointAt(0) : -1;
+  return { pattern, repo, rest, folder, first: literal, ent, field, lit, lastCp, firstCp, glob: undefined };
 }
 
 class AnchorIndex {
@@ -428,7 +460,9 @@ class AnchorIndex {
     this.entities = parsed.entities;
     this.byKey = new Map();
     this.byId = new Map();
-    this.buckets = new Map();          // "<repo or ''>\0<first segment or *>" -> [compiled]  (paths: and docs:)
+    this.buckets = new Map();          // "<repo or ''>\0<first segment or *>" -> [entries]  (paths: and docs:)
+    this.compiledChars = 0;            // pattern characters compiled so far (globFor), at most MAX_COMPILED_CHARS
+    this.compileCapHit = false;
     this.commits = new Map();          // sha prefix as written (7..40 hex) -> [entities]
     this.evidence = new Map();         // "<repo lower or ''>\0<path>" -> [{ent, kind}]
     this.children = new Map();         // parent id -> [entities]
@@ -511,11 +545,32 @@ class AnchorIndex {
       for (const c of this.buckets.get(key) || []) {
         if (budget && budget.exhausted) return out;
         if (c.field !== field || seen.has(c.ent.key)) continue;
-        const hit = c.folder ? rest.startsWith(c.rest) : c.glob ? fnmatch(rest, c.glob, budget) : false;
+        let hit;
+        if (c.folder) hit = rest.startsWith(c.rest);
+        else if (c.lit !== null) hit = spend(budget, 1) && rest === c.lit;
+        else if (!spend(budget, 1) || (c.lastCp >= 0 && (!rest || lastCodePoint(rest) !== c.lastCp)) || (c.firstCp >= 0 && rest.codePointAt(0) !== c.firstCp)) hit = false;
+        else { const g = this.globFor(c, budget); hit = g ? fnmatch(rest, g, budget) : false; }
         if (hit) { seen.add(c.ent.key); out.push(c.ent); }
       }
     }
     return out;
+  }
+
+  /**
+   * The compiled glob of a bucket entry: compiled on first use, charged its length to `budget`, then kept. The whole index compiles at
+   * most MAX_COMPILED_CHARS characters of patterns; past that a pattern is not compiled, never matches, and compileCapHit says so
+   * (the caller shows one notice). null when the budget cannot pay or the cap is reached.
+   */
+  globFor(c, budget) {
+    if (c.glob !== undefined) return c.glob;
+    if (c.rest.length > MAX_GLOB * 2) { c.glob = null; return null; }
+    if (this.compiledChars + c.rest.length > MAX_COMPILED_CHARS) { this.compileCapHit = true; c.glob = null; return null; }
+    // a compile is charged COMPILE_COST steps per character (it allocates; a match step does not), so one query compiles at most
+    // GLOB_STEP_BUDGET / COMPILE_COST characters (about 14 ms) and filling the cap takes several queries - not kept: the next may pay
+    if (!spend(budget, c.rest.length * COMPILE_COST)) return null;
+    c.glob = globOf(c.rest);
+    this.compiledChars += c.rest.length;
+    return c.glob;
   }
 
   /** Decisions and concepts whose `paths:` match the file (ADR-2351 decision 7: `paths:` = implements; `docs:` stays apart). */
@@ -682,5 +737,5 @@ function anchorsNotice(kb, truncated = false) {
   return null;
 }
 
-module.exports = { compileGlob, globOf, fnmatch, globBudget, GLOB_STEP_BUDGET, MAX_ENTRY, kmpIndexOf, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
+module.exports = { compileGlob, globOf, fnmatch, globBudget, GLOB_STEP_BUDGET, MAX_COMPILED_CHARS, COMPILE_COST, MAX_ENTRY, kmpIndexOf, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
   splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds, errorReasonOf };

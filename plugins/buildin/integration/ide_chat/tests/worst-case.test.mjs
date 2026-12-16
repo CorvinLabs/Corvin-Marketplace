@@ -61,3 +61,22 @@ test("an over-long path entry is dropped, never cut (a cut glob is another glob)
   assert.equal(p.entities[0].evidence.call_site, null);
   assert.equal(p.entities[0].evidence.e2e_test, "t.py");
 });
+
+test("worst case: an ~8 MiB anchor index stays within its memory and time budget (read once, queried 20 times)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const rows = [];
+  for (let i = 0; i < W.index.length; i++) {
+    const r = spawnSync(process.execPath, ["--expose-gc", join(here, "worst-case-index.mjs"), String(i)], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(r.status, 0, r.stderr);
+    rows.push(...r.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+  }
+  assert.equal(rows.length, W.index.length);
+  const bad = [];
+  for (const x of rows) {
+    process.stderr.write(`[worst case] index: ${x.name}: ${x.entries} entries, read ${x.buildMs.toFixed(0)} ms, query <= ${x.maxQueryMs.toFixed(0)} ms, heap +${x.heapMB.toFixed(1)} MB, compiled ${x.compiled}${x.capHit ? " (cap)" : ""}\n`);
+    if (x.heapMB > W.index_budget_mb) bad.push(`${x.name}: ${x.heapMB.toFixed(0)} MB`);
+    if (x.buildMs > W.index_budget_ms || x.maxQueryMs > W.index_budget_ms) bad.push(`${x.name}: read ${x.buildMs.toFixed(0)} ms, query ${x.maxQueryMs.toFixed(0)} ms`);
+    if (x.compiled > A.MAX_COMPILED_CHARS) bad.push(`${x.name}: compiled ${x.compiled} > the cap`);
+  }
+  assert.deepEqual(bad, []);
+});

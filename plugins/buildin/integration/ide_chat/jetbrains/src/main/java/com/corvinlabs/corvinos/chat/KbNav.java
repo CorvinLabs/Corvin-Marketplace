@@ -135,8 +135,10 @@ public final class KbNav implements Disposable {
         String errorReason;
         Map<String, Integer> skippedReasons;
 
-        /** Each entity's paths: prepared ONCE (same index as {@link #ents}): Code Vision never compiles a glob per query. */
+        /** Each entity's paths: prepared ONCE (same index as {@link #ents}; nothing compiled yet - see {@link #globs}). */
         final List<List<KbGlob.Pat>> pathGlobs;
+        /** The lazy compile account of this index (KbGlob.Index: at most MAX_COMPILED_CHARS characters, then capHit). */
+        final KbGlob.Index globs = new KbGlob.Index();
 
         AnchorKb(String project, String anchorRepo, String etag, boolean truncated, List<Anchor> ents) {
             this.project = project;
@@ -1089,7 +1091,7 @@ public final class KbNav implements Disposable {
                     break;
                 }
                 if ((e.type().equals("decision") || e.type().equals("concept"))
-                        && KbGlob.matchAnyPrepared(relRef, a.pathGlobs.get(ei), a.anchorRepo, budget)) {
+                        && KbGlob.matchAnyPrepared(relRef, a.pathGlobs.get(ei), a.anchorRepo, budget, a.globs)) {
                     out.add(new FileLink(e, a.project, e.type()));
                     matched.add(e.id());
                     matched.add(e.key());
@@ -1097,6 +1099,10 @@ public final class KbNav implements Disposable {
             }
             if (budget.exhausted()) {
                 globBudgetNotice(a.project, p);
+            }
+            if (a.globs.capHit() && globNoticed.add(a.project + "\0cap")) {
+                notify("Corvin links for " + a.project + ": the knowledge base holds more paths: patterns than the editor compiles ("
+                        + KbGlob.MAX_COMPILED_CHARS + " characters) - some decisions and tasks are not shown on files.", NotificationType.WARNING);
             }
             Set<String> epics = new LinkedHashSet<>();
             for (Anchor e : a.ents) {

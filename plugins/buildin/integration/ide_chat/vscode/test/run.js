@@ -14,6 +14,14 @@ function run(cmd, argv, opts) {
   return spawnSync([cmd, ...argv].map(q).join(" "), [], { ...opts, shell: true });
 }
 
+// The chat suite (suite.js) creates a chat in the console the extension talks to - without CORVIN_URL that is the extension's default,
+// the operator's own console on 8765. It runs only against a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1
+// (tests/live-console.cjs; review 2026-12-16 round 8). The navigation suite creates no chat; nav-e2e.sh starts its own console.
+if (process.env.CORVIN_E2E_SUITE !== "nav") {
+  const target = require(path.join(__dirname, "..", "..", "tests", "live-console.cjs")).liveConsoleTarget();
+  if (!target.base) { console.error(`[run] ${target.refused || target.skip}`); process.exit(target.refused ? 2 : 0); }
+}
+
 const bin = process.env.VSCODE_BIN || "code";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
 // CORVIN_URL points the extension at another console (its machine-scoped setting is written into the throw-away profile);

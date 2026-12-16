@@ -1,4 +1,4 @@
-// E2E against a RUNNING CorvinOS console (CORVIN_URL, default http://127.0.0.1:8765):
+// E2E against a RUNNING CorvinOS console named by CORVIN_URL (skipped without it; port 8765 refused, tests/live-console.cjs):
 // real local login, real chat, real WebSocket turn, real speech synthesis and
 // transcription. Every chat it creates is deleted again. Skipped without a console;
 // CORVIN_E2E_TURN=0 skips the model turn (it costs one short model call).
@@ -6,8 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CorvinClient, ChatConnection } from "../shared/client/corvin-client.mjs";
 
-const base = process.env.CORVIN_URL ?? "http://127.0.0.1:8765";
-const up = await fetch(`${base}/console/`).then((r) => r.ok, () => false);
+import liveConsole from "./live-console.cjs";
+
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const base = target.base;
+const up = !!base && (await fetch(`${base}/console/`).then((r) => r.ok, () => false));
 // The console keeps at most 50 chats and deletes the oldest when a new one is created at the limit.
 // These tests create one chat at a time, so they only run while that can never evict a real chat.
 const CHAT_CAP = 50;
@@ -17,7 +22,7 @@ if (up) {
   await probe.login();
   roomy = (await probe.listSessions()).length <= CHAT_CAP - 2;
 }
-const skip = !up ? "no console running" : !roomy && "console is at its chat limit; a test chat would delete a real one";
+const skip = !base ? target.skip || target.refused : !up ? "no console running" : !roomy && "console is at its chat limit; a test chat would delete a real one";
 
 async function withChat(fn) {
   const c = new CorvinClient({ baseUrl: base });
