@@ -586,7 +586,10 @@ async function run() {
     // ---- review round 2, finding 2: the References text scan yields the event loop and stops on a cancel ----
     {
       const os = require("os");
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-nav-scan-"));
+      // inside the open folder: References read only files whose real path lies in an open folder (round 13)
+      const dir = fs.mkdtempSync(path.join(real(vscode.workspace.workspaceFolders[0].uri.fsPath), "zz-nav-scan-"));
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-nav-outside-"));
+      fs.writeFileSync(path.join(outside, "outside.py"), "# see ADR-0001\n");
       const filler = `${"# filler line without any knowledge-base id, long enough to cost a read\n".repeat(900)}`;
       const uris = [];
       for (let i = 0; i < 4000; i++) {
@@ -594,6 +597,7 @@ async function run() {
         fs.writeFileSync(f, i % 997 === 0 ? `${filler}# see ADR-0001\n` : filler);
         uris.push(vscode.Uri.file(f));
       }
+      uris.push(vscode.Uri.file(path.join(outside, "outside.py")));   // a name a hand-made .git/index could give
       const savedList = nav.walkFiles;
       let handed = false;                       // the scan's file list, once (the walk of the open folders would not hold these)
       nav.walkFiles = async () => { const u = handed ? [] : uris; handed = true; return { uris: u, capped: false }; };
@@ -607,8 +611,10 @@ async function run() {
           const t0 = Date.now();
           let firedBeforeEnd = null;
           let found = 0;
+          const hitPaths = [];
           handed = false;
-          await nav.textOccurrences(r, res, () => { found++; }, null).then(() => { firedBeforeEnd = fired; });
+          await nav.textOccurrences(r, res, (loc) => { found++; hitPaths.push(loc.uri.fsPath); }, null).then(() => { firedBeforeEnd = fired; });
+          assert.ok(!hitPaths.some((p) => p.includes("corvinos-nav-outside-")), "a file outside the open folders is never read");
           full = Date.now() - t0;
           console.log(`[nav] text scan of ${uris.length} files: ${full} ms, ${found} hit(s)`);
           assert.ok(found >= 4, `the scan still finds the id (${found})`);
@@ -629,6 +635,7 @@ async function run() {
       } finally {
         nav.walkFiles = savedList;
         fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(outside, { recursive: true, force: true });
       }
     }
     // ---- review round 7, finding 3: one budget per user action across ALL its entries ("open one of N" stops, keeps, says so) ----

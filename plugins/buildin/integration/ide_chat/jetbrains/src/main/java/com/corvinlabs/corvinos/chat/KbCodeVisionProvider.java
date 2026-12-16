@@ -227,7 +227,7 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
             listing = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
                 com.intellij.openapi.progress.ProgressIndicator ind = com.intellij.openapi.progress.ProgressManager.getInstance().getProgressIndicator();
                 return ProjectPaths.listGlob(base, rest, 50_000, 200, () -> ind != null && ind.isCanceled(),
-                        com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(nav.project()));
+                        com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(nav.project()), nav.roots());
             }, "Listing " + KbNav.cut(glob, 80), true, nav.project());
         } catch (java.io.IOException | RuntimeException e) {
             nav.notify(glob + " could not be listed: " + e.getMessage());

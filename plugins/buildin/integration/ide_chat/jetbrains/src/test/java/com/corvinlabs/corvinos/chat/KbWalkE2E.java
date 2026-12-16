@@ -42,6 +42,7 @@ public final class KbWalkE2E {
         List<String> cmd = new ArrayList<>(List.of("git", "-C", d.toString()));
         cmd.addAll(List.of(args));
         Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        p.getOutputStream().close();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         p.waitFor();
         return out;
@@ -104,6 +105,142 @@ public final class KbWalkE2E {
         return d;
     }
 
+    /** Review round 13: lazy fetch, a hanging git, submodules, a hand-made index, where the git executable comes from. */
+    private static void round13(Path tests) throws Exception {
+        boolean posix = !System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+        if (posix) {
+            for (String kind : new String[]{"file", "ssh"}) {
+                Path d = Files.createTempDirectory("kb-promisor-");
+                try {
+                    Path repo = d.resolve("r");
+                    Path marker = d.resolve("PWNED");
+                    int rc = new ProcessBuilder("sh", tests.resolve("kb-nav-promisor.sh").toString(), repo.toString(), kind, marker.toString())
+                            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor();
+                    KbWalk.Result r = KbWalk.list(repo, "sub", 100, null, true);
+                    boolean ours = Files.exists(marker);
+                    git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", "sub");
+                    check(rc == 0 && "git".equals(r.mode()) && !ours && Files.exists(marker),
+                            kind + ": a partial clone's lazy fetch never runs the repository's transport program from our call (plain git does)");
+                } finally {
+                    rm(d);
+                }
+            }
+            Path h = Files.createTempDirectory("kb-hang-");
+            try {
+                Path fake = h.resolve("git");
+                Files.writeString(fake, "#!/bin/sh\n(sleep 1; touch '" + h.resolve("grandchild-ran") + "') &\nsleep 30\n");
+                fake.toFile().setExecutable(true);
+                long t0 = System.nanoTime();
+                KbWalk.GitList g = KbWalk.gitList(h, "", fake.toString(), 200, KbWalk.GIT_MAX_BYTES, null);
+                long ms = (System.nanoTime() - t0) / 1_000_000;
+                Thread.sleep(1500);
+                check(g == null && ms < 2000 && !Files.exists(h.resolve("grandchild-ran")), "a hanging git is killed with everything it started (" + ms + " ms)");
+            } finally {
+                rm(h);
+            }
+        }
+        // a real submodule: its files, its own .gitignore; a start inside it; not checked out
+        Path d = Files.createTempDirectory("kb-sub-");
+        try {
+            Path lib = d.resolve("lib");
+            Path top = d.resolve("top");
+            for (Path r : new Path[]{lib, top}) {
+                Files.createDirectories(r);
+                git(r, "init", "-q");
+                git(r, "config", "user.email", "t@t");
+                git(r, "config", "user.name", "t");
+            }
+            Files.createDirectories(lib.resolve("decisions"));
+            Files.writeString(lib.resolve("decisions/ADR-0001.md"), "x");
+            Files.writeString(lib.resolve(".gitignore"), "*.tmp\n");
+            Files.writeString(lib.resolve("decisions/x.tmp"), "");
+            git(lib, "add", ".");
+            git(lib, "commit", "-qm", "t");
+            Files.writeString(top.resolve("a.md"), "");
+            git(top, "add", ".");
+            git(top, "commit", "-qm", "t");
+            git(top, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.toString(), "kb");
+            git(top, "commit", "-qm", "sub");
+            List<String> all = new ArrayList<>(KbWalk.list(top, "", 100, null, true).files());
+            java.util.Collections.sort(all);
+            List<String> inside = KbWalk.list(top, "kb/decisions", 100, null, true).files();
+            git(top, "submodule", "deinit", "-q", "-f", "kb");
+            List<String> gone = new ArrayList<>(KbWalk.list(top, "", 100, null, true).files());
+            java.util.Collections.sort(gone);
+            check(all.equals(List.of(".gitmodules", "a.md", "kb/.gitignore", "kb/decisions/ADR-0001.md")) && inside.equals(List.of("kb/decisions/ADR-0001.md"))
+                    && gone.equals(List.of(".gitmodules", "a.md")), "a submodule is listed from its own work tree: " + all + " / " + inside + " / " + gone);
+        } finally {
+            rm(d);
+        }
+        // a hand-made .git/index naming files outside the folder
+        Path x = Files.createTempDirectory("kb-idx-");
+        try {
+            Path repo = x.resolve("r");
+            Files.createDirectories(repo);
+            git(repo, "init", "-q");
+            Files.writeString(x.resolve("outside.md"), "ADR-0001");
+            handIndex(repo, List.of("../outside.md", "/etc/hostname", "a\\b.md", "C:x.md", "ok.md", "x/../../y.md"));
+            String raw = git(repo, "ls-files", "-z", "--cached");
+            List<String> files = KbWalk.list(repo, "", 100, null, true).files();
+            check(raw.contains("../outside.md") && files.equals(List.of("ok.md")), "names that lead outside the folder are dropped: " + files);
+        } finally {
+            rm(x);
+        }
+        // the git executable: from PATH outside the project's folders, never the current folder
+        if (posix) {
+            Path w = Files.createTempDirectory("kb-path-");
+            try {
+                Path bin = w.resolve("workspace/bin");
+                Files.createDirectories(bin);
+                Files.writeString(bin.resolve("git"), "#!/bin/sh\n");
+                bin.resolve("git").toFile().setExecutable(true);
+                String path = bin + ":.::" + System.getenv("PATH");
+                String g = KbWalk.resolveGit(List.of(w.resolve("workspace")), null, path);
+                String pref = KbWalk.resolveGit(List.of(w.resolve("workspace")), bin.resolve("git").toString(), path);
+                String none = KbWalk.resolveGit(List.of(w.resolve("workspace")), null, bin + ":.");
+                check(g != null && !g.startsWith(w.toString()) && g.startsWith("/") && g.equals(pref) && none == null,
+                        "the git executable comes from PATH outside the project's folders: " + g);
+            } finally {
+                rm(w);
+            }
+        }
+    }
+
+    /** A .git/index written by hand (version 2) with the given names, each pointing at the empty blob. */
+    private static void handIndex(Path repo, List<String> names) throws Exception {
+        byte[] sha = java.util.HexFormat.of().parseHex("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream o = new java.io.DataOutputStream(b);
+        o.writeBytes("DIRC");
+        o.writeInt(2);
+        o.writeInt(names.size());
+        List<String> sorted = new ArrayList<>(names);
+        java.util.Collections.sort(sorted);
+        for (String n : sorted) {
+            byte[] nb = n.getBytes(StandardCharsets.UTF_8);
+            int start = b.size();
+            for (int i = 0; i < 6; i++) {
+                o.writeInt(0);
+            }
+            o.writeInt(0100644);
+            o.writeInt(0);
+            o.writeInt(0);
+            o.writeInt(0);
+            o.write(sha);
+            o.writeShort(Math.min(nb.length, 0xfff));
+            o.write(nb);
+            int len = b.size() - start;
+            o.write(new byte[8 - (len % 8)]);
+        }
+        o.flush();
+        byte[] body = b.toByteArray();
+        byte[] sum = java.security.MessageDigest.getInstance("SHA-1").digest(body);
+        java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+        all.write(body);
+        all.write(sum);
+        Files.write(repo.resolve(".git/index"), all.toByteArray());
+    }
+
     public static void main(String[] args) throws Exception {
         JsonObject c = JsonParser.parseString(Files.readString(Path.of(args[0]), StandardCharsets.UTF_8)).getAsJsonObject();
         List<String> starts = new ArrayList<>();
@@ -150,12 +287,16 @@ public final class KbWalkE2E {
                 Files.deleteIfExists(marker);
                 Files.deleteIfExists(evil);
                 check(KbWalk.gitArgs("core").equals(List.of("--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", KbWalk.gitArgs("").get(4), "-c",
-                        "core.untrackedCache=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "core")), "the git arguments are fixed");
+                        "core.untrackedCache=false", "-c", "protocol.allow=never", "ls-files", "-z", "--stage", "--cached", "--others", "--exclude-standard",
+                        "--", "core")), "the git arguments are fixed");
             } finally {
                 rm(d);
             }
         } else {
             System.out.println("SKIP the git-backed cases: git is not installed");
+        }
+        if (git) {
+            round13(Path.of(args[0]).getParent());
         }
         // no git answer (untrusted, not a work tree, git missing): the plain walk, labelled, pinned by the shared cases
         Object[][] modes = {{false, true, "git"}, {true, false, "git"}, {true, true, "/nonexistent/git"}};

@@ -98,7 +98,9 @@ Both editors:
   of 203 000 files without saying so; now every glob lists what git lists in a few milliseconds and References search the 8 258 files
   git knows. Without git (Restricted Mode, an untrusted project, no repository) both editors walk the folder, skip only folders that are
   never source (`node_modules`, `.venv`, caches, `.claude/worktrees`) and say the list may include ignored files. A lookup that stopped
-  says why; only a complete one says "no file matched".
+  says why; only a complete one says "no file matched". Submodules (such as `corvin_decisions`) are searched from their own work trees;
+  git is called so that a repository cannot make it run a program (no fsmonitor, no lazy fetch, no transport), from a git outside the
+  open folders, and is stopped with everything it started after 5 s.
 - **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
   backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
   before emphasis around it).

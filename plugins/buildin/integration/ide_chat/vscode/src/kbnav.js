@@ -734,6 +734,7 @@ class KbNav {
     const rel = path.relative(folder.uri.fsPath, ed.document.uri.fsPath);
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
     const gitBin = this.gitBin();
+    if (!gitBin) { this.notify("No git was found outside the open folders, so the history of this line cannot be read."); return null; }
     const git = (args) => new Promise((resolve) => {
       require("child_process").execFile(gitBin, ["-C", folder.uri.fsPath, ...args], { timeout: 10_000, maxBuffer: 1 << 20, windowsHide: true },
         (err, stdout) => resolve(err ? null : String(stdout)));
@@ -1204,7 +1205,7 @@ class KbNav {
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
     // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish), or the file
     // search hit its cap: the list is incomplete, never "no file" (review 2026-12-16 rounds 8 and 9) - with the reason
-    const approx = w.mode === "walk";                     // no git answer: the list may include files .gitignore ignores
+    const approx = !!w.approx;                            // (a part) without git: the list may include files .gitignore ignores
     if (w.cancelled || (token && token.isCancellationRequested)) return { base, uris, stopped: true, reason: "cancelled", approx };
     if (b.exhausted) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET, approx };
     if (w.capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at`, approx };
@@ -1288,7 +1289,7 @@ class KbNav {
       let w;
       try { w = await this.walkFiles(f.uri.fsPath, "", TEXT_SCAN_CAP - files.length, token); } catch { continue; }
       files.push(...w.uris);
-      if (w.mode === "walk") stats.approx = true;
+      if (w.approx) stats.approx = true;
       if (w.cancelled) { stats.cancelled = true; return stats; }
       if (w.capped) { stats.capped = true; break; }
     }
@@ -1296,6 +1297,9 @@ class KbNav {
     for (const u of files) {
       if (token && token.isCancellationRequested) { stats.cancelled = true; return stats; }
       if (u.scheme !== "file" || SKIP_PATH_RE.test(u.fsPath)) continue;
+      // only a file that really lies in an open folder (round 13: a hand-made .git/index can name ../outside.md; kb-walk drops such
+      // names, and this check holds for links too)
+      if (!this.inWorkspace(realpath(u.fsPath))) continue;
       let text;
       try {
         const st = await fs.promises.stat(u.fsPath);
@@ -1326,21 +1330,31 @@ class KbNav {
    * {uris, capped, cancelled, startSkipped, mode: "git" | "walk"}. A method so a test can hand a lookup a large file list.
    */
   async walkFiles(root, startRel, max, token) {
-    const w = await Walk.listFiles(root, startRel, { max, token, trusted: vscode.workspace.isTrusted && !this.forceWalk, gitBin: this.gitBin() });
+    const exclude = this.workspaceDirs();
+    const w = await Walk.listFiles(root, startRel, { max, token, trusted: vscode.workspace.isTrusted && !this.forceWalk, exclude,
+      gitBin: this.gitBin() || undefined });
     return { uris: w.files.map((rel) => vscode.Uri.file(path.join(root, ...rel.split("/")))), capped: w.capped, cancelled: w.cancelled,
-      startSkipped: w.startSkipped, mode: w.mode };
+      startSkipped: w.startSkipped, mode: w.mode, approx: w.approx };
+  }
+
+  /** The open folders on disk (the git executable is never taken from inside one of them). */
+  workspaceDirs() {
+    return (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
   }
 
   // forceWalk (a test switch): list as an untrusted window would - the plain walk
 
-  /** The git VS Code's own Git extension uses, else the git on PATH. */
+  /**
+   * The git VS Code's own Git extension uses when it is an absolute path outside the open folders, else the first git on PATH outside
+   * them (never the current folder; Walk.resolveGit). null: no usable git.
+   */
   gitBin() {
+    let p = null;
     try {
       const g = vscode.extensions.getExtension("vscode.git");
-      const p = g && g.isActive && g.exports && g.exports.getAPI ? g.exports.getAPI(1).git.path : "";
-      if (p) return p;
+      p = g && g.isActive && g.exports && g.exports.getAPI ? g.exports.getAPI(1).git.path : null;
     } catch { /* the plain git on PATH */ }
-    return "git";
+    return Walk.resolveGit(this.workspaceDirs(), p || null);
   }
 
   // ---- task evidence (T-0604) -------------------------------------------------------------------------------------------------------

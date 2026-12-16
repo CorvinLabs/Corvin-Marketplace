@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, symlinkSync, chmodSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,8 +74,8 @@ test("git never runs a program the repository names (core.fsmonitor), and the ar
     assert.ok(!existsSync(marker), "the planted fsmonitor program did not run");
     git(d, "status", "--porcelain");                                      // positive control: plain git does run it
     assert.ok(existsSync(marker), "positive control: `git status` in that repository runs the planted program");
-    assert.deepEqual(W.gitArgs("core").slice(0, 7), ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", W.gitArgs("")[4], "-c", "core.untrackedCache=false"]);
-    assert.deepEqual(W.gitArgs("core").slice(7), ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "core"]);
+    assert.deepEqual(W.gitArgs("core"), ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", W.gitArgs("")[4], "-c", "core.untrackedCache=false",
+      "-c", "protocol.allow=never", "ls-files", "-z", "--stage", "--cached", "--others", "--exclude-standard", "--", "core"]);
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(marker, { force: true }); rmSync(evil, { force: true }); }
 });
 
@@ -108,4 +109,104 @@ test("the skip list is the one file both hosts read", () => {
     assert.deepEqual(JSON.parse(readFileSync(join(here, "..", copy), "utf8")), src, `${copy} is the build's copy of shared/nav/walk-skip.json`);
   }
   assert.equal(readFileSync(join(here, "..", "vscode/lib/kb-walk.js"), "utf8"), readFileSync(join(here, "..", "shared/nav/kb-walk.cjs"), "utf8"));
+});
+
+// ---- review round 13 ----
+
+test("a partial clone cannot make git fetch through the repository's transport (file:// upload-pack and ssh)", { skip: (!hasGit || process.platform === "win32") && "git and sh needed" }, async () => {
+  for (const kind of ["file", "ssh"]) {
+    const d = mkdtempSync(join(tmpdir(), "kb-promisor-"));
+    const repo = join(d, "r");
+    const marker = join(d, "PWNED");
+    try {
+      assert.equal(spawnSync("sh", [join(here, "kb-nav-promisor.sh"), repo, kind, marker]).status, 0);
+      const r = await W.listFiles(repo, "sub", { trusted: true, max: 100 });
+      assert.equal(r.mode, "git", kind);
+      assert.ok(!existsSync(marker), `${kind}: the repository's transport program did not run`);
+      git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", "sub");   // positive control: plain git does run it
+      assert.ok(existsSync(marker), `${kind}: positive control - plain git ls-files runs it`);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+});
+
+test("a git that hangs is killed with everything it started", { skip: process.platform === "win32" && "a POSIX shell script" }, async () => {
+  const d = mkdtempSync(join(tmpdir(), "kb-hang-"));
+  try {
+    const fake = join(d, "git");
+    writeFileSync(fake, `#!/bin/sh\n(sleep 1; touch '${join(d, "grandchild-ran")}') &\nsleep 30\n`);
+    chmodSync(fake, 0o755);
+    const t0 = performance.now();
+    const r = await W.listFiles(d, "", { trusted: true, gitBin: fake, timeout: 200, max: 100 });
+    assert.ok(performance.now() - t0 < 2000, "the timeout ended the call");
+    assert.equal(r.mode, "walk", "a timed-out git falls back to the plain walk");
+    await new Promise((res) => setTimeout(res, 1500));
+    assert.ok(!existsSync(join(d, "grandchild-ran")), "the grandchild was killed too");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("submodules and nested repositories are listed from their own work trees", { skip: !hasGit && "git is not installed" }, async () => {
+  const d = mkdtempSync(join(tmpdir(), "kb-sub-"));
+  try {
+    const lib = join(d, "lib"); const top = join(d, "top");
+    for (const r of [lib, top]) { mkdirSync(r); git(r, "init", "-q"); git(r, "config", "user.email", "t@t"); git(r, "config", "user.name", "t"); }
+    mkdirSync(join(lib, "decisions")); writeFileSync(join(lib, "decisions", "ADR-0001.md"), "x"); writeFileSync(join(lib, ".gitignore"), "*.tmp\n"); writeFileSync(join(lib, "decisions", "x.tmp"), "");
+    git(lib, "add", "."); git(lib, "commit", "-qm", "t");
+    writeFileSync(join(top, "a.md"), ""); git(top, "add", "."); git(top, "commit", "-qm", "t");
+    assert.equal(spawnSync("git", ["-C", top, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "kb"]).status, 0);
+    git(top, "commit", "-qm", "sub");
+    const all = await W.listFiles(top, "", { trusted: true, max: 100 });
+    assert.deepEqual([...all.files].sort(), [".gitmodules", "a.md", "kb/.gitignore", "kb/decisions/ADR-0001.md"], "the submodule's files, its .gitignore honoured");
+    assert.equal(all.approx, false);
+    const inside = await W.listFiles(top, "kb/decisions", { trusted: true, max: 100 });
+    assert.deepEqual(inside.files, ["kb/decisions/ADR-0001.md"], "a start inside the submodule");
+    // not checked out: walked (nothing there), never a crash
+    git(top, "submodule", "deinit", "-q", "-f", "kb");
+    const gone = await W.listFiles(top, "", { trusted: true, max: 100 });
+    assert.deepEqual([...gone.files].sort(), [".gitmodules", "a.md"]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// a .git/index written by hand: entries "../outside.md", "/etc/hostname", "a\\b", "C:x", "ok.md"
+function handIndex(repo, names) {
+  const sha = Buffer.from(git(repo, "hash-object", "-w", "--stdin").stdout.trim() || "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "hex");
+  let body = Buffer.concat([Buffer.from("DIRC"), Buffer.from([0, 0, 0, 2]), Buffer.from(new Uint32Array([0]).buffer)]);
+  body.writeUInt32BE(names.length, 8);
+  for (const n of [...names].sort()) {
+    const head = Buffer.alloc(40); head.writeUInt32BE(0o100644, 24);
+    const nb = Buffer.from(n);
+    const flags = Buffer.alloc(2); flags.writeUInt16BE(Math.min(nb.length, 0xfff));
+    let e = Buffer.concat([head, sha, flags, nb]);
+    e = Buffer.concat([e, Buffer.alloc(8 - (e.length % 8))]);
+    body = Buffer.concat([body, e]);
+  }
+  writeFileSync(join(repo, ".git", "index"), Buffer.concat([body, createHash("sha1").update(body).digest()]));
+}
+
+test("names a hand-made .git/index gives are dropped when they lead outside the folder", { skip: !hasGit && "git is not installed" }, async () => {
+  const d = mkdtempSync(join(tmpdir(), "kb-idx-"));
+  try {
+    const repo = join(d, "r"); mkdirSync(repo); git(repo, "init", "-q");
+    writeFileSync(join(d, "outside.md"), "ADR-0001");
+    handIndex(repo, ["../outside.md", "/etc/hostname", "a\\b.md", "C:x.md", "ok.md", "x/../../y.md"]);
+    const raw = git(repo, "ls-files", "-z", "--cached").stdout.split("\0").filter(Boolean);
+    assert.ok(raw.includes("../outside.md") || raw.includes("/etc/hostname"), `positive control: git reports the crafted names (${JSON.stringify(raw)})`);
+    const r = await W.listFiles(repo, "", { trusted: true, max: 100 });
+    assert.deepEqual(r.files, ["ok.md"], "only the safe name is kept");
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("the git executable comes from PATH outside the workspace folders, never from the current folder", () => {
+  if (process.platform === "win32") return;
+  const d = mkdtempSync(join(tmpdir(), "kb-path-"));
+  const saved = process.env.PATH;
+  try {
+    const ws = join(d, "workspace", "bin"); mkdirSync(ws, { recursive: true });
+    writeFileSync(join(ws, "git"), "#!/bin/sh\n"); chmodSync(join(ws, "git"), 0o755);
+    process.env.PATH = [ws, ".", "", saved].join(":");
+    const g = W.resolveGit([join(d, "workspace")]);
+    assert.ok(g && g !== join(ws, "git") && g.startsWith("/"), `a git outside the workspace: ${g}`);
+    assert.equal(W.resolveGit([join(d, "workspace")], join(ws, "git")), g, "a preferred git inside the workspace is refused");
+    process.env.PATH = [ws, "."].join(":");
+    assert.equal(W.resolveGit([join(d, "workspace")]), null, "none left: no git (the plain walk)");
+  } finally { process.env.PATH = saved; rmSync(d, { recursive: true, force: true }); }
 });

@@ -201,8 +201,14 @@ public final class ProjectPaths {
      */
     public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, java.util.function.BooleanSupplier cancelled, boolean trusted)
             throws IOException {
+        return listGlob(base, globRest, maxSeen, maxHits, cancelled, trusted, List.of());
+    }
+
+    /** ... with the project's folders, which the git executable is never taken from (KbWalk.resolveGit). */
+    public static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, java.util.function.BooleanSupplier cancelled, boolean trusted,
+                                   List<Path> exclude) throws IOException {
         // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole list
-        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET), cancelled, trusted);
+        return listGlob(base, globRest, maxSeen, maxHits, new KbGlob.Budget(20 * KbGlob.STEP_BUDGET), cancelled, trusted, exclude);
     }
 
     /** The literal folder a glob's files must lie in: its leading segments up to the first one with a wildcard (VS Code expandEntry). */
@@ -219,7 +225,7 @@ public final class ProjectPaths {
     }
 
     static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget) throws IOException {
-        return listGlob(base, globRest, maxSeen, maxHits, budget, null, false);
+        return listGlob(base, globRest, maxSeen, maxHits, budget, null, false, List.of());
     }
 
     /**
@@ -228,12 +234,12 @@ public final class ProjectPaths {
      * matched with {@link KbGlob#fnmatch}, kept when it is a file whose real path lies inside {@code base}.
      */
     static Listing listGlob(Path base, String globRest, int maxSeen, int maxHits, KbGlob.Budget budget, java.util.function.BooleanSupplier cancelled,
-                            boolean trusted) throws IOException {
+                            boolean trusted, List<Path> exclude) throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
         String stopped = null;
         String prefix = literalPrefix(globRest);
-        KbWalk.Result w = KbWalk.list(base, prefix, maxSeen, cancelled, trusted);
+        KbWalk.Result w = KbWalk.list(base, prefix, maxSeen, cancelled, trusted, exclude);
         for (String rel : w.files()) {
             Path p = base.resolve(rel);
             // a file is left: say why the listing stops before it (review 2026-12-16 round 8 - it used to stop silently)
