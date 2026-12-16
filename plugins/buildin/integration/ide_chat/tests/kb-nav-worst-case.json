@@ -43872,6 +43872,16 @@
    "wild": true
   },
   {
+   "name": "8 MiB of wildcard-first class patterns [a] (all in the * bucket, every class compiled)",
+   "piece": "[a]",
+   "wild": true
+  },
+  {
+   "name": "8 MiB of wildcard-first negated range classes [!a-b] (all in the * bucket)",
+   "piece": "[!a-b]",
+   "wild": true
+  },
+  {
    "name": "8 MiB of wildcard-first patterns ending in * (every query compiles until the budget, then the cap)",
    "piece": "?a",
    "wild": true,

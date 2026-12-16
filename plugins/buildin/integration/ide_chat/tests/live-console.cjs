@@ -1,6 +1,6 @@
 // Which console a LIVE test may talk to (review 2026-12-16 round 8). The live tests create and delete chats, and a console keeps at most 50
 // chats - creating one more deletes the oldest. So a live test never picks a console on its own: it runs only when CORVIN_URL names one
-// explicitly, and it refuses port 8765 (the operator's own console) unless CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 says that is intended.
+// explicitly, and it refuses port 8765 - in every host form and with any path - (the operator's own console) unless CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 says that is intended.
 "use strict";
 
 const OPT_IN = "CORVIN_E2E_ALLOW_LIVE_CONSOLE";
@@ -17,7 +17,8 @@ function liveConsoleTarget(env = process.env) {
   if (port === LIVE_PORT && env[OPT_IN] !== "1") {
     return { base: null, skip: null, refused: `refused: CORVIN_URL ${raw} is on port ${LIVE_PORT}, the operator's own console - a test chat there can delete a real one. Use a sandbox console, or set ${OPT_IN}=1 if this really is a test console.` };
   }
-  return { base: raw.replace(/\/+$/, ""), skip: null, refused: null };
+  // the console's origin: a path in CORVIN_URL (".../console/") never changes which console it is, nor the requests the tests make
+  return { base: u.origin, skip: null, refused: null };
 }
 
 module.exports = { liveConsoleTarget, OPT_IN, LIVE_PORT };

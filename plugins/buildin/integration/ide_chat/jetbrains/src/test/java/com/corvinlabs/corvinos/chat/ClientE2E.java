@@ -614,6 +614,60 @@ public final class ClientE2E {
         check(repos.has("version") && repos.get("version").getAsInt() == 1 && repos.get("repos").isJsonArray(), "repo map: version 1 with a repos list");
     }
 
+    static final String LIVE_OPT_IN = "CORVIN_E2E_ALLOW_LIVE_CONSOLE";
+
+    /**
+     * Why a live run must not use {@code url} (null: it may) - tests/live-console.cjs in Java, held to it by tests/live-console-cases.json:
+     * not an http(s) URL, or port 8765 (the operator's own console; any host form, any path) without {@code CORVIN_E2E_ALLOW_LIVE_CONSOLE=1}.
+     */
+    static String liveConsoleRefusal(String url, String optIn) {
+        String raw = url == null ? "" : url.trim();
+        java.net.URI u;
+        try {
+            u = new java.net.URI(raw);
+        } catch (java.net.URISyntaxException e) {
+            return "CORVIN_URL is not a URL: " + raw;
+        }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            return u.getScheme() == null ? "CORVIN_URL is not a URL: " + raw : "CORVIN_URL is not http(s): " + raw;
+        }
+        if (u.getHost() == null || u.getPort() > 65535) {
+            return "CORVIN_URL is not a URL: " + raw;
+        }
+        int port = u.getPort() == -1 ? (scheme.equals("https") ? 443 : 80) : u.getPort();
+        if (port == 8765 && !"1".equals(optIn)) {
+            return "refused: CORVIN_URL " + raw + " is on port 8765, the operator's own console - a test chat there can delete a real one. Use a sandbox"
+                    + " console, or set " + LIVE_OPT_IN + "=1 if this really is a test console.";
+        }
+        return null;
+    }
+
+    /** The console's origin (a path in CORVIN_URL never changes which console is used). */
+    static String liveConsoleOrigin(String url) {
+        java.net.URI u = java.net.URI.create(url.trim());
+        return u.getScheme() + "://" + u.getRawAuthority();
+    }
+
+    /** tests/live-console-cases.json: the same answers as tests/live-console.cjs. */
+    private static void liveConsoleCases() throws Exception {
+        // test.sh names the file (LIVE_CONSOLE_CASES); run by hand from jetbrains/, the relative path finds it
+        String env = System.getenv("LIVE_CONSOLE_CASES");
+        Path f = env != null && !env.isEmpty() ? Path.of(env) : Path.of("../tests/live-console-cases.json");
+        com.google.gson.JsonArray cases = com.google.gson.JsonParser.parseString(Files.readString(f)).getAsJsonObject().getAsJsonArray("cases");
+        int n = 0;
+        for (com.google.gson.JsonElement e : cases) {
+            JsonObject c = e.getAsJsonObject();
+            String r = liveConsoleRefusal(c.get("url").getAsString(), c.has("optIn") ? c.get("optIn").getAsString() : null);
+            if ((r != null) != c.get("refused").getAsBoolean()) {
+                check(false, "live console gate on " + c.get("url").getAsString() + ": " + r);
+            }
+            n++;
+        }
+        check(n >= 15 && liveConsoleOrigin("http://127.0.0.1:8742/console/").equals("http://127.0.0.1:8742"),
+                "the live-console gate answers the " + n + " shared cases like tests/live-console.cjs");
+    }
+
     public static void main(String[] args) throws Exception {
         for (String bad : new String[]{"http://example.com", "http://127.0.0.1.evil.com", "file:///etc/passwd", "http://u:p@127.0.0.1:8765", "http://10.0.0.5"}) {
             expectThrows(() -> {
@@ -684,11 +738,20 @@ public final class ClientE2E {
         ClaudeCheck.Status cs = ClaudeCheck.status(null);
         System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
 
+        liveConsoleCases();
+        if (failures > 0) {
+            System.out.println("FAIL the live-console gate is wrong: no live part runs");
+            System.exit(1);
+        }
         String base = System.getenv().getOrDefault("CORVIN_URL", "http://127.0.0.1:8799");
-        if (base.matches(".*:8765/?$")) {
-            System.out.println("REFUSED: port 8765 is the live console; run this against an isolated sandbox console");
+        // by the parsed PORT, in every host form and with any path (review 2026-12-16 round 9: ".*:8765/?$" let
+        // http://127.0.0.1:8765/console/ through, and the live part then created a chat in the operator's console)
+        String refusal = liveConsoleRefusal(base, System.getenv(LIVE_OPT_IN));
+        if (refusal != null) {
+            System.out.println("REFUSED: " + refusal);
             System.exit(2);
         }
+        base = liveConsoleOrigin(base);
         offlineAttachments();
         offlineOpenPaths();
         offlineDocsMove();

@@ -1029,6 +1029,11 @@ class KbNav {
   }
 
   /** The work one user action may spend expanding knowledge-base entries, across ALL its entries: 20 glob budgets. */
+  /** Why a lookup stopped when its action budget ran out (the same words as ProjectPaths.listGlob). */
+  static get STOP_BUDGET() {
+    return "too much to look through at once";
+  }
+
   static actionBudget() {
     return { left: 20 * A.GLOB_STEP_BUDGET, exhausted: false };
   }
@@ -1158,7 +1163,7 @@ class KbNav {
     // one budget per USER ACTION (KbNav.actionBudget: shared by every entry the action expands - "open one of N", References, the
     // paths offered after a link); an entry expanded on its own gets one of its own. An entry costs 1 step, each file looked at 1 more.
     const b = budget || KbNav.actionBudget();
-    if (b.exhausted || b.left < 1) { b.exhausted = true; return { base, uris: [], stopped: true }; }
+    if (b.exhausted || b.left < 1) { b.exhausted = true; return { base, uris: [], stopped: true, reason: KbNav.STOP_BUDGET }; }
     b.left -= 1;
     const baseUri = vscode.Uri.file(base);
     if (rest.endsWith("/")) {
@@ -1176,9 +1181,11 @@ class KbNav {
     for (const sgm of segs.slice(0, -1)) { if (/[*?[]/.test(sgm)) break; lit.push(sgm); }
     const prefix = lit.join("/");
     let hits = [];
-    // `token || undefined`: findFiles reads a null token's isCancellationRequested and throws - every caller without a progress (the
-    // paths offered after a link, "open" on one entry) listed no glob match at all until round 8
-    try { hits = await vscode.workspace.findFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token || undefined); } catch { hits = []; }
+    // through listFiles (VS Code's findFiles, `token || undefined`: a null token made it throw until round 8); it returns at most
+    // EXPAND_CAP files, so a full answer means files were left unseen (review 2026-12-16 round 9: that was a silent cut, and an
+    // ordinary entry like core/**/x.py in a large checkout read as "the path is gone")
+    try { hits = await this.listFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token); } catch { hits = []; }
+    const capped = hits.length >= EXPAND_CAP;
     const uris = [];
     for (const u of hits) {
       if (b.exhausted) break;
@@ -1190,9 +1197,11 @@ class KbNav {
       if (A.fnmatch(rel, rest, b)) uris.push(u);
     }
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
-    // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish): the list
-    // is incomplete, never "the path is gone" (review 2026-12-16 round 8)
-    return b.exhausted ? { base, uris, stopped: true } : { base, uris };
+    // the budget ran out while this entry was looked through (a file it never reached, or a glob match it could not finish), or the file
+    // search hit its cap: the list is incomplete, never "the path is gone" (review 2026-12-16 rounds 8 and 9) - with the reason
+    if (b.exhausted) return { base, uris, stopped: true, reason: KbNav.STOP_BUDGET };
+    if (capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at` };
+    return { base, uris };
   }
 
   // ---- References (T-0602) ----------------------------------------------------------------------------------------------------------
@@ -1220,6 +1229,7 @@ class KbNav {
     };
     const hits = [...res.winner.hits, ...res.others.flatMap((o) => o.hits)];
     const budget = KbNav.actionBudget();                 // one budget for every paths: entry this request expands
+    const incomplete = new Set();                        // why the governed files are not all listed (said once, below)
     for (const h of hits) {
       const a = this.anchorOf(h);
       if (!a) continue;
@@ -1227,6 +1237,7 @@ class KbNav {
         if (token && token.isCancellationRequested) return out;
         if (budget.exhausted) break;
         const x = await this.expandEntry(a.pid, p, token, budget);
+        if (x.stopped) incomplete.add(x.reason || KbNav.STOP_BUDGET);
         for (const u of x.uris) if (!x.folder) add("paths", new vscode.Location(u, new vscode.Position(0, 0)));
       }
       for (const t of a.index.tasksOf(a.ent)) {
@@ -1237,7 +1248,9 @@ class KbNav {
       }
     }
     await this.textOccurrences(at.r, res, (loc) => add("text", loc), token);
-    this.lastReferences = { ref: at.text, ...groups };
+    if (out.length >= REF_CAP) incomplete.add(`only the first ${REF_CAP} places are listed`);
+    if (incomplete.size) this.notify(`References of ${at.text} are incomplete (${[...incomplete].join("; ")}).`, "warn");
+    this.lastReferences = { ref: at.text, ...groups, incomplete: [...incomplete] };
     return out;
   }
 
@@ -1482,12 +1495,14 @@ class KbNav {
     // one budget for the whole action, and for "open one of N" a cancellable progress: it stops when the person cancels or the budget
     // runs out, keeps what it found and says so
     const budget = KbNav.actionBudget();
+    const reasons = new Set();
     let done = 0;
     const expandAll = async (token) => {
       for (const it of entries) {
         if ((token && token.isCancellationRequested) || budget.exhausted) break;
         const x = await this.expandEntry(own.pid, it.value, token, budget);
-        if (!x.stopped) done++;                        // an entry the budget cut short is not done
+        if (x.stopped) reasons.add(x.reason || KbNav.STOP_BUDGET);
+        else done++;                                   // an entry cut short (budget, file cap) is not done
         if (!x.uris.length && !x.stopped) missing.push(it.value);
         for (const u of x.uris) options.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : it.value === vscode.workspace.asRelativePath(u, false) ? "" : it.value, u, folder: !!x.folder });
       }
@@ -1497,15 +1512,18 @@ class KbNav {
     } else {
       await expandAll(null);
     }
-    const stopped = done < entries.length || budget.exhausted;
-    if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${budget.exhausted ? " (too much to look through at once)" : ""} - the list shows what was found so far.`, "warn");
-    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted };
+    const stopped = done < entries.length || budget.exhausted || reasons.size > 0;
+    if (budget.exhausted) reasons.add(KbNav.STOP_BUDGET);
+    if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${reasons.size ? ` (${[...reasons].join("; ")})` : ""} - the list shows what was found so far.`, "warn");
+    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted, reasons: [...reasons] };
     if (!options.length) {
       // a lookup that stopped has already said so: "the path is gone" would be a guess about what it never reached
       if (!stopped) this.notify(`${entries.map((e) => e.value).join(", ").slice(0, 200)}: nothing to open in this window (the repository is not open, or the path is gone).`);
       return false;
     }
-    let chosen = options.length === 1 ? options[0] : await vscode.window.showQuickPick(options, { placeHolder: `${a.field === "paths" ? "Constrained files" : "Docs"} of this entry`, matchOnDescription: true });
+    // a list that was cut short says so where the choice is made, not only in a notice that may have faded; and it never opens its one
+    // hit unasked (another file may be the one meant)
+    let chosen = options.length === 1 && !stopped ? options[0] : await vscode.window.showQuickPick(options, { placeHolder: `${a.field === "paths" ? "Constrained files" : "Docs"} of this entry${stopped ? ` - incomplete (${[...reasons].join("; ")})` : ""}`, matchOnDescription: true });
     if (!chosen) return false;
     if (chosen.folder) { await vscode.commands.executeCommand("revealInExplorer", chosen.u); return true; }
     await this.showAt(chosen.u, 1, 1);
@@ -1518,14 +1536,21 @@ class KbNav {
     if (!a || !a.ent.paths.length) return null;
     const items = [];
     const budget = KbNav.actionBudget();                 // one budget for every entry offered after the link
+    const cut = new Set();                               // why the offer is not the whole list (review 2026-12-16 round 9: it was cut silently)
+    if (a.ent.paths.length > 50) cut.add(`only the first 50 of ${a.ent.paths.length} entries`);
     for (const p of a.ent.paths.slice(0, 50)) {
-      if (budget.exhausted) break;
+      if (budget.exhausted) { cut.add(KbNav.STOP_BUDGET); break; }
       const x = await this.expandEntry(a.pid, p, null, budget);
+      if (x.stopped) cut.add(x.reason || KbNav.STOP_BUDGET);
+      if (x.uris.length > 50) cut.add("at most 50 files per entry");
       for (const u of x.uris.slice(0, 50)) items.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : p, u, folder: !!x.folder });
     }
-    this.lastPathsOffer = { id: ent.id, items: items.map((i) => i.label) };
-    if (!items.length) return null;
-    const chosen = await vscode.window.showQuickPick(items, { placeHolder: `${ent.id} governs these files - pick one to open (Esc keeps only the decision open)` });
+    this.lastPathsOffer = { id: ent.id, items: items.map((i) => i.label), incomplete: [...cut] };
+    if (!items.length) {
+      if (cut.size) this.notify(`${ent.id}: no governed file found before the lookup stopped (${[...cut].join("; ")}).`, "warn");
+      return null;
+    }
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: `${ent.id} governs these files${cut.size ? ` (incomplete - ${[...cut].join("; ")})` : ""} - pick one to open (Esc keeps only the decision open)` });
     if (!chosen) return null;
     if (chosen.folder) { await vscode.commands.executeCommand("revealInExplorer", chosen.u); return chosen.u; }
     await this.showAt(chosen.u, 1, 1);

@@ -1,59 +1,116 @@
-// The live tests never reach a console on their own (review 2026-12-16 round 8): tests/live-console.cjs decides which console a live test
-// may use, and every live test (tests/e2e-live-*.test.mjs, tests/e2e-slash-commands.test.mjs, vscode/test/run.js for the chat suite) asks it.
+// The live tests never reach a console on their own (review 2026-12-16 rounds 8 and 9): tests/live-console.cjs decides which console a
+// live test may use (ClientE2E.liveConsoleRefusal in Java, held to the same tests/live-console-cases.json), and EVERY test file that reads
+// CORVIN_URL or creates chats asks it - or is listed below with the reason it cannot reach a real console. A new file that does neither
+// fails here.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import lc from "./live-console.cjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const plugin = join(here, "..");
 // a child test run of its own (not a subtest of this runner: NODE_TEST_CONTEXT would switch it to the runner's binary protocol)
 const { NODE_TEST_CONTEXT: _ctx, ...baseEnv } = process.env;
-const runTests = (file, env) => spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(here, file)], { env, encoding: "utf8", timeout: 60000 });
+const runTests = (file, env) => spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(here, file)], { env, encoding: "utf8", timeout: 120000 });
 
-test("a live test runs only against a console CORVIN_URL names, and refuses 8765 without the opt-in", () => {
+test("a live test runs only against a console CORVIN_URL names, and refuses port 8765 in every form without the opt-in", () => {
   const t = lc.liveConsoleTarget;
   assert.equal(t({}).base, null);
   assert.match(t({}).skip, /set CORVIN_URL/);
   assert.equal(t({}).refused, null, "no CORVIN_URL: skipped, not failed");
   assert.equal(t({ CORVIN_URL: "http://127.0.0.1:8742/" }).base, "http://127.0.0.1:8742");
-  for (const url of ["http://127.0.0.1:8765", "http://localhost:8765/", "http://[::1]:8765", "http://my-host:8765/console"]) {
-    const r = t({ CORVIN_URL: url });
-    assert.equal(r.base, null, url);
-    assert.match(r.refused, /port 8765, the operator's own console/, url);
-    assert.equal(t({ CORVIN_URL: url, CORVIN_E2E_ALLOW_LIVE_CONSOLE: "1" }).base, url.replace(/\/+$/, ""), `${url} with the opt-in`);
-    assert.equal(t({ CORVIN_URL: url, CORVIN_E2E_ALLOW_LIVE_CONSOLE: "yes" }).base, null, "only the exact opt-in value");
+  assert.equal(t({ CORVIN_URL: "http://127.0.0.1:8742/console/" }).base, "http://127.0.0.1:8742", "a path never changes the console used");
+  const { cases } = JSON.parse(readFileSync(join(here, "live-console-cases.json"), "utf8"));
+  assert.ok(cases.length >= 15);
+  for (const c of cases) {
+    const r = t({ CORVIN_URL: c.url, CORVIN_E2E_ALLOW_LIVE_CONSOLE: c.optIn });
+    assert.equal(!!r.refused, c.refused, `${JSON.stringify(c)}: ${r.refused || r.base}`);
+    if (c.refused && /:8765\b/.test(c.url)) assert.match(r.refused, /port 8765, the operator's own console/, c.url);
   }
-  assert.match(t({ CORVIN_URL: "not a url" }).refused, /not a URL/);
-  assert.match(t({ CORVIN_URL: "file:///etc/passwd" }).refused, /not http/);
 });
 
-test("no live test keeps its own default console", () => {
-  const files = readdirSync(here).filter((f) => /^e2e-(live-.*|slash-commands)\.test\.mjs$/.test(f));
-  assert.ok(files.length >= 4, files.join(", "));
+// every file a test run executes or starts: Node tests and helpers, the VS Code suites and harnesses, the Java tests and the IDE harness
+function testFiles() {
+  const out = [];
+  const walk = (d) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (n === "node_modules" || n === "fixtures") continue;
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(mjs|cjs|js|java|sh)$/.test(n)) out.push(p);
+    }
+  };
+  for (const d of ["tests", "vscode/test", "jetbrains/test", "jetbrains/src/test", "jetbrains/test.sh"].map((x) => join(plugin, x))) {
+    try { if (statSync(d).isDirectory()) walk(d); else out.push(d); } catch { /* absent */ }
+  }
+  return out;
+}
+const READS_URL = /\benv\.CORVIN_URL\b|process\.env\[["']CORVIN_URL["']\]|getenv\(\s*"CORVIN_URL"|getenv\(\)\.getOrDefault\(\s*"CORVIN_URL"|\$\{?CORVIN_URL/;
+const CREATES = /\.createSession\(|new ChatConnection\(|\.createChat\(/;
+const GATED = /liveConsoleTarget\(\)|liveConsoleRefusal\(/;
+// files that read CORVIN_URL or call a session API without the gate, each with the evidence that it cannot reach a real console
+const EXEMPT = {
+  "tests/live-console.cjs": [/function liveConsoleTarget/, "the gate itself"],
+  "tests/host-attachments-tasks.test.mjs": [/createSession: async \(title\) =>/, "a stand-in client object, no console"],
+  "tests/setup-sequence.test.mjs": [/createServer\(/, "a fake console on an ephemeral port (node:http)"],
+  "vscode/test/suite.js": [/assert\.ok\(base, "CORVIN_URL names the console/, "started only by run.js, which asks liveConsoleTarget()"],
+  "vscode/test/nav-suite.js": [/process\.env\.CORVIN_URL\}: projects/, "started only by nav-e2e.sh against the console it starts itself; reads the URL for a log line"],
+  "vscode/test/nav-e2e.sh": [/if \[ "\$URL" != "http:\/\/127\.0\.0\.1:\$PORT" \]/, "starts its own console; any other URL and port 8765 are refused (exit 2, self-checked)"],
+  "jetbrains/test/ide-e2e.sh": [/if \[ "\$URL" != "http:\/\/127\.0\.0\.1:\$PORT" \]/, "starts its own console; any other URL and port 8765 are refused (exit 2, self-checked)"],
+  "jetbrains/src/test/java/com/corvinlabs/corvinos/chat/HttpErrorsE2E.java": [/HttpServer\.create\(/, "a fake console (the JDK's HttpServer) on an ephemeral port"],
+};
+
+test("every test file that reads CORVIN_URL or creates chats asks the gate, or says why it cannot reach a real console", () => {
+  const files = testFiles();
+  assert.ok(files.length > 40, `the walk found the test files (${files.length})`);
+  const seen = new Set();
+  const bad = [];
   for (const f of files) {
-    const s = readFileSync(join(here, f), "utf8");
-    assert.ok(!/8765/.test(s.replace(/^\/\/.*$/gm, "")), `${f} names port 8765 outside a comment`);
-    assert.match(s, /liveConsoleTarget\(\)/, `${f} asks tests/live-console.cjs`);
+    const rel = relative(plugin, f).split("\\").join("/");
+    const s = readFileSync(f, "utf8");
+    if (!READS_URL.test(s) && !CREATES.test(s) && !GATED.test(s)) continue;
+    seen.add(rel);
+    if (EXEMPT[rel]) {
+      if (!EXEMPT[rel][0].test(s)) bad.push(`${rel}: exempt (${EXEMPT[rel][1]}) but its evidence is gone`);
+      continue;
+    }
+    if (!GATED.test(s)) bad.push(`${rel}: reads CORVIN_URL or creates chats without tests/live-console.cjs / ClientE2E.liveConsoleRefusal`);
+    if (/CORVIN_URL\s*(\?\?|\|\|)\s*["'`]http/.test(s)) bad.push(`${rel}: falls back to a console of its own when CORVIN_URL is unset`);
   }
-  assert.ok(!/8765/.test(readFileSync(join(here, "..", "vscode", "test", "suite.js"), "utf8").replace(/^\s*\/\/.*$/gm, "")), "suite.js keeps no default");
+  for (const k of Object.keys(EXEMPT)) if (!seen.has(k)) bad.push(`${k}: listed as exempt but no longer reads CORVIN_URL or creates chats - remove it`);
+  assert.deepEqual(bad, []);
+  for (const must of ["tests/e2e-live-console.test.mjs", "tests/e2e-live-attachments.test.mjs", "tests/e2e-live-project.test.mjs", "tests/e2e-slash-commands.test.mjs",
+    "tests/e2e-voice-single-owner.test.mjs", "tests/console-theme.test.mjs", "tests/console-proxy.test.mjs", "vscode/test/run.js",
+    "jetbrains/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java"]) assert.ok(seen.has(must), `${must} is among the files checked`);
+  // Java: the gate runs before the first client is made
+  const j = readFileSync(join(plugin, "jetbrains/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java"), "utf8");
+  const main = j.slice(j.indexOf("public static void main("));
+  assert.ok(main.indexOf("liveConsoleRefusal(") > 0 && main.indexOf("liveConsoleRefusal(") < main.indexOf("new CorvinClient(base)"), "ClientE2E refuses before it connects");
+  assert.ok(!/matches\("\.\*:8765/.test(j), "no suffix pattern decides it any more");
 });
 
-test("each live test, run with CORVIN_URL on 8765, fails with the refusal and creates nothing; without CORVIN_URL it skips", () => {
-  for (const f of ["e2e-live-console.test.mjs", "e2e-live-attachments.test.mjs", "e2e-slash-commands.test.mjs"]) {
-    const r = runTests(f, { ...baseEnv, CORVIN_URL: "http://127.0.0.1:8765", CORVIN_E2E_ALLOW_LIVE_CONSOLE: "" });
-    assert.notEqual(r.status, 0, `${f} on 8765 must fail`);
-    assert.match(r.stdout + r.stderr, /the operator's own console/, f);
-    assert.match(r.stdout, /# pass 0/, `${f}: nothing but the refusal ran`);
+test("each live test, run with CORVIN_URL on 8765 (with a path too), fails with the refusal before it touches the console; without CORVIN_URL it skips", () => {
+  const live = ["e2e-live-console.test.mjs", "e2e-live-attachments.test.mjs", "e2e-slash-commands.test.mjs"];
+  for (const f of [...live, "e2e-voice-single-owner.test.mjs", "console-theme.test.mjs", "console-proxy.test.mjs"]) {
+    for (const url of ["http://127.0.0.1:8765", "http://127.0.0.1:8765/console/"]) {
+      const r = runTests(f, { ...baseEnv, CORVIN_URL: url, CORVIN_E2E_ALLOW_LIVE_CONSOLE: "" });
+      assert.notEqual(r.status, 0, `${f} on ${url} must fail`);
+      assert.match(r.stdout + r.stderr, /the operator's own console/, `${f} ${url}`);
+      assert.match(r.stdout, /# fail 1\b/, `${f} ${url}: only the refusal fails`);
+      if (live.includes(f)) assert.match(r.stdout, /# pass 0\b/, `${f} ${url}: nothing but the refusal ran`);
+    }
     const { CORVIN_URL: _u, ...noUrl } = baseEnv;
     const s = runTests(f, noUrl);
     assert.equal(s.status, 0, `${f} without CORVIN_URL: ${s.stdout.slice(-400)}`);
-    assert.match(s.stdout, /# skipped [1-9]/, `${f} skipped`);
+    assert.match(s.stdout, /# skipped [1-9]/, `${f} skipped its live part`);
     assert.match(s.stdout, /# fail 0/, f);
   }
-  const run = spawnSync(process.execPath, [join(here, "..", "vscode", "test", "run.js")], { env: { ...baseEnv, CORVIN_URL: "http://127.0.0.1:8765", CORVIN_E2E_SUITE: "", VSCODE_BIN: "/nonexistent" }, encoding: "utf8", timeout: 60000 });
-  assert.equal(run.status, 2, `run.js refuses the chat suite on 8765: ${run.stderr}`);
-  assert.match(run.stderr, /the operator's own console/);
+  for (const url of ["http://127.0.0.1:8765", "http://localhost:8765/console/"]) {
+    const run = spawnSync(process.execPath, [join(plugin, "vscode", "test", "run.js")], { env: { ...baseEnv, CORVIN_URL: url, CORVIN_E2E_SUITE: "", VSCODE_BIN: "/nonexistent" }, encoding: "utf8", timeout: 60000 });
+    assert.equal(run.status, 2, `run.js refuses the chat suite on ${url}: ${run.stderr}`);
+    assert.match(run.stderr, /the operator's own console/);
+  }
 });

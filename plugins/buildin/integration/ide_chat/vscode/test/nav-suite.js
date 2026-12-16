@@ -680,6 +680,61 @@ async function run() {
       assert.ok(said.some((m) => /Stopped after 0 of 1 entries \(too much to look through at once\)/.test(m)), `says it stopped: ${JSON.stringify(said)}`);
       assert.ok(!said.some((m) => /path is gone/.test(m)), `and never that the path is gone: ${JSON.stringify(said)}`);
     });
+    // ---- review round 9, finding 2: the file search returns at most EXPAND_CAP (2 000) files; a full answer is a cut, never "gone" ----
+    await part("a file search that hits its cap is a stopped lookup", async () => {
+      // (a) the real findFiles on a real tree of more than 2 000 files inside the open folder
+      const repoDir = real(vscode.workspace.workspaceFolders[0].uri.fsPath);
+      const many = fs.mkdtempSync(path.join(repoDir, "zz-many-"));
+      try {
+        for (let i = 0; i < 2100; i++) fs.writeFileSync(path.join(many, `f${i}.txt`), "x\n");
+        const rel = path.basename(many);
+        const real2 = await nav.expandEntry("corvin", `${rel}/**/kb_nav_index.py`, null, null);
+        assert.ok(real2.base && real2.base === repoDir, `the entry is looked up in the repository folder: ${real2.base}`);
+        assert.strictEqual(real2.stopped, true, `2 100 files under the prefix: the search stopped at its cap (${real2.uris.length} found)`);
+        assert.strictEqual(real2.reason, "only the first 2000 files were looked at");
+      } finally {
+        fs.rmSync(many, { recursive: true, force: true });
+      }
+      // (b) a stand-in search that, like findFiles, returns at most maxResults files - none of them the one the entry names
+      const savedList = nav.listFiles;
+      const savedLast = nav.lastPathsOffer;
+      nav.listFiles = async (include, _ex, max) => {
+        const base = include.baseUri.fsPath;
+        return Array.from({ length: Math.min(max, 2500) }, (_, i) => vscode.Uri.file(path.join(base, "core", "gen", `g${i}.txt`)));
+      };
+      try {
+        const x = await nav.expandEntry("corvin", "core/*.py", null, null);
+        assert.ok(x.stopped === true && x.reason === "only the first 2000 files were looked at" && x.uris.length === 0, `capped: ${JSON.stringify({ s: x.stopped, r: x.reason, n: x.uris.length })}`);
+        const adr2 = await vscode.workspace.openTextDocument(vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0002-")));
+        const n0 = nav.notices.length;
+        nav.noProgress = true;
+        let r;
+        try {
+          r = await vscode.commands.executeCommand("corvinos.openKbEntry", { uri: adr2.uri.toString(), project: "corvin", field: "paths", index: -1 });
+        } finally {
+          nav.noProgress = false;
+        }
+        assert.strictEqual(r, false);
+        const pick = nav.lastKbEntryPick;
+        assert.ok(pick.stopped === true && pick.missing.length === 0 && pick.budgetExhausted === false && pick.reasons.includes("only the first 2000 files were looked at"),
+          `"open" on a capped entry: stopped, not missing: ${JSON.stringify(pick)}`);
+        const said = nav.notices.slice(n0).map((m) => m.message);
+        assert.ok(said.some((m) => /Stopped after 0 of 1 entries \(only the first 2000 files were looked at\)/.test(m)), `says why: ${JSON.stringify(said)}`);
+        assert.ok(!said.some((m) => /path is gone/.test(m)), `never "the path is gone": ${JSON.stringify(said)}`);
+        // the paths offered after a link: the same cut is named, not dropped
+        const held = nav.anchors.get("corvin");
+        const e2 = [...held.index.byKey.values()].find((e) => e.id === "ADR-0002");
+        assert.ok(e2, "ADR-0002 is in the corvin index");
+        const n1 = nav.notices.length;
+        assert.strictEqual(await nav.offerPaths({ project: "corvin", key: e2.key, id: "ADR-0002" }), null, "nothing to offer");
+        assert.deepStrictEqual(nav.lastPathsOffer.incomplete, ["only the first 2000 files were looked at"], JSON.stringify(nav.lastPathsOffer));
+        assert.ok(nav.notices.slice(n1).some((m) => /ADR-0002: no governed file found before the lookup stopped \(only the first 2000 files were looked at\)/.test(m.message)),
+          "the offer says the lookup stopped");
+      } finally {
+        nav.listFiles = savedList;
+        nav.lastPathsOffer = savedLast;
+      }
+    });
     if (broken.length) throw new Error(`review 2026-12-16: ${broken.length} part(s) failed: ${broken.join(" | ")}`);
   }
   results.sharedRules = "ok";

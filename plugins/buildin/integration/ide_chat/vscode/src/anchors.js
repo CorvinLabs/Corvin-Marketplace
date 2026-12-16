@@ -134,25 +134,26 @@ function compileGlob(patStr) {
 }
 
 /**
- * A compiled pattern is PACKED (review 2026-12-16 round 8: objects per token cost 0.15-0.8 GB on an 8 MiB index): one Int32 per token -
- * a literal code point (>= 0), STAR -1, ANY -2, NONE -3, and the k-th class -(4 + k) with its ranges in `sets`.
+ * A compiled pattern is PACKED (review 2026-12-16 rounds 8/9: an object per token, and then per class, cost 0.15-0.8 GB and 154 MB on an
+ * 8 MiB index; the same layout as KbGlob.Compiled): one Int32 per token - a literal code point (>= 0), STAR -1, ANY -2, NONE -3, a class
+ * -(4 + its offset in `setData`), where it is stored as negated (0/1), range count, then lo, hi pairs - so all classes of a pattern are
+ * one Int32Array.
  */
 const P_STAR = -1, P_ANY = -2, P_NONE = -3;
-function packMatches(code, sets, cp) {
+function packMatches(code, setData, cp) {
   if (code >= 0) return code === cp;
   if (code === P_ANY) return true;
   if (code === P_NONE || code === P_STAR) return false;
-  const set = sets[-code - 4];
+  const o = -code - 4;
   let inSet = false;
-  for (let r = 0; r < set.ranges.length; r += 2) if (cp >= set.ranges[r] && cp <= set.ranges[r + 1]) { inSet = true; break; }
-  return inSet !== set.neg;
+  for (let r = o + 2, e = o + 2 + 2 * setData[o + 1]; r < e; r += 2) if (cp >= setData[r] && cp <= setData[r + 1]) { inSet = true; break; }
+  return inSet !== (setData[o] === 1);
 }
 
 // a pattern longer than 2 * MAX_GLOB UTF-16 units never matches - the same 2 048 as MAX_ENTRY (the console's MAX_STRING_CHARS: a longer
 // path entry is dropped when the index is read) and as KbGlob.MAX_GLOB; the per-query step budget bounds the cost of shorter ones
 const MAX_GLOB = 1024;
 const globCache = new Map();
-/** fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). */
 /**
  * One pattern compiled: an all-literal pattern is kept as its string only; any other as packed tokens (see packMatches) plus the literal
  * fast paths (the run before the first and after the last non-literal token, the literal segments between, searched with KMP).
@@ -165,25 +166,41 @@ function globOf(pat) {
   if (pre === toks.length) return { glob: true, pat, literal: str(0, pre) };
   let suf = toks.length;
   while (suf > pre && toks[suf - 1].t === LIT) suf--;
-  const segments = [];
+  // the literal runs between the first and the last non-literal token as ONE string with their end offsets (no string per run)
+  let segText = "";
+  const ends = [];
   for (let q = pre; q < suf;) {
     if (toks[q].t !== LIT) { q++; continue; }
     let e = q;
     while (e < suf && toks[e].t === LIT) e++;
-    segments.push(str(q, e));
+    segText += str(q, e);
+    ends.push(segText.length);
     q = e;
   }
   const code = new Int32Array(toks.length);
-  const sets = [];
+  let need = 0;
+  for (const t of toks) if (t.t === SET) need += 2 + 2 * t.ranges.length;
+  const setData = new Int32Array(need);
+  let o = 0;
   toks.forEach((t, k) => {
     if (t.t === LIT) code[k] = t.c;
     else if (t.t === STAR) code[k] = P_STAR;
     else if (t.t === ANY) code[k] = P_ANY;
     else if (t.t === NONE) code[k] = P_NONE;
-    else { code[k] = -(4 + sets.length); sets.push({ neg: t.neg, ranges: Int32Array.from(t.ranges.flat()) }); }
+    else {
+      code[k] = -(4 + o);
+      setData[o++] = t.neg ? 1 : 0;
+      setData[o++] = t.ranges.length;
+      for (const [lo, hi] of t.ranges) { setData[o++] = lo; setData[o++] = hi; }
+    }
   });
-  return { glob: true, pat, literal: null, code, sets, prefix: str(0, pre), suffix: str(suf, toks.length), segments,
-    astral: /[\uD800-\uDFFF]/.test(pat) };
+  return { glob: true, pat, literal: null, code, setData, prefix: str(0, pre), suffix: str(suf, toks.length),
+    segText: segText.length ? flat(segText) : "", segEnds: Int32Array.from(ends), astral: /[\uD800-\uDFFF]/.test(pat) };
+}
+
+/** A flat copy of a string built by concatenation (V8 keeps `a += b` as a rope of nodes; a slice of a fresh string is flat). */
+function flat(t) {
+  return (" " + t).slice(1);
 }
 
 /**
@@ -251,14 +268,15 @@ function fnmatch(name, pat, budget) {
   if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix) || name.length < g.prefix.length + g.suffix.length) return false;
   let pos = g.prefix.length;
   const limit = name.length - g.suffix.length;
-  for (const seg of g.segments) {
+  for (let si = 0, from = 0; si < g.segEnds.length; from = g.segEnds[si++]) {
+    const seg = g.segText.slice(from, g.segEnds[si]);
     if (!spend(budget, (limit - pos) + seg.length)) return false;
     const found = kmpIndexOf(name.slice(0, limit), seg, pos);
     if (found < 0) return false;
     pos = found + seg.length;
   }
   const code = g.code;
-  const sets = g.sets;
+  const sets = g.setData;
   const n = code.length;
   // code points: a UTF-16 unit is one when neither side holds a surrogate (the common case, no array is built)
   const plain = !g.astral && !/[\uD800-\uDFFF]/.test(name);

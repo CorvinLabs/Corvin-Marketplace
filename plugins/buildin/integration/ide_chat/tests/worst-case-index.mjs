@@ -28,7 +28,9 @@ for (const shape of process.argv[2] !== undefined ? [W.index[Number(process.argv
   globalThis.gc();
   const body = JSON.parse(json);
   globalThis.gc();
-  const h0 = process.memoryUsage().heapUsed;
+  // the JS heap AND the typed arrays' backing stores (kept outside it, in arrayBuffers): a packed pattern lives mostly in the latter
+  const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+  const h0 = used();
   const t0 = performance.now();
   const ix = new A.AnchorIndex(A.parseAnchors(body));
   const buildMs = performance.now() - t0;
@@ -42,7 +44,7 @@ for (const shape of process.argv[2] !== undefined ? [W.index[Number(process.argv
     if (b.exhausted) exhausted++;
   }
   globalThis.gc();
-  const mb = (process.memoryUsage().heapUsed - h0) / 1048576;
+  const mb = (used() - h0) / 1048576;
   console.log(JSON.stringify({ name: shape.name, entries: n, buildMs, maxQueryMs: maxQuery, heapMB: mb, exhaustedQueries: exhausted, capHit: ix.compileCapHit, compiled: ix.compiledChars }));
   if (!ix || !body || !json) throw new Error("unreachable");  // keeps the text and the parsed body alive until after the measurement
 }

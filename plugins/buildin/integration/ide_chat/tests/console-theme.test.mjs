@@ -75,8 +75,12 @@ test("apply() sets data-theme and the tokens on <html> and leaves everything els
 // ---- the real console through the proxy: the bridge is injected and the colours arrive ---------------------------------------------------
 let chromium = null;
 try { chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium; } catch { /* skipped */ }
-const consoleUrl = process.env.CORVIN_URL;
-const skipReal = !chromium ? "playwright not available" : !consoleUrl ? "set CORVIN_URL to a (sandbox) console" : false;
+import liveConsole from "./live-console.cjs";
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const consoleUrl = target.base;
+const skipReal = !chromium ? "playwright not available" : !consoleUrl ? target.skip || target.refused : false;
 
 test("the real console follows the IDE: dark, light, high contrast and a change while it is open", { skip: skipReal }, async (t) => {
   // the parent (http://localhost) plays the editor tab's webview page: it is allowed as a frame ancestor and enters with the proxy's token

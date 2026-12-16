@@ -1,0 +1,23 @@
+{
+  "_comment": "Which console a live test may use (tests/live-console.cjs, ClientE2E.liveConsoleRefusal): refused = the test must fail before it touches the console. Port 8765 is the operator's own console in every host form and with any path, unless CORVIN_E2E_ALLOW_LIVE_CONSOLE is exactly 1.",
+  "cases": [
+    { "url": "http://127.0.0.1:8742", "refused": false },
+    { "url": "http://127.0.0.1:8742/", "refused": false },
+    { "url": "http://127.0.0.1:8765", "refused": true },
+    { "url": "http://127.0.0.1:8765/", "refused": true },
+    { "url": "http://127.0.0.1:8765/console/", "refused": true },
+    { "url": "http://127.0.0.1:8765/console/#/chat?x=1", "refused": true },
+    { "url": "http://localhost:8765/console", "refused": true },
+    { "url": "http://[::1]:8765/", "refused": true },
+    { "url": "http://0.0.0.0:8765", "refused": true },
+    { "url": "http://my-host:8765/x/y", "refused": true },
+    { "url": "https://127.0.0.1:8765/", "refused": true },
+    { "url": "  http://127.0.0.1:8765/console/  ", "refused": true },
+    { "url": "http://127.0.0.1:8765/console/", "optIn": "1", "refused": false },
+    { "url": "http://127.0.0.1:8765/console/", "optIn": "yes", "refused": true },
+    { "url": "http://127.0.0.1:8765/console/", "optIn": "true", "refused": true },
+    { "url": "file:///etc/passwd", "refused": true },
+    { "url": "not a url", "refused": true },
+    { "url": "http://127.0.0.1:87650", "refused": true }
+  ]
+}

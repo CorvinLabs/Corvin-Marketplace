@@ -248,8 +248,12 @@ test("every start has a new token; a closed proxy answers nothing", async () => 
 // ---- the real thing: an iframe of the real console in a page of another site, with and without the proxy ----------------------------
 let chromium = null;
 try { chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium; } catch { /* skipped */ }
-const consoleUrl = process.env.CORVIN_URL;
-const skipReal = !chromium ? "playwright not available" : !consoleUrl ? "set CORVIN_URL to a (sandbox) console" : false;
+import liveConsole from "./live-console.cjs";
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const consoleUrl = target.base;
+const skipReal = !chromium ? "playwright not available" : !consoleUrl ? target.skip || target.refused : false;
 
 test("an attacker page cannot frame the logged-in console; the webview's iframe (with the token) gets all of it", { skip: skipReal }, async (t) => {
   // the parent on http://localhost plays the VS Code webview (another site than 127.0.0.1); the proxy allows it as a frame ancestor here

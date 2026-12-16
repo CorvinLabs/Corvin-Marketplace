@@ -18,7 +18,11 @@ let chromium = null;
 try {
   chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium;
 } catch { /* skipped below */ }
-const base = process.env.CORVIN_URL ?? "";
+import liveConsole from "./live-console.cjs";
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const base = target.base ?? "";
 const synthLog = process.env.VOICE_SB_SYNTH_LOG ?? "";
 const up = base ? await fetch(`${base}/v1/console/healthz`).then((r) => r.ok, () => false) : false;
 const skip = !chromium ? "playwright not available (set PLAYWRIGHT_DIR)" : !up || !synthLog ? "no sandbox console (CORVIN_URL, VOICE_SB_SYNTH_LOG)" : false;
