@@ -570,14 +570,14 @@ public final class ChatPanel implements Disposable {
         o.addProperty("consoleUrl", d.consoleUrl == null ? "" : d.consoleUrl);
         ConsoleReady.Verdict ui = consoleUi;
         o.add("consoleUi", ui == null ? JsonNull.INSTANCE : ui.toJson());
-        if ("offline".equals(connState) && setup != null) {
+        if (setupShown() && setup != null) {
             JsonObject s = setup.deepCopy();
             s.addProperty("busy", setupBusy);
             JsonObject run = setupRun;
             if (run != null) {
                 for (var e : run.entrySet()) {
-                    // a failed run still names its Run window tab; when and what runs only while it runs
-                    if (setupBusy != null || "terminal".equals(e.getKey()) || "platform".equals(e.getKey())) {
+                    // a failed run still names its Run window tab (and whether it was a repair); when and what runs only while it runs
+                    if (setupBusy != null || "terminal".equals(e.getKey()) || "platform".equals(e.getKey()) || "repair".equals(e.getKey())) {
                         s.add(e.getKey(), e.getValue());
                     }
                 }
@@ -589,6 +589,25 @@ public final class ChatPanel implements Disposable {
             o.add("setup", JsonNull.INSTANCE);
         }
         post(o);
+    }
+
+    /** A repair run (Repair CorvinOS) is going on: it runs while the console answers its API, so the chat may connect meanwhile. */
+    private boolean repairRunning() {
+        JsonObject run = setupRun;
+        return "installing".equals(setupBusy) && run != null && run.has("repair") && run.get("repair").getAsBoolean();
+    }
+
+    /**
+     * Whether the view gets the setup facts: offline, while a start / install / repair runs, and after a repair run while the web interface
+     * is still missing (its result is said there). Mirrors setupShown in the VS Code host.
+     */
+    private boolean setupShown() {
+        if ("offline".equals(connState) || setupBusy != null) {
+            return true;
+        }
+        JsonObject run = setupRun;
+        ConsoleReady.Verdict ui = consoleUi;
+        return run != null && run.has("repair") && run.get("repair").getAsBoolean() && ui != null && ui.unavailable();
     }
 
     // ---- connection ---------------------------------------------------------
@@ -628,8 +647,11 @@ public final class ChatPanel implements Disposable {
         projectInfo = null;
         attachedKey = null;
         sessions = list;
-        setupBusy = null;
-        cancelPoll();
+        // a repair run goes on while the chat connects: it ends when the web interface serves (waitForConsole) or the installer ends
+        if (!repairRunning()) {
+            setupBusy = null;
+            cancelPoll();
+        }
         String remembered = CorvinSettings.get().data().lastSid;
         String pick = null;
         for (JsonElement e : sessions) {
@@ -725,9 +747,36 @@ public final class ChatPanel implements Disposable {
         } catch (CorvinClient.CorvinException e) {
             return ConsoleReady.classify(null, null, null, "");
         }
-        ConsoleReady.Verdict v = ConsoleReady.probe(http, base);
+        // Repair CorvinOS is offered only when the install folder holds the CorvinOS checkout (else it would have nothing to run)
+        ConsoleReady.Verdict v = ConsoleReady.probe(http, base, ConsoleReady.platform(), repairPossible());
         noteConsoleUi(v);
         return v;
+    }
+
+    /** Repair runs the installer on the install folder: only when it holds the CorvinOS download. */
+    private static boolean repairPossible() {
+        String dir = CorvinSettings.get().data().installDirectory;
+        return CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE);
+    }
+
+    /** Repair CorvinOS asked for from outside the chat (the console tool window's button): the same run as the chat's own button. */
+    public static void requestRepair(Project project) {
+        ChatPanel p = forProject(project);
+        if (p != null) {
+            p.pool("Repairing CorvinOS", () -> p.repairCorvin());
+        }
+    }
+
+    private void repairCorvin() {
+        if (!repairPossible()) {
+            info("info", "Repair runs the installer in the install folder (Settings | Tools | CorvinOS Chat), and that folder holds no"
+                    + " CorvinOS download. Nothing was changed.");
+            if (refreshProgress(false)) {
+                postState();
+            }
+            return;
+        }
+        installCorvin(true);
     }
 
     private void noteConsoleUi(ConsoleReady.Verdict v) {
@@ -1198,17 +1247,12 @@ public final class ChatPanel implements Disposable {
             case "api" -> relayApi(m);
             case "openFolder" -> openFolder(str(m, "path", 1000));
             case "installCorvin" -> {
-                // Repair runs the installer on the install folder: only when it holds the CorvinOS download (else a second copy is cloned)
-                String dir = CorvinSettings.get().data().installDirectory;
-                if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()
-                        && !CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE)) {
-                    info("info", "Repair runs the installer in the install folder (Settings | Tools | CorvinOS Chat), and that folder holds no"
-                            + " CorvinOS download. Nothing was changed.");
-                    if (refreshProgress(false)) {
-                        postState();
-                    }
+                // Repair runs the installer on the install folder in repair mode: only when it holds the CorvinOS download (else a second
+                // copy is cloned)
+                if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()) {
+                    repairCorvin();
                 } else {
-                    installCorvin();
+                    installCorvin(false);
                 }
             }
             case "startCorvin" -> startCorvin();
@@ -2695,6 +2739,11 @@ public final class ChatPanel implements Disposable {
      * interactive program gets a TTY and its screen is drawn; otherwise the plain Run console.
      */
     private void runVisible(String title, GeneralCommandLine cmd, boolean terminal, java.util.function.Consumer<Integer> onExit) {
+        runVisible(title, cmd, terminal, null, onExit);
+    }
+
+    /** {@code output}: also keeps what the process prints (the Run window shows it either way). */
+    private void runVisible(String title, GeneralCommandLine cmd, boolean terminal, RunOutput output, java.util.function.Consumer<Integer> onExit) {
         OSProcessHandler handler;
         try {
             handler = terminal ? new KillableProcessHandler(cmd) : new OSProcessHandler(cmd);
@@ -2704,6 +2753,15 @@ public final class ChatPanel implements Disposable {
                 onExit.accept(-1);
             }
             return;
+        }
+        if (output != null) {
+            handler.addProcessListener(new ProcessListener() {
+                @Override
+                @SuppressWarnings("rawtypes")       // the platform's own signature takes a raw Key
+                public void onTextAvailable(@NotNull ProcessEvent event, @NotNull com.intellij.openapi.util.Key outputType) {
+                    output.add(event.getText());
+                }
+            });
         }
         if (onExit != null) {
             handler.addProcessListener(new ProcessListener() {
@@ -2821,7 +2879,11 @@ public final class ChatPanel implements Disposable {
         }
     }
 
-    private void waitForConsole(int maxMinutes) {
+    /**
+     * {@code needReady} (a repair run): until the console REALLY serves its web interface - it answers its API all along, so "answers" would
+     * end the repair at once and leave the view on the missing web interface.
+     */
+    private void waitForConsole(int maxMinutes, boolean needReady) {
         cancelPoll();
         String base;
         try {
@@ -2847,9 +2909,12 @@ public final class ChatPanel implements Disposable {
                 return;
             }
             boolean up = false;
+            boolean done = false;
             try {
                 // the full check (healthz AND /console/): something of CorvinOS answers - ready or not, the view says which
-                up = !probeConsole(http).state().equals("down");
+                ConsoleReady.Verdict v = probeConsole(http);
+                up = !v.state().equals("down");
+                done = needReady ? v.ready() : up;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -2858,12 +2923,21 @@ public final class ChatPanel implements Disposable {
             if (refreshProgress(up)) {
                 postState();
             }
-            if (up) {
+            if (done) {
                 cancelPoll();
                 setupBusy = null;   // the run is over: what init() meets now is a connection error, never a run still "starting"
-                runSerial(this::init);
+                if ("connected".equals(connState)) {
+                    postState();
+                } else {
+                    runSerial(this::init);
+                }
             }
         }, 3, 3, TimeUnit.SECONDS);
+    }
+
+    /** Polls the console until something of CorvinOS answers, then connects. */
+    private void waitForConsole(int maxMinutes) {
+        waitForConsole(maxMinutes, false);
     }
 
     /** Re-reads how far the setup has come (download complete, corvinos-serve installed, console answering); true when it changed. */
@@ -2883,7 +2957,7 @@ public final class ChatPanel implements Disposable {
         r.addProperty("startedAt", System.currentTimeMillis());
         r.addProperty("auto", false);
         r.addProperty("terminal", terminal);
-        r.addProperty("platform", CorvinSetup.windows() ? "win32" : System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac") ? "darwin" : "linux");
+        r.addProperty("platform", ConsoleReady.platform());
         if (target != null) {
             r.addProperty("target", target);
         }
@@ -2953,7 +3027,7 @@ public final class ChatPanel implements Disposable {
         }
     }
 
-    private void installCorvin() {
+    private void installCorvin(boolean repair) {
         if (setupBusy != null || !consoleAddressUsable()) {
             return;
         }
@@ -2969,7 +3043,7 @@ public final class ChatPanel implements Disposable {
         // The plan first: a folder that does not fit is reported before anything is asked, and the question shows what really runs.
         CorvinSetup.Dialog dialog;
         try {
-            dialog = CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE, CorvinSetup.REAL_PROBE);
+            dialog = CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE, CorvinSetup.REAL_PROBE, repair);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
@@ -2985,25 +3059,34 @@ public final class ChatPanel implements Disposable {
         }
         CorvinSetup.Plan plan;
         try {
-            plan = CorvinSetup.installPlan(target, dialog.buttons().get(choice[0]).withClaudeCode(), win, port, CorvinSetup.REAL_PROBE);
+            plan = CorvinSetup.installPlan(target, dialog.buttons().get(choice[0]).withClaudeCode(), win, port, CorvinSetup.REAL_PROBE, repair);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
+        String title = repair ? "CorvinOS repair" : "CorvinOS install";
         setupBusy = "installing";
         setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
-        setupRun = runInfo("CorvinOS install", plan.target());
+        setupField("hint", "");
+        setupField("hintKind", "run");
+        JsonObject run = runInfo(title, plan.target());
+        run.addProperty("repair", repair);
+        setupRun = run;
+        long startedAt = run.get("startedAt").getAsLong();
         refreshProgress(false);
         postState();
+        // What the run prints, kept (its last 256 KiB) so its end can be read: the boot tripwire's refusal is named, never acted on.
+        RunOutput output = new RunOutput();
         // installEnded (shared with VS Code) decides: installed or "installed, console down" keep polling; a failure or a stop unlocks the card.
-        runVisible("CorvinOS install", new GeneralCommandLine(plan.command())
-                .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE), false, code -> {
+        runVisible(title, new GeneralCommandLine(plan.command())
+                .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE), false, output, code -> {
             if (!"installing".equals(setupBusy)) {
                 return;
             }
-            CorvinSetup.Ended end = CorvinSetup.installEnded(code, win, INSTALL_PLACE);
+            String log = output.text() + "\n" + CorvinSetup.readRunLog(CorvinSetup.installLogSources(win, System::getenv, System.getProperty("user.home", "")), startedAt);
+            CorvinSetup.Ended end = CorvinSetup.installEnded(code, win, INSTALL_PLACE, log, plan.target(), repair);
             switch (end.kind()) {
-                case "installed" -> waitForConsole(end.waitMinutes());
+                case "installed" -> waitForConsole(end.waitMinutes(), repair);
                 case "consoleDown" -> {
                     setupBusy = null;
                     waitForConsole(end.waitMinutes());
@@ -3016,7 +3099,23 @@ public final class ChatPanel implements Disposable {
                 }
             }
         });
-        waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES);
+        waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES, repair);
+    }
+
+    /** The last 256 KiB of a run's output (the Run window shows all of it). */
+    static final class RunOutput {
+        private final StringBuilder text = new StringBuilder();
+
+        synchronized void add(String s) {
+            text.append(s);
+            if (text.length() > 256 * 1024) {
+                text.delete(0, text.length() - 256 * 1024);
+            }
+        }
+
+        synchronized String text() {
+            return text.toString();
+        }
     }
 
     private void startCorvin() {

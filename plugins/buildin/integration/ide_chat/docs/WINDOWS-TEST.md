@@ -1,30 +1,30 @@
-# Testing the CorvinOS chat 0.5.4 on a clean Windows machine
+# Testing the CorvinOS chat 0.5.5 on a clean Windows machine
 
 This guide is for a tester who starts with a Windows computer that has never seen CorvinOS. It checks that the VS Code extension sets
 CorvinOS up by itself, shows what it is doing, and that the chat works afterwards. It takes about 20 minutes (the download and
-install are most of it).
+install are most of it). Three further checks (repair, update of an existing folder, leftovers of an earlier install) follow; they
+take about 15 minutes more.
 
 ## Before you start
 
 - Windows 10 or 11 (64 bit), a normal user account (no administrator rights are needed).
 - VS Code 1.106 or newer (`code --version`).
 - git for Windows installed (`git --version`). The automatic setup needs it and says so when it is missing.
-- No CorvinOS installed: no `CorvinOS` folder in your user folder, no `.corvin` folder, nothing listening on port 8765
-  (`netstat -ano | findstr :8765` prints nothing).
+- No CorvinOS installed: no `CorvinOS` folder in your user folder, no `.corvin` folder, no `%USERPROFILE%\.config\corvin-voice`
+  folder, nothing listening on port 8765 (`netstat -ano | findstr :8765` prints nothing). If any of them is there, do the reset
+  below first.
 - Internet access to github.com.
-- The file `corvinos-chat-0.5.4.vsix` (from `dist/` of the release).
+- The file `corvinos-chat-0.5.5.vsix` (from `dist/` of the release).
 
-Note: the automatic setup downloads CorvinOS from GitHub `main`. That `main` does not yet contain the changes that exist only on the
-developer's machine (the single voice owner per turn, and the autostart changes). So on this test the console is the pushed one: the
-chat's own voice plays once, but a console tab open on the same chat can still speak the same answer a second time. That is expected
-and is not a failure of this test.
+Note: the automatic setup downloads CorvinOS from GitHub `main`. Changes that exist only on a developer's machine are not in it; the
+console is the pushed one.
 
 ## Install the extension
 
 Either:
 
 ```powershell
-code --install-extension corvinos-chat-0.5.4.vsix
+code --install-extension corvinos-chat-0.5.5.vsix
 ```
 
 or in VS Code: *Extensions* view, the `...` menu, *Install from VSIX...*, pick the file. Then open an empty window or any folder.
@@ -55,23 +55,73 @@ part of the CorvinOS install.
 - Close and reopen VS Code: the chat reconnects without installing again (the extension finds the existing install).
 - Set `corvinos.autoInstall` to `false`, remove the install (see below), reload: nothing is installed by itself, and the chat offers an
   *Install CorvinOS* button instead.
+- No hint anywhere names `scripts/console-deploy.sh`, `journalctl` or another `.sh` script.
+
+## Repair: the console answers but its web interface is gone (new in 0.5.5)
+
+This is what an uninstall that ran while the console was running left behind: the console's API answers, `/console/` is "Not Found".
+
+1. With CorvinOS installed and the console running, rename the console's built web interface (it is restored by the repair):
+   `Rename-Item $HOME\CorvinOS\core\console\corvin_console\web-next\dist dist.test-away`
+2. In VS Code run *CorvinOS: Open the console*, or look at the chat.
+3. Expected: the chat and the console tab say "The console answers but its web interface is not available", name the reason
+   ("its web interface files are missing ...") and offer **Repair CorvinOS** and **Retry**. Nothing says "ready" or "running". The
+   console dot is amber, not green.
+4. Press **Repair CorvinOS** and confirm the dialog (title "Repair CorvinOS on this computer?"). A terminal **CorvinOS repair** runs
+   `install.ps1 ... -Repair`. The chat shows "Repairing CorvinOS".
+5. Expected: when the installer has rebuilt the web interface the chat and the console tab return by themselves (or after *Retry*).
+   No second console was started (`netstat -ano | findstr :8765` shows one listener).
+6. Clean up: `Remove-Item -Recurse -Force $HOME\CorvinOS\core\console\corvin_console\web-next\dist.test-away`.
+
+## An existing CorvinOS folder is updated first (new in 0.5.5)
+
+1. With CorvinOS installed, note its commit: `git -C $HOME\CorvinOS log -1 --format=%h`.
+2. Make it older: `git -C $HOME\CorvinOS fetch --depth 3 origin` then `git -C $HOME\CorvinOS reset --hard HEAD~1`
+   (this throws nothing of yours away on a test machine).
+3. Press *Repair CorvinOS* (or *Install CorvinOS* with the console stopped). The terminal first says "The CorvinOS folder was brought
+   up to date from GitHub (fast-forward)." and the commit is GitHub's again.
+4. Make a change of your own (`Add-Content $HOME\CorvinOS\README.md "x"`) and run it again: the terminal says "The CorvinOS folder has
+   changes of its own. It is left as it is, and the installer runs on the code that is there." and your change is still there. Undo
+   it with `git -C $HOME\CorvinOS checkout -- README.md`.
+
+## Leftovers of an earlier install: "chain_replaced" (new in 0.5.5)
+
+When an earlier CorvinOS was removed only in part (for example its folder deleted by hand), records of its audit chain stay in
+`%USERPROFILE%\.config\corvin-voice`. A new install then stops with exit code 3: the console's boot check refuses an audit chain that
+does not match them (`chain_replaced`). That check is deliberate and cannot be switched off.
+
+Expected in 0.5.5: after such an install the chat says that leftovers of an earlier CorvinOS installation block the start, and names
+the uninstaller:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File $HOME\CorvinOS\uninstall.ps1
+```
+
+It backs up first and asks before it removes anything. After it, press *Install* again. The extension itself never deletes anything,
+never runs the uninstaller and never touches the audit files; check that nothing in `%USERPROFILE%\.config\corvin-voice` changed
+before you ran the uninstaller yourself.
 
 ## Reset between runs (touches nothing else)
 
 1. Uninstall the extension (*Extensions*, the gear, *Uninstall*).
-2. Remove CorvinOS from your user profile with its own script from the install folder:
+2. Bring the install folder's uninstaller up to date first: an uninstaller from before 2026-12-16 did not stop a running console and
+   deleted the web interface under it (the "web interface is gone" state above). `git -C $HOME\CorvinOS pull --ff-only` (or press
+   *Repair CorvinOS* once, which updates the folder).
+3. Remove CorvinOS from your user profile with its own script from the install folder:
 
    ```powershell
    cd $HOME\CorvinOS
    .\uninstall.ps1 -DryRun     # shows what would be removed
-   .\uninstall.ps1             # asks, makes a backup zip first, then removes
+   .\uninstall.ps1             # stops CorvinOS first, asks, makes a backup zip, then removes
    ```
 
-   The script only touches this user's CorvinOS processes, scheduled tasks, shortcuts and data.
-3. Delete only the install folder: `Remove-Item -Recurse -Force $HOME\CorvinOS`.
-4. Delete the setup logs if you want a clean slate: `Remove-Item $env:TEMP\corvinos-setup-*.log`.
+   The script only touches this user's CorvinOS processes, scheduled tasks, shortcuts and data (including
+   `%USERPROFILE%\.config\corvin-voice`, after the backup). Check that nothing listens on port 8765 afterwards
+   (`netstat -ano | findstr :8765`); if something does, close it from the Task Manager before the next run.
+4. Delete only the install folder: `Remove-Item -Recurse -Force $HOME\CorvinOS`.
+5. Delete the setup logs if you want a clean slate: `Remove-Item $env:TEMP\corvinos-setup-*.log`.
 
-Do not delete anything else; VS Code's other extensions and settings are not involved.
+Do not delete anything else; VS Code's other extensions and settings are not involved. Never delete or edit the audit files by hand.
 
 ## What to send back when it fails
 

@@ -32,9 +32,14 @@ public final class PrintConsoleReady {
                 {"health 404, gateway down", 404, N, N, ""},
         };
         PrintStream out = new PrintStream(System.out, false, StandardCharsets.UTF_8);
-        for (Object[] c : cases) {
-            ConsoleReady.Verdict v = ConsoleReady.classify((Integer) c[1], (Integer) c[2], (Integer) c[3], (String) c[4]);
-            out.println(c[0] + "\t" + v.state() + "\t" + v.kind() + "\t" + v.status() + "\t" + v.reason() + "\t" + v.next());
+        for (String platform : new String[]{"linux", "darwin", "win32"}) {
+            for (boolean repair : new boolean[]{false, true}) {
+                for (Object[] c : cases) {
+                    ConsoleReady.Verdict v = ConsoleReady.classify((Integer) c[1], (Integer) c[2], (Integer) c[3], (String) c[4], platform, repair);
+                    out.println(platform + "/" + (repair ? "repair" : "norepair") + "/" + c[0] + "\t" + v.state() + "\t" + v.kind() + "\t" + v.status()
+                            + "\t" + v.reason() + "\t" + v.next() + "\t" + v.repair());
+                }
+            }
         }
         out.flush();
     }

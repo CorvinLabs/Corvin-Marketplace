@@ -1249,7 +1249,7 @@
         if ("consoleUi" in m) {
           const u = m.consoleUi;
           state.consoleUi = u && typeof u === "object"
-            ? { state: String(u.state || "").slice(0, 20), kind: String(u.kind || "").slice(0, 40), status: Number(u.status) || 0, reason: String(u.reason || "").slice(0, 600), next: String(u.next || "").slice(0, 400) }
+            ? { state: String(u.state || "").slice(0, 20), kind: String(u.kind || "").slice(0, 40), status: Number(u.status) || 0, reason: String(u.reason || "").slice(0, 600), next: String(u.next || "").slice(0, 900), repair: u.repair === true }
             : null;
         }
         if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;

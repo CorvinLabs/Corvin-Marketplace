@@ -110,7 +110,9 @@ for (const shell of SHELLS) {
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
 
-  test(`${tag} an existing checkout is not cloned again and needs no network check`, { skip: skipPosix }, () => {
+  // 0.5.5: an existing checkout is brought up to date first (a fast-forward only, never a clone, reset or pull); GitHub unreachable is said
+  // and the installer still runs on the code that is there
+  test(`${tag} an existing checkout is not cloned again; GitHub unreachable leaves it as it is and the installer still runs`, { skip: skipPosix }, () => {
     const sb = sandbox();
     try {
       const dir = join(sb.d, "CorvinOS");
@@ -125,8 +127,11 @@ for (const shell of SHELLS) {
       assert.equal(plan.hasCheckout, true);
       const r = run(plan, sb, shell, { STUB_NET_DOWN: "1" });
       assert.equal(r.code, 0, r.out);
-      assert.doesNotMatch(r.log, /clone|ls-remote|fetch|reset|pull/);
+      assert.doesNotMatch(r.log, /clone|fetch|reset|pull|merge/);
+      assert.match(r.log, /ls-remote --symref/, "the default branch is asked for");
+      assert.match(r.out, /GitHub could not be reached to update the CorvinOS folder\. It is left as it is, and the installer runs on the code that is there\./);
       assert.match(r.log, /remote get-url origin/, "the checkout's origin is checked before its installer runs");
+      assert.ok(r.log.indexOf("remote get-url origin") < r.log.indexOf("ls-remote --symref"), "the origin is checked before anything else");
       assert.match(r.out, /INSTALLER RAN\n/);
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
@@ -420,8 +425,10 @@ test("Claude Code: Linux and macOS offer Install / Install without Claude Code; 
     assert.doesNotMatch(dl.message, /at login|autostart/, "nothing is promised that install.sh does not do");
   }
   const co = installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: { exists: (p) => /(install\.sh|pyproject\.toml|\.corvin_repo|\.git)$/.test(p), isEmptyDir: () => false } });
-  assert.match(co.message, /runs again on the code that is there \(nothing is downloaded or updated/);
-  assert.doesNotMatch(co.message, /this also updates/);
+  // 0.5.5: a re-run brings the checkout's own fixes in - only by a fast-forward of a clean checkout on its default branch
+  assert.match(co.message, /It is first brought up to date from GitHub when that is safe \(a fast-forward of a clean checkout on its default branch; a folder with changes or commits of its own, or on another branch, is left as it is\)\. Then its installer runs again\./);
+  assert.match(co.message, /merge --ff-only FETCH_HEAD/);
+  assert.doesNotMatch(co.message, /nothing is downloaded or updated/);
 });
 
 test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling and offer Start; a close says so", () => {

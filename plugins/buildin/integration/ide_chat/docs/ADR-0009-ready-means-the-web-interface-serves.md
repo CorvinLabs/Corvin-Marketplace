@@ -1,6 +1,15 @@
 # ADR-0009 - "Ready" means the console serves its web interface, not only its health check
 
-Status: accepted (2026-12-15), extends ADR-0002, ADR-0003 and ADR-0008
+Status: accepted (2026-12-15), amended 2026-12-16, extends ADR-0002, ADR-0003 and ADR-0008
+
+**Amendment 2026-12-16 (0.5.5).** A fourth cause of a 404 `/console/` was measured in the field: an uninstall that ran while the console was running
+deleted its web interface under it (the API kept answering). The verdict now (a) names that cause in the 404 reason; (b) carries `repair: true` for the
+kinds a repair run can fix (`build_failed`, `page_missing`, `page_error`, `not_mounted`) when the host can run one - its install folder holds a CorvinOS
+checkout - and both hosts then offer **Repair CorvinOS** (the installer in repair mode, ADR-0002 amendment) next to Retry, in the chat and in the console
+tab / tool window; a repair run is over only when `/console/` serves (the API answers all along), and the chat never says "ready" or "running" before;
+(c) chooses the commands of the next step by platform: Windows never gets `scripts/console-deploy.sh` or `journalctl` (it gets `install.ps1 -Repair` or
+the console's error log in `%TEMP%`), macOS gets no `journalctl`. `classifyConsole({..., platform, repair})` and `ConsoleReady.classify(..., platform,
+repair)` stay byte-identical (tests/print-console-ready.mjs, 78 cases: three platforms, with and without Repair).
 
 ## Context
 

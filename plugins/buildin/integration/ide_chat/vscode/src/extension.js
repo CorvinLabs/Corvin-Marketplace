@@ -195,8 +195,8 @@ class ChatController {
       consoleUrl: String(cfg().get("consoleUrl") || ""),
       consoleUi: this.consoleUi,
       // the onboarding view: what the card offers, what runs now (since when, where) and how far the setup has come
-      setup: this.connState === "offline" ? { ...this.setup, busy: this.setupBusy,
-        ...(this.setupRun ? { terminal: this.setupRun.terminal, platform: this.setupRun.platform } : {}),   // a failed run still names its terminal
+      setup: this.setupShown() ? { ...this.setup, busy: this.setupBusy,
+        ...(this.setupRun ? { terminal: this.setupRun.terminal, platform: this.setupRun.platform, repair: !!this.setupRun.repair } : {}),   // a failed run still names its terminal
         ...(this.setupBusy ? this.setupRun : {}), progress: this.setupProgress ?? {} } : null,
       ...extra,
     });
@@ -204,6 +204,19 @@ class ChatController {
 
   resolveWebviewView(view) {
     this.adopt(view);
+  }
+
+  /**
+   * Whether the view gets the setup facts: offline, while a start / install / repair runs (a repair runs while the console still answers its
+   * API, so the chat may be connected), and after a repair run while the web interface is still missing (its result is said there).
+   */
+  repairRunning() {
+    return this.setupBusy === "installing" && !!(this.setupRun && this.setupRun.repair);
+  }
+
+  setupShown() {
+    if (this.connState === "offline" || this.setupBusy) return true;
+    return !!(this.setupRun && this.setupRun.repair && this.consoleUi && this.consoleUi.state === "ui_unavailable");
   }
 
   /**
@@ -359,9 +372,13 @@ class ChatController {
       await this.goOffline(e);
       return;
     }
-    this.setupBusy = null;
-    clearInterval(this._poll);
-    this._poll = null;
+    // A repair run goes on while the chat connects (its console answered its API all along): it ends when the web interface serves
+    // (waitForConsole) or the installer ends, not here.
+    if (!this.repairRunning()) {
+      this.setupBusy = null;
+      clearInterval(this._poll);
+      this._poll = null;
+    }
     const remembered = this.context.globalState.get(KEY_SID);
     let sid = this.sessions.some((s) => s.sid === remembered) ? remembered : null;
     try {
@@ -819,7 +836,7 @@ class ChatController {
           await this.refreshProgress(false).catch(() => {});
           break;
         }
-        await this.installCorvin();
+        await this.installCorvin({ repair: m.repair === true });
         break;
       case "startCorvin":
         await this.startCorvin();
@@ -935,7 +952,8 @@ class ChatController {
    */
   async probeConsole(base) {
     const { probeConsole, consoleUiFacts } = await loadReady();
-    const v = await probeConsole(base);
+    // Repair CorvinOS is offered only when the install folder holds the CorvinOS checkout (else it would have nothing to run)
+    const v = await probeConsole(base, { platform: process.platform, repair: await this.repairPossible().catch(() => false) });
     this.noteConsoleUi(consoleUiFacts(v));
     return v;
   }
@@ -1050,6 +1068,7 @@ class ChatController {
       panel.webview.onDidReceiveMessage(async (m) => {
         if (m && m.type === "external") await vscode.env.openExternal(vscode.Uri.parse(`${await this.consoleBase().catch(() => base)}/console/`));
         if (m && m.type === "retry") this.openConsole().catch(() => {});
+        if (m && m.type === "repair") this.repairFromConsoleTab().catch(() => {});
       });
     } else {
       panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Active);
@@ -1081,22 +1100,39 @@ class ChatController {
         if (!this._droppingTab) this._consoleWanted = 0;
         this.closeConsoleProxy();
       });
-      panel.webview.onDidReceiveMessage((m) => { if (m && m.type === "retry") this.openConsole().catch(() => {}); });
+      panel.webview.onDidReceiveMessage((m) => {
+        if (m && m.type === "retry") this.openConsole().catch(() => {});
+        if (m && m.type === "repair") this.repairFromConsoleTab().catch(() => {});
+      });
     } else {
       panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Active);
     }
     this._consoleMessage = true;
     panel.webview.html = consoleUnavailableHtml(crypto.randomBytes(16).toString("base64"), probe);
     this._clearConsoleWait();
+    let shown = probe;
     this._consoleWait = setInterval(async () => {
       if (this._consolePanel !== panel || !this._consoleMessage) { this._clearConsoleWait(); return; }
       try {
         const now = await this.probeConsole(await this.consoleBase());
         if (this._consolePanel !== panel || !this._consoleMessage) return;
         if (now.state === "ready") { this._clearConsoleWait(); await this.openConsole(); }
-        else if (now.state === "ui_unavailable" && now.kind !== probe.kind) panel.webview.html = consoleUnavailableHtml(crypto.randomBytes(16).toString("base64"), now);
+        else if (now.state === "ui_unavailable" && (now.kind !== shown.kind || now.repair !== shown.repair)) {
+          shown = now;
+          panel.webview.html = consoleUnavailableHtml(crypto.randomBytes(16).toString("base64"), now);
+        }
       } catch { /* the next tick asks again */ }
     }, 3000);
+  }
+
+  /** Repair CorvinOS from the console tab: the same run as the chat view's button (the chat shows its progress). */
+  async repairFromConsoleTab() {
+    if (!(await this.repairPossible())) {
+      vscode.window.showInformationMessage(REPAIR_NO_CHECKOUT);
+      return;
+    }
+    await this.showChat().catch(() => {});
+    await this.installCorvin({ repair: true });
   }
 
   /** Closes the console tab because its address is unusable (not because the person closed it): a later corrected address reopens it. */
@@ -1676,8 +1712,11 @@ class ChatController {
     }
   }
 
-  /** Polls the console until it answers, then connects. */
-  async waitForConsole(maxMinutes) {
+  /**
+   * Polls the console until it answers, then connects. `needReady` (a repair run): until the console REALLY serves its web interface - it
+   * answers its API all along, so "answers" would end the repair at once and leave the view on the missing web interface.
+   */
+  async waitForConsole(maxMinutes, { needReady = false } = {}) {
     clearInterval(this._poll);
     const until = Date.now() + maxMinutes * 60_000;
     const { validateBaseUrl } = await loadClient();
@@ -1700,15 +1739,17 @@ class ChatController {
         this.postState();
         return;
       }
-      const ok = await this.consoleUp(base);      // the full check: something of CorvinOS answers (ready or not, the view says which)
-      await this.refreshProgress(ok).catch(() => {});
+      const verdict = await this.probeConsole(base);   // the full check: something of CorvinOS answers (ready or not, the view says which)
+      const ok = needReady ? verdict.state === "ready" : verdict.state !== "down";
+      await this.refreshProgress(verdict.state !== "down").catch(() => {});
       if (ok) {
         clearInterval(this._poll);
         this._poll = null;
         // The run is over: the console answers. Whatever init() meets now (a refused login, a 500) is a connection error, and a
         // still-"starting" run would lock the view on Starting with no buttons (goOffline spares a run of the last minute).
         this.setupBusy = null;
-        await this.init();
+        if (this.connState === "connected") this.postState();
+        else await this.init();
       }
     }, 3000);
   }
@@ -1776,7 +1817,7 @@ class ChatController {
     }
   }
 
-  async installCorvinConfirmed({ auto = false } = {}) {
+  async installCorvinConfirmed({ auto = false, repair = false } = {}) {
     const setup = await loadSetup();
     const { installPlan, installDialog, installEnded, setupState, defaultInstallDir, INSTALL_WAIT_MINUTES } = setup;
     const found = setupState();
@@ -1790,7 +1831,7 @@ class ChatController {
     // The plan first: a folder that does not fit is reported before anything is asked, and the question shows what really runs.
     let dialog;
     try {
-      dialog = installDialog({ dir, port, claudeMissing: !found.claude, place: INSTALL_PLACE });
+      dialog = installDialog({ dir, port, claudeMissing: !found.claude, place: INSTALL_PLACE, repair });
     } catch (e) {
       this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)`, hintKind: "precheck" };
       this.postState();
@@ -1807,32 +1848,38 @@ class ChatController {
     if (!choice) return;
     let plan;
     try {
-      plan = installPlan({ dir, port, withClaudeCode: choice.withClaudeCode });
+      plan = installPlan({ dir, port, withClaudeCode: choice.withClaudeCode, repair });
     } catch (e) {
       this.setup = { ...this.setup, hint: `${e.message} (setting: corvinos.install.directory)`, hintKind: "precheck" };
       this.postState();
       return;
     }
-    const term = vscode.window.createTerminal({ name: "CorvinOS install", shellPath: plan.shell, shellArgs: plan.args, ...installerWhere() });
+    const termName = repair ? "CorvinOS repair" : "CorvinOS install";
+    const term = vscode.window.createTerminal({ name: termName, shellPath: plan.shell, shellArgs: plan.args, ...installerWhere() });
     term.show();
     this._installTerm = term;
     this.setupBusy = "installing";
-    this.setup = { ...this.setup, errorKind: "unreachable" };   // what fails from here on is the run, not an earlier connection error
-    this.setupRun = { startedAt: Date.now(), auto, terminal: "CorvinOS install", platform: process.platform, target: plan.target };
+    this.setup = { ...this.setup, errorKind: "unreachable", hint: "", hintKind: "run" };   // what fails from here on is the run, not an earlier connection error
+    this.setupRun = { startedAt: Date.now(), auto, terminal: termName, platform: process.platform, target: plan.target, repair };
     await this.refreshProgress(false).catch(() => {});
     this.postState();
     // A failed installer leaves its terminal OPEN (onDidCloseTerminal only fires when the person closes it) and a successful one often
     // closes it at once, so the process's own exit status is watched: installEnded (shared with the JetBrains host) decides.
     let handled = false;
+    const startedAt = this.setupRun.startedAt;
     const ended = (code) => {
       if (handled) return;
       handled = true;
       clearInterval(exitWatch);
       sub.dispose();
-      if (this.setupBusy !== "installing" || this.connState === "connected") return;
-      const end = installEnded({ code: typeof code === "number" ? code : null, place: INSTALL_PLACE });
+      // A repair runs while the console still answers its API (the chat may be connected): its end is read either way.
+      if (this.setupBusy !== "installing" || (this.connState === "connected" && !repair)) return;
+      // What the run printed, as far as this host can read it (VS Code cannot read a terminal): the run's log file. Only read, never changed.
+      const log = setup.readRunLog(setup.installLogSources({}), startedAt);
+      const end = installEnded({ code: typeof code === "number" ? code : null, place: INSTALL_PLACE, log, target: plan.target, repair });
       if (end.kind === "installed") {
-        this.waitForConsole(end.waitMinutes).catch(() => {});   // installed: the console needs a moment (a first uv sync, the web build)
+        // installed: the console needs a moment (a first uv sync, the web build); a repair is over only when the web interface serves
+        this.waitForConsole(end.waitMinutes, { needReady: repair }).catch(() => {});
         return;
       }
       this.setupBusy = null;
@@ -1850,7 +1897,7 @@ class ChatController {
     const exitWatch = setInterval(() => { if (term.exitStatus) ended(term.exitStatus.code); }, 1500);
     const sub = vscode.window.onDidCloseTerminal((t) => { if (t === term) ended(t.exitStatus?.code); });
     this.context.subscriptions.push(sub, { dispose: () => clearInterval(exitWatch) });
-    await this.waitForConsole(INSTALL_WAIT_MINUTES);
+    await this.waitForConsole(INSTALL_WAIT_MINUTES, { needReady: repair });
   }
 
   /**
@@ -2187,8 +2234,8 @@ h2{font-size:15px;margin:0 0 10px}p{margin:0 0 10px}.next{color:var(--vscode-des
 <body><h2 id="title">The console answers but its web interface is not available</h2>
 <p id="reason">${esc(probe.reason)}</p><p class="next" id="next">${esc(probe.next)}</p>
 <p class="next">This tab opens the console by itself as soon as it serves its web interface.</p>
-<button id="retry" type="button">Retry</button>
-<script nonce="${nonce}">const api=acquireVsCodeApi();document.getElementById("retry").onclick=()=>api.postMessage({type:"retry"});</script></body></html>`;
+${probe.repair ? '<button id="repair" type="button">Repair CorvinOS</button> ' : ""}<button id="retry" type="button">Retry</button>
+<script nonce="${nonce}">const api=acquireVsCodeApi();document.getElementById("retry").onclick=()=>api.postMessage({type:"retry"});const rp=document.getElementById("repair");if(rp)rp.onclick=()=>api.postMessage({type:"repair"});</script></body></html>`;
 }
 
 function activate(context) {

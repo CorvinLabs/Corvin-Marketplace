@@ -17,6 +17,7 @@ import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.wm.ex.ToolWindowManagerListener;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.openapi.wm.ToolWindow;
+import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.content.Content;
@@ -86,7 +87,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
 
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
-        View view = new View(toolWindow);
+        View view = new View(project, toolWindow);
         Disposer.register(toolWindow.getDisposable(), view);
         VIEWS.add(view);
         Content content = ContentFactory.getInstance().createContent(view.holder, "", false);
@@ -125,6 +126,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
     private static final class View implements Disposable {
         final JPanel holder = new JPanel(new BorderLayout());
         private final ToolWindow toolWindow;
+        private final Project project;
         private JBCefBrowser browser;
         private volatile String loaded;     // the console address the browser was pointed at (read by the 5-s probe)
         private final ConsoleTarget.Gesture gesture = new ConsoleTarget.Gesture();    // the person's last click inside the console
@@ -133,7 +135,8 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         private AWTEventListener inputListener;
         private boolean disposed;
 
-        View(ToolWindow toolWindow) {
+        View(Project project, ToolWindow toolWindow) {
+            this.project = project;
             this.toolWindow = toolWindow;
         }
 
@@ -206,6 +209,11 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
 
         /** A sentence, "Open in Browser" and (for a console that does not answer) "Retry". */
         private void showNote(String text, boolean retry) {
+            showNote(text, retry, false);
+        }
+
+        /** {@code repair}: also Repair CorvinOS (the console answers without its web interface and the install folder holds the checkout). */
+        private void showNote(String text, boolean retry, boolean repair) {
             JPanel p = new JPanel(new GridBagLayout());
             JPanel col = new JPanel();
             col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
@@ -213,6 +221,18 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
             label.setAlignmentX(0.5f);
             col.add(label);
             JPanel buttons = new JPanel();
+            if (repair) {
+                // the same run as the chat's button: the chat shows its progress, so it is brought to the front
+                JButton rp = new JButton("Repair CorvinOS");
+                rp.addActionListener(e -> {
+                    ToolWindow chat = ToolWindowManager.getInstance(project).getToolWindow("CorvinOS");
+                    if (chat != null) {
+                        chat.activate(null);
+                    }
+                    ChatPanel.requestRepair(project);
+                });
+                buttons.add(rp);
+            }
             if (retry) {
                 JButton r = new JButton("Retry");
                 r.addActionListener(e -> reload());
@@ -332,16 +352,19 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                     return;
                 }
                 try {
-                    ConsoleReady.Verdict v = ConsoleReady.probe(http, now.replaceFirst("/console/$", ""));
+                    String dir = CorvinSettings.get().data().installDirectory;
+                    boolean repairable = CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE);
+                    ConsoleReady.Verdict v = ConsoleReady.probe(http, now.replaceFirst("/console/$", ""), ConsoleReady.platform(), repairable);
                     if (v.ready()) {
                         ApplicationManager.getApplication().invokeLater(this::reload, ModalityState.any());
                     } else {
                         String text = v.unavailable()
                                 ? v.reason() + " " + v.next() + " This window opens the console by itself as soon as it serves its web interface."
                                 : "The CorvinOS console at " + ConsoleTarget.browserUrl(base) + " does not answer. Start it, or wait: this window tries again every 5 seconds.";
+                        boolean offerRepair = v.unavailable() && v.repair();
                         ApplicationManager.getApplication().invokeLater(() -> {
                             if (!disposed && probe != null) {
-                                showNote(text, true);
+                                showNote(text, true, offerRepair);
                             }
                         }, ModalityState.any());
                     }

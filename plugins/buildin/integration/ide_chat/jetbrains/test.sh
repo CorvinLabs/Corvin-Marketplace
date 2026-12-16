@@ -28,6 +28,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PlatformFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/HttpErrorsE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/RepairFlowE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintConsoleReady.java"
@@ -81,4 +82,7 @@ $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ReviewRound2E2E "$here/src/m
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PlatformFixesE2E "$here/src/main/java/com/corvinlabs/corvinos/chat"
 # HTTP errors and unreadable answers of a real fake console (the JDK's HttpServer): the same codes as the Node client, read as "api".
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.HttpErrorsE2E
+# 0.5.5: Repair CorvinOS against a real fake console whose web interface is gone, platform-correct next steps, the tripwire's refusal read
+# from the run's real log file (only explained, never acted on).
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.RepairFlowE2E
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

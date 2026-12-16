@@ -41,7 +41,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
                 .addComponent(autoSend)
                 .addLabeledComponent("Longest recording (seconds):", maxSeconds)
                 .addComponent(consoleInBrowser)
-                .addLabeledComponent("Install directory (empty = ~/CorvinOS):", installDir)
+                .addLabeledComponent("Install directory (empty = CorvinOS in your home folder):", installDir)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
         reset();

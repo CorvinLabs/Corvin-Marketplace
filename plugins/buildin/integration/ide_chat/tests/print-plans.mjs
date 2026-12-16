@@ -141,4 +141,63 @@ const TRANSPORT = {
 for (const [k, e] of Object.entries(TRANSPORT)) out(`transport/${k}`, { code: transportCode(e), kind: errorKindOf(transportCode(e)) });
 for (const c of ["", "unreachable", "tls", "bad_url", "not_loopback", "timeout", "login_failed", "login_refused", "http_500", "bad_answer"]) out(`error-kind/${c}`, { kind: errorKindOf(c || null) });
 for (const st of [0, 404, 502]) out(`error-kind-status/${st}`, { kind: errorKindOf(null, st) });
+// 0.5.5: Repair CorvinOS (install.sh --repair / install.ps1 -Repair through the same plan), its confirmation, the end of a run whose console
+// the boot tripwire refused (chain_replaced: only explained, never acted on), the uninstaller it names and where a host reads the run's output
+const { uninstallCommand, installLogSources, chainRefused } = await import("../shared/client/setup.mjs");
+for (const [platform, base, sep] of VIRTUAL) {
+  const probe = virtualProbe(base, sep);
+  for (const c of VCASES) {
+    const name = `repair/v-${platform}/${c}`;
+    try {
+      const p = installPlan({ dir: base + sep + c, platform, port: 8799, probe, repair: true });
+      out(name, { shell: p.shell, args: p.args, display: p.display, resumes: p.resumes, hasCheckout: p.hasCheckout, repair: p.repair });
+    } catch (e) {
+      out(name, { error: e.message });
+    }
+  }
+  for (const place of ["terminal", "Run window"]) {
+    for (const c of ["checkout", "fresh", "partial"]) {
+      const name = `repair-dialog/${platform}/${place}/${c}`;
+      try {
+        out(name, installDialog({ dir: base + sep + c, platform, port: 8799, claudeMissing: true, place, probe, repair: true }));
+      } catch (e) {
+        out(name, { error: e.message });
+      }
+    }
+  }
+  const LOGS = ["", "The boot tripwire refused to start: the audit chain under CORVIN_HOME does", "TripwireError: audit_chain_intact: chain_replaced", "Address already in use"];
+  for (const code of [0, 1, 2, 3, null]) {
+    for (let i = 0; i < LOGS.length; i++) {
+      for (const repair of [false, true]) {
+        out(`ended-log/${platform}/${code}/${i}/${repair ? "repair" : "install"}`, installEnded({ code, platform, place: "terminal", log: LOGS[i], target: base + sep + "checkout", repair }));
+      }
+    }
+  }
+  out(`uninstall/${platform}`, { target: uninstallCommand({ target: base + sep + "checkout", platform }), none: uninstallCommand({ target: "", platform }) });
+}
+for (const log of ["", "chain_replaced", "x tail_truncated", "boot tripwire refused", "tripwire", "CHAIN_REPLACED"]) out(`chain-refused/${JSON.stringify(log)}`, { refused: chainRefused(log) });
+const ENVS = [{}, { TEMP: "C:\\T" }, { TMP: "C:\\U" }, { CORVIN_INSTALL_LOG: "/x/log" }, { XDG_STATE_HOME: "/s" }];
+for (const platform of ["linux", "win32"]) {
+  ENVS.forEach((env, i) => {
+    for (const home of ["/home/a", ""]) out(`log-sources/${platform}/${i}/${home || "nohome"}`, { sources: installLogSources({ platform, env, home }) });
+  });
+}
+// readRunLog on real files: the newest matching log written since the run began (UTF-16 NULs dropped), a stale or foreign one never
+{
+  const { readRunLog } = await import("../shared/client/setup.mjs");
+  const { utimesSync } = await import("node:fs");
+  const logs = join(root, "logs");
+  mkdirSync(logs, { recursive: true });
+  const at = (name, text, sec) => { writeFileSync(join(logs, name), text); utimesSync(join(logs, name), sec, sec); };
+  at("corvinos-setup-old.log", "chain_replaced (an older run)", 1_700_000_000);
+  at("corvinos-setup-new.log", Buffer.from("R\u0000e\u0000a\u0000s\u0000o\u0000n\u0000: chain_replaced", "utf8"), 1_800_000_100);
+  at("corvinos-setup-mid.log", "an earlier line of this run", 1_800_000_050);
+  at("other.log", "TripwireError newest but foreign", 1_800_000_200);
+  at("install.log", "install.sh output: tail_truncated", 1_800_000_000);
+  const dirSrc = [{ dir: logs, prefix: "corvinos-setup-", suffix: ".log" }];
+  out("run-log/dir-since-run", { log: readRunLog(dirSrc, 1_800_000_000_000) });
+  out("run-log/dir-too-late", { log: readRunLog(dirSrc, 1_900_000_000_000) });
+  out("run-log/file", { log: readRunLog([{ file: join(logs, "install.log") }], 1_800_000_000_000) });
+  out("run-log/missing", { log: readRunLog([{ file: join(logs, "nope.log") }, { dir: join(root, "nodir"), prefix: "a", suffix: "b" }], 0) });
+}
 console.log(lines.join("\n"));

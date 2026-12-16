@@ -1,5 +1,5 @@
 // Prints the console-readiness verdict for a fixed list of cases, one line per case:
-//   <case>\t<state>\t<kind>\t<status>\t<reason>\t<next>
+//   <platform>/<repair|norepair>/<case>\t<state>\t<kind>\t<status>\t<reason>\t<next>\t<repair>
 // The JetBrains plugin prints the same lines from Java (jetbrains/src/test/.../PrintConsoleReady.java); jetbrains/test.sh diffs the two, so
 // both IDEs decide "ready" the same way and say the same sentences.
 import { classifyConsole } from "../shared/client/console-ready.mjs";
@@ -20,7 +20,12 @@ const cases = [
   ["nothing answers", N, N, N, ""],
   ["health 404, gateway down", 404, N, N, ""],
 ];
-for (const [name, health, gateway, page, type] of cases) {
-  const v = classifyConsole({ health: { status: health }, gateway: gateway === N ? null : { status: gateway }, page: { status: page, contentType: type } });
-  console.log([name, v.state, v.kind, v.status, v.reason, v.next].join("\t"));
+// every case on each platform (the next step names platform-correct commands) and with / without the Repair action
+for (const platform of ["linux", "darwin", "win32"]) {
+  for (const repair of [false, true]) {
+    for (const [name, health, gateway, page, type] of cases) {
+      const v = classifyConsole({ health: { status: health }, gateway: gateway === N ? null : { status: gateway }, page: { status: page, contentType: type }, platform, repair });
+      console.log([`${platform}/${repair ? "repair" : "norepair"}/${name}`, v.state, v.kind, v.status, v.reason, v.next, v.repair].join("\t"));
+    }
+  }
 }

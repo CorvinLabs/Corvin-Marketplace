@@ -86,7 +86,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   what you do all the time (new chat, voice summary, files, folder, microphone, send).
 - **Works right after the install.** The view checks Claude Code, signs you in, checks voice, and sets CorvinOS up itself when it is
   missing (setting `corvinos.autoInstall`). While it does, the chat shows each step (check, download, install, start the console,
-  connect) with its live state, how long it has run, where the installer's output is, and *Start CorvinOS* again or *Repair* if it fails. Once
+  connect) with its live state, how long it has run, where the installer's output is, and *Start CorvinOS* again or *Repair* if it fails. When the console answers but its web interface is missing, the chat and the console tab offer *Repair CorvinOS* (the installer in repair mode). Once
   connected, a row under the header names both connections: Claude Code with its version, and the Corvin console with its address.
 
 ### Get started

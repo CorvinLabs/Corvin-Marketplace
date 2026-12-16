@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.5.5 (2026-12-16)
+
+Repair CorvinOS from the IDE when its web interface is gone, platform-correct next steps, and a re-run that brings the checkout's fixes in (VS Code and PyCharm).
+
+- **Repair CorvinOS** when the console answers but its web interface is gone (for example after an uninstall that ran while the console was running): the installer runs in repair mode on the install folder's CorvinOS checkout and restarts the console. *Retry* stays; the chat never says "ready" in that state.
+- **Platform-correct next steps:** no `.sh` script or `journalctl` on Windows.
+- **An existing checkout is brought up to date first** - a fast-forward of a clean checkout on its default branch only; anything else is left as it is and said.
+- **Leftovers of an earlier install are named** when the console's boot check refuses its audit records (`chain_replaced`): run the CorvinOS uninstaller, then *Install* again. The extension only explains; it never deletes or runs anything for it.
+
 ## 0.5.4 (2026-12-15)
 
 The console is only "ready" when its web interface serves, the connection row is two dots, and every answer is spoken once (VS Code and PyCharm).

@@ -996,7 +996,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (ui && ui.state === "ui_unavailable" && !runBusy && conn !== "gone") return uiUnavailableView(ui, s, conn);
     // The chat is connected but the web interface was not (yet) found served - not asked, a host that does not report it, or the console went
     // away again: "ready" is said only on an explicit ready.
-    if (conn === "connected" && !(ui && ui.state === "ready") && ran) return pendingUiView();
+    if (conn === "connected" && !(ui && ui.state === "ready") && ran && !runBusy) return pendingUiView();
     if (!s && !ran) return null;
     if (!offline && !ran) return null;
     const p = s && s.progress && typeof s.progress === "object" ? s.progress : {};
@@ -1022,6 +1022,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const checkout = p.checkout === true || serve;
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
     const installing = busy === "installing";
+    // a repair run (Repair CorvinOS: the installer in repair mode); it runs while the console may still answer its API, so the chat may be
+    // connected meanwhile: it is never "ready" until the run is over
+    const repairing = installing && !!(s && s.repair === true);
     const starting = busy === "starting";
     // The host says what its hint is about (hintKind): "run" = a start or install ended without a console (a failed step);
     // "precheck" = nothing ran (git missing, the install folder or the address refused); "connection" = a console answered with an
@@ -1032,7 +1035,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
     const state = {};
     state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
-    if (installing) {
+    if (repairing) {
+      state.download = "done";
+      state.install = "active";
+      state.start = "todo";
+    } else if (installing) {
       state.download = checkout ? "done" : "active";
       state.install = consoleUp ? "done" : checkout ? "active" : "todo";
       state.start = consoleUp ? "done" : "todo";
@@ -1041,7 +1048,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       state.install = serve || consoleUp ? "done" : "todo";
       state.start = consoleUp ? "done" : starting ? "active" : "todo";
     }
-    state.connect = connected ? "done" : openFailed ? "failed" : connecting ? "active" : connErr ? "failed" : "todo";
+    state.connect = repairing ? "todo" : connected ? "done" : openFailed ? "failed" : connecting ? "active" : connErr ? "failed" : "todo";
     if (failed && state.check === "done") {
       const first = STEPS.find((x) => state[x.id] !== "done");
       if (first) state[first.id] = "failed";
@@ -1050,7 +1057,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const step = (id) => steps.find((x) => x.id === id);
     if (state.check === "failed" || (precheck && state.check !== "done")) step("check").detail = "git was not found";
     if (s && str(s.target) && (installing || state.download !== "done")) step("download").detail = str(s.target);
-    if (state.install === "active") step("install").detail = "uv, Python packages, Node.js and the console build";
+    if (state.install === "active") step("install").detail = repairing ? "repair mode: rebuilds what is broken, keeps your data" : "uv, Python packages, Node.js and the console build";
     if (state.start === "active") step("start").detail = "corvinos-serve";
     if (state.connect === "active") step("connect").detail = "opening a chat";
 
@@ -1066,6 +1073,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         : foreign
           ? "Something answered at the console address, but not a CorvinOS console the chat can use."
           : "The chat's request to the CorvinOS console failed (refused, an error, or no answer in time).";
+    } else if (repairing) {
+      title = "Repairing CorvinOS";
+      text = `The CorvinOS installer runs in repair mode in the ${place}. The chat follows by itself once the console serves its web interface again.`;
     } else if (connected) {
       title = "CorvinOS is ready";
       text = "The console is running and this chat is connected.";
@@ -1094,7 +1104,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const startedAt = Number(s && s.startedAt) || 0;
     const elapsed = (installing || starting) && startedAt > 0 && now >= startedAt ? formatElapsed(now - startedAt) : "";
     let expect = "";
-    if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
+    if (repairing) expect = "A repair usually takes a few minutes.";
+    else if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
     else if (starting) expect = "Starting usually takes less than a minute.";
 
     const terminal = str(s && s.terminal);
@@ -1123,8 +1134,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (canRepair) actions.push({ id: "repair", label: "Repair (run the installer again)" });
       actions.push({ id: "retry", label: "Retry" });
     }
-    if (offline && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
-    if (connected) actions.push({ id: "dismiss", label: "Close" });
+    if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    if (connected && !repairing) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
     if (connErr) {
@@ -1141,24 +1152,35 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
           : "Choose another install folder in the settings, then press Install CorvinOS.";
     } else if (failed) {
       help = canRepair
-        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
+        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
         : serve
           ? "Start CorvinOS tries the console once more; the reason it stopped is named above."
           : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
     if (openFailed) help = "This is not an installation problem. The message above names the reason; press Retry once it is fixed.";
-    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected };
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected && !repairing };
   }
 
-  /** The console answers (or the gateway does) but /console/ does not serve its web interface: the reason and the next step come from the host. */
+  /**
+   * The console answers (or the gateway does) but /console/ does not serve its web interface: the reason and the next step come from the host.
+   * `ui.repair` (the host's install folder holds the CorvinOS checkout and a repair can fix this verdict) adds Repair CorvinOS; a repair run
+   * that ended without bringing the web interface back says so (`s.repair` with the run's hint). Never "running" or "ready" here.
+   */
   function uiUnavailableView(ui, s, conn) {
     const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "start" ? "failed" : x.id === "connect" ? "todo" : "done", detail: "" }));
     steps.find((x) => x.id === "start").detail = "the web interface is not served";
-    const actions = [{ id: "retry", label: "Retry", primary: true }];
+    const repairOffered = ui.repair === true;
+    const actions = repairOffered
+      ? [{ id: "repair", label: "Repair CorvinOS", primary: true }, { id: "retry", label: "Retry" }]
+      : [{ id: "retry", label: "Retry", primary: true }];
     const terminal = str(s && s.terminal);
+    const place = str(s && s.place) || "terminal";
+    const repairHint = s && s.repair === true ? str(s.hint) : "";
+    if (repairHint && terminal) actions.push({ id: "show", label: `Show the ${place}` });
+    const base = str(ui.reason) || "The console answers, but /console/ does not serve its web interface.";
     return {
       title: "The console answers but its web interface is not available",
-      text: str(ui.reason) || "The console answers, but /console/ does not serve its web interface.",
+      text: repairHint ? `${base}\n${repairHint}` : base,
       steps, elapsed: "", expect: "", where: "", actions, help: str(ui.next), busy: null, failed: true, connectionError: true, done: false,
       uiUnavailable: true, terminal: terminal && conn === "offline" ? terminal : "",
     };
@@ -2778,7 +2800,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         if ("consoleUi" in m) {
           const u = m.consoleUi;
           state.consoleUi = u && typeof u === "object"
-            ? { state: String(u.state || "").slice(0, 20), kind: String(u.kind || "").slice(0, 40), status: Number(u.status) || 0, reason: String(u.reason || "").slice(0, 600), next: String(u.next || "").slice(0, 400) }
+            ? { state: String(u.state || "").slice(0, 20), kind: String(u.kind || "").slice(0, 40), status: Number(u.status) || 0, reason: String(u.reason || "").slice(0, 600), next: String(u.next || "").slice(0, 900), repair: u.repair === true }
             : null;
         }
         if (state.setup && (state.setup.busy === "installing" || state.setup.busy === "starting")) state.ran = true;
