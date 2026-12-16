@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.5</version>
+  <version>0.5.6</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -25,12 +25,17 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.5:</p>
+  <change-notes><![CDATA[<p>0.5.6 (contains both 0.5.5 lines: the Windows install fix and the Repair work):</p>
   <ul>
+    <li><b>The Windows install no longer stops at once with exit code 1.</b> The Git for Windows lookup in the install command is now read inside PowerShell.</li>
     <li><b>Repair CorvinOS when the console answers but its web interface is gone</b> (for example after an uninstall that ran while the console was running): the chat and the console tool window offer <i>Repair CorvinOS</i> when the install folder holds a CorvinOS checkout; it runs the installer there in repair mode and restarts the console. <i>Retry</i> stays, and the chat never says "ready" in that state.</li>
     <li><b>Next steps that work on your system:</b> no .sh script or journalctl on Windows.</li>
     <li><b>An existing checkout is brought up to date before its installer runs</b>, only as a fast-forward of a clean checkout on its default branch; anything else is left as it is and said in the Run window.</li>
     <li><b>Leftovers of an earlier installation are named</b> when the console's boot check refuses its audit records (chain_replaced): run the CorvinOS uninstaller, then Install again. The plugin only explains; it never deletes or runs anything for it.</li>
+  </ul>
+  <p>0.5.5:</p>
+  <ul>
+    <li><b>The Windows install no longer stops at once with exit code 1.</b> The Git for Windows lookup in the install command is now read inside PowerShell.</li>
   </ul>
   <p>0.5.4:</p>
   <ul>

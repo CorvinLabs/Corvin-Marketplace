@@ -1,8 +1,9 @@
-# Testing the CorvinOS chat 0.5.5 on a clean Windows machine
+# Testing the CorvinOS chat 0.5.6 on a clean Windows machine
 
 This guide is for a tester who starts with a Windows computer that has never seen CorvinOS. It checks that the VS Code extension sets
 CorvinOS up by itself, shows what it is doing, and that the chat works afterwards. It takes about 20 minutes (the download and
-install are most of it). Three further checks (repair, update of an existing folder, leftovers of an earlier install) follow; they
+install are most of it). 0.5.6 contains both 0.5.5 lines: the Windows install fix published as 0.5.5 and the repair work built
+alongside it. Three further checks (repair, update of an existing folder, leftovers of an earlier install) follow; they
 take about 15 minutes more.
 
 ## Before you start
@@ -14,7 +15,7 @@ take about 15 minutes more.
   folder, nothing listening on port 8765 (`netstat -ano | findstr :8765` prints nothing). If any of them is there, do the reset
   below first.
 - Internet access to github.com.
-- The file `corvinos-chat-0.5.5.vsix` (from `dist/` of the release).
+- The file `corvinos-chat-0.5.6.vsix` (from `dist/` of the release).
 
 Note: the automatic setup downloads CorvinOS from GitHub `main`. Changes that exist only on a developer's machine are not in it; the
 console is the pushed one.
@@ -24,7 +25,7 @@ console is the pushed one.
 Either:
 
 ```powershell
-code --install-extension corvinos-chat-0.5.5.vsix
+code --install-extension corvinos-chat-0.5.6.vsix
 ```
 
 or in VS Code: *Extensions* view, the `...` menu, *Install from VSIX...*, pick the file. Then open an empty window or any folder.
@@ -56,8 +57,13 @@ part of the CorvinOS install.
 - Set `corvinos.autoInstall` to `false`, remove the install (see below), reload: nothing is installed by itself, and the chat offers an
   *Install CorvinOS* button instead.
 - No hint anywhere names `scripts/console-deploy.sh`, `journalctl` or another `.sh` script.
+- **The install terminal does not end at once with exit code 1** (fixed in 0.5.5, kept in 0.5.6). Before 0.5.5 VS Code replaced
+  `${env:ProgramFiles(x86)}` in the install command with an unquoted `C:\Program Files (x86)`, PowerShell stopped on a syntax error
+  before its first line and no log was written. Expected now: the **CorvinOS install** terminal shows the clone and `install.ps1`
+  working, and `%TEMP%\corvinos-setup-<time>.log` exists. The same holds for the **CorvinOS repair** terminal below, its update step,
+  and the download after an uninstall: none of them ends with exit code 1 before its first line.
 
-## Repair: the console answers but its web interface is gone (new in 0.5.5)
+## Repair: the console answers but its web interface is gone (new in 0.5.6)
 
 This is what an uninstall that ran while the console was running left behind: the console's API answers, `/console/` is "Not Found".
 
@@ -73,7 +79,7 @@ This is what an uninstall that ran while the console was running left behind: th
    No second console was started (`netstat -ano | findstr :8765` shows one listener).
 6. Clean up: `Remove-Item -Recurse -Force $HOME\CorvinOS\core\console\corvin_console\web-next\dist.test-away`.
 
-## An existing CorvinOS folder is updated first (new in 0.5.5)
+## An existing CorvinOS folder is updated first (new in 0.5.6)
 
 1. With CorvinOS installed, note its commit: `git -C $HOME\CorvinOS log -1 --format=%h`.
 2. Make it older: `git -C $HOME\CorvinOS fetch --depth 3 origin` then `git -C $HOME\CorvinOS reset --hard HEAD~1`
@@ -84,13 +90,13 @@ This is what an uninstall that ran while the console was running left behind: th
    changes of its own. It is left as it is, and the installer runs on the code that is there." and your change is still there. Undo
    it with `git -C $HOME\CorvinOS checkout -- README.md`.
 
-## Leftovers of an earlier install: "chain_replaced" (new in 0.5.5)
+## Leftovers of an earlier install: "chain_replaced" (new in 0.5.6)
 
 When an earlier CorvinOS was removed only in part (for example its folder deleted by hand), records of its audit chain stay in
 `%USERPROFILE%\.config\corvin-voice`. A new install then stops with exit code 3: the console's boot check refuses an audit chain that
 does not match them (`chain_replaced`). That check is deliberate and cannot be switched off.
 
-Expected in 0.5.5: after such an install the chat says that leftovers of an earlier CorvinOS installation block the start, and names
+Expected in 0.5.6: after such an install the chat says that leftovers of an earlier CorvinOS installation block the start, and names
 the uninstaller:
 
 ```powershell

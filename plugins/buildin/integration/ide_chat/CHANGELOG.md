@@ -1,13 +1,20 @@
 # Changelog
 
-## 0.5.5 (2026-12-16)
+## 0.5.6 (2026-12-16)
 
-Repair CorvinOS from the IDE when its web interface is gone, platform-correct next steps, an existing checkout brought up to date before its installer runs, and a plain explanation when leftovers of an earlier install stop the console.
+This release joins the two 0.5.5 lines: the published Windows install fix (0.5.5, below) and the Repair work that was built alongside it. Everything the new Repair, update and uninstall steps run on Windows reads its folders inside PowerShell, so none of them carries a variable VS Code would substitute.
 
+- **The Windows install no longer stops at once with exit code 1.** The install command named `${env:ProgramFiles(x86)}` to find Git for Windows, and VS Code replaces `${env:...}` in a terminal's arguments before PowerShell sees them: the result was an unquoted `C:\Program Files (x86)`, a syntax error, so PowerShell ended before the first line ran and no log was written. Install, Repair and the download after an uninstall all failed this way. The path is now read inside PowerShell. A test fails on any install command that carries something VS Code would substitute.
 - **Repair CorvinOS when the console answers but its web interface is gone.** A console whose web interface files were removed while it ran (for example by an uninstall) keeps answering its API while `/console/` is "Not Found". The chat and the console tab now name that case and offer *Repair CorvinOS* when the install folder holds a CorvinOS checkout: it runs the CorvinOS installer there in repair mode (`install.sh --repair`, on Windows `install.ps1 -Repair`), which rebuilds what is broken and restarts the console. *Retry* stays. Until the web interface serves again the chat never says "ready" or "running", and no second console is started on a port that answers.
 - **Next steps that work on your system.** Windows is never told to run `scripts/console-deploy.sh` or `journalctl`; it gets the repair command or the console's error log in `%TEMP%`. macOS is not told to use `journalctl` either.
 - **A re-run brings the checkout's fixes in.** Before the installer runs on an existing CorvinOS checkout, it is updated from GitHub - only as a fast-forward of a clean checkout on its default branch. A folder with changes or commits of its own, on another branch, or without a connection to GitHub is left exactly as it is; the terminal says which, and the installer runs on the code that is there.
 - **Leftovers of an earlier installation are named.** When the console refuses to start because its boot check found audit records of an earlier installation (`chain_replaced`), the chat says so and names the CorvinOS uninstaller (on Windows `powershell -ExecutionPolicy Bypass -File <checkout>\uninstall.ps1`; it backs up first and asks before it removes anything), then *Install* again. The extension only explains: it never deletes anything, never runs the uninstaller and never touches the audit records.
+
+## 0.5.5 (2026-12-16)
+
+Install and Repair work again on Windows.
+
+- **The Windows install no longer stops at once with exit code 1.** The install command named `${env:ProgramFiles(x86)}` to find Git for Windows, and VS Code replaces `${env:...}` in a terminal's arguments before PowerShell sees them: the result was an unquoted `C:\Program Files (x86)`, a syntax error, so PowerShell ended before the first line ran and no log was written. Install, Repair and the download after an uninstall all failed this way. The path is now read inside PowerShell. A test fails on any install command that carries something VS Code would substitute.
 
 ## 0.5.4 (2026-12-15)
 

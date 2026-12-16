@@ -28,6 +28,8 @@ const SHELLS = ["/bin/sh", "/usr/bin/dash", "/usr/bin/bash"].filter((s) => exist
 const isWin = process.platform === "win32";
 const hasGit = existsSync("/usr/bin/git");
 const PWSH = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : [])].find((p) => existsSync(p));
+// The parse check also runs on Windows, with its own Windows PowerShell 5.1 (as the install-plan parse test does since 0.5.5).
+const PWSH_PARSE = PWSH ?? (isWin ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")].find((p) => existsSync(p)) : undefined);
 
 // ---- 1. the web interface is missing: Repair CorvinOS, platform-correct next steps ------------------------------------------------------
 
@@ -343,13 +345,13 @@ test("PowerShell (Windows plan) with a real git: fast-forward, dirty tree and lo
   } finally { rmSync(s.d, { recursive: true, force: true }); }
 });
 
-test("a real PowerShell parses the Windows repair and update plans without an error (awkward folder names)", { skip: !PWSH && "no pwsh" }, () => {
+test("a real PowerShell parses the Windows repair and update plans without an error (awkward folder names)", { skip: !PWSH_PARSE && "no pwsh" }, () => {
   for (const dir of ["C:\\Users\\Jörg O'Brien\\CorvinOS", "C:\\a b\\$x `y\\CorvinOS"]) {
     const probe = table([dir + "\\install.ps1", dir + "\\pyproject.toml", dir + "\\.corvin_repo", dir + "\\.git"]);
     for (const repair of [false, true]) {
       const script = installPlan({ dir, platform: "win32", port: 8799, probe, repair }).args.at(-1);
       const check = `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($env:S, [ref]$null, [ref]$e); if ($e.Count) { $e | ForEach-Object { Write-Output $_.Message }; exit 1 }; exit 0`;
-      const r = spawnSync(PWSH, ["-NoProfile", "-Command", check], { env: { ...process.env, S: script }, encoding: "utf8" });
+      const r = spawnSync(PWSH_PARSE, ["-NoProfile", "-Command", check], { env: { ...process.env, S: script }, encoding: "utf8" });
       assert.equal(r.status, 0, `${dir} repair=${repair}: ${r.stdout}${r.stderr}`);
     }
   }

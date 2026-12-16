@@ -9,7 +9,7 @@ the health check), the time since the run started, where the output is (terminal
 opens the chat so the view is in sight; JetBrains has no automatic setup and shows the view for its Install / Start buttons. Nothing about
 what runs or what is asked first changes. Protocol: `docs/PROTOCOL.md` § Onboarding view.
 
-**Amendment 2026-12-16 (0.5.5, a field report on Windows):** a re-run of the installer never brought an existing checkout's own fixes in
+**Amendment 2026-12-16 (0.5.6, a field report on Windows):** a re-run of the installer never brought an existing checkout's own fixes in
 (the checkout stayed on its old state, including an uninstaller that deleted the web interface under a running console). Three changes:
 1. **An existing checkout is brought up to date before its installer runs - a fast-forward only.** After the origin check: the default
    branch is read from `git ls-remote --symref https://github.com/CorvinLabs/CorvinOS.git HEAD` (the address itself, never the folder's
@@ -72,7 +72,7 @@ Corvin-Knowledge): `git clone … && ./install.sh` (Linux/macOS) or `install.ps1
   fork's installer from a foreign one; install from CorvinLabs/CorvinOS or run your fork's installer
   yourself. A checkout without `.git` (a ZIP download) is refused before the confirmation, because its
   origin cannot be checked. An existing checkout is installed from the code that is there, after a fast-forward to GitHub's default
-  branch when that is safe (amendment 2026-12-16; before 0.5.5 nothing was pulled), and the dialog says so.
+  branch when that is safe (amendment 2026-12-16; before 0.5.6 nothing was pulled), and the dialog says so.
 - **Interrupted download.** A git folder whose origin is CorvinLabs/CorvinOS is completed
   (`fetch --depth 1 https://github.com/CorvinLabs/CorvinOS.git HEAD` + `reset --hard FETCH_HEAD`) only
   when it has no commit of its own AND `git status --porcelain --untracked-files=no` shows nothing but

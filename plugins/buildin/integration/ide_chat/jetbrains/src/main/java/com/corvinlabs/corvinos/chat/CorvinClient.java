@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.5.5";
+    public static final String CLIENT_VERSION = "0.5.6";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;

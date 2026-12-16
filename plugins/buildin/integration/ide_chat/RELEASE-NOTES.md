@@ -1,13 +1,20 @@
 # Release notes
 
-## 0.5.5 (2026-12-16)
+## 0.5.6 (2026-12-16)
 
-Repair CorvinOS from the IDE when its web interface is gone, platform-correct next steps, and a re-run that brings the checkout's fixes in (VS Code and PyCharm).
+Contains both 0.5.5 lines: the Windows install fix (0.5.5, below) and Repair CorvinOS from the IDE when its web interface is gone, platform-correct next steps, and a re-run that brings the checkout's fixes in (VS Code and PyCharm).
 
+- **The Windows install no longer stops at once with exit code 1.** The install command named `${env:ProgramFiles(x86)}` to find Git for Windows, and VS Code replaces `${env:...}` in a terminal's arguments before PowerShell sees them: the result was an unquoted `C:\Program Files (x86)`, a syntax error, so PowerShell ended before the first line ran and no log was written. Install, Repair and the download after an uninstall all failed this way. The path is now read inside PowerShell. A test fails on any install command that carries something VS Code would substitute.
 - **Repair CorvinOS** when the console answers but its web interface is gone (for example after an uninstall that ran while the console was running): the installer runs in repair mode on the install folder's CorvinOS checkout and restarts the console. *Retry* stays; the chat never says "ready" in that state.
 - **Platform-correct next steps:** no `.sh` script or `journalctl` on Windows.
 - **An existing checkout is brought up to date first** - a fast-forward of a clean checkout on its default branch only; anything else is left as it is and said.
 - **Leftovers of an earlier install are named** when the console's boot check refuses its audit records (`chain_replaced`): run the CorvinOS uninstaller, then *Install* again. The extension only explains; it never deletes or runs anything for it.
+
+## 0.5.5 (2026-12-16)
+
+Install and Repair work again on Windows.
+
+- **The Windows install no longer stops at once with exit code 1.** The install command named `${env:ProgramFiles(x86)}` to find Git for Windows, and VS Code replaces `${env:...}` in a terminal's arguments before PowerShell sees them: the result was an unquoted `C:\Program Files (x86)`, a syntax error, so PowerShell ended before the first line ran and no log was written. Install, Repair and the download after an uninstall all failed this way. The path is now read inside PowerShell. A test fails on any install command that carries something VS Code would substitute.
 
 ## 0.5.4 (2026-12-15)
 

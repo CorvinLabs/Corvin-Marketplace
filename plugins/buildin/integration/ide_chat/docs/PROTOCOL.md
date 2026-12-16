@@ -104,7 +104,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 ## Onboarding view, connection row, project picker (0.5.3)
 
 - Host → view `state` carries `consoleUrl` (the console address setting, shown in the connection row) and, while offline or while a run is
-  busy (0.5.5: a repair runs while the chat may be connected), or after a repair run while the web interface is still missing, `setup`:
+  busy (0.5.6: a repair runs while the chat may be connected), or after a repair run while the web interface is still missing, `setup`:
   `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, hintKind: "precheck"|"run"|"connection",
   errorKind: "unreachable"|"api"|"address", terminal,
   platform, repair, progress: {checkout, serve, consoleUp}}` (`repair`: the run is / was a Repair CorvinOS run - its view is "Repairing
@@ -137,7 +137,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 - **Ready means the console serves (`consoleUi`).** Host → view `state` also carries `consoleUi`: `null` = the web interface was not asked
   for yet, else `{state: "ready"|"ui_unavailable"|"down", kind, status, reason, next, repair}` (`repair: true` = offer Repair CorvinOS:
   the verdict is one a repair run can fix and the host's install folder holds a CorvinOS checkout; `next` names platform-correct commands -
-  never a `.sh` script or `journalctl` on Windows; 0.5.5). A console that answers `/v1/console/healthz` is not
+  never a `.sh` script or `journalctl` on Windows; 0.5.6). A console that answers `/v1/console/healthz` is not
   thereby ready: the host asks `GET /console/` too (`shared/client/console-ready.mjs` `probeConsole` / `classifyConsole`, mirrored by
   `ConsoleReady.java`; `tests/print-console-ready.mjs` and `PrintConsoleReady` are diffed by `jetbrains/test.sh`). **ready** = healthz 200
   AND `/console/` 200 `text/html` (redirects followed). **ui_unavailable** = something of CorvinOS answers but the web interface does not:
