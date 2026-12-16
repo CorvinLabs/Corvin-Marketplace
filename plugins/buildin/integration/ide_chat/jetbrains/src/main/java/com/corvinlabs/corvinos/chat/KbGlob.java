@@ -32,6 +32,11 @@ public final class KbGlob {
 
     /** {@code kb_nav_index.glob_match_any(rel, patterns, anchor_repo=anchorRepo)}. */
     public static boolean matchAny(String rel, Iterable<String> patterns, String anchorRepo) {
+        return matchAny(rel, patterns, anchorRepo, null);
+    }
+
+    /** {@link #matchAny(String, Iterable, String)} charged to {@code budget} (null: unlimited); an exhausted budget answers false. */
+    public static boolean matchAny(String rel, Iterable<String> patterns, String anchorRepo, Budget budget) {
         String r = rel.replace('\\', '/');
         String[] rs = splitRepo(r);
         String rRepo = rs[0];
@@ -40,6 +45,9 @@ public final class KbGlob {
             rRepo = null;
         }
         for (String pattern : patterns) {
+            if (budget != null && budget.exhausted) {
+                return false;
+            }
             if (pattern == null || pattern.isEmpty()) {
                 continue;
             }
@@ -58,14 +66,78 @@ public final class KbGlob {
                 }
                 continue;
             }
-            if (fnmatch(rRest, pRest)) {
+            if (fnmatch(rRest, pRest, budget)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** A pattern longer than this many characters never matches (the anchor index serves at most 1 000 per entry; it bounds the cost). */
+    /** The work one query (one file, one Code Vision pass) may spend on globs - the same number as anchors.js GLOB_STEP_BUDGET. */
+    public static final long STEP_BUDGET = 2_000_000L;
+
+    /** A step budget for one query; {@code exhausted} once a charge did not fit (then every further match answers false). */
+    public static final class Budget {
+        long left;
+        boolean exhausted;
+
+        public Budget() {
+            this(STEP_BUDGET);
+        }
+
+        public Budget(long steps) {
+            this.left = steps;
+        }
+
+        boolean spend(long n) {
+            if (exhausted || left < n) {
+                exhausted = true;
+                left = 0;
+                return false;
+            }
+            left -= n;
+            return true;
+        }
+
+        public boolean exhausted() {
+            return exhausted;
+        }
+    }
+
+    /** The first index of {@code needle} in {@code hay[0, limit)} at or after {@code from} - KMP, linear (anchors.js kmpIndexOf). */
+    static int indexOf(String hay, int limit, String needle, int from) {
+        int m = needle.length();
+        if (m == 0) {
+            return from <= limit ? from : -1;
+        }
+        int[] fail = new int[m];
+        for (int i = 1, k = 0; i < m; i++) {
+            while (k > 0 && needle.charAt(i) != needle.charAt(k)) {
+                k = fail[k - 1];
+            }
+            if (needle.charAt(i) == needle.charAt(k)) {
+                k++;
+            }
+            fail[i] = k;
+        }
+        for (int i = from, k = 0; i < limit; i++) {
+            while (k > 0 && hay.charAt(i) != needle.charAt(k)) {
+                k = fail[k - 1];
+            }
+            if (hay.charAt(i) == needle.charAt(k)) {
+                k++;
+            }
+            if (k == m) {
+                return i - m + 1;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * A pattern longer than this many UTF-16 units never matches - the console's MAX_STRING_CHARS, KbNav.MAX_ENTRY and anchors.js (2 *
+     * MAX_GLOB); the per-query step budget ({@link Budget}) bounds the cost of shorter ones.
+     */
     static final int MAX_GLOB = 2048;
 
     /**
@@ -77,7 +149,18 @@ public final class KbGlob {
      * of tests/glob-fuzz.py and tests/kb-nav-glob-perf.json.
      */
     public static boolean fnmatch(String name, String pat) {
+        return fnmatch(name, pat, null);
+    }
+
+    /**
+     * {@link #fnmatch(String, String)} charged to {@code budget} (null: unlimited) exactly as anchors.js charges it: 1 per call, the text
+     * length plus the segment length per literal-segment search, 1 per step of the star matcher; an exhausted budget answers false.
+     */
+    public static boolean fnmatch(String name, String pat, Budget budget) {
         if (name == null || pat == null || pat.length() > MAX_GLOB) {
+            return false;
+        }
+        if (budget != null && !budget.spend(1)) {
             return false;
         }
         Compiled g = CACHE.get(pat);
@@ -88,12 +171,24 @@ public final class KbGlob {
             }
         }
         // fast paths that never change the answer (the same as anchors.js): an all-literal pattern is one comparison; the literal run
-        // before the first and after the last non-literal token must start and end the name
+        // before the first and after the last non-literal token must start and end the name; every literal run between must occur in order
         if (g.literal != null) {
             return name.equals(g.literal);
         }
-        if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix)) {
+        if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix) || name.length() < g.prefix.length() + g.suffix.length()) {
             return false;
+        }
+        int pos = g.prefix.length();
+        int limit = name.length() - g.suffix.length();
+        for (String seg : g.segments) {
+            if (budget != null && !budget.spend((long) (limit - pos) + seg.length())) {
+                return false;
+            }
+            int found = indexOf(name, limit, seg, pos);
+            if (found < 0) {
+                return false;
+            }
+            pos = found + seg.length();
         }
         Tok[] toks = g.toks;
         int[] s = name.codePoints().toArray();
@@ -102,6 +197,9 @@ public final class KbGlob {
         int starP = -1;
         int starK = 0;
         while (k < s.length) {
+            if (budget != null && !budget.spend(1)) {
+                return false;
+            }
             if (p < toks.length && toks[p].t != STAR && toks[p].matches(s[k])) {
                 p++;
                 k++;
@@ -129,6 +227,7 @@ public final class KbGlob {
         final String literal;
         final String prefix;
         final String suffix;
+        final List<String> segments;
 
         Compiled(Tok[] toks) {
             this.toks = toks;
@@ -143,6 +242,20 @@ public final class KbGlob {
             this.prefix = lits(toks, 0, pre);
             this.suffix = lits(toks, suf, toks.length);
             this.literal = pre == toks.length ? prefix : null;
+            List<String> segs = new ArrayList<>();
+            for (int q = pre; q < suf; ) {
+                if (toks[q].t != LIT) {
+                    q++;
+                    continue;
+                }
+                int e = q;
+                while (e < suf && toks[e].t == LIT) {
+                    e++;
+                }
+                segs.add(lits(toks, q, e));
+                q = e;
+            }
+            this.segments = segs;
         }
 
         private static String lits(Tok[] toks, int from, int to) {

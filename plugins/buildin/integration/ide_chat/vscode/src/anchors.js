@@ -147,29 +147,87 @@ function tokMatches(tok, cp) {
   }
 }
 
-// a pattern longer than this many code points never matches (the console's anchor index serves at most 500 characters per entry; the
-// cap bounds the O(name * pattern) cost of a crafted one)
+// a pattern longer than 2 * MAX_GLOB UTF-16 units never matches - the same 2 048 as MAX_ENTRY (the console's MAX_STRING_CHARS: a longer
+// path entry is dropped when the index is read) and as KbGlob.MAX_GLOB; the per-query step budget bounds the cost of shorter ones
 const MAX_GLOB = 1024;
 const globCache = new Map();
 /** fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). */
-function fnmatch(name, pat) {
-  if (typeof name !== "string" || typeof pat !== "string" || pat.length > MAX_GLOB * 2) return false;
+function compiledGlob(pat) {
   let g = globCache.get(pat);
   if (!g) {
     const toks = compileGlob(pat);
     // fast paths that never change the answer: an all-literal pattern is one comparison; the literal run before the first and after the
-    // last non-literal token must start and end the name
+    // last non-literal token must start and end the name; every literal run in between must occur, in order (searched with KMP)
     let pre = 0;
     while (pre < toks.length && toks[pre].t === LIT) pre++;
     let suf = toks.length;
     while (suf > pre && toks[suf - 1].t === LIT) suf--;
     const str = (a, b) => String.fromCodePoint(...toks.slice(a, b).map((t) => t.c));
-    g = { toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length), astral: /[\uD800-\uDFFF]/.test(pat) };
+    const segments = [];
+    for (let q = pre; q < suf;) {
+      if (toks[q].t !== LIT) { q++; continue; }
+      let e = q;
+      while (e < suf && toks[e].t === LIT) e++;
+      segments.push(str(q, e));
+      q = e;
+    }
+    g = { toks, literal: pre === toks.length ? str(0, pre) : null, prefix: str(0, pre), suffix: str(suf, toks.length), segments,
+      astral: /[\uD800-\uDFFF]/.test(pat) };
     if (globCache.size > 20000) globCache.clear();
     globCache.set(pat, g);
   }
+  return g;
+}
+
+/** The first index of `needle` in `hay` at or after `from` (KMP: linear, the same in Java - KbGlob.indexOf). */
+function kmpIndexOf(hay, needle, from) {
+  const m = needle.length;
+  if (m === 0) return from <= hay.length ? from : -1;
+  const fail = new Int32Array(m);
+  for (let i = 1, k = 0; i < m; i++) {
+    while (k > 0 && needle.charCodeAt(i) !== needle.charCodeAt(k)) k = fail[k - 1];
+    if (needle.charCodeAt(i) === needle.charCodeAt(k)) k++;
+    fail[i] = k;
+  }
+  for (let i = from, k = 0; i < hay.length; i++) {
+    while (k > 0 && hay.charCodeAt(i) !== needle.charCodeAt(k)) k = fail[k - 1];
+    if (hay.charCodeAt(i) === needle.charCodeAt(k)) k++;
+    if (k === m) return i - m + 1;
+  }
+  return -1;
+}
+
+/** The work one query (one file, one lens pass) may spend on globs; the same number in Java (KbGlob.STEP_BUDGET). */
+const GLOB_STEP_BUDGET = 2000000;
+/** A fresh budget for one query: pass it to every fnmatch/matching call of that query. */
+const globBudget = () => ({ left: GLOB_STEP_BUDGET, exhausted: false });
+const spend = (budget, n) => {
+  if (!budget) return true;
+  if (budget.exhausted || budget.left < n) { budget.exhausted = true; budget.left = 0; return false; }
+  budget.left -= n;
+  return true;
+};
+
+/**
+ * fnmatch.fnmatch on POSIX: a full, case-sensitive match (see compileGlob). `budget` (globBudget()), when given, is charged for the
+ * work - 1 per comparison and fast path, the text length plus the segment length per literal-segment search, 1 per step of the star
+ * matcher - and an exhausted budget answers false and stays exhausted (review 2026-12-16 round 6: 1 000 near-miss patterns against a
+ * long path cost seconds per lens pass). The charges are the same in KbGlob.fnmatch.
+ */
+function fnmatch(name, pat, budget) {
+  if (typeof name !== "string" || typeof pat !== "string" || pat.length > MAX_GLOB * 2) return false;
+  if (!spend(budget, 1)) return false;
+  const g = compiledGlob(pat);
   if (g.literal !== null) return name === g.literal;
-  if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix)) return false;
+  if (!name.startsWith(g.prefix) || !name.endsWith(g.suffix) || name.length < g.prefix.length + g.suffix.length) return false;
+  let pos = g.prefix.length;
+  const limit = name.length - g.suffix.length;
+  for (const seg of g.segments) {
+    if (!spend(budget, (limit - pos) + seg.length)) return false;
+    const found = kmpIndexOf(name.slice(0, limit), seg, pos);
+    if (found < 0) return false;
+    pos = found + seg.length;
+  }
   const toks = g.toks;
   // code points: a UTF-16 unit is one when neither side holds a surrogate (the common case, no array is built)
   const plain = !g.astral && !/[\uD800-\uDFFF]/.test(name);
@@ -178,6 +236,7 @@ function fnmatch(name, pat) {
   const at = plain ? (k) => name.charCodeAt(k) : (k) => s[k];
   let p = 0, k = 0, starP = -1, starK = 0;
   while (k < len) {
+    if (budget && !spend(budget, 1)) return false;
     if (p < toks.length && toks[p].t !== STAR && tokMatches(toks[p], at(k))) { p++; k++; }
     else if (p < toks.length && toks[p].t === STAR) { starP = p; starK = k; p++; }
     else if (starP >= 0) { p = starP + 1; starK++; k = starK; }
@@ -258,9 +317,16 @@ function remotesOfGitConfig(text) {
 
 class AnchorsInvalid extends Error {}
 
+/**
+ * The longest path entry (paths:, docs:, done evidence) the editor takes - the console's MAX_STRING_CHARS (2 048). A longer entry is
+ * DROPPED, never cut: a cut glob is a different glob (the hosts cut at 500 and 1 000 before and so disagreed). The same in KbNav.java.
+ */
+const MAX_ENTRY = 2048;
 const str = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : null);
-const strings = (v, max = 500) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).slice(0, 5000).map((x) => x.slice(0, max)) : []);
-const relpaths = (v) => strings(v).filter((x) => !ABS_RE.test(x));
+/** A list of strings, each at most `max` characters - a longer one is left out (an id, a sha or a path cut short would be another). */
+const strings = (v, max = MAX_ENTRY) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x && x.length <= max).slice(0, 5000) : []);
+const relpaths = (v) => strings(v, MAX_ENTRY).filter((x) => !ABS_RE.test(x));
+const entryPath = (v) => (typeof v === "string" && v.length <= MAX_ENTRY ? v : null);
 
 /**
  * Checks a 200 body against the contract (anchors.schema.json) and returns a cleaned copy. Throws AnchorsInvalid on a shape that is
@@ -306,7 +372,8 @@ function parseAnchors(body) {
   for (const e of body.entities) {
     if (!e || typeof e !== "object" || typeof e.key !== "string" || !e.key) continue;
     const ev = e.evidence && typeof e.evidence === "object" ? {
-      call_site: str(e.evidence.call_site, 500), e2e_test: str(e.evidence.e2e_test, 500), commit: str(e.evidence.commit, 64), repo: str(e.evidence.repo, 100),
+      call_site: entryPath(e.evidence.call_site), e2e_test: entryPath(e.evidence.e2e_test), commit: typeof e.evidence.commit === "string" && e.evidence.commit.length <= 64 ? e.evidence.commit : null,
+      repo: typeof e.evidence.repo === "string" && e.evidence.repo.length <= 100 ? e.evidence.repo : null,
     } : null;
     if (ev) for (const k of ["call_site", "e2e_test"]) if (ev[k] && ABS_RE.test(ev[k])) ev[k] = null;
     const rels = e.rels && typeof e.rels === "object" ? e.rels : {};
@@ -410,8 +477,11 @@ class AnchorIndex {
     return null;
   }
 
-  /** Entities whose `paths:` (field "paths") or `docs:` (field "docs") match the file; each entity once. */
-  matching(loc, field = "paths") {
+  /**
+   * Entities whose `paths:` (field "paths") or `docs:` (field "docs") match the file; each entity once. `budget` (globBudget()) bounds the
+   * glob work of the whole query: when it runs out, matching stops and the entities found so far are returned (budget.exhausted says so).
+   */
+  matching(loc, field = "paths", budget = null) {
     const rel = this.relFor(loc);
     if (!rel) return [];
     let [repo, rest] = splitRepo(rel);
@@ -421,8 +491,9 @@ class AnchorIndex {
     const seen = new Set();
     for (const key of [`${repo || ""}\0${first}`, `${repo || ""}\0*`]) {
       for (const c of this.buckets.get(key) || []) {
+        if (budget && budget.exhausted) return out;
         if (c.field !== field || seen.has(c.ent.key)) continue;
-        const hit = c.folder ? rest.startsWith(c.rest) : fnmatch(rest, c.rest);
+        const hit = c.folder ? rest.startsWith(c.rest) : fnmatch(rest, c.rest, budget);
         if (hit) { seen.add(c.ent.key); out.push(c.ent); }
       }
     }
@@ -430,8 +501,8 @@ class AnchorIndex {
   }
 
   /** Decisions and concepts whose `paths:` match the file (ADR-2351 decision 7: `paths:` = implements; `docs:` stays apart). */
-  constraining(loc) {
-    return this.matching(loc, "paths").filter((e) => e.type === "decision" || e.type === "concept");
+  constraining(loc, budget = null) {
+    return this.matching(loc, "paths", budget).filter((e) => e.type === "decision" || e.type === "concept");
   }
 
   /**
@@ -440,7 +511,7 @@ class AnchorIndex {
    * match). Never merged: two lists, each entry with the reason (ADR-2351 decision 8).
    * @param {{repo?: string|null, repoRel?: string, homeRel?: string, kbRel?: string, kbRepoName?: string}} loc (see relFor)
    */
-  tasksFor(loc) {
+  tasksFor(loc, budget = null) {
     const recorded = [];
     const seen = new Set();
     const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/") : null);
@@ -461,7 +532,7 @@ class AnchorIndex {
       }
     }
     const inferred = [];
-    for (const d of this.constraining(loc).filter((e) => e.type === "decision")) {
+    for (const d of this.constraining(loc, budget).filter((e) => e.type === "decision")) {
       const names = [d.id, d.key, ...d.formerIds].filter(Boolean);
       const direct = names.flatMap((n) => this.implementers.get(n) || []);
       for (const x of direct) {
@@ -593,5 +664,5 @@ function anchorsNotice(kb, truncated = false) {
   return null;
 }
 
-module.exports = { compileGlob, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
+module.exports = { compileGlob, fnmatch, globBudget, GLOB_STEP_BUDGET, MAX_ENTRY, kmpIndexOf, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
   splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE, SKIP_REASONS, anchorsNotice, anchorsTooLargeNotice, retryAfterSeconds, errorReasonOf };

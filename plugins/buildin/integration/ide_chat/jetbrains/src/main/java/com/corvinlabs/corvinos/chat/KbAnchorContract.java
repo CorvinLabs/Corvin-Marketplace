@@ -241,4 +241,150 @@ public final class KbAnchorContract {
         t = t.length() > 40 ? t.substring(0, 40) : t;
         return t.isEmpty() ? null : t;
     }
+
+    // ---- the frontmatter lists of a knowledge-base file (Code Vision on a KB file) - the same functions as kbresolve.js ---------------
+
+    /** Frontmatter lines looked at, and the longest line parsed (a longer one is skipped). */
+    public static final int FM_MAX_LINES = 2000;
+    public static final int FM_MAX_LINE = 4096;
+
+    /** One list entry: its value and the (0-based) line it is on. */
+    public record FmItem(String value, int line) {
+    }
+
+    /** One list key: its line and its entries. */
+    public record FmList(int line, List<FmItem> items) {
+    }
+
+    private static boolean ws(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\u000B';
+    }
+
+    static String trimWs(String t) {
+        int a = 0;
+        int b = t.length();
+        while (a < b && ws(t.charAt(a))) {
+            a++;
+        }
+        while (b > a && ws(t.charAt(b - 1))) {
+            b--;
+        }
+        return t.substring(a, b);
+    }
+
+    static String unquote(String v) {
+        String t = trimWs(v);
+        return t.length() >= 2 && ((t.charAt(0) == '\'' && t.charAt(t.length() - 1) == '\'') || (t.charAt(0) == '"' && t.charAt(t.length() - 1) == '"'))
+                ? t.substring(1, t.length() - 1) : t;
+    }
+
+    /**
+     * One block-list item of a frontmatter line, by hand (the regex it replaces backtracked: "  - a" + 200k blanks + "b" took ~110 s in a
+     * read action): optional blanks, "-", a blank, the value; a comment from the first blank followed by "#" is cut; trimmed and unquoted.
+     * null when the line is no item, the value is empty or the line is longer than FM_MAX_LINE. kbresolve.js frontmatterItem.
+     */
+    public static String frontmatterItem(String line) {
+        if (line == null || line.length() > FM_MAX_LINE) {
+            return null;
+        }
+        int i = 0;
+        while (i < line.length() && ws(line.charAt(i))) {
+            i++;
+        }
+        if (i >= line.length() || line.charAt(i) != '-') {
+            return null;
+        }
+        i++;
+        if (i >= line.length() || !ws(line.charAt(i))) {
+            return null;
+        }
+        String rest = line.substring(i);
+        for (int k = 1; k < rest.length(); k++) {
+            if (rest.charAt(k) == '#' && ws(rest.charAt(k - 1))) {
+                int c = k - 1;
+                while (c > 0 && ws(rest.charAt(c - 1))) {
+                    c--;
+                }
+                rest = rest.substring(0, c);
+                break;
+            }
+        }
+        String v = unquote(rest);
+        return v.isEmpty() ? null : v;
+    }
+
+    private static boolean keyStart(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_';
+    }
+
+    private static boolean keyChar(char c) {
+        return keyStart(c) || c >= '0' && c <= '9' || c == '-';
+    }
+
+    /** {key, rest} of a "key: rest" frontmatter line, by hand; null when the line is no key. */
+    static String[] frontmatterKey(String line) {
+        if (line == null || line.isEmpty() || !keyStart(line.charAt(0))) {
+            return null;
+        }
+        int i = 1;
+        while (i < line.length() && keyChar(line.charAt(i))) {
+            i++;
+        }
+        if (i >= line.length() || line.charAt(i) != ':') {
+            return null;
+        }
+        return new String[]{line.substring(0, i), trimWs(line.substring(i + 1))};
+    }
+
+    /**
+     * The paths:, docs: and commits: lists of a knowledge-base file's frontmatter (block and inline lists), from its lines - the same
+     * answer as kbresolve.js frontmatterLists (tests/kb-nav-frontmatter-cases.json). At most FM_MAX_LINES lines; a longer line is skipped.
+     */
+    public static Map<String, FmList> frontmatterLists(List<String> lines) {
+        Map<String, FmList> out = new LinkedHashMap<>();
+        if (lines == null || lines.size() < 2 || !trimWs(lines.get(0)).equals("---")) {
+            return out;
+        }
+        FmList cur = null;
+        for (int i = 1; i < Math.min(lines.size(), FM_MAX_LINES); i++) {
+            String t = lines.get(i);
+            if (t.length() > FM_MAX_LINE) {
+                continue;
+            }
+            if (trimWs(t).equals("---")) {
+                break;
+            }
+            String[] k = frontmatterKey(t);
+            if (k != null) {
+                cur = null;
+                if (!k[0].equals("paths") && !k[0].equals("docs") && !k[0].equals("commits")) {
+                    continue;
+                }
+                FmList entry = new FmList(i, new ArrayList<>());
+                out.put(k[0], entry);
+                if (k[1].startsWith("[")) {
+                    String inner = k[1].substring(1);
+                    if (inner.endsWith("]")) {
+                        inner = inner.substring(0, inner.length() - 1);
+                    }
+                    for (String x : inner.split(",", -1)) {
+                        String v = unquote(x);
+                        if (!v.isEmpty()) {
+                            entry.items().add(new FmItem(v, i));
+                        }
+                    }
+                } else if (k[1].isEmpty() || k[1].charAt(0) == '#') {
+                    cur = entry;
+                }
+                continue;
+            }
+            String v = frontmatterItem(t);
+            if (cur != null && v != null) {
+                cur.items().add(new FmItem(v, i));
+            } else if (cur != null && !trimWs(t).isEmpty() && !ws(t.charAt(0))) {
+                cur = null;
+            }
+        }
+        return out;
+    }
 }

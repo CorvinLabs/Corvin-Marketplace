@@ -50,3 +50,9 @@ test("the VS Code host checks the text first: no fs call for a refused path (kbn
     assert.ok(guard > 0 && guard < firstFs, `${fn}: safeKbPath before the first file-system or folder lookup`);
   }
 });
+
+test("frontmatterLists: every shared case (hand-written; the JetBrains port answers the same - KbResolveE2E)", () => {
+  const C2 = JSON.parse(readFileSync(join(here, "kb-nav-frontmatter-cases.json"), "utf8")).cases;
+  assert.ok(C2.length >= 14);
+  for (const c of C2) assert.deepEqual(K.frontmatterLists(c.lines), c.expect, c.name);
+});

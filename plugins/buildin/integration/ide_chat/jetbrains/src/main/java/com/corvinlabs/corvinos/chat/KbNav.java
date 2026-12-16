@@ -325,7 +325,7 @@ public final class KbNav implements Disposable {
             Evidence ev = null;
             if (x.has("evidence") && x.get("evidence").isJsonObject()) {
                 JsonObject v = x.getAsJsonObject("evidence");
-                ev = new Evidence(nul(v, "call_site"), nul(v, "e2e_test"), nul(v, "commit"), nul(v, "repo"));
+                ev = new Evidence(entryPath(nul(v, "call_site")), entryPath(nul(v, "e2e_test")), nul(v, "commit"), nul(v, "repo"));
             }
             JsonObject rels = x.has("rels") && x.get("rels").isJsonObject() ? x.getAsJsonObject("rels") : new JsonObject();
             ents.add(new Anchor(key, cut(str(x, "id"), 40), cut(str(x, "type"), 20), cut(str(x, "status"), 30), cut(str(x, "title"), 300),
@@ -881,6 +881,9 @@ public final class KbNav implements Disposable {
             return null;
         }
         String v = url.trim();
+        if (v.isEmpty() || v.length() > 300) {
+            return null;            // as anchors.js normaliseRemote; also keeps the (/segment){2,} check below far from any stack limit
+        }
         Matcher m = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://(.*)$").matcher(v);
         if (m.matches()) {
             v = m.group(1);
@@ -912,6 +915,9 @@ public final class KbNav implements Disposable {
         try {
             Path git = dir.resolve(".git");
             if (Files.isRegularFile(git)) {
+                if (Files.size(git) > 1 << 16) {
+                    return null;    // a worktree's .git file is one line
+                }
                 Matcher m = Pattern.compile("(?m)^gitdir:\\s*(.+)$").matcher(Files.readString(git, StandardCharsets.UTF_8));
                 if (!m.find()) {
                     return null;
@@ -1061,13 +1067,22 @@ public final class KbNav implements Disposable {
                 }
             }
             String relRef = covered ? rel : "repo:" + repoName + "/" + rel;
+            // one glob budget per knowledge base and file (KbGlob.STEP_BUDGET, the same as VS Code's): a crafted paths: list cannot stall
+            // the Code Vision read action; when it runs out the entries found so far stay and one notice says the list is incomplete
+            KbGlob.Budget budget = new KbGlob.Budget();
             Set<String> matched = new LinkedHashSet<>();
             for (Anchor e : a.ents) {
-                if ((e.type().equals("decision") || e.type().equals("concept")) && KbGlob.matchAny(relRef, e.paths(), a.anchorRepo)) {
+                if (budget.exhausted()) {
+                    break;
+                }
+                if ((e.type().equals("decision") || e.type().equals("concept")) && KbGlob.matchAny(relRef, e.paths(), a.anchorRepo, budget)) {
                     out.add(new FileLink(e, a.project, e.type()));
                     matched.add(e.id());
                     matched.add(e.key());
                 }
+            }
+            if (budget.exhausted()) {
+                globBudgetNotice(a.project, p);
             }
             Set<String> epics = new LinkedHashSet<>();
             for (Anchor e : a.ents) {
@@ -1108,6 +1123,16 @@ public final class KbNav implements Disposable {
             return kbRel != null && rest.equals(kbRel);       // the knowledge base's own repository (kb.py), not the anchor folder
         }
         return repo.equalsIgnoreCase(repoName) && rest.equals(rel);
+    }
+
+    private final Set<String> globNoticed = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** One notice per knowledge base and file when its paths: globs ran out of the step budget (the Code Vision entry is incomplete). */
+    private void globBudgetNotice(String pid, Path file) {
+        if (globNoticed.add(pid + "\0" + file)) {
+            notify("Corvin links for " + pid + ": the knowledge base's paths: patterns are too costly to check against " + file.getFileName()
+                    + " in full - the decisions and tasks shown for it may be incomplete.", NotificationType.WARNING);
+        }
     }
 
     /** The anchor entry of a knowledge-base file (the file IS an entity's Markdown), or null. */
@@ -1681,6 +1706,13 @@ public final class KbNav implements Disposable {
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : "";
     }
 
+    /** The longest path entry taken from the anchor index - the console's MAX_STRING_CHARS; longer ones are dropped (anchors.js MAX_ENTRY). */
+    static final int MAX_ENTRY = 2048;
+
+    static String entryPath(String v) {
+        return v != null && v.length() <= MAX_ENTRY ? v : null;
+    }
+
     static String nul(JsonObject o, String k) {
         String s = str(o, k);
         return s.isEmpty() ? null : s;
@@ -1691,8 +1723,10 @@ public final class KbNav implements Disposable {
         JsonElement e = o == null ? null : o.get(k);
         if (e != null && e.isJsonArray()) {
             for (JsonElement x : e.getAsJsonArray()) {
-                if (x.isJsonPrimitive() && x.getAsJsonPrimitive().isString() && !x.getAsString().isEmpty()) {
-                    out.add(cut(x.getAsString(), 1000));
+                // an entry over MAX_ENTRY (the console's MAX_STRING_CHARS, 2 048) is DROPPED, never cut: a cut glob is a different glob
+                // (anchors.js drops at the same length)
+                if (x.isJsonPrimitive() && x.getAsJsonPrimitive().isString() && !x.getAsString().isEmpty() && x.getAsString().length() <= MAX_ENTRY) {
+                    out.add(x.getAsString());
                 }
             }
         }

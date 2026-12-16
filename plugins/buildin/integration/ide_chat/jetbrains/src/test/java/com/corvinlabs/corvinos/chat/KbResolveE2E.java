@@ -148,6 +148,30 @@ public final class KbResolveE2E {
             }
             np++;
         }
+        // the frontmatter lists of a knowledge-base file: the same answer as kbresolve.js frontmatterLists on every shared case
+        int nf = 0;
+        for (JsonElement ce : JsonParser.parseString(Files.readString(Path.of(args[0]).resolve("tests/kb-nav-frontmatter-cases.json"),
+                StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("cases")) {
+            JsonObject c = ce.getAsJsonObject();
+            List<String> lines = list(c.getAsJsonArray("lines"));
+            JsonObject got = new JsonObject();
+            for (java.util.Map.Entry<String, KbAnchorContract.FmList> e : KbAnchorContract.frontmatterLists(lines).entrySet()) {
+                JsonObject l = new JsonObject();
+                l.addProperty("line", e.getValue().line());
+                JsonArray items = new JsonArray();
+                for (KbAnchorContract.FmItem it : e.getValue().items()) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("value", it.value());
+                    o.addProperty("line", it.line());
+                    items.add(o);
+                }
+                l.add("items", items);
+                got.add(e.getKey(), l);
+            }
+            check(got.equals(c.getAsJsonObject("expect")), "frontmatter '" + s(c, "name") + "': " + got);
+            nf++;
+        }
+        check(nf >= 14, "at least 14 frontmatter cases (" + nf + ")");
         // a plain path still resolves (positive control: the checks above are not vacuous)
         check(ProjectPaths.resolveRelative(bases, "core/projects/kb_layout.py", false).file() != null, "a plain relative KB path still resolves");
         if (bad > 0 || no < 5 || nr < 9 || ne < 10 || np < 25) {
@@ -156,6 +180,6 @@ public final class KbResolveE2E {
         }
         System.out.println("PASS resolution parity: " + no + " order, " + nr + " resolve and " + ne + " evidence cases of tests/kb-nav-resolve-cases.json"
                 + " give the same answers in Java as in kbresolve.js; " + np + " path cases of tests/kb-nav-path-cases.json agree with safeKbPath, and every"
-                + " refused one is refused with no file-system call");
+                + " refused one is refused with no file-system call; " + nf + " frontmatter cases parse as in kbresolve.js");
     }
 }

@@ -401,3 +401,23 @@ Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.
   `project` listed by the console, one link per second, "Opened from a link: <ref>" in the status bar for 5 s, one notification per refusal.
   No HTTP handler on the IDE's built-in server.
 
+## Work limits on untrusted text (both hosts)
+
+Knowledge-base entries, model answers and the files of the workspace are untrusted input to code that runs on the VS Code extension host,
+in a JetBrains read action or in the chat webview. Every entry point that processes such text has a size gate or a work budget
+(review 2026-12-16 rounds 3-6); `tests/kb-nav-worst-case.json` (Node `tests/worst-case.test.mjs`, Java `WorstCaseE2E`),
+`tests/kb-refs-perf.json` and `tests/kb-nav-glob-perf.json` hold each to a time budget in both runtimes.
+
+| Entry point | VS Code | JetBrains | Gate / budget |
+|---|---|---|---|
+| Reference grammar (links, hover, definition, references, annotator, PSI references, documentation, chat linkify) | `kbnav.js` providers, `chat.js` | `KbRefAnnotator`, `KbReferenceContributor`, `KbGotoDeclarationHandler`, `KbDocumentationTargetProvider` | the file at most 1 MiB and not minified (`scannable`), one line at most 20 000 characters for a position lookup; the grammar itself is linear (rounds 3-4, `kb-refs-perf.json`) |
+| Glob of a `paths:` entry against a file (line-1 lens, Code Vision) | `AnchorIndex.matching` via `anchorsForFile` | `KbNav.linksForFile` | no regex (round 5); one step budget per knowledge base and file (`GLOB_STEP_BUDGET` = `KbGlob.STEP_BUDGET` = 2 000 000): when it runs out, matching stops, the entries found so far stay and one notice says the list may be incomplete; literal segments are checked first (KMP) |
+| Glob expansion of one entry (a user's pick) | `expandEntry` (at most 2 000 files) | `ProjectPaths.listGlob` (at most 50 000 files, 200 hits) | 20 step budgets per expansion |
+| Frontmatter lists of a KB file (KB-file lenses, Code Vision) | `KbNav.frontmatterLists` -> `kbresolve.frontmatterLists` | `kbFileEntries` -> `KbAnchorContract.frontmatterLists` | no regex (round 6); the file at most 1 MiB, the first 2 000 lines, a line above 4 096 characters skipped; the same answers in both (`kb-nav-frontmatter-cases.json`) |
+| Anchor index body | `parseAnchors` | `KbNav.parseAnchors` | the console caps the body (8 MiB, 413 above); linear; at most 5 000 entries per list; a path entry above 2 048 characters (the console's MAX_STRING_CHARS) is dropped, never cut |
+| References text scan | `textOccurrences` | - | 5 000 files, 1 MiB per file, 50 hits per file, 500 in all; async per file, cancellable |
+| Repository of a folder | `readRemotes` / `normaliseRemote` | `originUrl` / `normaliseRemote` | `.git` file at most 64 KiB, `.git/config` at most 1 MiB, a remote URL at most 300 characters |
+| Workspace symbols / Search Everywhere | `provideWorkspaceSymbols` | `KbSearchContributor` | a query of at least 2 characters, at most 100 results; linear in the entries |
+| Links into the editor | URI handler | `NavProtocolCommand` | a reference at most 2 048 characters, one link per second |
+| Markdown of answers and KB entries | `markdown.js` (webview) | same | inline links matched atomically, a target ends at the next `](` (round 6: "[a](" repeated was quadratic in the target limit) |
+| Paths a KB writes (`paths:`, `docs:`, evidence) | `safeKbPath` | `KbAnchorContract.safeKbPath` | checked by their text before any file-system call (round 2) |

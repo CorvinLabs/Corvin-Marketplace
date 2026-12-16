@@ -34,6 +34,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobFuzzE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/WorstCaseE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbGlob.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewFixesE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ReviewRound2E2E.java" \
@@ -88,6 +89,9 @@ $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobE2E "$here/../tests/kb
 # the glob matcher has no backtracking regex (review 2026-12-16 round 5): adversarial patterns within budget on a 256 KB stack, and
 # 50 000 random pattern/path pairs (tests/glob-fuzz.py, fixed seed) answered exactly as Python's fnmatch answers them
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobFuzzE2E perf "$here/../tests/kb-nav-glob-perf.json"
+# worst-case inputs of the read-action entry points (tests/kb-nav-worst-case.json, also run by tests/worst-case.test.mjs): the frontmatter
+# parser and the anchor index's glob matching with its per-query step budget (review 2026-12-16 round 6)
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.WorstCaseE2E "$here/../tests/kb-nav-worst-case.json"
 if command -v python3 >/dev/null 2>&1; then
   python3 -I "$here/../tests/glob-fuzz.py" 50000 20261216 > "$tmp/glob-fuzz.jsonl"
   $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbGlobFuzzE2E fuzz "$tmp/glob-fuzz.jsonl"

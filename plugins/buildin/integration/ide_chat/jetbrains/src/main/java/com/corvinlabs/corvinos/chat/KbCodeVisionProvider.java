@@ -21,8 +21,6 @@ import org.jetbrains.annotations.NotNull;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Code Vision for the knowledge bases (ADR-2352; the JetBrains side of T-0601/T-0603):
@@ -37,9 +35,6 @@ import java.util.regex.Pattern;
  */
 public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider {
     static final String ID = "corvinos.kb";
-    private static final Pattern KEY = Pattern.compile("^(paths|docs|commits):\\s*(?:#.*)?$");
-    private static final Pattern ITEM = Pattern.compile("^\\s*-\\s+['\"]?([^'\"#]+?)['\"]?\\s*(?:#.*)?$");
-    private static final Pattern OTHER_KEY = Pattern.compile("^[A-Za-z_][\\w-]*:.*$");
 
     @Override
     public @NotNull String getName() {
@@ -164,26 +159,32 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
         if (doc.getLineCount() < 2 || !lineText(doc, 0).trim().equals("---")) {
             return out;
         }
-        String key = null;
-        for (int line = 1; line < doc.getLineCount() && out.size() < 200; line++) {
-            String t = lineText(doc, line);
-            if (t.trim().equals("---")) {
+        // the shared hand-written frontmatter parser (KbAnchorContract.frontmatterLists = kbresolve.js): no regex, at most FM_MAX_LINES
+        // lines, a line longer than FM_MAX_LINE skipped (review 2026-12-16 round 6: the ITEM regex backtracked ~110 s on a long blank run)
+        List<String> lines = new ArrayList<>();
+        for (int line = 0; line < Math.min(doc.getLineCount(), KbAnchorContract.FM_MAX_LINES); line++) {
+            int a = doc.getLineStartOffset(line);
+            int b = doc.getLineEndOffset(line);
+            lines.add(b - a > KbAnchorContract.FM_MAX_LINE ? longLine() : lineText(doc, line));
+        }
+        java.util.Map<String, KbAnchorContract.FmList> lists = KbAnchorContract.frontmatterLists(lines);
+        List<Object[]> items = new ArrayList<>();         // {key, FmItem}, in line order (commits: are a JetBrains gap)
+        for (String key : List.of("paths", "docs")) {
+            KbAnchorContract.FmList l = lists.get(key);
+            if (l != null) {
+                for (KbAnchorContract.FmItem it : l.items()) {
+                    items.add(new Object[]{key, it});
+                }
+            }
+        }
+        items.sort((x, y) -> Integer.compare(((KbAnchorContract.FmItem) x[1]).line(), ((KbAnchorContract.FmItem) y[1]).line()));
+        for (Object[] kv : items) {
+            if (out.size() >= 200) {
                 break;
             }
-            Matcher k = KEY.matcher(t);
-            if (k.matches()) {
-                key = k.group(1);
-                continue;
-            }
-            if (OTHER_KEY.matcher(t).matches()) {
-                key = null;
-                continue;
-            }
-            Matcher it = ITEM.matcher(t);
-            if (key == null || !it.matches() || key.equals("commits")) {
-                continue;
-            }
-            String item = it.group(1).trim();
+            String key = (String) kv[0];
+            int line = ((KbAnchorContract.FmItem) kv[1]).line();
+            String item = ((KbAnchorContract.FmItem) kv[1]).value();
             String rest = KbGlob.splitRepo(item)[1];
             boolean glob = rest.contains("*") || rest.contains("?") || rest.contains("[");
             boolean folder = rest.endsWith("/");
@@ -246,6 +247,11 @@ public final class KbCodeVisionProvider implements DaemonBoundCodeVisionProvider
                     nav.openFile(r.file(), 1, 1, "code vision " + glob);
                 })
                 .createPopup().showCenteredInCurrentWindow(nav.project()), ModalityState.nonModal());
+    }
+
+    /** A stand-in for a line too long to parse: longer than FM_MAX_LINE, so the shared parser skips it without reading the text. */
+    private static String longLine() {
+        return "x".repeat(KbAnchorContract.FM_MAX_LINE + 1);
     }
 
     private static String lineText(Document doc, int line) {

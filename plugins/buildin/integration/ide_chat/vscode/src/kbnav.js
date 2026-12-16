@@ -93,13 +93,16 @@ function readRemotes(dir) {
     let git = path.join(dir, ".git");
     const st = fs.statSync(git);
     if (st.isFile()) {
+      if (st.size > 1 << 16) return [];               // a worktree's .git file is one line
       const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(git, "utf8"));
       if (!m) return [];
       git = path.resolve(dir, m[1].trim());
       const common = path.join(git, "commondir");
       if (fs.existsSync(common)) git = path.resolve(git, fs.readFileSync(common, "utf8").trim());
     }
-    return A.remotesOfGitConfig(fs.readFileSync(path.join(git, "config"), "utf8"));
+    const conf = path.join(git, "config");
+    if (fs.statSync(conf).size > 1 << 20) return [];   // as KbNav.originUrl: a git config above 1 MiB is not read
+    return A.remotesOfGitConfig(fs.readFileSync(conf, "utf8"));
   } catch {
     return [];
   }
@@ -1008,13 +1011,27 @@ class KbNav {
     for (const [pid, { index }] of this.anchors) {
       const loc = this.locFor(uri, pid);
       if (!loc) continue;
-      const constraining = index.constraining(loc);
-      const tasks = index.tasksFor(loc);
+      // one glob budget per knowledge base and file (A.GLOB_STEP_BUDGET steps): a crafted paths: list cannot stall the extension host;
+      // when it runs out, the lenses show what was found so far and one notice says the list was not finished
+      const budget = A.globBudget();
+      const constraining = index.constraining(loc, budget);
+      const tasks = index.tasksFor(loc, budget);
+      if (budget.exhausted) this.globBudgetNotice(pid, uri);
       if (!constraining.length && !tasks.recorded.length && !tasks.inferred.length) continue;
       const kb = this.kbs.get(pid);
       out.push({ pid, title: kb ? kb.title : pid, index, loc, constraining, tasks });
     }
     return out;
+  }
+
+  /** One notice per knowledge base and file when its paths: globs ran out of the step budget (the lens list is incomplete). */
+  globBudgetNotice(pid, uri) {
+    if (!this._globNoticed) this._globNoticed = new Set();
+    const k = `${pid}\0${uri.toString()}`;
+    this.globBudgetHits = (this.globBudgetHits || 0) + 1;
+    if (this._globNoticed.has(k)) return;
+    this._globNoticed.add(k);
+    this.notify(`Corvin links for ${pid}: the knowledge base's paths: patterns are too costly to check against ${path.basename(uri.fsPath)} in full - the decisions and tasks shown for it may be incomplete.`, "warn");
   }
 
   /** An anchor-index entity as an index entity the openers understand (the graph's entry with the same key, else built from it). */
@@ -1147,11 +1164,13 @@ class KbNav {
     let hits = [];
     try { hits = await vscode.workspace.findFiles(new vscode.RelativePattern(baseUri, prefix ? `${prefix}/**` : "**"), FIND_EXCLUDE, EXPAND_CAP, token); } catch { hits = []; }
     const uris = [];
+    const budget = { left: 20 * A.GLOB_STEP_BUDGET, exhausted: false };   // a user's pick, but bounded (as ProjectPaths.listGlob)
     for (const u of hits) {
+      if (budget.exhausted) break;
       const real = realpath(u.fsPath);
       if (!inside(base, real)) continue;
       const rel = path.relative(base, u.fsPath).split(path.sep).join("/");
-      if (A.fnmatch(rel, rest)) uris.push(u);
+      if (A.fnmatch(rel, rest, budget)) uris.push(u);
     }
     uris.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
     return { base, uris };
@@ -1372,33 +1391,16 @@ class KbNav {
 
   // ---- KB-file lenses (T-0603) ------------------------------------------------------------------------------------------------------
 
-  /** The `paths:`, `docs:`, `commits:` keys of a document's frontmatter with their entries and lines (block or inline list). */
+  /**
+   * The `paths:`, `docs:`, `commits:` keys of a document's frontmatter with their entries and lines (block or inline list): the shared
+   * hand-written parser (kbresolve.frontmatterLists = KbAnchorContract.frontmatterLists) over at most its first FM_MAX_LINES lines; a
+   * document above MAX_SCAN_CHARS has none (review 2026-12-16 round 6: the list regexes backtracked on a long blank run).
+   */
   static frontmatterLists(doc) {
-    const out = {};
-    if (doc.lineCount < 2 || doc.lineAt(0).text.trim() !== "---") return out;
-    const unq = (v) => { v = v.trim(); return (/^'.*'$/.test(v) || /^".*"$/.test(v)) ? v.slice(1, -1) : v; };
-    let cur = null;
-    for (let i = 1; i < Math.min(doc.lineCount, 2000); i++) {
-      const t = doc.lineAt(i).text;
-      if (t.trim() === "---") break;
-      const key = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(t);
-      if (key) {
-        cur = null;
-        if (!["paths", "docs", "commits"].includes(key[1])) continue;
-        const entry = { line: i, items: [] };
-        out[key[1]] = entry;
-        const rest = key[2].trim();
-        if (rest.startsWith("[")) {
-          const inner = rest.replace(/^\[/, "").replace(/\]\s*$/, "");
-          for (const x of inner.split(",").map(unq).filter(Boolean)) entry.items.push({ value: x, line: i });
-        } else if (!rest) cur = entry;
-        continue;
-      }
-      const item = /^\s+-\s+(.+?)\s*$/.exec(t) || /^-\s+(.+?)\s*$/.exec(t);
-      if (cur && item) cur.items.push({ value: unq(item[1].replace(/\s+#.*$/, "")), line: i });
-      else if (cur && t.trim() && !/^\s/.test(t)) cur = null;
-    }
-    return out;
+    if (doc.lineCount < 2 || doc.getText().length > MAX_SCAN_CHARS) return {};
+    const lines = [];
+    for (let i = 0; i < Math.min(doc.lineCount, R.FM_MAX_LINES); i++) lines.push(doc.lineAt(i).text);
+    return R.frontmatterLists(lines);
   }
 
   /**

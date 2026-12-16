@@ -117,4 +117,91 @@ function safeKbPath(value) {
   return { repo, rest };
 }
 
-module.exports = { contextOrder, resolveInKb, fromLists, resolveId, evidenceBase, safeKbPath };
+// ---- the frontmatter lists of a knowledge-base file (KB-file lenses / Code Vision) ----------------------------------------------------
+
+/** Frontmatter lines looked at, and the longest line parsed (a longer one is skipped, never matched by a pattern). */
+const FM_MAX_LINES = 2000;
+const FM_MAX_LINE = 4096;
+const isWs = (c) => c === " " || c === "\t" || c === "\r" || c === "\f" || c === "\v";
+const trimWs = (t) => {
+  let a = 0, b = t.length;
+  while (a < b && isWs(t[a])) a++;
+  while (b > a && isWs(t[b - 1])) b--;
+  return t.slice(a, b);
+};
+const unquote = (v) => {
+  const t = trimWs(v);
+  return t.length >= 2 && ((t[0] === "'" && t[t.length - 1] === "'") || (t[0] === '"' && t[t.length - 1] === '"')) ? t.slice(1, -1) : t;
+};
+
+/**
+ * One block-list item of a frontmatter line, parsed by hand (no regex - "  - a" + 100k blanks + "b" cost seconds per pass as
+ * /^\s+-\s+(.+?)\s*$/): optional leading blanks, "-", at least one blank, the value; a comment from the first blank followed by "#" is cut;
+ * the value is trimmed and unquoted. null when the line is no item or the value is empty. The JetBrains port is
+ * KbAnchorContract.frontmatterItem; tests/kb-nav-frontmatter-cases.json pins both.
+ */
+function frontmatterItem(line) {
+  if (typeof line !== "string" || line.length > FM_MAX_LINE) return null;
+  let i = 0;
+  while (i < line.length && isWs(line[i])) i++;
+  if (line[i] !== "-") return null;
+  i++;
+  if (i >= line.length || !isWs(line[i])) return null;
+  let rest = line.slice(i);
+  for (let k = 1; k < rest.length; k++) {
+    if (rest[k] === "#" && isWs(rest[k - 1])) {
+      let c = k - 1;
+      while (c > 0 && isWs(rest[c - 1])) c--;
+      rest = rest.slice(0, c);
+      break;
+    }
+  }
+  const v = unquote(rest);
+  return v ? v : null;
+}
+
+/** "key: rest" of a frontmatter line by hand ([A-Za-z_][\w-]*, then ":"), or null. */
+const keyStart = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95;
+const keyChar = (c) => keyStart(c) || (c >= 48 && c <= 57) || c === 45;
+function frontmatterKey(line) {
+  if (!line || !keyStart(line.charCodeAt(0))) return null;
+  let i = 1;
+  while (i < line.length && keyChar(line.charCodeAt(i))) i++;
+  if (line[i] !== ":") return null;
+  return { key: line.slice(0, i), rest: trimWs(line.slice(i + 1)) };
+}
+
+/**
+ * The `paths:`, `docs:` and `commits:` lists of a knowledge-base file's frontmatter: {field: {line, items: [{value, line}]}} - block lists
+ * ("- value") and inline lists ("[a, b]"). `lines` are the file's lines (the frontmatter starts with "---" on the first); at most
+ * FM_MAX_LINES are read and a line longer than FM_MAX_LINE is skipped. The same function as KbAnchorContract.frontmatterLists.
+ */
+function frontmatterLists(lines) {
+  const out = {};
+  if (!Array.isArray(lines) || lines.length < 2 || trimWs(String(lines[0])) !== "---") return out;
+  let cur = null;
+  for (let i = 1; i < Math.min(lines.length, FM_MAX_LINES); i++) {
+    const t = String(lines[i]);
+    if (t.length > FM_MAX_LINE) continue;
+    if (trimWs(t) === "---") break;
+    const k = frontmatterKey(t);
+    if (k) {
+      cur = null;
+      if (!["paths", "docs", "commits"].includes(k.key)) continue;
+      const entry = { line: i, items: [] };
+      out[k.key] = entry;
+      if (k.rest.startsWith("[")) {
+        let inner = k.rest.slice(1);
+        if (inner.endsWith("]")) inner = inner.slice(0, -1);
+        for (const x of inner.split(",").map(unquote).filter(Boolean)) entry.items.push({ value: x, line: i });
+      } else if (!k.rest || k.rest[0] === "#") cur = entry;            // "paths:" or "paths:  # a comment": a block list follows
+      continue;
+    }
+    const v = frontmatterItem(t);
+    if (cur && v !== null) cur.items.push({ value: v, line: i });
+    else if (cur && trimWs(t) && !isWs(t[0])) cur = null;
+  }
+  return out;
+}
+
+module.exports = { contextOrder, resolveInKb, fromLists, resolveId, evidenceBase, safeKbPath, frontmatterItem, frontmatterLists, FM_MAX_LINE, FM_MAX_LINES };

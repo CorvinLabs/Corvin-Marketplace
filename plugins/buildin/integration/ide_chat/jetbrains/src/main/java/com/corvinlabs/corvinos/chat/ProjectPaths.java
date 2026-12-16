@@ -193,6 +193,8 @@ public final class ProjectPaths {
     public static List<Path> listGlob(Path base, String globRest, int maxSeen, int maxHits) throws IOException {
         Path realBase = real(base);
         List<Path> hits = new ArrayList<>();
+        // a user's click, off the EDT, but still bounded: 20 per-query budgets of glob work across the whole walk
+        KbGlob.Budget budget = new KbGlob.Budget(20 * KbGlob.STEP_BUDGET);
         try (java.util.stream.Stream<Path> s = Files.walk(base, 12)) {
             java.util.Iterator<Path> it = s.iterator();
             int seen = 0;
@@ -206,7 +208,10 @@ public final class ProjectPaths {
                     continue;
                 }
                 seen++;
-                if (KbGlob.fnmatch(rel, globRest) && inside(realBase, p)) {
+                if (budget.exhausted()) {
+                    break;
+                }
+                if (KbGlob.fnmatch(rel, globRest, budget) && inside(realBase, p)) {
                     hits.add(p);
                 }
             }

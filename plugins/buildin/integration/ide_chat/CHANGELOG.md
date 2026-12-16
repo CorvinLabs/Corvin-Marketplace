@@ -80,6 +80,10 @@ Both editors:
 - **A crafted glob cannot stall the editor.** `paths:` globs are matched without backtracking (a pattern like `*a*a*a*a*a*a*a*a*a*a*b`
   took up to a minute per file before), with exactly Python's fnmatch answers, checked on 50 000 random patterns. PyCharm's list of a
   glob's files no longer offers a link that leads out of the folder.
+- **Every path through untrusted text has a limit.** The frontmatter of a knowledge-base file is read without regular expressions (a long
+  blank run in a list item cost seconds per pass), the glob check of one file has a step budget (a knowledge base with a thousand crafted
+  patterns now costs milliseconds, and a notice says when the list could not be finished), an over-long path entry is dropped instead of
+  cut, and the chat's Markdown no longer slows down on a repeated "[a](".
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
 

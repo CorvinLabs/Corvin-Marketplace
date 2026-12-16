@@ -1602,7 +1602,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
   // Inline: `code`, **bold**, *em* / _em_, [text](url). Unmatched markers stay text.
   function inline(text, parent) {
-    const re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([^*\n]*?\S)\*\*|__(?=\S)([^_\n]*?\S)__|\*(?=\S)([^*\n]*?\S)\*(?!\w)|(?<![\w])_(?=\S)([^_\n]*?\S)_(?![\w])|\[([^\]\n]{1,500})\]\(([^)\s]{1,2000})\)/g;
+    // the link's label and target are matched atomically ((?=(x))\N: a class that excludes its own closer gains nothing from giving
+    // characters back) and a target ends at the next "](" - "[a](" repeated scanned 2 000 characters from every "[" before
+    // (review 2026-12-16 round 6: 100k characters took ~110 ms on every streaming render)
+    const re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([^*\n]*?\S)\*\*|__(?=\S)([^_\n]*?\S)__|\*(?=\S)([^*\n]*?\S)\*(?!\w)|(?<![\w])_(?=\S)([^_\n]*?\S)_(?![\w])|\[(?=([^\]\n]{1,500}))\7\]\((?=((?:(?!\]\()[^)\s]){1,2000}))\8\)/g;
     let last = 0;
     let m;
     while ((m = re.exec(text)) !== null) {
