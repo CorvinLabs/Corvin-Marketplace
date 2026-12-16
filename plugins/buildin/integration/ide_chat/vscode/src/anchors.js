@@ -1,0 +1,435 @@
+// The anchor index of one knowledge base, as the console serves it (Corvin-Knowledge ADR-2352: GET
+// /v1/console/plugins/corvin-knowledge/anchors?project=<id>), and the questions the editor asks it: which decisions and concepts
+// constrain this file (their `paths:`), which tasks touch it (recorded = a task's done_evidence names it; inferred = the task's epic
+// implements a decision whose `paths:` match), which entities list a commit. Pure: no `vscode`, no I/O - the node tests, the P2/P3
+// measurement (test/nav-sample.mjs) and the extension host all run this same code.
+//
+// Glob semantics are the console's `kb_nav_index.glob_match_any` exactly: `scripts/adr_graph.py` `_glob_match_any` (Python
+// fnmatch.fnmatch on POSIX: case-sensitive, `*` crosses `/`, `?`, `[...]` sets with `!`) plus two extensions - a pattern ending in `/`
+// names a folder and matches everything under it; `repo:<Repo>/` selects the repository (a qualified pattern matches only a path of
+// the same repository, an unqualified one only an unqualified path; `repo:<anchor_repo>/` counts as unqualified). Pinned by
+// tests/anchors.test.mjs against the console's own glob_cases.json and against python3's fnmatch.
+"use strict";
+
+const REPO_PREFIX_RE = /^repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})\//;
+const PID_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
+const REPO_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const SHA_RE = /^[0-9a-f]{7,40}$/;
+const ETAG_RE = /^"nav1-[0-9a-f]{16}"$/;
+const ABS_RE = /^(?:[/\\~]|[A-Za-z]:[/\\])/;
+const GRAPH_STATES = new Set(["ok", "empty", "missing", "error"]);
+const EVIDENCE_KINDS = ["call_site", "e2e_test", "commit"];
+const LIVE = (e) => e.status !== "superseded" && e.status !== "rejected";
+
+function splitRepo(value) {
+  const m = REPO_PREFIX_RE.exec(value);
+  return m ? [m[1], value.slice(m[0].length)] : [null, value];
+}
+
+// the regex syntax characters (escaping exactly these keeps the pattern valid under the `u` flag)
+const RE_SPECIAL = /[.*+?^${}()|[\]\\/]/;
+const reEscape = (c) => (RE_SPECIAL.test(c) ? `\\${c}` : c);
+
+/**
+ * Python's fnmatch.translate (3.11/3.12), ported: the same treatment of `*`, `?`, `[...]`, `[!...]`, an unclosed `[`, ranges, empty and
+ * reversed ranges. Returns the body of a full-match regular expression (`^(?:body)$` with the `s` flag - `.` crosses line
+ * breaks too - and the `u` flag, so `?` is one code point like Python's, not one UTF-16 unit).
+ */
+function translate(pat) {
+  const STAR = {};
+  const res = [];
+  let i = 0;
+  const n = pat.length;
+  while (i < n) {
+    const c = pat[i];
+    i += 1;
+    if (c === "*") {
+      if (!res.length || res[res.length - 1] !== STAR) res.push(STAR);
+    } else if (c === "?") {
+      res.push(".");
+    } else if (c === "[") {
+      let j = i;
+      if (j < n && pat[j] === "!") j += 1;
+      if (j < n && pat[j] === "]") j += 1;
+      while (j < n && pat[j] !== "]") j += 1;
+      if (j >= n) {
+        res.push("\\[");
+      } else {
+        let stuff = pat.slice(i, j);
+        if (!stuff.includes("-")) {
+          stuff = stuff.replace(/\\/g, "\\\\");
+        } else {
+          const chunks = [];
+          let k = pat[i] === "!" ? i + 2 : i + 1;
+          for (;;) {
+            k = pat.indexOf("-", k);
+            if (k < 0 || k >= j) break;
+            chunks.push(pat.slice(i, k));
+            i = k + 1;
+            k += 3;
+          }
+          const chunk = pat.slice(i, j);
+          if (chunk) chunks.push(chunk);
+          else chunks[chunks.length - 1] += "-";
+          for (let m = chunks.length - 1; m > 0; m--) {
+            const prev = chunks[m - 1];
+            if (prev.slice(-1) > chunks[m][0]) {
+              chunks[m - 1] = prev.slice(0, -1) + chunks[m].slice(1);
+              chunks.splice(m, 1);
+            }
+          }
+          stuff = chunks.map((s) => s.replace(/\\/g, "\\\\").replace(/-/g, "\\-")).join("-");
+        }
+        // Python escapes & ~ | here for its future set operations; a JavaScript class (u flag, not v) reads them literally as they are
+        i = j + 1;
+        if (!stuff) res.push("(?!)");
+        else if (stuff === "!") res.push(".");
+        else {
+          if (stuff[0] === "!") stuff = `^${stuff.slice(1)}`;
+          else if (stuff[0] === "^" || stuff[0] === "[") stuff = `\\${stuff}`;
+          // a class in JavaScript: `[` inside needs no escape, but an unescaped `]` would end it early - Python's class cannot hold one
+          // here except as the first character, which JavaScript reads the same way only when escaped
+          if (stuff[0] === "]") stuff = `\\${stuff}`;
+          else if (stuff.startsWith("^]")) stuff = `^\\${stuff.slice(1)}`;
+          res.push(`[${stuff}]`);
+        }
+      }
+    } else {
+      res.push(reEscape(c));
+    }
+  }
+  return res.map((x) => (x === STAR ? ".*" : x)).join("");
+}
+
+const reCache = new Map();
+/** fnmatch.fnmatch on POSIX: a full, case-sensitive match. */
+function fnmatch(name, pat) {
+  let re = reCache.get(pat);
+  if (!re) {
+    try { re = new RegExp(`^(?:${translate(pat)})$`, "su"); } catch { re = /(?!)/; }
+    if (reCache.size > 20000) reCache.clear();
+    reCache.set(pat, re);
+  }
+  return re.test(name);
+}
+
+/** kb_nav_index.glob_match_any, exactly (see the header). */
+function globMatchAny(rel, patterns, { anchorRepo = null } = {}) {
+  if (typeof rel !== "string") return false;
+  rel = rel.replace(/\\/g, "/");
+  let [rRepo, rRest] = splitRepo(rel);
+  if (anchorRepo !== null && anchorRepo !== undefined && rRepo === anchorRepo) rRepo = null;
+  for (const pattern of patterns || []) {
+    if (typeof pattern !== "string" || !pattern) continue;
+    let [pRepo, pRest] = splitRepo(pattern.replace(/\\/g, "/"));
+    if (anchorRepo !== null && anchorRepo !== undefined && pRepo === anchorRepo) pRepo = null;
+    if (pRepo !== rRepo) continue;
+    if (pRest.endsWith("/")) {
+      if (rRest.startsWith(pRest)) return true;
+      continue;
+    }
+    if (fnmatch(rRest, pRest)) return true;
+  }
+  return false;
+}
+
+/**
+ * A git remote as `host[:port]/owner/repo` for COMPARISON only (the console's normalise_remote, kb_nav_index.py, made lenient: user
+ * information and the scp form `git@host:owner/repo` are dropped here instead of refused, because a remote read from a local .git/config
+ * is never stored or sent). Host lower-cased; null when it does not look like a remote.
+ */
+function normaliseRemote(remote) {
+  if (typeof remote !== "string") return null;
+  let v = remote.trim();
+  if (!v || v.length > 300) return null;
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/(.*)$/.exec(v);
+  if (scheme) {
+    if (!["https", "http", "ssh", "git"].includes(scheme[1].toLowerCase())) return null;
+    v = scheme[2];
+    v = v.replace(/^[^/@]*@/, "");                  // user[:token]@
+  } else {
+    const scp = /^(?:[^@/:]+@)?([^/:]+):(?!\d+\/)(.+)$/.exec(v);   // git@host:owner/repo (not host:port/...)
+    if (scp) v = `${scp[1]}/${scp[2]}`;
+    else v = v.replace(/^[^/@]*@/, "");
+  }
+  if (/[?#@]/.test(v)) return null;
+  v = v.replace(/\/+$/, "");
+  if (v.endsWith(".git")) v = v.slice(0, -4);
+  const parts = v.split("/");
+  if (parts.length < 3) return null;
+  const host = parts[0].toLowerCase();
+  if (!/^[a-z0-9][a-z0-9.-]*(?::\d{1,5})?$/.test(host)) return null;
+  if (!parts.slice(1).every((s) => /^[A-Za-z0-9._~-]+$/.test(s) && s !== "." && s !== "..")) return null;
+  return [host, ...parts.slice(1)].join("/");
+}
+
+/** Every `url = ...` of every `[remote "..."]` section of a .git/config text, origin first. */
+function remotesOfGitConfig(text) {
+  const out = [];
+  let section = null;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const sec = /^\[\s*remote\s+"([^"]*)"\s*\]$/.exec(line);
+    if (sec) { section = sec[1]; continue; }
+    if (/^\[/.test(line)) { section = null; continue; }
+    if (section === null) continue;
+    const m = /^url\s*=\s*(.+)$/.exec(line);
+    if (m) out.push({ name: section, url: m[1].trim() });
+  }
+  out.sort((a, b) => (a.name === "origin" ? -1 : b.name === "origin" ? 1 : 0));
+  return out;
+}
+
+// ---- the payload ---------------------------------------------------------------------------------------------------------------------
+
+class AnchorsInvalid extends Error {}
+
+const str = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : null);
+const strings = (v, max = 500) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).slice(0, 5000).map((x) => x.slice(0, max)) : []);
+const relpaths = (v) => strings(v).filter((x) => !ABS_RE.test(x));
+
+/**
+ * Checks a 200 body against the contract (anchors.schema.json, builder nav1) and returns a cleaned copy. Throws AnchorsInvalid on a
+ * shape that is not the contract (an older or a foreign console) - the caller then falls back to the P1 behaviour. Unknown extra
+ * fields are refused at the top and the kb level (additionalProperties: false), and absolute paths never enter the index.
+ */
+function parseAnchors(body) {
+  const bad = (why) => { throw new AnchorsInvalid(`the anchor index is not in the expected form: ${why}`); };
+  if (!body || typeof body !== "object" || Array.isArray(body)) bad("not an object");
+  for (const k of Object.keys(body)) if (!["kb", "etag", "truncated", "entities"].includes(k)) bad(`unknown field ${k}`);
+  const kb = body.kb;
+  if (!kb || typeof kb !== "object") bad("no kb");
+  for (const k of Object.keys(kb)) if (!["project", "anchor_repo", "graph_state", "built_at", "entities", "anchors", "skipped"].includes(k)) bad(`unknown kb field ${k}`);
+  if (typeof kb.project !== "string" || !PID_RE.test(kb.project)) bad("kb.project");
+  if (kb.anchor_repo !== null && (typeof kb.anchor_repo !== "string" || !REPO_NAME_RE.test(kb.anchor_repo))) bad("kb.anchor_repo");
+  if (!GRAPH_STATES.has(kb.graph_state)) bad("kb.graph_state");
+  for (const k of ["entities", "anchors", "skipped"]) if (!Number.isInteger(kb[k]) || kb[k] < 0) bad(`kb.${k}`);
+  if (body.etag !== null && (typeof body.etag !== "string" || !ETAG_RE.test(body.etag))) bad("etag");
+  if (typeof body.truncated !== "boolean") bad("truncated");
+  if (!Array.isArray(body.entities)) bad("entities");
+  const ents = [];
+  for (const e of body.entities) {
+    if (!e || typeof e !== "object" || typeof e.key !== "string" || !e.key) continue;
+    const ev = e.evidence && typeof e.evidence === "object" ? {
+      call_site: str(e.evidence.call_site, 500), e2e_test: str(e.evidence.e2e_test, 500), commit: str(e.evidence.commit, 64), repo: str(e.evidence.repo, 100),
+    } : null;
+    if (ev) for (const k of ["call_site", "e2e_test"]) if (ev[k] && ABS_RE.test(ev[k])) ev[k] = null;
+    const rels = e.rels && typeof e.rels === "object" ? e.rels : {};
+    ents.push({
+      key: e.key.slice(0, 64), id: str(e.id, 40), type: str(e.type, 20) || "", status: str(e.status, 30) || "", title: str(e.title, 300) || "",
+      realization: str(e.realization, 30), formerIds: strings(e.former_ids, 40), paths: relpaths(e.paths), docs: relpaths(e.docs),
+      commits: strings(e.commits, 64).map((s) => s.trim().toLowerCase()), evidence: ev, parent: str(e.parent, 64),
+      rels: { implements: strings(rels.implements, 64), depends_on: strings(rels.depends_on, 64), supersedes: strings(rels.supersedes, 64) },
+    });
+  }
+  return { kb: { ...kb }, etag: body.etag, truncated: body.truncated, entities: ents };
+}
+
+/** One compiled pattern, bucketed by its first literal segment so a file is tested against few patterns. */
+function compile(pattern, ent, field, anchorRepo) {
+  let [repo, rest] = splitRepo(pattern.replace(/\\/g, "/"));
+  if (anchorRepo && repo === anchorRepo) repo = null;
+  const first = rest.split("/")[0];
+  const literal = first && !/[*?[]/.test(first) && rest.includes("/") ? first : null;
+  return { pattern, repo, rest, folder: rest.endsWith("/"), first: literal, ent, field };
+}
+
+class AnchorIndex {
+  /** @param {ReturnType<typeof parseAnchors>} parsed */
+  constructor(parsed) {
+    this.kb = parsed.kb;
+    this.project = parsed.kb.project;
+    this.anchorRepo = parsed.kb.anchor_repo;
+    this.etag = parsed.etag;
+    this.truncated = parsed.truncated;
+    this.entities = parsed.entities;
+    this.byKey = new Map();
+    this.byId = new Map();
+    this.buckets = new Map();          // "<repo or ''>\0<first segment or *>" -> [compiled]  (paths: and docs:)
+    this.commits = new Map();          // sha prefix as written (7..40 hex) -> [entities]
+    this.evidence = new Map();         // "<repo lower or ''>\0<path>" -> [{ent, kind}]
+    this.children = new Map();         // parent id -> [entities]
+    this.implementers = new Map();     // decision id/key -> [entities whose rels.implements name it]
+    let anchors = 0;
+    for (const e of this.entities) {
+      this.byKey.set(e.key, e);
+      for (const id of [e.id, ...e.formerIds]) {
+        if (!id) continue;
+        if (!this.byId.has(id)) this.byId.set(id, []);
+        this.byId.get(id).push(e);
+      }
+      for (const field of ["paths", "docs"]) {
+        for (const p of e[field]) {
+          const c = compile(p, e, field, this.anchorRepo);
+          const key = `${c.repo || ""}\0${c.first || "*"}`;
+          if (!this.buckets.has(key)) this.buckets.set(key, []);
+          this.buckets.get(key).push(c);
+          anchors++;
+        }
+      }
+      for (const sha of e.commits) {
+        if (!SHA_RE.test(sha)) continue;
+        if (!this.commits.has(sha)) this.commits.set(sha, []);
+        this.commits.get(sha).push(e);
+      }
+      if (e.evidence) {
+        for (const kind of ["call_site", "e2e_test"]) {
+          const p = e.evidence[kind];
+          if (!p) continue;
+          const k = `${(e.evidence.repo || "").toLowerCase()}\0${p.replace(/\\/g, "/")}`;
+          if (!this.evidence.has(k)) this.evidence.set(k, []);
+          this.evidence.get(k).push({ ent: e, kind });
+        }
+      }
+      if (e.parent) {
+        if (!this.children.has(e.parent)) this.children.set(e.parent, []);
+        this.children.get(e.parent).push(e);
+      }
+      for (const t of e.rels.implements) {
+        if (!this.implementers.has(t)) this.implementers.set(t, []);
+        this.implementers.get(t).push(e);
+      }
+    }
+    this.anchorCount = anchors;
+  }
+
+  /**
+   * The candidate repo-relative form of a file for THIS knowledge base. `loc` is computed by the caller for this KB:
+   * `repo`/`repoRel` = the repository the file's folder maps to (repo map: remote, folder name, pick) and the path inside it;
+   * `homeRel` = the path inside the project's own registered folder (a project KB is anchored there, ADR-2352 decision 2);
+   * `kbRel` = the path inside the knowledge base's own repository (done_evidence without a repo is relative to it, as kb.py reads it).
+   * Returns `rel` (unqualified) for the anchor repository or the project folder, `repo:<Repo>/<rel>` for another named repository, or
+   * null when the file has no place in this KB's terms.
+   */
+  relFor(loc) {
+    if (!loc) return null;
+    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/") : null);
+    const homeRel = clean(loc.homeRel);
+    const repoRel = clean(loc.repoRel);
+    if (homeRel && !this.anchorRepo) return homeRel;
+    if (loc.repo && repoRel && this.anchorRepo && loc.repo === this.anchorRepo) return repoRel;
+    if (loc.repo && repoRel) return `repo:${loc.repo}/${repoRel}`;
+    return null;
+  }
+
+  /** Entities whose `paths:` (field "paths") or `docs:` (field "docs") match the file; each entity once. */
+  matching(loc, field = "paths") {
+    const rel = this.relFor(loc);
+    if (!rel) return [];
+    let [repo, rest] = splitRepo(rel);
+    if (this.anchorRepo && repo === this.anchorRepo) repo = null;
+    const first = rest.split("/")[0];
+    const out = [];
+    const seen = new Set();
+    for (const key of [`${repo || ""}\0${first}`, `${repo || ""}\0*`]) {
+      for (const c of this.buckets.get(key) || []) {
+        if (c.field !== field || seen.has(c.ent.key)) continue;
+        const hit = c.folder ? rest.startsWith(c.rest) : fnmatch(rest, c.rest);
+        if (hit) { seen.add(c.ent.key); out.push(c.ent); }
+      }
+    }
+    return out;
+  }
+
+  /** Decisions and concepts whose `paths:` match the file (ADR-2351 decision 7: `paths:` = implements; `docs:` stays apart). */
+  constraining(loc) {
+    return this.matching(loc, "paths").filter((e) => e.type === "decision" || e.type === "concept");
+  }
+
+  /**
+   * Tasks that touch the file: recorded (a task's done_evidence names it as call_site or e2e_test; evidence without a repo is the
+   * knowledge base's own repository, as the kb engine reads it) and inferred (the task or its epic implements a decision whose `paths:`
+   * match). Never merged: two lists, each entry with the reason (ADR-2351 decision 8).
+   * @param {{repo?: string|null, repoRel?: string, homeRel?: string, kbRel?: string}} loc (see relFor)
+   */
+  tasksFor(loc) {
+    const recorded = [];
+    const seen = new Set();
+    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/") : null);
+    const repoRel = clean(loc && loc.repoRel);
+    const kbRel = clean(loc && loc.kbRel);
+    const keys = [];
+    if (repoRel && loc.repo) keys.push(`${loc.repo.toLowerCase()}\0${repoRel}`, `\0repo:${loc.repo}/${repoRel}`);
+    if (kbRel) keys.push(`\0${kbRel}`);
+    for (const k of keys) {
+      for (const { ent, kind } of this.evidence.get(k) || []) {
+        if (ent.type !== "task" || seen.has(ent.key)) continue;
+        seen.add(ent.key);
+        recorded.push({ ent, why: kind === "call_site" ? "its evidence names this file as the call site" : "its evidence names this file as the end-to-end test" });
+      }
+    }
+    const inferred = [];
+    for (const d of this.constraining(loc).filter((e) => e.type === "decision")) {
+      const names = [d.id, d.key, ...d.formerIds].filter(Boolean);
+      const direct = names.flatMap((n) => this.implementers.get(n) || []);
+      for (const x of direct) {
+        if (x.type === "task" && !seen.has(x.key)) { seen.add(x.key); inferred.push({ ent: x, why: `implements ${d.id}` }); }
+        if (x.type === "epic") {
+          for (const t of [...(this.children.get(x.id) || []), ...(this.children.get(x.key) || [])]) {
+            if (t.type !== "task" || seen.has(t.key)) continue;
+            seen.add(t.key);
+            inferred.push({ ent: t, why: `inferred from ${x.id || x.key} (implements ${d.id})` });
+          }
+        }
+      }
+    }
+    return { recorded, inferred };
+  }
+
+  /** Entities whose `commits:` list this commit (an entry may be a prefix of 7..40 hex characters). */
+  forCommit(sha) {
+    const s = String(sha || "").toLowerCase();
+    if (!/^[0-9a-f]{40}$/.test(s) && !SHA_RE.test(s)) return [];
+    const out = [];
+    const seen = new Set();
+    for (let len = 7; len <= s.length; len++) {
+      for (const e of this.commits.get(s.slice(0, len)) || []) if (!seen.has(e.key)) { seen.add(e.key); out.push(e); }
+    }
+    // a shorter sha asked for (7..39) also finds the longer entries it is a prefix of
+    if (s.length < 40) for (const [k, es] of this.commits) if (k.length > s.length && k.startsWith(s)) for (const e of es) if (!seen.has(e.key)) { seen.add(e.key); out.push(e); }
+    return out;
+  }
+
+  /** Entities that implement an entity (the reverse of rels.implements), by id, key or a former id. */
+  implementersOf(ent) {
+    const out = [];
+    const seen = new Set();
+    for (const n of [ent.id, ent.key, ...(ent.formerIds || [])].filter(Boolean)) {
+      for (const x of this.implementers.get(n) || []) if (!seen.has(x.key)) { seen.add(x.key); out.push(x); }
+    }
+    return out;
+  }
+
+  /** The tasks whose evidence belongs to a decision: tasks implementing it, and the tasks under epics implementing it. */
+  tasksOf(ent) {
+    const out = [];
+    const seen = new Set();
+    for (const x of this.implementersOf(ent)) {
+      const list = x.type === "epic" ? [...(this.children.get(x.id) || []), ...(this.children.get(x.key) || [])] : [x];
+      for (const t of list) if (t.type === "task" && !seen.has(t.key)) { seen.add(t.key); out.push(t); }
+    }
+    return out;
+  }
+}
+
+/** Line-1 lens titles (the same text the editor shows and the measurement reads): constrain + tasks. */
+function lensTitles(constraining, tasks) {
+  const live = constraining.filter(LIVE);
+  const byId = (a, b) => String(a.id || a.key).localeCompare(String(b.id || b.key));
+  const dec = live.filter((e) => e.type === "decision").sort(byId);
+  const con = live.filter((e) => e.type === "concept").sort(byId);
+  const out = {};
+  if (constraining.length) {
+    const ids = [...dec, ...con].map((e) => e.id || e.key);
+    const head = [dec.length ? `${dec.length} decision${dec.length === 1 ? "" : "s"}` : "", con.length ? `${con.length} concept${con.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+    const old = constraining.length - live.length;
+    out.constrain = `${head || "no live decision"} ${live.length === 1 ? "constrains" : "constrain"} this file${ids.length ? `: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` +${ids.length - 3}` : ""}` : ""}${old ? ` (${old} superseded)` : ""}`;
+  }
+  if (tasks && (tasks.recorded.length || tasks.inferred.length)) {
+    out.tasks = `${tasks.recorded.length} task${tasks.recorded.length === 1 ? "" : "s"} recorded · ${tasks.inferred.length} inferred`;
+  }
+  return out;
+}
+
+module.exports = { translate, fnmatch, globMatchAny, normaliseRemote, remotesOfGitConfig, parseAnchors, AnchorIndex, AnchorsInvalid, lensTitles,
+  splitRepo, EVIDENCE_KINDS, SHA_RE, PID_RE, REPO_NAME_RE, LIVE };

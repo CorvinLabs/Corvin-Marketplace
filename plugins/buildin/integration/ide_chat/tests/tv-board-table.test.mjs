@@ -59,7 +59,7 @@ const FIX = {
 const leaves = ITEMS.filter((i) => !["initiative", "epic"].includes(i.kind));
 const count = (s) => leaves.filter((i) => i.status === s).length;
 
-async function open(t, { width = 420, theme = "dark", view = "board" } = {}) {
+async function open(t, { width = 420, theme = "dark", view = "board", caps = null } = {}) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -79,6 +79,7 @@ async function open(t, { width = 420, theme = "dark", view = "board" } = {}) {
   await page.goto("http://corvin.test/");
   const send = (msg) => page.evaluate((m) => window.dispatchEvent(new MessageEvent("message", { data: m })), msg);
   await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "IDE chat" }] });
+  if (caps) await send({ type: "caps", caps });
   await send({ type: "wbContext", attached: { id: "demo", title: "Demo app" }, folder: { id: "demo" }, sep: "/" });
   await page.click('#tabs [data-view="tasks"]');
   await page.waitForSelector("#tasks-list .wb-row");
@@ -271,3 +272,43 @@ for (const theme of ["dark", "light"]) {
     assert.ok(ratio(rgbOf(tc.th), rgbOf(tc.thbg)?.length ? rgbOf(tc.thbg) : pageBg) >= 3.5, "table header");
   });
 }
+
+// Corvin-Knowledge T-0604: evidence chips on a finished task's card (only with a host that announces caps.navChips); a click posts the
+// uid and the kind - never a path - and does not open the card.
+const EV_UID = uid(115);                                  // T-0016, complete
+test("board: evidence chips (code, test, commit) on a task with done evidence; a click posts openEvidence with the uid only", { skip }, async (t) => {
+  // 800 px: the columns stand side by side and all are open (a narrow bar collapses "complete", where the finished task lives)
+  const { page, send, errors } = await open(t, { width: 800, caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: true, navChips: true } });
+  const asked = await page.evaluate(() => window.__posted.filter((m) => m.type === "navEvidenceGet").map((m) => m.project));
+  assert.deepEqual([...new Set(asked)], ["demo"], "the board asks the host which tasks carry evidence");
+  await send({ type: "navEvidence", project: "demo", items: {
+    [EV_UID]: { call_site: "kb_layout.py", e2e_test: "test_layout.py", commit: "462139abe" },
+    "../../etc/passwd": { call_site: "x" },                                   // not a uid: dropped
+    [uid(116)]: { call_site: 42, path: "/etc/passwd" },                      // nothing usable: no chip
+  } });
+  await page.waitForSelector(".tvb-chip");
+  const card = page.locator(`.tvb-card:has(.tvb-id:text-is("T-0016"))`);
+  assert.deepEqual(await card.locator(".tvb-chip").allTextContents(), ["code", "test", "commit"]);
+  assert.match(await card.locator('.tvb-chip[data-kind="call_site"]').getAttribute("title"), /call site: kb_layout\.py/);
+  assert.equal(await page.locator(".tvb-chip").count(), 3, "only the task with evidence shows chips");
+  const before = (await docCalls(page)).length;
+  await card.locator('.tvb-chip[data-kind="e2e_test"]').click();
+  await card.locator('.tvb-chip[data-kind="commit"]').focus();
+  await page.keyboard.press("Enter");
+  const posted = await page.evaluate(() => window.__posted.filter((m) => m.type === "openEvidence"));
+  assert.deepEqual(posted, [{ type: "openEvidence", uid: EV_UID, kind: "e2e_test" }, { type: "openEvidence", uid: EV_UID, kind: "commit" }], "the uid and the kind, nothing else");
+  assert.equal((await docCalls(page)).length, before, "a chip does not open the card in the reader");
+  assert.ok(await fits(page), "no overflow in a narrow side bar");
+  await page.screenshot({ path: "/tmp/tv-shots/board-chips.png" }).catch(() => {});
+  assert.deepEqual(errors, []);
+});
+
+test("board: no chips without caps.navChips (an older host, or the JetBrains host until T-0610)", { skip }, async (t) => {
+  const { page, send } = await open(t, { caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: true } });
+  assert.equal(await page.evaluate(() => window.__posted.filter((m) => m.type === "navEvidenceGet").length), 0, "it does not even ask");
+  await send({ type: "navEvidence", project: "demo", items: { [EV_UID]: { call_site: "kb_layout.py" } } });
+  await page.waitForTimeout(100);
+  await page.click(`#tasks-views [data-tv="board"]`);
+  await page.waitForSelector(".tvb-board");
+  assert.equal(await page.locator(".tvb-chip").count(), 0);
+});

@@ -24,6 +24,8 @@
 | `GET /v1/console/task-tracking/items?scope=project:<id>` | Workbench *Tasks*: one project's board (initiatives, epics, tasks, `rollup`, `external_ref` `kb:<uid>[@<id>]`); read-only |
 | `GET /v1/console/plugins/corvin-knowledge/graph?project=<id>` | Workbench *Knowledge*: `entities[{id,label,type,title,status,file}]`, `relations[{from_id,to_id,relation}]`, `repo_path` |
 | `GET /v1/console/plugins/corvin-knowledge/doc/<uid>?project=<id>` | The reader: `entity`, `frontmatter` (`paths:`), `markdown`, `outgoing[]`, `incoming[]` |
+| `GET /v1/console/plugins/corvin-knowledge/anchors?project=<id>` (`If-None-Match`) | Editor navigation (ADR-2352, CorvinOS with the anchor index): one knowledge base's `kb{project, anchor_repo, graph_state, built_at, entities, anchors, skipped}`, `etag`, `truncated`, `entities[{key, id, type, status, title, realization, former_ids, paths, docs, commits, evidence{call_site, e2e_test, commit, repo} or null, parent, rels{implements, depends_on, supersedes}}]`; ETag `"nav1-<16 hex>"`, 304 without a body; 404 unknown project (an older console: the editor keeps the P1 behaviour); 422 bad project; 413 graph too large; a missing graph is 200 with `entities: []`. Read-only, not audited |
+| `GET /v1/console/plugins/corvin-knowledge/ide-nav/repos` | Editor navigation: the tenant's repo map `{version: 1, stored, repos[{name, remotes[host/owner/repo], kb}]}` (`stored: false` = a default computed on the fly). Its `PUT` is console-only and never relayed |
 
 Every mutating call carries `x-csrf-token`. The Java client forces HTTP/1.1: the JDK's default h2c
 upgrade makes the console answer 400 to a POST with a body.
@@ -68,7 +70,7 @@ path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its o
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
-`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
+`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col, kbProject?}`, `resolveRef {rid, ref, project?}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
 
 Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
 
@@ -201,7 +203,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 
 | Direction | Message | Meaning |
 |---|---|---|
-| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder}}` | What this host can do; the view hides the rest (JetBrains sends none yet) |
+| host -> view | `{type:"caps", caps:{fullscreen, openKbFile, pickFolder, resolveRef}}` | What this host can do; the view hides the rest (JetBrains sends none yet). `resolveRef: true` (VS Code): the view asks the host's resolver instead of searching itself (see "Navigation" below) |
 | view -> host | `{type:"wbContext"}` | Asks for the project context |
 | host -> view | `{type:"wbContext", attached:{id,title}\|null, folder:{id}\|null, sep}` | The chat's project, the open folder's project, the path separator |
 | view -> host | `{type:"api", id:"w<n>", method, path, body?}` | The same allowlisted relay as the setup card; the three GET routes above are added, each with a validated project id |
@@ -209,7 +211,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 | host -> view | `{type:"fullscreen", on}` | The state, to every view |
 | view -> host | `{type:"openKbFile", project, uid}` | Open an entity's Markdown file; the host finds it via the graph under `repo_path`/`<type dir>`/`file` and opens it only inside that knowledge base and the registered project folder |
 | view -> host | `{type:"revealPath", path}` | A folder named in an ADR's `paths:`: shown in the explorer / Project view (inside the open folders only) |
-| view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt` |
+| view -> host | `{type:"openAt", path, line, kbProject?}` | A `paths:` entry of an ADR; resolved inside the open folders only, as every `openAt`. VS Code honours `kbProject` (see "Navigation" below) |
 | view -> host | `{type:"pickParentFolder"}` / host -> view `{type:"pickedParentFolder", path}` | The parent folder of a new project; the view sends `location = <parent><sep><slug>` to `projects/plan` |
 | view -> host | `{type:"attachProjectId", pid}` | Use a listed project in this chat (the host checks it is registered) |
 | host -> view | `{type:"showView", view:"tasks"\|"kb"\|"projects"\|"newProject"}` | From the commands `CorvinOS: Show the project's tasks` etc. |
@@ -217,6 +219,105 @@ string literals and parsed once in the page). Both hosts validate every field.
 **Bare file names.** The console shortens the `file_path` of `Read`/`Edit`/`Write` cards to the file name (`_sanitize_tool_input`). `openAt` and `openDiff`
 therefore may carry `limits.py`; a host looks it up in the open folders (see ADR-0006 decision 10). For `openDiff` the hunks decide between files of the same name.
 
+
+## Reference grammar (Corvin-Knowledge ADR-2351)
+
+ONE module decides what text is a reference: `shared/webview/kb-refs.js` (inlined into the webview of both IDEs by `scripts/build.mjs`, copied
+byte for byte to `vscode/lib/kb-refs.js` for the VS Code host). `tests/kb-refs-cases.json` pins every form; the JetBrains port will read the same
+file. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
+
+| kind | Form | Notes |
+|---|---|---|
+| `id` | decision, concept, idea, plan, review, note ids (`<PREFIX>-` + 3-5 digits), task/epic `T-`/`E-` + 3-5 digits, initiative `I-` + 2-3 digits | a 3-digit decision id is zero-padded (`ADR-264` -> four digits, as `kb_lib.norm_id`); not inside a word or followed by `-` |
+| `qualified` | `corvin://kb/<project>/<id or uid>` | `<project>` = `^[a-z0-9][a-z0-9-]{0,27}$`; `corvin` = the tenant's own knowledge base; a malformed one is masked like any URL |
+| `uid` | `kb:<ULID>`, `kb:<ULID>@<id>` (the board's `external_ref`) | a bare 26-character string is never a uid |
+| `path` | a file with an extension that contains `/` (or `\`) or carries a line suffix: `:line`, `:line:col`, `#Lnn`, `#Lnn-Lmm` | a `..` part is never a reference; an absolute Unix path is not one either; Windows drive paths are |
+| `repoPath` | `repo:<Repo>/<path>[#Lnn[-Lmm] or :line]` | `<Repo>` = `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`; a trailing `/` names a folder |
+| `submodule` | `corvin_decisions/decisions/<decision id>-<slug>.md` | resolves to the entity, not to the copy |
+| `symbol` | `path/file.py::name` (pytest-style); with `context: "inline-code"` also a whole inline-code name such as `Parser.run()` | |
+| `commit` | `commit:<7-40 lower-case hex>`; a bare SHA only with `context: "commits"` (a `commits:` list, `done_evidence.commit`, a commit message) | |
+
+A URL (any `scheme://...` except a well-formed `corvin://kb/` reference) and a Markdown link target `](...)` are masked: a link target is never a
+reference, whatever the link text says. Helpers: `parseRef(s)` (the one reference that is the whole string, or null), `normalise(id)`,
+`parseQualified(s)`, `isEntity(r)`.
+
+## Navigation: references in the editor, the resolver, links into VS Code (VS Code host)
+
+Corvin-Knowledge CONCEPT-0146, ADR-2351 (grammar and resolution order), ADR-2353 (navigate only). Implemented in `vscode/src/kbnav.js`, registered
+by `activate()` while the setting `corvinos.kbNavigation` is on (default).
+
+- **Data.** Only the console's existing read routes through the relay allowlist: `GET /v1/console/projects` and
+  `GET /v1/console/plugins/corvin-knowledge/graph?project=<id>` for `corvin`, the chat's project and every registered project whose folder is
+  (or holds, or lies in) an open workspace folder; an explicit `corvin://kb/<project>/` reference reads that project's graph on demand. The index
+  lives in memory only. It is read in the background on first use (activation reads nothing), on window focus after 60 s, when the workbench
+  reloads a graph (the same GET, fed into the index), and with **CorvinOS: Refresh knowledge-base links**. Providers never call the console.
+- **Resolution order for an id** (first knowledge base with a hit wins, the others are named): an explicit qualifier (`corvin://kb/<project>/`,
+  `kb:<uid>`); the knowledge base the document belongs to (inside that KB's folder); the KB of the code folder (a registered project's folder,
+  or Corvin's own source checkout -> `corvin`); the project the reader shows / the chat is attached to; `corvin`. Within one KB: superseded twins
+  drop out; two live files for one id are **ambiguous** and the person picks (a Quick Pick; Go to Definition returns both locations).
+- **Editor.** Document links (Ctrl+click) on ids, qualified ids, `kb:` uids, submodule decision paths, `repo:` paths, paths with a line suffix and
+  `file::name` symbols in any `file`, `untitled` or `git` document (not above 1 MB, not minified, not under `node_modules`, `.git`, `dist`);
+  `T-`/`E-`/`I-` ids only when a knowledge base knows them. The link target is `command:corvinos.openRef?[{"ref":"<matched text>","from":{"uri":
+  "<document>"}}]`, built in `resolveDocumentLink` from the matched text only. Go to Definition: the KB file (line 1), or for a path the file and
+  line. Hover: id, type, status, title, knowledge base, "also in" the other knowledge bases, *Open* and *Ask in chat*; KB text is appended as text
+  (`&` and `<` escaped too), `isTrusted = {enabledCommands: ["corvinos.openRef", "corvinos.askAbout"]}`, `supportHtml = false`.
+  Ctrl+T (workspace symbols) finds KB entries by id or title. **Open the decision behind this line** (`corvinos.decisionForLine`, trusted windows
+  only): `git blame --porcelain -L n,n` of the caret line, the ids its commit message names, a pick.
+- **A KB file opens** only through the containment rule of `openKbFile` (`kbnav.locateKbFile`): `<repo_path>/<type dir>/<file>` from the graph,
+  inside that knowledge base AND inside the registered project folder after following links. A file not on this machine says so; nothing else opens.
+- **View -> host `{type:"resolveRef", rid, ref, project?}`** (`ref` at most 200 characters and an entity reference of the grammar, `project` a
+  project id). **Host -> view `{type:"refResolved", rid, hits:[{project, key, id, type, title, status}], chosen, ambiguous}`**: `hits` = the
+  winning KB's candidates first, then every other KB's; `chosen` = the index to open, `null` when nothing resolved or the person closed the pick
+  (two live files: the pick happens in the IDE). The view opens `hits[chosen]` and names the other knowledge bases; a host without
+  `caps.resolveRef` (JetBrains, until its port) keeps the view's own search.
+- **`openAt {path, line, col, kbProject?}`**: with `kbProject`, a relative path is looked for first in that project's registered folder (for
+  `corvin`: an open checkout of Corvin's source); not found there, or an unknown project: the open folders as before, and the host says
+  "resolved in the open folders". A path `repo:<Repo>/<path>` opens only in the open folder that is a checkout of `<Repo>` (folder name, then the
+  `origin` remote in `.git/config`, read as a file); otherwise one notice and nothing opens.
+- **Anchor index (ADR-2352, T-0601).** `GET .../anchors?project=<id>` for every knowledge base in the index, through the relay allowlist with
+  `If-None-Match` (`CorvinClient.apiConditional`): a 304 keeps the index; the ETag is remembered in `globalState` but sent only while the matching
+  index is in memory (a 304 has no body). The body is checked against the contract (`tests/fixtures/kb_nav/anchors.schema.json`, copied byte for
+  byte from CorvinOS `core/console/tests/fixtures/kb_nav/`); an unexpected shape keeps the P1 behaviour. Refetched with the index (first use, focus
+  after 60 s, **Refresh knowledge-base links**), on the workbench's graph reload, and 0.8 s after `kb/graph/*.jsonl` of a knowledge base inside the
+  workspace changes (`kb index`). Glob semantics are the console's `kb_nav_index.glob_match_any` (`vscode/src/anchors.js`, pinned against the
+  console's `glob_cases.json` and python3's `fnmatch`): `fnmatch` on POSIX (case-sensitive, `*` crosses `/`), a trailing `/` names a folder,
+  `repo:<Repo>/` selects the repository (`repo:<anchor_repo>/` counts as unqualified).
+- **Which repository a folder is** (the repo map, `GET .../ide-nav/repos`): the folder's git remotes read from `.git/config` (a worktree's `.git`
+  file followed; a file read, no process) normalised to `host/owner/repo` and compared with the map's remotes, then a remote's last segment with a
+  map name, then the folder name, then the person's pick (**CorvinOS: Choose the repository of a folder for knowledge-base links**, kept in
+  `workspaceState`), then Corvin's own source checkout -> the `corvin` KB's `anchor_repo`. A file's place for a knowledge base: unqualified when
+  its repository is the KB's `anchor_repo` (or, for a project KB without one, when it lies in the project's registered folder), `repo:<Repo>/<path>`
+  in any other named repository; done evidence without `repo` is relative to the knowledge base's own repository (kb.py's rule).
+- **Line-1 lenses on a code file (T-0601):** "N decisions · M concepts constrain this file: <up to 3 ids>" (`paths:` only - `docs:` stays a
+  separate group, ADR-0264; superseded and rejected entries counted apart) -> `corvinos.adrsForFile` (a pick, grouped by knowledge base); "K tasks
+  recorded · L inferred" -> `corvinos.tasksForFile` (two labelled groups, never merged: *recorded* = a task's `done_evidence` names the file as
+  `call_site` or `e2e_test`; *inferred* = the task or its epic implements a decision whose `paths:` match).
+- **References (T-0602):** Shift+F12 on an entity reference: the files its `paths:` name, expanded in its anchor folder (open workspace folders
+  only); the `call_site`/`e2e_test` files of its tasks (tasks implementing it, and tasks under epics implementing it); every place the same entity
+  is written in the open folders (the grammar, resolved like a link; at most 50 per file). In that order, at most 500, cancellable. VS Code's
+  References view has no group labels. Workspace symbols also find a renumbered entry by its former id.
+- **KB-file lenses (T-0603):** on a knowledge-base Markdown file, `paths:` ("open" a file / "reveal folder" for a trailing `/` / "pick a match" for
+  a glob, plus a header lens that offers all entries), `docs:` (the same, a separate group) and `commits:` ("Open commit <sha>", trusted windows
+  only). The lens command `corvinos.openKbEntry {uri, project, field, index}` carries the entry's POSITION, never its text: the handler re-reads the
+  knowledge-base document. A commit opens as one multi-file diff through VS Code's Git extension (`getAPI(1)`: `getCommit`, `diffBetween(parent,
+  sha)`, `vscode.changes`; a root commit lists its files with `git diff-tree --root` through the extension's git binary); a SHA the local clone
+  lacks says "not in this checkout (fetch?)".
+- **Evidence chips on task cards (T-0604):** the host announces `caps.navChips`. View -> host `{type:"navEvidenceGet", project}` when the board
+  reads a project's tasks; host -> view `{type:"navEvidence", project, items:{<uid>: {call_site?, e2e_test?, commit?}}}` - per task the file NAMES
+  and a 9-character commit id, never a path (sent again when the anchor index changes). A card whose `external_ref` is `kb:<uid>` with an entry
+  shows the chips "code", "test", "commit"; a click posts `{type:"openEvidence", uid, kind}` (`kind` = `call_site` | `e2e_test` | `commit`) and
+  nothing else. The host looks the uid up in its anchor index and opens the file inside its repository's open folder (the KB's own repository for
+  evidence without `repo`), or the commit's diff (trusted windows only). A host without `caps.navChips` (JetBrains until its port) gets no chips.
+- **The decision behind a line (T-0605)** also offers every entity whose `commits:` list the blamed commit (an entry may be a 7-40 character
+  prefix), labelled "lists this commit".
+- **Deep link `vscode://corvinos.corvinos-chat/open?ref=<urlencoded reference>[&project=<id>]`** (`window.registerUriHandler`, activation event
+  `onUri`): path `/open` only, query keys `ref` (once, at most 2 048 characters) and `project` (at most once) only. `ref` must be an ENTITY reference
+  (an id, `corvin://kb/<project>/...` or `kb:<uid>`): a path, `repo:` path, symbol or commit is refused, so a web page cannot put a workspace file on
+  screen. `project` and the project of a qualified reference must be listed by the console for this session (console unreachable: refused). At most
+  one link per second. The handler only navigates: it opens the entity's KB file (or the pick between two live files), shows "Opened from a link:
+  <ref>" in the status bar for 5 s, then OFFERS the entity's own `paths:` (from the anchor index) as a pick - nothing of them opens unless the person
+  picks it -, and never writes, sends a chat message, runs a command, task or process, or changes a setting. Every refusal is
+  one notification. The setting off: every link is refused. `vscode-insiders://`, VSCodium and Cursor schemes are not handled (documented gap).
 
 ## Attachments: what is left out (amended 2026-12-14)
 

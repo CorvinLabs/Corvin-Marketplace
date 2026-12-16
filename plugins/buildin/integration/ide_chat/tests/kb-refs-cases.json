@@ -1,0 +1,885 @@
+[
+ {
+  "name": "decision id",
+  "text": "see ADR-0264 for the graph",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "concept id",
+  "text": "CONCEPT-0146 describes it",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "CONCEPT-0146",
+    "prefix": "CONCEPT",
+    "text": "CONCEPT-0146"
+   }
+  ]
+ },
+ {
+  "name": "idea plan review note ids",
+  "text": "IDEA-0012, PLAN-0976; REVIEW-0093 and NOTE-0024.",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "IDEA-0012",
+    "prefix": "IDEA",
+    "text": "IDEA-0012"
+   },
+   {
+    "kind": "id",
+    "value": "PLAN-0976",
+    "prefix": "PLAN",
+    "text": "PLAN-0976"
+   },
+   {
+    "kind": "id",
+    "value": "REVIEW-0093",
+    "prefix": "REVIEW",
+    "text": "REVIEW-0093"
+   },
+   {
+    "kind": "id",
+    "value": "NOTE-0024",
+    "prefix": "NOTE",
+    "text": "NOTE-0024"
+   }
+  ]
+ },
+ {
+  "name": "task epic initiative ids",
+  "text": "T-0593 under E-070 in I-23",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "T-0593",
+    "prefix": "T",
+    "text": "T-0593"
+   },
+   {
+    "kind": "id",
+    "value": "E-070",
+    "prefix": "E",
+    "text": "E-070"
+   },
+   {
+    "kind": "id",
+    "value": "I-23",
+    "prefix": "I",
+    "text": "I-23"
+   }
+  ]
+ },
+ {
+  "name": "three-digit ADR is padded",
+  "text": "ADR-264 is ADR-0264",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-264"
+   },
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "five-digit concept",
+  "text": "CONCEPT-12345",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "CONCEPT-12345",
+    "prefix": "CONCEPT",
+    "text": "CONCEPT-12345"
+   }
+  ]
+ },
+ {
+  "name": "unknown task id is still scanned (callers decide)",
+  "text": "part T-1000 ships",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "T-1000",
+    "prefix": "T",
+    "text": "T-1000"
+   }
+  ]
+ },
+ {
+  "name": "id inside a word is not an id",
+  "text": "XADR-0264 and ADR-0264x and ADR-0264-slug",
+  "expect": []
+ },
+ {
+  "name": "two-digit ADR is not an id",
+  "text": "ADR-12 stays text",
+  "expect": []
+ },
+ {
+  "name": "lowercase prefix is not an id",
+  "text": "adr-0264 stays text",
+  "expect": []
+ },
+ {
+  "name": "initiative needs two or three digits",
+  "text": "I-1 and I-1234 are text, I-07 is not",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "I-07",
+    "prefix": "I",
+    "text": "I-07"
+   }
+  ]
+ },
+ {
+  "name": "id in parentheses",
+  "text": "(ADR-0516)",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0516",
+    "prefix": "ADR",
+    "text": "ADR-0516"
+   }
+  ]
+ },
+ {
+  "name": "id in backticks",
+  "text": "`ADR-0516`",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0516",
+    "prefix": "ADR",
+    "text": "ADR-0516"
+   }
+  ]
+ },
+ {
+  "name": "id after a slash",
+  "text": "see decisions/ADR-0516 here",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0516",
+    "prefix": "ADR",
+    "text": "ADR-0516"
+   }
+  ]
+ },
+ {
+  "name": "markdown link: text is a reference, target never",
+  "text": "[ADR-0264](https://example.org/ADR-0001)",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "markdown link with a relative target",
+  "text": "[the ADR](decisions/ADR-0001-x.md:3)",
+  "expect": []
+ },
+ {
+  "name": "url is masked",
+  "text": "https://github.com/org/repo/blob/main/core/x.py#L3 and ADR-0001",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0001",
+    "prefix": "ADR",
+    "text": "ADR-0001"
+   }
+  ]
+ },
+ {
+  "name": "deep link in text is masked",
+  "text": "vscode://corvinos.corvinos-chat/open?ref=ADR-0264",
+  "expect": []
+ },
+ {
+  "name": "qualified id",
+  "text": "corvin://kb/demo/ADR-0001",
+  "expect": [
+   {
+    "kind": "qualified",
+    "value": "ADR-0001",
+    "project": "demo",
+    "ref": "ADR-0001",
+    "text": "corvin://kb/demo/ADR-0001"
+   }
+  ]
+ },
+ {
+  "name": "qualified id with padding and full stop",
+  "text": "see corvin://kb/corvin/ADR-264.",
+  "expect": [
+   {
+    "kind": "qualified",
+    "value": "ADR-0264",
+    "project": "corvin",
+    "ref": "ADR-0264",
+    "text": "corvin://kb/corvin/ADR-264"
+   }
+  ]
+ },
+ {
+  "name": "qualified uid",
+  "text": "corvin://kb/demo/01KYYNRSD8SGBVQ1HPWD7V0YSS",
+  "expect": [
+   {
+    "kind": "qualified",
+    "value": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+    "project": "demo",
+    "ref": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+    "text": "corvin://kb/demo/01KYYNRSD8SGBVQ1HPWD7V0YSS"
+   }
+  ]
+ },
+ {
+  "name": "qualified with a bad project is not a reference",
+  "text": "corvin://kb/Demo_X/ADR-0001",
+  "expect": []
+ },
+ {
+  "name": "kb uid",
+  "text": "kb:01KYYNRSD8SGBVQ1HPWD7V0YSS",
+  "expect": [
+   {
+    "kind": "uid",
+    "value": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+    "text": "kb:01KYYNRSD8SGBVQ1HPWD7V0YSS"
+   }
+  ]
+ },
+ {
+  "name": "kb uid with id (board external_ref)",
+  "text": "kb:01KYYNRSD8SGBVQ1HPWD7V0YSS@ADR-0264",
+  "expect": [
+   {
+    "kind": "uid",
+    "value": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+    "id": "ADR-0264",
+    "text": "kb:01KYYNRSD8SGBVQ1HPWD7V0YSS@ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "bare ULID is never a uid",
+  "text": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+  "expect": []
+ },
+ {
+  "name": "kb with a lowercase ULID is not a uid",
+  "text": "kb:01kyynrsd8sgbvq1hpwd7v0yss",
+  "expect": []
+ },
+ {
+  "name": "kb with a 25-character value is not a uid",
+  "text": "kb:1KYYNRSD8SGBVQ1HPWD7V0YSS",
+  "expect": []
+ },
+ {
+  "name": "path with a line",
+  "text": "open src/app.py:42 now",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "src/app.py",
+    "path": "src/app.py",
+    "line": 42,
+    "text": "src/app.py:42"
+   }
+  ]
+ },
+ {
+  "name": "path with line and column",
+  "text": "src/app.py:42:7",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "src/app.py",
+    "path": "src/app.py",
+    "line": 42,
+    "col": 7,
+    "text": "src/app.py:42:7"
+   }
+  ]
+ },
+ {
+  "name": "path with #L",
+  "text": "core/projects/kb_layout.py#L42",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "core/projects/kb_layout.py",
+    "path": "core/projects/kb_layout.py",
+    "line": 42,
+    "text": "core/projects/kb_layout.py#L42"
+   }
+  ]
+ },
+ {
+  "name": "path with #L range",
+  "text": "core/projects/kb_layout.py#L42-L60",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "core/projects/kb_layout.py",
+    "path": "core/projects/kb_layout.py",
+    "line": 42,
+    "lineEnd": 60,
+    "text": "core/projects/kb_layout.py#L42-L60"
+   }
+  ]
+ },
+ {
+  "name": "path without a line",
+  "text": "core/projects/kb_layout.py",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "core/projects/kb_layout.py",
+    "path": "core/projects/kb_layout.py",
+    "text": "core/projects/kb_layout.py"
+   }
+  ]
+ },
+ {
+  "name": "file name with a line",
+  "text": "limits.py:12",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "limits.py",
+    "path": "limits.py",
+    "line": 12,
+    "text": "limits.py:12"
+   }
+  ]
+ },
+ {
+  "name": "file name without a line is not a path",
+  "text": "limits.py alone",
+  "expect": []
+ },
+ {
+  "name": "version number is not a path",
+  "text": "v1.2 and e.g. this",
+  "expect": []
+ },
+ {
+  "name": "windows drive path",
+  "text": "C:\\Users\\me\\proj\\app.py:3",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "C:\\Users\\me\\proj\\app.py",
+    "path": "C:\\Users\\me\\proj\\app.py",
+    "line": 3,
+    "text": "C:\\Users\\me\\proj\\app.py:3"
+   }
+  ]
+ },
+ {
+  "name": "windows drive path with slashes",
+  "text": "d:/work/app.ts:9:2",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "d:/work/app.ts",
+    "path": "d:/work/app.ts",
+    "line": 9,
+    "col": 2,
+    "text": "d:/work/app.ts:9:2"
+   }
+  ]
+ },
+ {
+  "name": "windows relative backslash path",
+  "text": "src\\main\\App.java:10",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "src\\main\\App.java",
+    "path": "src\\main\\App.java",
+    "line": 10,
+    "text": "src\\main\\App.java:10"
+   }
+  ]
+ },
+ {
+  "name": "parent traversal is never a path",
+  "text": "../../etc/passwd:1",
+  "expect": []
+ },
+ {
+  "name": "parent traversal with an extension",
+  "text": "../secrets/key.pem:1 and a/../b.py:2",
+  "expect": []
+ },
+ {
+  "name": "absolute unix path is not a reference",
+  "text": "/etc/hosts.conf:1",
+  "expect": []
+ },
+ {
+  "name": "dotfile path",
+  "text": "config/.env.local:3",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "config/.env.local",
+    "path": "config/.env.local",
+    "line": 3,
+    "text": "config/.env.local:3"
+   }
+  ]
+ },
+ {
+  "name": "repo path",
+  "text": "repo:CorvinOS/core/projects/kb_layout.py",
+  "expect": [
+   {
+    "kind": "repoPath",
+    "value": "repo:CorvinOS/core/projects/kb_layout.py",
+    "repo": "CorvinOS",
+    "path": "core/projects/kb_layout.py",
+    "text": "repo:CorvinOS/core/projects/kb_layout.py"
+   }
+  ]
+ },
+ {
+  "name": "repo path with #L range and full stop",
+  "text": "repo:CorvinOS/core/projects/kb_layout.py#L42-L60.",
+  "expect": [
+   {
+    "kind": "repoPath",
+    "value": "repo:CorvinOS/core/projects/kb_layout.py",
+    "repo": "CorvinOS",
+    "path": "core/projects/kb_layout.py",
+    "line": 42,
+    "lineEnd": 60,
+    "text": "repo:CorvinOS/core/projects/kb_layout.py#L42-L60"
+   }
+  ]
+ },
+ {
+  "name": "repo path with :line",
+  "text": "repo:Corvin-Marketplace/plugins/buildin/x.js:7",
+  "expect": [
+   {
+    "kind": "repoPath",
+    "value": "repo:Corvin-Marketplace/plugins/buildin/x.js",
+    "repo": "Corvin-Marketplace",
+    "path": "plugins/buildin/x.js",
+    "line": 7,
+    "text": "repo:Corvin-Marketplace/plugins/buildin/x.js:7"
+   }
+  ]
+ },
+ {
+  "name": "repo path folder",
+  "text": "repo:Corvin-Marketplace/plugins/",
+  "expect": [
+   {
+    "kind": "repoPath",
+    "value": "repo:Corvin-Marketplace/plugins/",
+    "repo": "Corvin-Marketplace",
+    "path": "plugins/",
+    "text": "repo:Corvin-Marketplace/plugins/"
+   }
+  ]
+ },
+ {
+  "name": "repo path with traversal is refused",
+  "text": "repo:CorvinOS/../etc/passwd",
+  "expect": []
+ },
+ {
+  "name": "repo name with dots",
+  "text": "repo:my.repo/src/a.py",
+  "expect": [
+   {
+    "kind": "repoPath",
+    "value": "repo:my.repo/src/a.py",
+    "repo": "my.repo",
+    "path": "src/a.py",
+    "text": "repo:my.repo/src/a.py"
+   }
+  ]
+ },
+ {
+  "name": "submodule ADR path",
+  "text": "corvin_decisions/decisions/ADR-0516-adr-centralization.md",
+  "expect": [
+   {
+    "kind": "submodule",
+    "value": "ADR-0516",
+    "path": "corvin_decisions/decisions/ADR-0516-adr-centralization.md",
+    "text": "corvin_decisions/decisions/ADR-0516-adr-centralization.md"
+   }
+  ]
+ },
+ {
+  "name": "submodule ADR path below a folder",
+  "text": "CorvinOS/corvin_decisions/decisions/ADR-0862-x.md",
+  "expect": [
+   {
+    "kind": "submodule",
+    "value": "ADR-0862",
+    "path": "CorvinOS/corvin_decisions/decisions/ADR-0862-x.md",
+    "text": "CorvinOS/corvin_decisions/decisions/ADR-0862-x.md"
+   }
+  ]
+ },
+ {
+  "name": "pytest node id",
+  "text": "tests/x.py::TestA::test_b",
+  "expect": [
+   {
+    "kind": "symbol",
+    "value": "tests/x.py::TestA::test_b",
+    "path": "tests/x.py",
+    "name": "TestA::test_b",
+    "text": "tests/x.py::TestA::test_b"
+   }
+  ]
+ },
+ {
+  "name": "file and function",
+  "text": "core/projects/kb_layout.py::layout_for",
+  "expect": [
+   {
+    "kind": "symbol",
+    "value": "core/projects/kb_layout.py::layout_for",
+    "path": "core/projects/kb_layout.py",
+    "name": "layout_for",
+    "text": "core/projects/kb_layout.py::layout_for"
+   }
+  ]
+ },
+ {
+  "name": "module.func inline only in inline code",
+  "text": "kb_layout.layout_for",
+  "expect": []
+ },
+ {
+  "name": "commit with prefix",
+  "text": "commit:d7f27eb39",
+  "expect": [
+   {
+    "kind": "commit",
+    "value": "d7f27eb39",
+    "text": "commit:d7f27eb39"
+   }
+  ]
+ },
+ {
+  "name": "bare sha in prose is not a commit",
+  "text": "fixed in d7f27eb39 yesterday",
+  "expect": []
+ },
+ {
+  "name": "full sha with prefix",
+  "text": "commit:0123456789abcdef0123456789abcdef01234567",
+  "expect": [
+   {
+    "kind": "commit",
+    "value": "0123456789abcdef0123456789abcdef01234567",
+    "text": "commit:0123456789abcdef0123456789abcdef01234567"
+   }
+  ]
+ },
+ {
+  "name": "uppercase hex is not a commit",
+  "text": "commit:D7F27EB39",
+  "expect": []
+ },
+ {
+  "name": "mixed line",
+  "text": "ADR-0001 (core/a.py:3) and kb:01KYYNRSD8SGBVQ1HPWD7V0YSS plus repo:R/x.py#L1",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0001",
+    "prefix": "ADR",
+    "text": "ADR-0001"
+   },
+   {
+    "kind": "path",
+    "value": "core/a.py",
+    "path": "core/a.py",
+    "line": 3,
+    "text": "core/a.py:3"
+   },
+   {
+    "kind": "uid",
+    "value": "01KYYNRSD8SGBVQ1HPWD7V0YSS",
+    "text": "kb:01KYYNRSD8SGBVQ1HPWD7V0YSS"
+   },
+   {
+    "kind": "repoPath",
+    "value": "repo:R/x.py",
+    "repo": "R",
+    "path": "x.py",
+    "line": 1,
+    "text": "repo:R/x.py#L1"
+   }
+  ]
+ },
+ {
+  "name": "id next to a path",
+  "text": "T-0593: shared/webview/kb-refs.js:1",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "T-0593",
+    "prefix": "T",
+    "text": "T-0593"
+   },
+   {
+    "kind": "path",
+    "value": "shared/webview/kb-refs.js",
+    "path": "shared/webview/kb-refs.js",
+    "line": 1,
+    "text": "shared/webview/kb-refs.js:1"
+   }
+  ]
+ },
+ {
+  "name": "path then id",
+  "text": "see a/b.py:1, ADR-0002",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "a/b.py",
+    "path": "a/b.py",
+    "line": 1,
+    "text": "a/b.py:1"
+   },
+   {
+    "kind": "id",
+    "value": "ADR-0002",
+    "prefix": "ADR",
+    "text": "ADR-0002"
+   }
+  ]
+ },
+ {
+  "name": "code comment",
+  "text": "    # ADR-0001 governs this; see corvin://kb/demo/ADR-0001",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0001",
+    "prefix": "ADR",
+    "text": "ADR-0001"
+   },
+   {
+    "kind": "qualified",
+    "value": "ADR-0001",
+    "project": "demo",
+    "ref": "ADR-0001",
+    "text": "corvin://kb/demo/ADR-0001"
+   }
+  ]
+ },
+ {
+  "name": "javascript comment",
+  "text": "// T-0595 (kbnav.js:12) implements ADR-2351",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "T-0595",
+    "prefix": "T",
+    "text": "T-0595"
+   },
+   {
+    "kind": "path",
+    "value": "kbnav.js",
+    "path": "kbnav.js",
+    "line": 12,
+    "text": "kbnav.js:12"
+   },
+   {
+    "kind": "id",
+    "value": "ADR-2351",
+    "prefix": "ADR",
+    "text": "ADR-2351"
+   }
+  ]
+ },
+ {
+  "name": "empty text",
+  "text": "",
+  "expect": []
+ },
+ {
+  "name": "html is text",
+  "text": "<img src=x onerror=ADR-0001>",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0001",
+    "prefix": "ADR",
+    "text": "ADR-0001"
+   }
+  ]
+ },
+ {
+  "name": "id followed by colon",
+  "text": "ADR-0264: the graph",
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "sentence full stop after path",
+  "text": "Open src/app.py:3.",
+  "expect": [
+   {
+    "kind": "path",
+    "value": "src/app.py",
+    "path": "src/app.py",
+    "line": 3,
+    "text": "src/app.py:3"
+   }
+  ]
+ },
+ {
+  "name": "inline code symbol",
+  "text": "Parser.run()",
+  "opts": {
+   "context": "inline-code"
+  },
+  "expect": [
+   {
+    "kind": "symbol",
+    "value": "Parser.run",
+    "name": "Parser.run",
+    "text": "Parser.run()"
+   }
+  ]
+ },
+ {
+  "name": "inline code snake_case",
+  "text": "parse_rows",
+  "opts": {
+   "context": "inline-code"
+  },
+  "expect": [
+   {
+    "kind": "symbol",
+    "value": "parse_rows",
+    "name": "parse_rows",
+    "text": "parse_rows"
+   }
+  ]
+ },
+ {
+  "name": "inline code plain word is no symbol",
+  "text": "parse",
+  "opts": {
+   "context": "inline-code"
+  },
+  "expect": []
+ },
+ {
+  "name": "inline code path stays a path",
+  "text": "src/app.py:3",
+  "opts": {
+   "context": "inline-code"
+  },
+  "expect": [
+   {
+    "kind": "path",
+    "value": "src/app.py",
+    "path": "src/app.py",
+    "line": 3,
+    "text": "src/app.py:3"
+   }
+  ]
+ },
+ {
+  "name": "inline code id stays an id",
+  "text": "ADR-0264",
+  "opts": {
+   "context": "inline-code"
+  },
+  "expect": [
+   {
+    "kind": "id",
+    "value": "ADR-0264",
+    "prefix": "ADR",
+    "text": "ADR-0264"
+   }
+  ]
+ },
+ {
+  "name": "commits list: bare sha",
+  "text": "d7f27eb39",
+  "opts": {
+   "context": "commits"
+  },
+  "expect": [
+   {
+    "kind": "commit",
+    "value": "d7f27eb39",
+    "text": "d7f27eb39"
+   }
+  ]
+ },
+ {
+  "name": "commit message: sha and id",
+  "text": "fix: follow-up to 0123abc ADR-0001",
+  "opts": {
+   "context": "commits"
+  },
+  "expect": [
+   {
+    "kind": "commit",
+    "value": "0123abc",
+    "text": "0123abc"
+   },
+   {
+    "kind": "id",
+    "value": "ADR-0001",
+    "prefix": "ADR",
+    "text": "ADR-0001"
+   }
+  ]
+ },
+ {
+  "name": "commits list: digits-only is not a sha",
+  "text": "1234567",
+  "opts": {
+   "context": "commits"
+  },
+  "expect": []
+ }
+]

@@ -571,6 +571,9 @@ span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; fon
 .tvb-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
 .tvb-tag.good { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
 .tvb-tag.bad { color: var(--error); border-color: var(--error-line); }
+.tvb-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tvb-chip { font: inherit; font-size: 0.85em; color: var(--link, var(--fg)); background: transparent; border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; cursor: pointer; }
+.tvb-chip:hover, .tvb-chip:focus-visible { border-color: var(--link, var(--fg)); outline: none; }
 .tvb-prio { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--muted); white-space: nowrap; }
 .tvb-prio.crit { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 45%, var(--bg)); }
 .tvb-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); background: transparent; }
@@ -1325,6 +1328,206 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
+<script nonce="{{NONCE}}">// The reference grammar of plugin-wide navigation (Corvin-Knowledge ADR-2351): which text names a knowledge entity, a file, a symbol or
+// a commit. ONE implementation for the webview (inlined into chat.html by scripts/build.mjs) and the VS Code host (copied to
+// vscode/lib/kb-refs.js and loaded with require). Pure functions, no I/O and no DOM; tests/kb-refs-cases.json pins every form, and the
+// JetBrains port reads the same cases. A reference is only ever derived from the text it matched: a Markdown link target or any other
+// URL is masked and never becomes a reference (ADR-2353 rule 4).
+(function (root) {
+  "use strict";
+
+  const ULID = "[0-9A-HJKMNP-TV-Z]{26}";
+  const ULID_RE = new RegExp(`^${ULID}$`);
+  const ID_SRC = "(?:ADR|CONCEPT|IDEA|PLAN|REVIEW|NOTE)-\\d{3,5}|[TE]-\\d{3,5}|I-\\d{2,3}";
+  const ID_RE = new RegExp(`^(?:${ID_SRC})$`);
+  const PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
+  const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+  /** The entity type an id prefix names (the directory kb.py writes it to). */
+  const TYPE_OF = { ADR: "decision", CONCEPT: "concept", IDEA: "idea", PLAN: "plan", REVIEW: "review", NOTE: "note", T: "task", E: "epic", I: "initiative" };
+  /** Bare T-/E-/I- ids collide with part numbers and error codes: callers link them only when a knowledge base knows them. */
+  const NEEDS_KNOWN = new Set(["T", "E", "I"]);
+
+  // a path segment, a file name with an extension, and the two line-suffix forms (:line[:col] and #Lnn[-Lmm])
+  const SEG = "[\\w.@~+-]+";
+  const FILE = `(?:[A-Za-z]:[\\\\/])?(?:${SEG}[\\\\/])*${SEG}\\.[A-Za-z][A-Za-z0-9]{0,7}`;
+  const SUFFIX = "(?:#L(\\d{1,7})(?:-L(\\d{1,7}))?|:(\\d{1,7})(?::(\\d{1,5}))?)";
+
+  // Masks: text inside them is never a reference. A URL (only a well-formed corvin://kb/ reference escapes it) and a Markdown link
+  // target "](...)".
+  const URL_RE = /\b[A-Za-z][A-Za-z0-9+.-]{1,31}:\/\/[^\s<>"'`]+/g;
+  const MD_TARGET_RE = /\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/g;
+
+  // One entry per form; `prio` decides between two matches that start at the same offset (lower wins). `needle`: a form is not run
+  // at all on text that lacks it; `notAfter`: the character before a match must not be one of these (checked by hand where a
+  // look-behind at every offset would cost more than the form itself - the 5 ms per 1 000 lines budget).
+  const FORMS = [
+    { kind: "qualified", prio: 0, needle: "corvin://kb/", re: new RegExp(`corvin://kb/([a-z0-9][a-z0-9-]{0,27})/(${ULID}|(?:${ID_SRC}))(?![\\w-])`, "g") },
+    { kind: "uid", prio: 1, needle: "kb:", notAfter: /[\w-]/, re: new RegExp(`kb:(${ULID})(?:@(${ID_SRC}))?(?![\\w-])`, "g") },
+    { kind: "repoPath", prio: 2, needle: "repo:", notAfter: /[\w/.:-]/, re: new RegExp(`repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:${SEG}/)*(?:${SEG})?)${SUFFIX}?`, "g") },
+    { kind: "submodule", prio: 3, needle: "corvin_decisions/", re: /(?<![\w-])(?:[\w.-]+\/)*corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/g },
+    { kind: "symbol", prio: 4, needle: "::", re: new RegExp(`(?<![\\w./:\\\\-])(${FILE})::([A-Za-z_][\\w]*(?:(?:::|\\.)[A-Za-z_][\\w]*)*)`, "g") },
+    { kind: "path", prio: 5, needle: ".", re: new RegExp(`(?<![\\w./:\\\\-])(${FILE})${SUFFIX}?(?![\\w/])`, "g") },
+    { kind: "commit", prio: 6, needle: "commit:", notAfter: /[\w-]/, re: /commit:([0-9a-f]{7,40})(?![\w-])/g },
+    { kind: "sha", prio: 7, re: /(?<![\w-])([0-9a-f]{7,40})(?![\w-])/g },
+    { kind: "id", prio: 8, needle: "-", re: new RegExp(`(?<![\\w-])(${ID_SRC})(?![\\w-])`, "g") },
+  ];
+
+  const SYMBOL_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
+  /** An inline-code name that is worth a symbol search: snake_case, qualified, a call, camelCase or PascalCase (the chat's old rule). */
+  function looksLikeSymbol(t) {
+    if (typeof t !== "string" || t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
+    return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);
+  }
+
+  /** An entity id as the engine stores it (kb_lib.norm_id): ADR- with 3-4 digits is zero-padded to four; a uid is returned unchanged. */
+  function normalise(id) {
+    if (typeof id !== "string") return null;
+    const s = id.trim();
+    if (ULID_RE.test(s)) return s;
+    const adr = /^adr-(\d{3,4})$/i.exec(s);
+    if (adr) return `ADR-${adr[1].padStart(4, "0")}`;
+    return ID_RE.test(s) ? s : null;
+  }
+
+  /** corvin://kb/<project>/<id-or-uid> -> {project, ref}, or null. */
+  function parseQualified(s) {
+    const m = /^corvin:\/\/kb\/([^/]+)\/([^/]+)$/.exec(typeof s === "string" ? s.trim() : "");
+    if (!m || !PROJECT_RE.test(m[1])) return null;
+    const ref = normalise(m[2]);
+    return ref ? { project: m[1], ref } : null;
+  }
+
+  const hasDotDot = (p) => p.split(/[\\/]/).includes("..");
+
+  function build(form, m, opts) {
+    const start = m.index;
+    const text = m[0];
+    const end = start + text.length;
+    const num = (v) => (v === undefined ? undefined : Number(v));
+    switch (form.kind) {
+      case "qualified": {
+        const ref = normalise(m[2]);
+        return ref && { start, end, kind: "qualified", value: ref, project: m[1], ref };
+      }
+      case "uid":
+        return { start, end, kind: "uid", value: m[1], ...(m[2] ? { id: normalise(m[2]) } : {}) };
+      case "repoPath": {
+        let p = m[2];
+        let e = end;
+        const suffixed = m[3] !== undefined || m[5] !== undefined;
+        if (!suffixed) { const t = p.replace(/[.]+$/, ""); e -= p.length - t.length; p = t; }   // a sentence's full stop is not part of it
+        if (!p || hasDotDot(p) || !REPO_RE.test(m[1])) return null;
+        return { start, end: e, kind: "repoPath", value: `repo:${m[1]}/${p}`, repo: m[1], path: p,
+          ...(m[3] !== undefined ? { line: num(m[3]), ...(m[4] !== undefined ? { lineEnd: num(m[4]) } : {}) } : {}),
+          ...(m[5] !== undefined ? { line: num(m[5]), ...(m[6] !== undefined ? { col: num(m[6]) } : {}) } : {}) };
+      }
+      case "submodule":
+        return { start, end, kind: "submodule", value: normalise(m[1]), path: text };
+      case "symbol":
+        if (hasDotDot(m[1])) return null;
+        return { start, end, kind: "symbol", value: `${m[1]}::${m[2]}`, path: m[1], name: m[2] };
+      case "path": {
+        const p = m[1];
+        const suffixed = m[2] !== undefined || m[4] !== undefined;
+        if (!/[\\/]/.test(p) && !suffixed) return null;            // "v1.2" or "e.g": a dot alone is not a file
+        if (hasDotDot(p)) return null;                              // never a link target outside the folder (ADR-2351)
+        return { start, end, kind: "path", value: p, path: p,
+          ...(m[2] !== undefined ? { line: num(m[2]), ...(m[3] !== undefined ? { lineEnd: num(m[3]) } : {}) } : {}),
+          ...(m[4] !== undefined ? { line: num(m[4]), ...(m[5] !== undefined ? { col: num(m[5]) } : {}) } : {}) };
+      }
+      case "commit":
+        return { start, end, kind: "commit", value: m[1] };
+      case "sha":
+        // a bare SHA is a commit only where the text IS a list of commits: `commits:`, done_evidence.commit, a commit message
+        return opts.commits && /\d/.test(m[1]) && /[a-f]/.test(m[1]) ? { start, end, kind: "commit", value: m[1] } : null;
+      case "id": {
+        const v = normalise(m[1]);
+        return v && { start, end, kind: "id", value: v, prefix: v.split("-")[0] };
+      }
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Every reference in `text`, in order and without overlaps: [{start, end, kind, value, ...}] with kind one of id, qualified, uid,
+   * path, repoPath, submodule, symbol, commit. `opts.context`: "inline-code" also takes a whole-text name such as `Parser.run` as a
+   * symbol; "commits" (a commits: list, done_evidence.commit or a commit message) also takes a bare 7-40 hex SHA as a commit.
+   */
+  function scan(text, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const commits = o.context === "commits" || o.commits === true;
+    const s = typeof text === "string" ? text : "";
+    if (!s) return [];
+    const masks = [];
+    URL_RE.lastIndex = 0;
+    for (let m; (m = URL_RE.exec(s)) !== null;) masks.push([m.index, m.index + m[0].length]);
+    MD_TARGET_RE.lastIndex = 0;
+    for (let m; (m = MD_TARGET_RE.exec(s)) !== null;) masks.push([m.index + 2, m.index + m[0].length - 1]);
+    // merged into disjoint, sorted spans, so one binary search answers "does [a, b) touch a mask"
+    masks.sort((a, b) => a[0] - b[0]);
+    const spans = [];
+    for (const m of masks) {
+      const top = spans[spans.length - 1];
+      if (top && m[0] <= top[1]) top[1] = Math.max(top[1], m[1]); else spans.push([m[0], m[1]]);
+    }
+    const masked = (a, b) => {
+      let lo = 0, hi = spans.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid][0] < b) lo = mid + 1; else hi = mid; }
+      return lo > 0 && spans[lo - 1][1] > a;
+    };
+    const found = [];
+    for (const form of FORMS) {
+      if (form.kind === "sha" && !commits) continue;
+      if (form.needle && !s.includes(form.needle)) continue;
+      form.re.lastIndex = 0;
+      for (let m; (m = form.re.exec(s)) !== null;) {
+        if (m[0] === "") { form.re.lastIndex++; continue; }
+        if (form.notAfter && m.index > 0 && form.notAfter.test(s[m.index - 1])) continue;
+        const r = build(form, m, { commits });
+        // a well-formed corvin://kb/ reference is the one URL that IS a reference; every other URL (a malformed one too) is masked
+        if (r && (r.kind === "qualified" || !masked(r.start, r.end))) found.push({ r, prio: form.prio });
+      }
+    }
+    found.sort((a, b) => a.r.start - b.r.start || a.prio - b.prio || b.r.end - a.r.end);
+    const out = [];
+    let last = 0;
+    for (const { r } of found) {
+      if (r.start < last) continue;
+      out.push(r);
+      last = r.end;
+    }
+    if (o.context === "inline-code" && looksLikeSymbol(s.trim()) && !out.some((r) => r.start === 0 && r.end === s.length)) {
+      const name = s.trim().replace(/\(\)$/, "");
+      return [{ start: 0, end: s.length, kind: "symbol", value: name, name }];
+    }
+    return out;
+  }
+
+  /** The single reference that IS the whole string (surrounding blanks allowed), or null: how a message or a URI names one target. */
+  function parseRef(s, opts) {
+    if (typeof s !== "string") return null;
+    const t = s.trim();
+    if (!t || t.length > 2048) return null;
+    const refs = scan(t, opts);
+    return refs.length === 1 && refs[0].start === 0 && refs[0].end === t.length ? refs[0] : null;
+  }
+
+  /** True for the kinds that name a knowledge entity (and resolve through a knowledge base, not the file system). */
+  function isEntity(r) {
+    return !!r && (r.kind === "id" || r.kind === "qualified" || r.kind === "uid" || r.kind === "submodule");
+  }
+
+  /** The id prefix of an entity reference's id ("ADR", "T", ...), or "" for a uid. */
+  function prefixOf(id) {
+    const m = /^([A-Z]+)-/.exec(String(id || ""));
+    return m ? m[1] : "";
+  }
+
+  root.CorvinKbRefs = { scan, parseRef, normalise, parseQualified, isEntity, looksLikeSymbol, prefixOf, TYPE_OF, NEEDS_KNOWN, ULID_RE, PROJECT_RE, REPO_RE };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.CorvinKbRefs;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
 (function (root) {
@@ -2038,78 +2241,77 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   }
 
   // Paths and names in an answer are links into the IDE: `src/app.py:42` opens the file at that line, a name such as `parse_rows`
-  // or `Parser.run()` asks the IDE's own symbol search. Text only, never markup.
-  const PATH_RE = /(?<![\w./:\\-])((?:[A-Za-z]:[\\/])?(?:[\w.@~-]+[\\/])*[\w.@~-]+\.[A-Za-z][A-Za-z0-9]{0,7})(?::(\d{1,6})(?::(\d{1,4}))?)?(?![\w/])/g;
-  const SYMBOL_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
-  function looksLikeSymbol(t) {
-    if (t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
-    return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);          // snake_case, qualified, call, camelCase or PascalCase
+  // or `Parser.run()` asks the IDE's own symbol search, and a knowledge id (ADR-0042, T-0007, corvin://kb/<project>/ADR-0001,
+  // kb:<uid>) opens the entity in the Knowledge reader (workbench.js). What is a reference is decided by the ONE grammar of
+  // kb-refs.js (Corvin-Knowledge ADR-2351), never by a regex of this file. Text only, never markup.
+  const Refs = window.CorvinKbRefs;
+  /** The text a kb-ref button hands to CorvinWorkbench.openId: the id, the qualified form or kb:<uid>, as the grammar matched it. */
+  function entityRef(r) {
+    if (r.kind === "qualified") return `corvin://kb/${r.project}/${r.ref}`;
+    if (r.kind === "uid") return `kb:${r.value}`;
+    return r.value;
   }
-  // Knowledge ids (ADR-0042, T-0007, E-012, CONCEPT-0003, ...) open the entity in the Knowledge reader (workbench.js).
-  const KB_ID_RE = /(?<![\w-])((?:ADR|CONCEPT|IDEA|PLAN|REVIEW|NOTE)-\d{3,5}|[TE]-\d{3,5}|I-\d{2,3})(?![\w-])/g;
+  function kbButton(r, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "kb-ref";
+    b.dataset.kbid = entityRef(r);
+    b.textContent = label;
+    b.title = `Open ${b.dataset.kbid} in the knowledge reader`;
+    return b;
+  }
+  /** One text node with its references as buttons; `kinds` limits which kinds become buttons. */
+  function linkifyText(n, kinds) {
+    const text = n.nodeValue;
+    if (!text || text.length < 4) return;
+    let last = 0, frag = null;
+    for (const r of Refs.scan(text)) {
+      if (!kinds.has(r.kind)) continue;
+      const label = text.slice(r.start, r.end);
+      let node = null;
+      if (Refs.isEntity(r)) node = window.CorvinWorkbench ? kbButton(r, label) : null;
+      else if (r.kind === "path") node = fileButton(r.path, r.line || 0, label);
+      else if (r.kind === "repoPath") node = fileButton(`repo:${r.repo}/${r.path}`, r.line || 0, label);   // the host maps the repo to its folder
+      else if (r.kind === "symbol" && r.path) node = fileButton(r.path, 0, label);
+      if (!node) continue;
+      frag = frag || document.createDocumentFragment();
+      if (r.start > last) frag.appendChild(document.createTextNode(text.slice(last, r.start)));
+      frag.appendChild(node);
+      last = r.end;
+    }
+    if (frag) {
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      n.replaceWith(frag);
+    }
+  }
+  function textNodes(root, skip) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+  const PROSE_KINDS = new Set(["id", "qualified", "uid", "submodule", "path", "repoPath", "symbol"]);
+  const ENTITY_KINDS = new Set(["id", "qualified", "uid", "submodule"]);
+  // Knowledge ids only (paths are left alone): what the reader's Markdown gets, and ids inside inline code.
   function linkifyIds(root) {
     if (!window.CorvinWorkbench) return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const text = n.nodeValue;
-      KB_ID_RE.lastIndex = 0;
-      let last = 0, m, frag = null;
-      while ((m = KB_ID_RE.exec(text)) !== null) {
-        frag = frag || document.createDocumentFragment();
-        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "kb-ref";
-        b.dataset.kbid = m[1];
-        b.textContent = m[1];
-        b.title = `Open ${m[1]} in the knowledge reader`;
-        frag.appendChild(b);
-        last = m.index + m[0].length;
-      }
-      if (frag) {
-        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-        n.replaceWith(frag);
-      }
-    }
+    for (const n of textNodes(root, "a, button, pre, .code-actions")) linkifyText(n, ENTITY_KINDS);
   }
   function linkifyRefs(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest("a, button, pre, .code-actions, code.md-code") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const text = n.nodeValue;
-      if (text.length < 4) continue;
-      PATH_RE.lastIndex = 0;
-      let last = 0, m, frag = null;
-      while ((m = PATH_RE.exec(text)) !== null) {
-        if (!/[\\/]/.test(m[1]) && !m[2]) continue;                    // "v1.2" or "e.g": a dot alone is not a file
-        frag = frag || document.createDocumentFragment();
-        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        frag.appendChild(fileButton(m[1], m[2] ? +m[2] : 0, m[0]));
-        last = m.index + m[0].length;
-      }
-      if (frag) {
-        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-        n.replaceWith(frag);
-      }
-    }
+    for (const n of textNodes(root, "a, button, pre, .code-actions, code.md-code")) linkifyText(n, PROSE_KINDS);
     linkifyIds(root);
     for (const c of root.querySelectorAll("code.md-code")) {
-      if (c.closest("a, button")) continue;
+      if (c.closest("a, button") || c.querySelector("button")) continue;
       const t = c.textContent.trim();
-      PATH_RE.lastIndex = 0;
-      const pm = PATH_RE.exec(t);
-      if (pm && pm[0] === t && (/[\\/]/.test(pm[1]) || pm[2])) {
-        c.replaceWith(Object.assign(fileButton(pm[1], pm[2] ? +pm[2] : 0, t), { className: "file-ref in-code" }));
-      } else if (looksLikeSymbol(t)) {
+      const r = Refs.parseRef(t, { context: "inline-code" });
+      if (r && (r.kind === "path" || r.kind === "repoPath" || (r.kind === "symbol" && r.path))) {
+        const p = r.kind === "repoPath" ? `repo:${r.repo}/${r.path}` : r.path;
+        c.replaceWith(Object.assign(fileButton(p, r.line || 0, t), { className: "file-ref in-code" }));
+      } else if (r && r.kind === "symbol") {
         c.classList.add("sym-ref");
-        c.dataset.symbol = t.replace(/\(\)$/, "");
+        c.dataset.symbol = r.value;
         c.title = `Find ${c.dataset.symbol} in the project`;
       }
     }
@@ -4372,6 +4574,24 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       meta.appendChild(r);
     }
     c.appendChild(meta);
+    // evidence chips (Corvin-Knowledge T-0604): where a finished task's work lives - the host opens it from its own anchor index
+    const chips = env.evidenceChips ? env.evidenceChips(it) : null;
+    const uid = chips && env.uidOf ? env.uidOf(it) : null;
+    if (chips && uid) {
+      const row = el("div", "tvb-chips");
+      for (const [kind, label, what] of [["call_site", "code", "the call site"], ["e2e_test", "test", "the end-to-end test"], ["commit", "commit", "the commit"]]) {
+        if (!chips[kind]) continue;
+        const b = el("button", "tvb-chip", label);
+        b.type = "button";
+        b.dataset.kind = kind;
+        b.title = `Open ${what}: ${chips[kind]}`;
+        b.setAttribute("aria-label", `Open ${what} ${chips[kind]}`);
+        b.addEventListener("click", (e) => { e.stopPropagation(); env.openEvidence(uid, kind); });
+        b.addEventListener("keydown", (e) => e.stopPropagation());
+        row.appendChild(b);
+      }
+      if (row.childNodes.length) c.appendChild(row);
+    }
     if (it.status === "in_progress" && it.progress != null) {
       const row = el("div", "tvb-prog");
       row.append(TV.progressBar(it.progress, it.status), el("span", "tvb-pct", `${Math.round(Number(it.progress) || 0)}%`));
@@ -5882,6 +6102,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const STATUS = { open: "open", in_progress: "doing", blocked: "blocked", complete: "done", done: "done", cancelled: "cancelled", archived: "archived" };
   const norm = (s) => (s === "complete" ? "done" : String(s || "open"));
   const taskCache = new Map();
+  // evidence chips on task cards (T-0604): per project, uid -> {call_site?, e2e_test?, commit?} labels from the host (caps.navChips)
+  const navEvidence = new Map();
   let taskFilter = "";
   let taskStatus = "";
   // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
@@ -5932,6 +6154,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
       ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reloads: tvReloads.get(ctx.pid) || 0,
+      // the chips a card shows: only with a host that opens them (caps.navChips); a click sends the uid and the kind, never a path
+      evidenceChips: (i) => { if (!ctx.caps.navChips) return null; const u = uidOf(i); const m = navEvidence.get(ctx.pid); return (u && m && m[u]) || null; },
+      openEvidence: (uid, kind) => post({ type: "openEvidence", uid, kind }),
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -5967,6 +6192,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         $("tasks-host").hidden = false;
         $("tasks-host").textContent = "Reading the tasks...";
       }
+      if (ctx.caps.navChips) post({ type: "navEvidenceGet", project: pid });
       const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
       taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
       if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
@@ -6597,14 +6823,49 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (a) { e.preventDefault(); post({ type: "openLink", url: a.dataset.url }); }
   });
 
-  /** Opens an id such as ADR-0042 or T-0007: the current project's knowledge base first, then the built-in Corvin one. */
+  // ---- the host's resolver (ADR-2351 decision 9): the same order and the same "never guess" pick as a Ctrl+click in the editor ----
+  let refSeq = 0;
+  const refWaits = new Map();
+  function resolveRef(ref, project) {
+    return new Promise((resolve) => {
+      const rid = ++refSeq;
+      refWaits.set(rid, resolve);
+      post({ type: "resolveRef", rid, ref, ...(project ? { project } : {}) });
+      setTimeout(() => { if (refWaits.delete(rid)) resolve(null); }, 60000);   // a pick may stay open a while; then the old search runs
+    });
+  }
+
+  /**
+   * Opens a reference such as ADR-0042, T-0007, corvin://kb/<project>/ADR-0001 or kb:<uid>. A host that announces `resolveRef` (VS Code)
+   * resolves it like the editor does: the project shown here, then the chat's, then Corvin's, a pick when two live entries carry the id,
+   * and the other knowledge bases that know it are named. Any other host: the current project's knowledge base first, then the built-in
+   * Corvin one (the search this view always did).
+   */
   async function openId(label) {
+    const refs = window.CorvinKbRefs;
+    const r = refs ? refs.parseRef(String(label)) : null;
+    if (ctx.caps.resolveRef) {
+      const res = await resolveRef(String(label), ctx.pid || (ctx.attached && ctx.attached.id) || null);
+      if (res) {
+        if (!res.hits.length) { notice(`${label} was not found in any knowledge base this chat can read.`); return; }
+        if (res.chosen === null || res.chosen === undefined) return;          // the person closed the pick
+        const hit = res.hits[res.chosen];
+        if (!hit || !KEY_RE.test(String(hit.key)) || !PID_RE.test(String(hit.project))) return;
+        await openDoc(hit.key, hit.project);
+        const others = [...new Set(res.hits.filter((h) => h.project !== hit.project).map((h) => projectTitle(h.project) || h.project))];
+        if (others.length) notice(`${hit.id} is also in: ${others.join(", ")}.`);
+        return;
+      }
+    }
     try {
       if (!ctx.projects.length) await loadProjects();
-      const order = [ctx.pid, "corvin"].filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      // an explicit corvin://kb/<project>/ names its knowledge base; kb:<uid> is looked up by its uid
+      const named = r && r.kind === "qualified" ? r.project : null;
+      const order = (named ? [named] : [ctx.pid, "corvin"]).filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      const want = r && r.kind === "qualified" ? r.ref : r && r.kind === "uid" ? r.value : r && r.value ? r.value : label;
       for (const pid of order) {
         const g = await graphOf(pid, false);
-        const hits = g.ents.filter((e) => e.label === label);
+        const hits = g.ents.filter((e) => e.label === want || e.id === want);
         if (hits.length) {
           // two files with one number (a superseded sibling): the live one first
           hits.sort((a, b) => (a.status === "superseded") - (b.status === "superseded"));
@@ -6878,9 +7139,29 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (typeof m.sep === "string" && (m.sep === "/" || m.sep === "\\")) ctx.sep = m.sep;
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
-      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true };
+      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
+        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true };
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
+    } else if (m.type === "navEvidence" && PID_RE.test(String(m.project)) && m.items && typeof m.items === "object") {
+      // which tasks carry done evidence (T-0604): per uid the chip labels only (file names, a short commit id) - never a path
+      const items = {};
+      for (const [uid, c] of Object.entries(m.items).slice(0, 5000)) {
+        if (!/^[0-9A-Z]{26}$/.test(uid) || !c || typeof c !== "object") continue;
+        const one = {};
+        for (const k of ["call_site", "e2e_test", "commit"]) if (typeof c[k] === "string" && c[k]) one[k] = c[k].slice(0, 80);
+        if (Object.keys(one).length) items[uid] = one;
+      }
+      const before = JSON.stringify(navEvidence.get(m.project) || {});
+      navEvidence.set(m.project, items);
+      if (m.project === ctx.pid && view === "tasks" && reader.hidden && taskView === "board" && JSON.stringify(items) !== before) drawTaskView();
+    } else if (m.type === "refResolved" && Number.isSafeInteger(m.rid)) {
+      const done = refWaits.get(m.rid);
+      if (!done) return;
+      refWaits.delete(m.rid);
+      const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
+        project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
+      done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
     } else if (m.type === "fullscreen") {
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));

@@ -1,5 +1,5 @@
 // Starts the installed VS Code with this extension in development mode and runs
-// test/suite.js in it. Usage: node test/run.js  (VSCODE_BIN overrides the binary)
+// test/suite.js in it (CORVIN_E2E_SUITE=nav: test/nav-suite.js). Usage: node test/run.js  (VSCODE_BIN overrides the binary)
 "use strict";
 const { spawnSync } = require("child_process");
 const fs = require("fs");
@@ -20,7 +20,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
 // CORVIN_E2E_FOLDER opens a folder as the workspace, which the project flow of the suite works on.
 if (process.env.CORVIN_URL) {
   fs.mkdirSync(path.join(tmp, "user", "User"), { recursive: true });
-  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": process.env.CORVIN_URL }));
+  // NAV_TRUST_CASE=1 (navigation suite): a window in Restricted Mode - workspace trust stays on, no startup prompt
+  const trustCase = process.env.NAV_TRUST_CASE === "1" ? { "security.workspace.trust.enabled": true, "security.workspace.trust.startupPrompt": "never" } : {};
+  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": process.env.CORVIN_URL, ...trustCase }));
 }
 // VSIX=<path to the packaged .vsix>: install THAT package into the throw-away extensions folder and test it, instead of the source
 // folder. What a person gets from the store is the package, so a file missing from it (a view that never resolves) shows only here.
@@ -45,14 +47,16 @@ const args = [
   // VS Code runs a test suite only together with a development path. In package mode that path is an empty stand-in extension; the
   // extension under test is the INSTALLED package from the extensions folder.
   "--extensionDevelopmentPath", vsix ? standIn : path.join(__dirname, ".."),
-  "--extensionTestsPath", path.join(__dirname, "suite.js"),
+  // CORVIN_E2E_SUITE=nav: the navigation suite (nav-suite.js, started by nav-e2e.sh against a sandbox console; it creates no chat)
+  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
   ...(vsix ? [] : ["--disable-extensions"]),
-  "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
+  ...(process.env.NAV_TRUST_CASE === "1" ? [] : ["--disable-workspace-trust"]), "--skip-welcome", "--skip-release-notes",
   "--disable-gpu", "--new-window",
 ];
 if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux") args.push("--ozone-platform=headless");
-const r = run(bin, args, { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+// NAV_USER_DATA_DIR tells the navigation suite which profile the running window uses (a second `--open-url` start must name it)
+const r = run(bin, args, { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NAV_USER_DATA_DIR: path.join(tmp, "user"), NAV_EXTENSIONS_DIR: path.join(tmp, "ext") } });
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(r.status ?? 1);

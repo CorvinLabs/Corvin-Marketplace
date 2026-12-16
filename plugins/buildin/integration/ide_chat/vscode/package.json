@@ -60,12 +60,13 @@
   },
   "main": "./src/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not."
+      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
     },
     "virtualWorkspaces": true
   },
@@ -204,6 +205,47 @@
         "command": "corvinos.newProject",
         "title": "New project from a template",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openRef",
+        "title": "Open a Corvin reference",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.askAbout",
+        "title": "Ask in the chat about a knowledge-base entry",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.decisionForLine",
+        "title": "Open the decision behind this line",
+        "category": "CorvinOS",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "corvinos.refreshKbLinks",
+        "title": "Refresh knowledge-base links",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.adrsForFile",
+        "title": "Decisions and concepts that constrain this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.tasksForFile",
+        "title": "Tasks that touch this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openKbEntry",
+        "title": "Open an entry of a knowledge-base file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.pickRepoForFolder",
+        "title": "Choose the repository of a folder for knowledge-base links",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -212,6 +254,11 @@
           "command": "corvinos.askSelection",
           "when": "editorHasSelection",
           "group": "corvinos@1"
+        },
+        {
+          "command": "corvinos.decisionForLine",
+          "when": "isWorkspaceTrusted && resourceScheme == file",
+          "group": "corvinos@2"
         }
       ],
       "explorer/context": [
@@ -226,6 +273,20 @@
           "command": "corvinos.attachResources",
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "corvinos.openRef",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.askAbout",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.openKbEntry",
+          "when": "false"
         }
       ]
     },
@@ -322,6 +383,11 @@
           "default": true,
           "scope": "machine",
           "description": "Show a CorvinOS item in the status bar that opens the chat."
+        },
+        "corvinos.kbNavigation": {
+          "type": "boolean",
+          "default": true,
+          "description": "Make Corvin references in every file navigable: decision, concept, idea, plan, review and note ids, task, epic and initiative ids a knowledge base knows, corvin://kb/<project>/<id>, kb:<uid>, repo:<Repo>/<path>#L42 and path:line become Ctrl+click links with a hover and Go to Definition. The knowledge graph is read from the console (read-only). Off: no links, hovers or definitions, and links into VS Code (vscode://corvinos.corvinos-chat/open) are refused."
         },
         "corvinos.console.openIn": {
           "type": "string",
