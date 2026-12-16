@@ -1364,9 +1364,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     { kind: "qualified", prio: 0, needle: "corvin://kb/", re: new RegExp(`corvin://kb/([a-z0-9][a-z0-9-]{0,27})/(${ULID}|(?:${ID_SRC}))(?![\\w-])`, "g") },
     { kind: "uid", prio: 1, needle: "kb:", notAfter: /[\w-]/, re: new RegExp(`kb:(${ULID})(?:@(${ID_SRC}))?(?![\\w-])`, "g") },
     { kind: "repoPath", prio: 2, needle: "repo:", notAfter: /[\w/.:-]/, re: new RegExp(`repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:${SEG}/)*(?:${SEG})?)${SUFFIX}?`, "g") },
-    { kind: "submodule", prio: 3, needle: "corvin_decisions/", re: /(?<![\w-])(?:[\w.-]+\/)*corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/g },
-    { kind: "symbol", prio: 4, needle: "::", re: new RegExp(`(?<![\\w./:\\\\-])(${FILE})::([A-Za-z_][\\w]*(?:(?:::|\\.)[A-Za-z_][\\w]*)*)`, "g") },
-    { kind: "path", prio: 5, needle: ".", re: new RegExp(`(?<![\\w./:\\\\-])(${FILE})${SUFFIX}?(?![\\w/])`, "g") },
+    // the folder prefix of a submodule path ((?:[\w.-]+/)* before corvin_decisions/) is found by walking back by hand (submodulePrefix):
+    // as a regex it was tried from every "/" of a long a/a/a/... run - n^2 (review 2026-12-16 round 3)
+    { kind: "submodule", prio: 3, needle: "corvin_decisions/", re: /corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/g },
+    // path and symbol: the start guard excludes EVERY path-segment character (\w . @ ~ + -) and the separators, so a run of them is
+    // tried once from its start, not from each of its characters (a run of n "@" cost n^2 when "@ ~ +" were left out)
+    { kind: "symbol", prio: 4, needle: "::", re: new RegExp(`(?<![\\w./:\\\\@~+-])(${FILE})::([A-Za-z_][\\w]*(?:(?:::|\\.)[A-Za-z_][\\w]*)*)`, "g") },
+    { kind: "path", prio: 5, needle: ".", re: new RegExp(`(?<![\\w./:\\\\@~+-])(${FILE})${SUFFIX}?(?![\\w/])`, "g") },
     { kind: "commit", prio: 6, needle: "commit:", notAfter: /[\w-]/, re: /commit:([0-9a-f]{7,40})(?![\w-])/g },
     { kind: "sha", prio: 7, re: /(?<![\w-])([0-9a-f]{7,40})(?![\w-])/g },
     { kind: "id", prio: 8, needle: "-", re: new RegExp(`(?<![\\w-])(${ID_SRC})(?![\\w-])`, "g") },
@@ -1398,6 +1402,25 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   }
 
   const hasDotDot = (p) => p.split(/[\\/]/).includes("..");
+
+  const SUB_SEG = /[\w.-]/;
+  const SUB_WORD = /[\w-]/;
+  /**
+   * The start of a submodule match whose corvin_decisions/ begins at `k`: the leftmost start the old pattern
+   * (?<![\w-])(?:[\w.-]+/)*corvin_decisions/... found - walk back over "<segment>/" pairs (a segment is a maximal run of [\w.-]), never
+   * below `floor` (where the previous match ended); -1 when the look-behind fails (a word character or "-" right before). Linear.
+   */
+  function submodulePrefix(s, k, floor) {
+    let st = k;
+    for (;;) {
+      if (st - 1 < floor || s[st - 1] !== "/") break;
+      let j = st - 1;
+      while (j - 1 >= floor && SUB_SEG.test(s[j - 1])) j--;
+      if (j === st - 1) break;                       // an empty segment ("//"): the chain ends at the "/"
+      st = j;
+    }
+    return st > 0 && SUB_WORD.test(s[st - 1]) ? -1 : st;
+  }
 
   function build(form, m, opts) {
     const start = m.index;
@@ -1481,8 +1504,18 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (form.kind === "sha" && !commits) continue;
       if (form.needle && !s.includes(form.needle)) continue;
       form.re.lastIndex = 0;
+      let floor = 0;
       for (let m; (m = form.re.exec(s)) !== null;) {
         if (m[0] === "") { form.re.lastIndex++; continue; }
+        if (form.kind === "submodule") {
+          const st = submodulePrefix(s, m.index, floor);
+          if (st < 0) continue;
+          const end = m.index + m[0].length;
+          floor = end;
+          const r = { start: st, end, kind: "submodule", value: normalise(m[1]), path: s.slice(st, end) };
+          if (!masked(r.start, r.end)) found.push({ r, prio: form.prio });
+          continue;
+        }
         if (form.notAfter && m.index > 0 && form.notAfter.test(s[m.index - 1])) continue;
         const r = build(form, m, { commits });
         // a well-formed corvin://kb/ reference is the one URL that IS a reference; every other URL (a malformed one too) is masked

@@ -224,7 +224,14 @@ therefore may carry `limits.py`; a host looks it up in the open folders (see ADR
 
 ONE module decides what text is a reference: `shared/webview/kb-refs.js` (inlined into the webview of both IDEs by `scripts/build.mjs`, copied
 byte for byte to `vscode/lib/kb-refs.js` for the VS Code host). `tests/kb-refs-cases.json` pins every form; the JetBrains port
-(`jetbrains/.../KbRefs.java`) reads the same file in `KbRefsE2E`, and `jetbrains/test.sh` diffs `tests/print-kb-refs.mjs` against `PrintKbRefs`. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
+(`jetbrains/.../KbRefs.java`) reads the same file in `KbRefsE2E`, and `jetbrains/test.sh` diffs `tests/print-kb-refs.mjs` against `PrintKbRefs`.
+Cost is part of the contract: the path and symbol forms start only where the character before is no path-segment character
+(`\w . @ ~ + -`, `/`, `\`, `:`), so a run of them is tried once; the folder prefix of a submodule path is found by walking back by hand;
+the Java patterns use possessive groups (`*+`) where kb-refs.js has a greedy group with the same matches, so no pattern recurses per
+repetition, and each form has a `StackOverflowError` backstop. `tests/kb-refs-perf.json` (36 adversarial lines of ~100k characters: runs
+of `@`, `~`, `+-`, mixed segment characters, 5 000-repetition paths, symbols, Markdown targets and `repo:` paths) must stay within
+250 ms per line in Node (`tests/kb-refs-perf.test.mjs`) and in Java on a 256 KB stack (`KbRefsPerfE2E`); the case file's 5 000-repetition
+shapes run with `-Xss256k`. `scan(text, {context})` returns `[{start, end, kind, value, ...}]` without overlaps:
 
 | kind | Form | Notes |
 |---|---|---|

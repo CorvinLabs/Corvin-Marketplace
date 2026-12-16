@@ -43,13 +43,15 @@ public final class KbRefs {
 
     // a path segment, a file name with an extension, and the two line-suffix forms (:line[:col] and #Lnn[-Lmm])
     static final String SEG = "[\\w.@~+-]+";
-    static final String FILE = "(?:[A-Za-z]:[\\\\/])?(?:" + SEG + "[\\\\/])*" + SEG + "\\.[A-Za-z][A-Za-z0-9]{0,7}";
+    // "*+": possessive, so java.util.regex repeats the group in a loop instead of recursing once per repetition (a/ x 5 000 overflowed the
+    // stack). Same matches as kb-refs.js's greedy "*": a segment holds no separator, so giving a "seg/" back can never let the rest match.
+    static final String FILE = "(?:[A-Za-z]:[\\\\/])?(?:" + SEG + "[\\\\/])*+" + SEG + "\\.[A-Za-z][A-Za-z0-9]{0,7}";
     static final String SUFFIX = "(?:#L(\\d{1,7})(?:-L(\\d{1,7}))?|:(\\d{1,7})(?::(\\d{1,5}))?)";
 
     // Masks: text inside them is never a reference. A URL (only a well-formed corvin://kb/ reference escapes it) and a Markdown link
     // target "](...)".
     static final Pattern URL_RE = Pattern.compile("(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9+.-]{1,31}://[^" + JS_SPACE + "<>\"'`]+");
-    static final Pattern MD_TARGET_RE = Pattern.compile("\\]\\(([^()" + JS_SPACE + "]*(?:\\([^()" + JS_SPACE + "]*\\)[^()" + JS_SPACE + "]*)*)\\)");
+    static final Pattern MD_TARGET_RE = Pattern.compile("\\]\\(([^()" + JS_SPACE + "]*+(?:\\([^()" + JS_SPACE + "]*+\\)[^()" + JS_SPACE + "]*+)*+)\\)");
 
     /**
      * One grammar form; {@code prio} decides between two matches that start at the same offset (lower wins). {@code start} is a cheap
@@ -100,9 +102,13 @@ public final class KbRefs {
         return word(c) || c == '.' || c == '@' || c == '~' || c == '+' || c == '-';
     }
 
-    /** The look-behind of the path and symbol forms: {@code (?<![\w./:\\-])}. */
+    /**
+     * The look-behind of the path and symbol forms: {@code (?<![\w./:\\@~+-])} - EVERY path-segment character and the separators, so a
+     * run of them is tried once from its start (with "@ ~ +" left out, a run of n "@" cost n^2: review 2026-12-16 round 3).
+     */
     private static boolean pathBoundary(int prev) {
-        return prev < 0 || !(word(prev) || prev == '.' || prev == '/' || prev == ':' || prev == '\\' || prev == '-');
+        return prev < 0 || !(word(prev) || prev == '.' || prev == '/' || prev == ':' || prev == '\\' || prev == '-' || prev == '@' || prev == '~'
+                || prev == '+');
     }
 
     private static boolean idBoundary(int prev) {
@@ -115,14 +121,15 @@ public final class KbRefs {
             new Form("uid", 1, "kb:", Pattern.compile("[\\w-]"),
                     Pattern.compile("kb:(" + ULID + ")(?:@(" + ID_SRC + "))?(?![\\w-])"), null),
             new Form("repoPath", 2, "repo:", Pattern.compile("[\\w/.:-]"),
-                    Pattern.compile("repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:" + SEG + "/)*(?:" + SEG + ")?)" + SUFFIX + "?"), null),
+                    Pattern.compile("repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:" + SEG + "/)*+(?:" + SEG + ")?)" + SUFFIX + "?"), null),
+            // the folder prefix ((?:[\w.-]+/)* before corvin_decisions/) is found by walking back by hand (submodulePrefix): as a regex
+            // it was tried from every "/" of a long a/a/a/... run (n^2) and recursed per repetition
             new Form("submodule", 3, "corvin_decisions/", null,
-                    Pattern.compile("(?<![\\w-])(?:[\\w.-]+/)*corvin_decisions/decisions/(ADR-\\d{3,5})(?:-[\\w.-]*)?\\.md(?![\\w/])"),
-                    (c, prev) -> (word(c) || c == '.' || c == '-') && idBoundary(prev)),
+                    Pattern.compile("corvin_decisions/decisions/(ADR-\\d{3,5})(?:-[\\w.-]*)?\\.md(?![\\w/])"), null),
             new Form("symbol", 4, "::", null,
-                    Pattern.compile("(?<![\\w./:\\\\-])(" + FILE + ")::([A-Za-z_][\\w]*(?:(?:::|\\.)[A-Za-z_][\\w]*)*)"),
+                    Pattern.compile("(?<![\\w./:\\\\@~+-])(" + FILE + ")::([A-Za-z_][\\w]*+(?:(?:::|\\.)[A-Za-z_][\\w]*+)*+)"),
                     (c, prev) -> segChar(c) && pathBoundary(prev), true),
-            new Form("path", 5, ".", null, Pattern.compile("(?<![\\w./:\\\\-])(" + FILE + ")" + SUFFIX + "?(?![\\w/])"),
+            new Form("path", 5, ".", null, Pattern.compile("(?<![\\w./:\\\\@~+-])(" + FILE + ")" + SUFFIX + "?(?![\\w/])"),
                     (c, prev) -> segChar(c) && pathBoundary(prev), true),
             new Form("commit", 6, "commit:", Pattern.compile("[\\w-]"), Pattern.compile("commit:([0-9a-f]{7,40})(?![\\w-])"), null),
             new Form("sha", 7, null, null, Pattern.compile("(?<![\\w-])([0-9a-f]{7,40})(?![\\w-])"),
@@ -428,11 +435,38 @@ public final class KbRefs {
             if (form.needle != null && !s.contains(form.needle)) {
                 continue;
             }
+            try {
+                scanForm(form, s, commits, spans, found);
+            } catch (StackOverflowError e) {
+                // backstop: no pattern here recurses per repetition any more (possessive groups, the submodule prefix by hand), but a line
+                // no case foresaw must cost this one form, never the IDE's highlighting thread
+                found.removeIf(f -> f.prio == form.prio);
+            }
+        }
+        return finish(found, s, context);
+    }
+
+    private static void scanForm(Form form, String s, boolean commits, List<int[]> spans, List<Found> found) {
+        {
             Matcher m = form.re.matcher(s).useTransparentBounds(true).useAnchoringBounds(false);
             int pos = 0;
+            int floor = 0;
             while (next(form, m, s, pos)) {
                 pos = m.end() > m.start() ? m.end() : m.start() + 1;
                 if (m.group().isEmpty()) {
+                    continue;
+                }
+                if ("submodule".equals(form.kind)) {
+                    int st = submodulePrefix(s, m.start(), floor);
+                    if (st < 0) {
+                        continue;
+                    }
+                    floor = m.end();
+                    Ref r = new Ref(st, m.end(), "submodule", normalise(m.group(1)));
+                    r.path = s.substring(st, m.end());
+                    if (!masked(spans, r.start, r.end)) {
+                        found.add(new Found(r, form.prio));
+                    }
                     continue;
                 }
                 if (form.notAfter != null && m.start() > 0 && form.notAfter.matcher(String.valueOf(s.charAt(m.start() - 1))).matches()) {
@@ -445,6 +479,30 @@ public final class KbRefs {
                 }
             }
         }
+    }
+
+    /**
+     * The start of a submodule match whose corvin_decisions/ begins at {@code k}: the leftmost start the old pattern
+     * {@code (?<![\w-])(?:[\w.-]+/)*corvin_decisions/...} found - walk back over "segment/" pairs (a segment is a maximal run of
+     * {@code [\w.-]}), never below {@code floor} (where the previous match ended); -1 when the look-behind fails. Linear, no regex. The
+     * same walk as kb-refs.js submodulePrefix.
+     */
+    static int submodulePrefix(String s, int k, int floor) {
+        int st = k;
+        while (st - 1 >= floor && s.charAt(st - 1) == '/') {
+            int j = st - 1;
+            while (j - 1 >= floor && (word(s.charAt(j - 1)) || s.charAt(j - 1) == '.' || s.charAt(j - 1) == '-')) {
+                j--;
+            }
+            if (j == st - 1) {
+                break;                     // an empty segment ("//"): the chain ends at the "/"
+            }
+            st = j;
+        }
+        return st > 0 && (word(s.charAt(st - 1)) || s.charAt(st - 1) == '-') ? -1 : st;
+    }
+
+    private static List<Ref> finish(List<Found> found, String s, String context) {
         found.sort((a, b) -> a.r.start != b.r.start ? Integer.compare(a.r.start, b.r.start)
                 : a.prio != b.prio ? Integer.compare(a.prio, b.prio) : Integer.compare(b.r.end, a.r.end));
         List<Ref> out = new ArrayList<>();

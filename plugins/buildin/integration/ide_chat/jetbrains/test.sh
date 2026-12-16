@@ -30,6 +30,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbResolveE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbAnchorContractE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/KbRefsPerfE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbRefs.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/KbGlobE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintKbGlob.java" \
@@ -47,10 +48,14 @@ JAVA="$JAVA_HOME/bin/java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
 
 # The reference grammar (Corvin-Knowledge ADR-2351, T-0608): every case of tests/kb-refs-cases.json through KbRefs.java, then the same
 # corpus through kb-refs.js and KbRefs.java side by side - the two outputs must be byte-identical.
-$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbRefsE2E "$here/../tests/kb-refs-cases.json"
+# -Xss256k: the grammar runs on a quarter of the default 1 MB thread stack (review 2026-12-16 round 3: a repeated group recursed per
+# repetition and overflowed the stack on ~2 000 path segments) - the cases include 5 000-repetition shapes
+$JAVA -Xss256k -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbRefsE2E "$here/../tests/kb-refs-cases.json"
+# adversarial lines (tests/kb-refs-perf.json, the file tests/kb-refs-perf.test.mjs runs in Node): each within the budget, on a 256 KB stack
+$JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.KbRefsPerfE2E "$here/../tests/kb-refs-perf.json"
 if command -v node >/dev/null 2>&1; then
   node "$here/../tests/print-kb-refs.mjs" > "$tmp/refs-node.txt"
-  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbRefs "$tmp/refs-node.txt" > "$tmp/refs-java.txt"
+  $JAVA -Xss256k -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.PrintKbRefs "$tmp/refs-node.txt" > "$tmp/refs-java.txt"
   if diff "$tmp/refs-node.txt" "$tmp/refs-java.txt" > "$tmp/refs-diff.txt"; then
     echo "PASS kb-refs parity: $(wc -l < "$tmp/refs-node.txt") inputs give byte-identical references in Node and Java"
   else

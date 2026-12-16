@@ -1,0 +1,424 @@
+{
+ "comment": "Adversarial lines for the reference grammar (shared/webview/kb-refs.js and jetbrains KbRefs.java): each is built by repeating its parts and must be scanned within budget_ms in BOTH runtimes (tests/kb-refs-perf.test.mjs, jetbrains KbRefsPerfE2E). Review 2026-12-16 round 3: a run of path-segment characters cost n^2 (100k '@' = 10 s in Node).",
+ "budget_ms": 250,
+ "cases": [
+  {
+   "name": "run of @ after a \".\" (100k)",
+   "parts": [
+    [
+     ". ",
+     1
+    ],
+    [
+     "@",
+     100000
+    ]
+   ]
+  },
+  {
+   "name": "run of ~ after a \".\" (100k)",
+   "parts": [
+    [
+     ". ",
+     1
+    ],
+    [
+     "~",
+     100000
+    ]
+   ]
+  },
+  {
+   "name": "run of +- after a \".\" (100k)",
+   "parts": [
+    [
+     ". ",
+     1
+    ],
+    [
+     "+-",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "mixed segment characters (100k)",
+   "parts": [
+    [
+     "@~+-a.",
+     16667
+    ]
+   ]
+  },
+  {
+   "name": "segment characters then .py (100k)",
+   "parts": [
+    [
+     "@~+",
+     33333
+    ],
+    [
+     ".py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "a. repeated (100k)",
+   "parts": [
+    [
+     "a.",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "a/ repeated without a file (100k)",
+   "parts": [
+    [
+     "a/",
+     50000
+    ],
+    [
+     "b",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "a/ repeated then a file (100k)",
+   "parts": [
+    [
+     "a/",
+     50000
+    ],
+    [
+     "b.py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "a/ repeated then ::symbol (100k)",
+   "parts": [
+    [
+     "a/",
+     50000
+    ],
+    [
+     "b.py::",
+     1
+    ],
+    [
+     "x.",
+     5000
+    ],
+    [
+     "y",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "many ::symbol parts (100k)",
+   "parts": [
+    [
+     "f.py::a",
+     1
+    ],
+    [
+     "::b",
+     33333
+    ]
+   ]
+  },
+  {
+   "name": "submodule needle after a long a/ run (100k)",
+   "parts": [
+    [
+     "a/",
+     50000
+    ],
+    [
+     "corvin_decisions/decisions/ADR-0001-x.md",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "submodule needle and a long a/ run without it (100k)",
+   "parts": [
+    [
+     "corvin_decisions/ ",
+     1
+    ],
+    [
+     "a/",
+     50000
+    ],
+    [
+     "x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "Markdown link target groups (100k)",
+   "parts": [
+    [
+     "[x](",
+     1
+    ],
+    [
+     "(a)",
+     33333
+    ],
+    [
+     ")",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "unclosed Markdown targets (100k)",
+   "parts": [
+    [
+     "](",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "repo: path with many segments (100k)",
+   "parts": [
+    [
+     "repo:X/",
+     1
+    ],
+    [
+     "a/",
+     50000
+    ],
+    [
+     "b.py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "repo: needles (100k)",
+   "parts": [
+    [
+     "repo:",
+     20000
+    ]
+   ]
+  },
+  {
+   "name": "URL-like run (100k)",
+   "parts": [
+    [
+     "a://",
+     25000
+    ]
+   ]
+  },
+  {
+   "name": "many ids (100k)",
+   "parts": [
+    [
+     "ADR-0001 ",
+     11111
+    ]
+   ]
+  },
+  {
+   "name": "many paths with lines (100k)",
+   "parts": [
+    [
+     "a/b.py:12 ",
+     10000
+    ]
+   ]
+  },
+  {
+   "name": "hex run (100k, commits context)",
+   "parts": [
+    [
+     "0123456789abcdef",
+     6250
+    ]
+   ],
+   "context": "commits"
+  },
+  {
+   "name": "dashes and digits (100k)",
+   "parts": [
+    [
+     "T-12",
+     25000
+    ]
+   ]
+  },
+  {
+   "name": "spaces between @ (100k)",
+   "parts": [
+    [
+     "@ ",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "backslash path (100k)",
+   "parts": [
+    [
+     "a\\",
+     50000
+    ],
+    [
+     "b.py",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "drive letters (100k)",
+   "parts": [
+    [
+     "C:",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "run of @ before ::",
+   "parts": [
+    [
+     "@",
+     100000
+    ],
+    [
+     "::x",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "run of @ then a dot and no extension (100k)",
+   "parts": [
+    [
+     "@",
+     100000
+    ],
+    [
+     ".",
+     1
+    ],
+    [
+     "1",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "run of :: (100k)",
+   "parts": [
+    [
+     "::",
+     50000
+    ]
+   ]
+  },
+  {
+   "name": "kb: needles (100k)",
+   "parts": [
+    [
+     "kb:",
+     33333
+    ]
+   ]
+  },
+  {
+   "name": "corvin://kb/ needles (100k)",
+   "parts": [
+    [
+     "corvin://kb/a/",
+     7142
+    ]
+   ]
+  },
+  {
+   "name": "line suffixes (100k)",
+   "parts": [
+    [
+     "a.py#L1-L",
+     11111
+    ]
+   ]
+  },
+  {
+   "name": "ADR- without digits (100k)",
+   "parts": [
+    [
+     "ADR-",
+     25000
+    ]
+   ]
+  },
+  {
+   "name": "dotted names before :: (100k)",
+   "parts": [
+    [
+     "a.b",
+     33333
+    ],
+    [
+     "::c",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "segment run then ::name (100k)",
+   "parts": [
+    [
+     "x@",
+     50000
+    ],
+    [
+     ".py::f",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "commit: needles (100k)",
+   "parts": [
+    [
+     "commit:",
+     14285
+    ]
+   ]
+  },
+  {
+   "name": "corvin_decisions/ repeated (100k)",
+   "parts": [
+    [
+     "corvin_decisions/",
+     5882
+    ]
+   ]
+  },
+  {
+   "name": "a single 1 MB line of words",
+   "parts": [
+    [
+     "word ",
+     200000
+    ]
+   ],
+   "budget_ms": 500
+  }
+ ]
+}
