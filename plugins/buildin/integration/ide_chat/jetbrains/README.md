@@ -44,6 +44,10 @@ reference is `KbRefs.java`, a line-by-line port of `shared/webview/kb-refs.js` p
   folder*, *list matches* for a glob) and per `docs:` item (*open doc*). *list matches* asks git for the files in a trusted project
   (`KbWalk`, exactly git's view) and otherwise walks the folder (never-source folders skipped, the list marked "may include ignored
   files"), under a cancellable progress.
+- **Line Code Vision** (`KbLineCodeVisionProvider`, Corvin-Knowledge ADR-2355): an entry above every anchored line range of a code file
+  (`ADR-0314 · title`, or `ADR-0314, ADR-2125 +2`; the tooltip says how each line is bound - declared, named on the line, introduced by a bound
+  commit); a click opens the entry, or offers the entries bound to that line. On a knowledge-base file, `Code: n line ranges in m files` lists
+  the code locations and opens the chosen one at its line, only inside this window's folders. The rows are read off the daemon's read action.
 - **Search Everywhere**: a **Corvin KB** tab finds entries by id or by the words of their title.
 - **The chat**: the Knowledge reader asks this host's resolver (`resolveRef`), `openAt` honours the reader's `kbProject`, and the task board's
   evidence chips work (`caps.navChips`: `navEvidenceGet` is answered with the call-site and test file names; a chip's `openEvidence {uid, kind}`
@@ -72,6 +76,7 @@ reference is `KbRefs.java`, a line-by-line port of `shared/webview/kb-refs.js` p
 | Workspace symbols (Ctrl+T) | Search Everywhere tab "Corvin KB" | uses the legacy `SearchEverywhereContributor`, deprecated in 2026.3 in favour of the Kotlin `SeItemsProvider` API (suppressed in one class; a follow-up) |
 | `commits:` lens: the commit's diff (T-0603) | - | gap: commit entries of a KB file get no Code Vision entry; task cards show no `commit` chip (an `openEvidence` with `commit` says "not available") |
 | Open the decision behind this line (git blame, T-0605) | - | gap |
+| Line level (ADR-2355): hover on every line of a range, *Ask Corvin about this line* | Code Vision entry above the range with a tooltip | gap: no per-line hover and no *Ask Corvin about this line*; the Code Vision entry and its list carry the same entries |
 | Refresh on window focus and on a file watcher in a KB folder | on use after 60 s and on *Refresh* | no focus or file-watcher trigger |
 | A KB file on another machine: read-only virtual document | - | gap: a notice says the file is not on this machine |
 | `vscode://` URI handler, `--open-url` | `JBProtocolCommand` | `jetbrains://` from a browser needs **JetBrains Toolbox**; without it the IDE's own launcher (`pycharm.sh "jetbrains://..."`) delivers the link to the running IDE. No HTTP handler on the built-in server (ADR-2353) |

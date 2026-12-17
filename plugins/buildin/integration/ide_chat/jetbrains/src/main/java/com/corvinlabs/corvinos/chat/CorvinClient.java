@@ -256,6 +256,9 @@ public final class CorvinClient {
             // The same two rules as the JavaScript list in shared/client/corvin-client.mjs; the repo map's PUT is never relayed.
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/anchors\\?project=" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/ide-nav/repos$")},
+            // line-level anchors (ADR-2355): the rows of ONE file or of ONE entry, read-only - the same shape as API_ALLOW in corvin-client.mjs
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/code-anchors\\?project=" + PID
+                    + "&(?:repo=[A-Za-z0-9][A-Za-z0-9._-]{0,99}&path=[A-Za-z0-9._~%-]{1,3072}|entity=[A-Za-z0-9._%-]{1,200})$")},
             // the task views (plugin ADR-0007), all read-only: team, one week of work, one card's history, the console's runs
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/team/members\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:" + PID + "(?:&week=\\d{4}-W\\d{2})?$")},

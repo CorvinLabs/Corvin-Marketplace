@@ -145,6 +145,8 @@
     <gotoDeclarationHandler implementation="com.corvinlabs.corvinos.chat.KbGotoDeclarationHandler"/>
     <platform.backend.documentation.targetProvider implementation="com.corvinlabs.corvinos.chat.KbDocumentationTargetProvider"/>
     <codeInsight.daemonBoundCodeVisionProvider implementation="com.corvinlabs.corvinos.chat.KbCodeVisionProvider"/>
+    <!-- line-level anchors (Corvin-Knowledge ADR-2355): an entry above every anchored line range, and "Code: n line ranges" on a KB file -->
+    <codeInsight.daemonBoundCodeVisionProvider implementation="com.corvinlabs.corvinos.chat.KbLineCodeVisionProvider"/>
     <searchEverywhereContributor implementation="com.corvinlabs.corvinos.chat.KbSearchContributor$Factory"/>
     <jbProtocolCommand implementation="com.corvinlabs.corvinos.chat.NavProtocolCommand"/>
   </extensions>

@@ -13,7 +13,8 @@ presented as a strong one.
 **Structural.** The plugin stays a thin client: the console serves the rows (`GET .../code-anchors`), the editor decides what to show. One new
 module pair: `vscode/src/lineanchors-core.js` (no editor dependency: the request url, which rows carry a line, which cover a line, the lens title,
 the chat prefill) and `vscode/src/lineanchors.js` (the providers and commands). It sits NEXT TO `kbnav.js` and reuses its repository-to-folder
-and workspace-containment helpers; the file-level layer is unchanged. JetBrains has no line layer yet (its client allowlist does not know the route).
+and workspace-containment helpers; the file-level layer is unchanged. JetBrains follows with `KbLineRows.java` (the same rules, tested on
+the same cases) and `KbLineCodeVisionProvider.java` (decision 7).
 
 **Implementation.** Decisions below.
 
@@ -33,14 +34,21 @@ and workspace-containment helpers; the file-level layer is unchanged. JetBrains 
 5. **Text from a repository never reaches a hover as markup**: angle brackets are replaced, the rest escaped, and the only command a hover link may
    run is `corvinos.openLineAnchor`.
 6. **No second setting.** `corvinos.kbNavigation: false` turns the line layer off with the rest.
+7. **JetBrains (amended 2026-12-17).** A second Code Vision provider shows the same entries above each anchored range and `Code: n line
+   ranges in m files` on a knowledge-base file; a click opens the entry or the code location (inside this window's folders, after links).
+   The rows are read OFF the daemon's read action: a miss starts the read in the background and restarts the daemon when it arrives. The
+   Java client admits exactly the two request shapes of the JavaScript one. Gaps by decision: no per-line hover, no *Ask Corvin about this
+   line* (the Quick Documentation popup carries no command links).
 
 ## Consequences
 
 - A console without `/code-anchors` (older, or a KB without an index) shows no line lenses; the file-level layer is unaffected.
 - The rows describe the committed HEAD; uncommitted edits shift lines, hence decision 4.
-- The line layer is VS Code only until the Java client learns the route.
+- JetBrains has the line entries in Code Vision, not a per-line hover (decision 7).
 
 ## Proof
+
+JetBrains: `jetbrains/src/test/java/.../KbLineRowsE2E.java` (run by `jetbrains/test.sh`) and two steps of `jetbrains/test/ide-e2e.sh` in a real PyCharm.
 
 `tests/lineanchors.test.mjs` (relay shapes accepted and refused, row selection, lens titles, markup safety, chat prefill) and `vscode/test/nav-suite.js`
 in the real VS Code against a sandbox console that serves a line index built by the real `code_anchors.py`: lenses and hovers by text and by commit,

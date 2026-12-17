@@ -327,6 +327,9 @@ xdo key Escape
 
 # T-0610 AC1: Code Vision above line 1 names the ADR (and the tasks, recorded and inferred apart)
 cv="$(wait_log "CorvinOS nav: code vision .*kb_layout.py -> \[1:[0-9]+ decisions?" 60)"
+# ADR-2355: the line layer - an entry above the anchored lines of the code file (the id written on line 2, the commit-bound range)
+lcv="$(wait_log "CorvinOS nav: line code vision .*kb_layout.py -> \[.*ADR-0001" 60)"
+if [ -n "$lcv" ]; then pass "ADR-2355 line Code Vision on the code file: ${lcv##*-> }"; else fail "ADR-2355 no line Code Vision entry naming ADR-0001 on kb_layout.py"; fi
 if [ -n "$cv" ]; then pass "T-0610 Code Vision on the fixture file: ${cv##*-> }"; else fail "T-0610 no Code Vision entry for the fixture file"; fi
 calm
 aim "$CODE" 1 1
@@ -348,6 +351,8 @@ calm
 open_at "$ADR1" "$pl" 1
 kv="$(wait_log "CorvinOS nav: code vision .*ADR-0001-.*->" 30)"
 if [ -n "$kv" ]; then pass "T-0610 Code Vision on the ADR file: ${kv##*-> }"; else fail "T-0610 no Code Vision on the ADR file"; fi
+lkv="$(wait_log "CorvinOS nav: line code vision .*ADR-0001-.*-> \[1:Code: [0-9]+ line ranges? in [0-9]+ files?" 30)"
+if [ -n "$lkv" ]; then pass "ADR-2355 the ADR file says where it is in code: ${lkv##*-> }"; else fail "ADR-2355 no 'Code: n line ranges' entry on the ADR file"; fi
 sleep 4
 aim "$ADR1" "$pl" 1
 shot 07-code-vision-adr

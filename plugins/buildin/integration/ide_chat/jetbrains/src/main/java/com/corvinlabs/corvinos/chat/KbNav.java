@@ -580,6 +580,11 @@ public final class KbNav implements Disposable {
         return kbs;
     }
 
+    /** ADR-2355: one read of the line-level anchors (an {@link KbLineRows} path); the relay allowlist admits exactly those shapes. */
+    JsonElement codeAnchors(String path) throws CorvinClient.CorvinException {
+        return client().api("GET", path, null);
+    }
+
     Map<String, AnchorKb> anchors() {
         return anchors;
     }

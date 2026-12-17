@@ -9,8 +9,10 @@ Every line of code can lead to the knowledge entries bound to it, and every entr
 - **Knowledge to code.** A knowledge-base file shows `Code: n line ranges in m files`; picking one opens the file at those lines. A line that moved because
   of an unsaved edit is found again by its id.
 - **Ask Corvin about this line** (editor context menu): the bound entries and the core of each decision go into the chat input; nothing is sent.
+- **JetBrains (PyCharm, IntelliJ):** a Code Vision entry above every anchored range, and `Code: n line ranges in m files` on a knowledge-base
+  file that opens the chosen location at its line. No per-line hover and no *Ask Corvin about this line* there yet.
 - Needs a CorvinOS console that serves `GET .../code-anchors` and a line index built by Corvin-Knowledge's `scripts/code_anchors.py`; without them the
-  file-level navigation is unchanged. VS Code only for now.
+  file-level navigation is unchanged.
 - Tests: `tests/lineanchors.test.mjs`, and the navigation suite in the real VS Code (`vscode/test/nav-e2e.sh`) with a fixture line index.
 
 ## 0.6.3 (2026-12-17)
