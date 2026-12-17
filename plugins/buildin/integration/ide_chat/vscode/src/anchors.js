@@ -449,10 +449,11 @@ function lastCodePoint(t) {
   return lo;
 }
 
-/** One compiled pattern, bucketed by its first literal segment so a file is tested against few patterns. */
-function compile(pattern, ent, field, anchorRepo) {
-  let [repo, rest] = splitRepo(pattern.replace(/\\/g, "/"));
-  if (anchorRepo && repo === anchorRepo) repo = null;
+/**
+ * The cheap facts of a pattern's rest (before any compile): its first literal segment (the bucket), whether it names a folder, whether it is
+ * itself a literal, and its first and last code point when those are literals - so a file is tested against few patterns.
+ */
+function shape(rest) {
   const first = rest.split("/")[0];
   const literal = first && !/[*?[]/.test(first) && rest.includes("/") ? first : null;
   const folder = rest.endsWith("/");
@@ -464,7 +465,20 @@ function compile(pattern, ent, field, anchorRepo) {
   // and its first unless it is "*", "?" or "[" - a name must end / start with it (one comparison, no compile)
   const lastCp = !folder && lit === null && rest && !/[*?\]]$/.test(rest) ? lastCodePoint(rest) : -1;
   const firstCp = !folder && lit === null && rest && !/^[*?[]/.test(rest) ? rest.codePointAt(0) : -1;
-  return { pattern, repo, rest, folder, first: literal, ent, field, lit, lastCp, firstCp, glob: undefined };
+  return { first: literal, folder, lit, lastCp, firstCp };
+}
+
+/** One compiled pattern (Unicode form C: a name typed composed matches the decomposed one a macOS volume returns). */
+function compile(pattern, ent, field, anchorRepo) {
+  let [repo, rest] = splitRepo(pattern.replace(/\\/g, "/").normalize("NFC"));
+  if (anchorRepo && repo === anchorRepo) repo = null;
+  return { pattern, repo, rest, ...shape(rest), ent, field, glob: undefined };
+}
+
+/** The same pattern for a case-insensitive volume (docs/ADR-0014 decision 3): lower-cased, shapes recomputed, compiled on its own first use. */
+function foldedOf(c) {
+  const rest = c.rest.toLowerCase();
+  return { ...c, rest, ...shape(rest), glob: undefined, folded: true };
 }
 
 class AnchorIndex {
@@ -511,7 +525,7 @@ class AnchorIndex {
         for (const kind of ["call_site", "e2e_test"]) {
           const p = e.evidence[kind];
           if (!p) continue;
-          const k = `${(e.evidence.repo || "").toLowerCase()}\0${p.replace(/\\/g, "/")}`;
+          const k = `${(e.evidence.repo || "").toLowerCase()}\0${p.replace(/\\/g, "/").normalize("NFC")}`;
           if (!this.evidence.has(k)) this.evidence.set(k, []);
           this.evidence.get(k).push({ ent: e, kind });
         }
@@ -538,7 +552,7 @@ class AnchorIndex {
    */
   relFor(loc) {
     if (!loc) return null;
-    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/") : null);
+    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/").normalize("NFC") : null);
     const homeRel = clean(loc.homeRel);
     const repoRel = clean(loc.repoRel);
     if (homeRel && !this.anchorRepo) return homeRel;
@@ -556,11 +570,15 @@ class AnchorIndex {
     if (!rel) return [];
     let [repo, rest] = splitRepo(rel);
     if (this.anchorRepo && repo === this.anchorRepo) repo = null;
+    // a file on a case-insensitive volume (loc.insensitive, probed by the caller) is looked up in the folded view: both sides lower-cased
+    const ci = !!loc && loc.insensitive === true;
+    if (ci) rest = rest.toLowerCase();
+    const buckets = ci ? this.foldedBuckets() : this.buckets;
     const first = rest.split("/")[0];
     const out = [];
     const seen = new Set();
     for (const key of [`${repo || ""}\0${first}`, `${repo || ""}\0*`]) {
-      for (const c of this.buckets.get(key) || []) {
+      for (const c of buckets.get(key) || []) {
         if (budget && budget.exhausted) return out;
         if (c.field !== field || seen.has(c.ent.key)) continue;
         let hit;
@@ -572,6 +590,31 @@ class AnchorIndex {
       }
     }
     return out;
+  }
+
+  /** The buckets of the folded view, built on first use (only a case-insensitive volume asks): same entities, lower-cased patterns. */
+  foldedBuckets() {
+    if (this._folded) return this._folded;
+    const m = new Map();
+    for (const list of this.buckets.values()) {
+      for (const c of list) {
+        const f = foldedOf(c);
+        const key = `${f.repo || ""}\0${f.first || "*"}`;
+        if (!m.has(key)) m.set(key, []);
+        m.get(key).push(f);
+      }
+    }
+    this._folded = m;
+    return m;
+  }
+
+  /** The recorded evidence, keyed lower-case (a case-insensitive volume), built on first use. */
+  foldedEvidence() {
+    if (this._foldedEvidence) return this._foldedEvidence;
+    const m = new Map();
+    for (const [k, v] of this.evidence) m.set(k.toLowerCase(), (m.get(k.toLowerCase()) || []).concat(v));
+    this._foldedEvidence = m;
+    return m;
   }
 
   /**
@@ -605,9 +648,11 @@ class AnchorIndex {
   tasksFor(loc, budget = null) {
     const recorded = [];
     const seen = new Set();
-    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/") : null);
+    const clean = (v) => (typeof v === "string" && v ? v.replace(/\\/g, "/").normalize("NFC") : null);
     const repoRel = clean(loc && loc.repoRel);
     const kbRel = clean(loc && loc.kbRel);
+    const ci = !!loc && loc.insensitive === true;
+    const evidence = ci ? this.foldedEvidence() : this.evidence;
     const keys = [];
     if (repoRel && loc.repo) keys.push(`${loc.repo.toLowerCase()}\0${repoRel}`, `\0repo:${loc.repo}/${repoRel}`);
     // evidence relative to the knowledge base's own repository (kbresolve.evidenceBase): no repo, the KB's id, or its repository's name
@@ -615,8 +660,9 @@ class AnchorIndex {
       keys.push(`\0${kbRel}`, `${String(this.project || "").toLowerCase()}\0${kbRel}`);
       if (loc.kbRepoName) keys.push(`${loc.kbRepoName.toLowerCase()}\0${kbRel}`);
     }
-    for (const k of keys) {
-      for (const { ent, kind } of this.evidence.get(k) || []) {
+    for (const key of keys) {
+      const k = ci ? key.toLowerCase() : key;
+      for (const { ent, kind } of evidence.get(k) || []) {
         if (ent.type !== "task" || seen.has(ent.key)) continue;
         seen.add(ent.key);
         recorded.push({ ent, why: kind === "call_site" ? "its evidence names this file as the call site" : "its evidence names this file as the end-to-end test" });

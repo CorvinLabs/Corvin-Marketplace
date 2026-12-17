@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.6.8 (2026-12-17)
+
+See the decisions of a file without looking for them, and the same file on every platform.
+
+- **Visible entry points (VS Code).** A status-bar item counts the decisions, concepts and tasks that name the active file; an editor-title button, an
+  explorer entry and `Ctrl+Alt+D` (`Cmd+Alt+D`) open one grouped list (Decisions, Concepts, Tasks - done evidence and inferred, never merged) with the actions
+  of the moment; the lightbulb offers "Open the decision behind this line" on a line that carries an id, or on request in a file decisions name. They do not
+  depend on CodeLens. The setting `corvinos.kbStatusBar` (`auto`, `always`, `never`).
+- **"The same file" on every platform.** Case is compared by the volume, not by the operating system: a probe decides whether the volume ignores case, so
+  `Core/Foo.py` in an ADR's `paths:` governs `core/foo.py` on the default Windows and macOS volumes and nothing changes on a case-sensitive one. Names are
+  compared in Unicode form C (a decomposed name from macOS matches the composed one). Real paths come from the platform's own resolver (true casing and 8.3
+  names on Windows, no `\\?\` prefix). A repository can name itself with a one-line `.corvin-repo` file (no remote, fork, mirror); a repository identified only
+  by its folder name is marked as a guess and the list offers to choose it.
+- **A moved file is found again.** Clicking a `paths:` or `docs:` lens of a knowledge-base file whose file git moved opens it at its new place ("moved from
+  ..."). Only on your own click: a link from outside starts no process.
+- Not in this version: JetBrains (the status-bar widget and gutter markers), the reader's action bar, `git ls-files` globs, a Windows and macOS CI matrix.
+  Not run on a real Windows or macOS machine; the real-VS-Code navigation suite ran on Linux (its file-watcher step was skipped: the host's inotify limit).
+  Design and the open items: `docs/ADR-0014-visible-navigation-entry-points-and-path-identity.md`.
+
 ## 0.6.7 (2026-12-17)
 
 No Retry while CorvinOS is being set up, the voice of the exact locale, and a setting for the automatic start of the voice summary.

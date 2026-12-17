@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -252,6 +252,12 @@
         "command": "corvinos.pickRepoForFolder",
         "title": "Choose the repository of a folder for knowledge-base links",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "title": "Decisions, concepts and tasks for this file",
+        "category": "CorvinOS",
+        "icon": "$(book)"
       }
     ],
     "menus": {
@@ -272,6 +278,11 @@
           "command": "corvinos.attachResources",
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
+        },
+        {
+          "command": "corvinos.entryPoints",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "corvinos@2"
         }
       ],
       "editor/title/context": [
@@ -294,6 +305,13 @@
           "command": "corvinos.openKbEntry",
           "when": "false"
         }
+      ],
+      "editor/title": [
+        {
+          "command": "corvinos.entryPoints",
+          "when": "corvinos.hasAnchors && resourceScheme == file",
+          "group": "navigation@9"
+        }
       ]
     },
     "keybindings": [
@@ -312,6 +330,12 @@
         "command": "corvinos.openChat",
         "key": "ctrl+alt+k",
         "mac": "cmd+alt+k"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus"
       }
     ],
     "configuration": {
@@ -422,6 +446,22 @@
           "default": true,
           "scope": "application",
           "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
+        },
+        "corvinos.kbStatusBar": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "scope": "window",
+          "enumDescriptions": [
+            "Show it while a decision, concept or task names the active file",
+            "Always show it, also with 0",
+            "Never show it"
+          ],
+          "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
         }
       }
     }

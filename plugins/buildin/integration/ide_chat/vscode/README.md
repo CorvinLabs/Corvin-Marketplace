@@ -77,6 +77,9 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   of a file says which decisions and concepts constrain it and which tasks touch it; Find All References on an id lists what it governs; a
   knowledge-base file's `paths:`, `docs:` and `commits:` lead to the code and the commit's diff; *Open the decision behind this line* asks
   git blame. Needs a CorvinOS console with the anchor index; the setting `corvinos.kbNavigation` switches it off.
+- **See it without looking for it.** A status-bar item (`$(book) 3 $(checklist) 2`: decisions and concepts, tasks), an editor-title button, an
+  explorer entry and `Ctrl+Alt+D` (`Cmd+Alt+D`) open one list of what names the file you are in; the lightbulb (`Ctrl+.`) offers "Open the decision
+  behind this line". `corvinos.kbStatusBar` shows or hides the item.
 - **Full screen.** The maximize symbol gives the chat the whole window; press it again to go back.
 - **Always at the newest message.** The chat follows every answer to its end; scroll up to read and it stays put, with a button back down.
 - **Changes as diffs.** Every edit shows with line numbers; click a row to jump to the line, or the diff symbol for VS Code's side-by-side diff. `src/app.py:42` and code names in answers are links too.

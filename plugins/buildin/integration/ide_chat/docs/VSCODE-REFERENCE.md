@@ -21,12 +21,13 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 | `corvinos.console.openIn` | `editor` | Where the Console symbol opens the console: an editor tab, or the system `browser` |
 | `corvinos.kbNavigation` | `true` | Corvin references in every file are navigable: Ctrl+click links, hover, Go to Definition, Find All References and Ctrl+T on knowledge-base ids, `corvin://kb/<project>/<id>`, `kb:<uid>`, `repo:<Repo>/<path>#L42` and `path:line`; lenses on line 1 of a file a decision governs and on a knowledge-base file's `paths:`, `docs:`, `commits:`. The knowledge graph and the anchor index are read from the console (read only). Off: no links, hovers, definitions, references, lenses or symbols, and `vscode://corvinos.corvinos-chat/open` links are refused |
+| `corvinos.kbStatusBar` | `auto` | The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). `auto` shows it while something names the file, `always` also with 0, `never` hides it. Needs `corvinos.kbNavigation` |
 | `corvinos.reviewPrompt` | `true` | Ask once, after the first answer that finished without an error, for a Marketplace rating. Nothing is sent; **Rate** opens the listing in your browser. Only VS Code itself asks (not VSCodium, Cursor and the like) |
 
 Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the chat (left, right, editor tab or a menu), Attach to Chat, Attach the active file, Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
 project, Check setup, Reconnect, Set Up CorvinOS Now (Retry of the setup card), Open the console in the browser, Toggle full-screen chat, Show the project's tasks, Show the knowledge base, Show the projects,
 New project from a template, Open the decision behind this line (also in the editor's context menu; trusted windows only), Refresh
-knowledge-base links, Decisions and concepts that constrain this file (`corvinos.adrsForFile`), Tasks that touch this file
+knowledge-base links, Decisions, concepts and tasks for this file (`corvinos.entryPoints`: one grouped list; also the status-bar item, the editor-title button, the explorer entry and `Ctrl+Alt+D`), Decisions and concepts that constrain this file (`corvinos.adrsForFile`), Tasks that touch this file
 (`corvinos.tasksForFile`), Choose the repository of a folder for knowledge-base links (`corvinos.pickRepoForFolder`). Used by links, hovers and
 lenses, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`), `corvinos.askAbout` (`{ref}`: "Explain <ref>" in the message
 box; it is never sent by itself) and `corvinos.openKbEntry` (`{uri, project, field, index}`: an entry of a knowledge-base file's `paths:`, `docs:`

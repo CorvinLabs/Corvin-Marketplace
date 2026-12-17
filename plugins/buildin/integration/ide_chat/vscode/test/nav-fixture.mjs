@@ -151,6 +151,13 @@ if (mode === "kb") {
   git(R, "add", "-A");
   git(R, "commit", "-qm", "feat: layout per ADR-0001");
   const sha = run("git", ["-C", R, "rev-parse", "HEAD"]).trim();
+  // later commits (the anchors' commit stays the feat commit above): a file is added, then renamed - ADR-0009's paths: still names the
+  // old place (docs/ADR-0014 decision 6)
+  write(join(R, "lib/legacy_layout.py"), "# A file git renames below: ADR-0009's paths: still names the old place.\n");
+  git(R, "add", "lib/legacy_layout.py");
+  git(R, "commit", "-qm", "chore: add the legacy layout file");
+  git(R, "mv", "lib/legacy_layout.py", "lib/layout_v2.py");
+  git(R, "commit", "-qm", "refactor: rename the legacy layout file");
 
   // ---- the anchors (ADR-2352): paths/docs/commits of decisions and a concept, a done task's evidence ----
   const dec = join(K, "decisions");
@@ -170,7 +177,7 @@ if (mode === "kb") {
   write(join(K, "decisions/ADR-0007-twin-live-two.md"), entity("ADR-0007", "01M9ZG0000000000000000TWNB", "Twin live two", "proposed"));
   write(join(K, "decisions/ADR-0008-old-eight.md"), entity("ADR-0008", "01M9ZG0000000000000000E1GA", "Old eight", "superseded"));
   write(join(K, "decisions/ADR-0008-new-eight.md"), entity("ADR-0008", "01M9ZG0000000000000000E1GB", "New eight", "accepted"));
-  write(join(K, "decisions/ADR-0009-markup.md"), entity("ADR-0009", "01M9ZG0000000000000000MKP9", "Title with <img src=x onerror=alert(1)> and **bold** [link](command:workbench.action.quit)", "proposed"));
+  write(join(K, "decisions/ADR-0009-markup.md"), entity("ADR-0009", "01M9ZG0000000000000000MKP9", "Title with <img src=x onerror=alert(1)> and **bold** [link](command:workbench.action.quit)", "proposed", "paths:\n  - lib/legacy_layout.py\n"));
   // a few real decisions, copied (never linked) from the Corvin-Knowledge checkout the engine came from
   const realDir = join(engine, "..", "decisions");
   const real = [];

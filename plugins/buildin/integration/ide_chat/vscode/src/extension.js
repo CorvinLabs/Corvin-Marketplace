@@ -19,6 +19,7 @@ const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
+const Entry = require("./entrypoints");
 const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
@@ -2742,6 +2743,9 @@ function registerNavigation(context, ctl) {
         // the anchor index (ADR-2352): line-1 lenses on code files, frontmatter lenses on KB files, References on ids
         vscode.languages.registerCodeLensProvider({ scheme: "file" }, { onDidChangeCodeLenses: nav.onAnchorsChanged, provideCodeLenses: (doc) => nav.provideCodeLenses(doc) }),
         vscode.languages.registerReferenceProvider(selector, { provideReferences: (doc, pos, ctx, token) => nav.provideReferences(doc, pos, ctx, token) }),
+        // the lightbulb entry point (ADR-0014 decision 1): "the decision behind this line" where a line carries an id, or on request in a file decisions name
+        vscode.languages.registerCodeActionsProvider({ scheme: "file" }, { provideCodeActions: (doc, range, ctx) => nav.provideCodeActions(doc, range, ctx) },
+          { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
       ];
     } else if (!on && providers.length) {
       for (const d of providers) d.dispose();
@@ -2749,7 +2753,33 @@ function registerNavigation(context, ctl) {
     }
   };
   sync();
+  // The status-bar entry point (ADR-0014 decision 1): how many decisions, concepts and tasks name the active file, one click to the grouped
+  // list. It reads the in-memory anchor index only (the same as the lens), so it costs nothing per editor change.
+  const kbBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 91);
+  kbBar.name = "CorvinOS: decisions and tasks for this file";
+  kbBar.command = "corvinos.entryPoints";
+  nav.kbBar = kbBar;                                   // the navigation suite reads the item's text (a test seam; nothing else uses it)
+  const setContext = (value) => {
+    try {
+      const r = vscode.commands.executeCommand("setContext", "corvinos.hasAnchors", value);
+      if (r && typeof r.then === "function") r.then(undefined, () => {});
+    } catch { /* a stand-in without executeCommand */ }
+  };
+  const refreshBar = () => {
+    const ed = vscode.window.activeTextEditor;
+    if (!nav.enabled || !ed || !ed.document || ed.document.uri.scheme !== "file") { kbBar.hide(); setContext(false); return; }
+    nav.touch();
+    const m = Entry.statusModel(nav.anchorsForFile(ed.document.uri), String(cfg().get("kbStatusBar") || "auto"));
+    kbBar.text = m.text;
+    kbBar.tooltip = m.tooltip;
+    if (m.visible) kbBar.show(); else kbBar.hide();
+    setContext(m.counts.total > 0);
+  };
+  refreshBar();
   context.subscriptions.push(
+    kbBar,
+    nav.onAnchorsChanged(refreshBar),
+    vscode.window.onDidChangeActiveTextEditor(refreshBar),
     { dispose: () => { for (const d of providers) d.dispose(); providers = []; } },
     vscode.commands.registerCommand("corvinos.openRef", (arg) => nav.openRef(arg)),
     vscode.commands.registerCommand("corvinos.askAbout", async (arg) => {
@@ -2761,6 +2791,7 @@ function registerNavigation(context, ctl) {
     vscode.commands.registerCommand("corvinos.decisionForLine", () => nav.decisionForLine()),
     vscode.commands.registerCommand("corvinos.adrsForFile", (arg) => nav.adrsForFile(arg)),
     vscode.commands.registerCommand("corvinos.tasksForFile", (arg) => nav.tasksForFile(arg)),
+    vscode.commands.registerCommand("corvinos.entryPoints", (arg) => nav.entryPoints(arg)),
     vscode.commands.registerCommand("corvinos.openKbEntry", (arg) => nav.openKbEntry(arg)),
     vscode.commands.registerCommand("corvinos.pickRepoForFolder", (arg) => nav.pickRepoForFolder(arg)),
     vscode.commands.registerCommand("corvinos.refreshKbLinks", async () => {
@@ -2770,10 +2801,11 @@ function registerNavigation(context, ctl) {
     }),
     vscode.window.registerUriHandler({ handleUri: (uri) => nav.handleUri(uri) }),
     vscode.window.onDidChangeWindowState((st) => { if (st.focused) nav.touch(); }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => { nav._dirRepo.clear(); if (nav.loadedAt) nav.refresh("folders").catch(() => {}); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { nav.forgetFolders(); refreshBar(); if (nav.loadedAt) nav.refresh("folders").catch(() => {}); }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => nav._anchorsChanged.fire()),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("corvinos.kbNavigation")) sync();
+      if (e.affectsConfiguration("corvinos.kbNavigation")) { sync(); refreshBar(); }
+      if (e.affectsConfiguration("corvinos.kbStatusBar")) refreshBar();
       if (e.affectsConfiguration("corvinos.consoleUrl")) { nav.kbs = new Map(); nav.anchors = new Map(); nav.loadedAt = 0; }
     }),
   );
