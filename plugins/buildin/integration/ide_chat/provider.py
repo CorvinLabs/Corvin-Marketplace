@@ -21,7 +21,7 @@ _DIST = Path(__file__).resolve().parent / "dist"
 class IdeChatProvider:
     plugin_id = "ide_chat"
     plugin_type = "context_retriever"
-    version = "0.6.5"
+    version = "0.6.6"
     display_name = "IDE Chat (VS Code and PyCharm)"
 
     def __init__(self) -> None:

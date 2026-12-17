@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.6 (2026-12-17)
+
+One voice summary per answer, foldable menus with symbols, a project from any folder, and the knowledge graph in 3D.
+
+- **The voice summary is one player, and it is the one that plays.** The console announces every recording it makes to every open chat, so the summary this
+  view had asked for and was playing itself came back as a second, silent player row (and a recording announced twice was shown twice). A row is now
+  shown once per recording, and none for the summary this view speaks itself; recordings of other clients and replays of an old chat still get their row.
+- **Every block of Projects, Tasks and Knowledge folds** to its title (the project list, the task list, the graph, the entries). The choice is remembered.
+- **Projects: a second button, "Folder".** It opens the folder chooser; CorvinOS registers the chosen folder as a project (knowledge base, tasks, rules; the
+  files stay as they are) and the chat works in it. A folder that is already a project is simply used.
+- **More symbols, less text:** "New" and "Folder" carry a symbol first; below 300 px wide only the symbol shows. Added symbols: cube, folder-open.
+- **Knowledge: the graph in 3D, switchable.** The cube button in the graph's toolbar turns the flat graph into a 3D one (one depth layer per kind of entry,
+  drag to turn it, wheel to zoom); pressing it again returns to the flat view. The choice is remembered.
+- **PyCharm / IntelliJ:** the remote-development check uses the platform's public product mode instead of the internal `AppMode` API the JetBrains
+  Marketplace verifier reports. The Search Everywhere contributor still uses a deprecated API (a warning, not a rejection).
+- Not run on a real Windows or macOS machine. The JetBrains side shows the same view; the "Folder" button needs the host to answer the folder chooser (it does).
+
 ## 0.6.5 (2026-12-17)
 
 CorvinOS sets itself up in a folder that is not trusted, too - no Retry.

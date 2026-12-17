@@ -195,9 +195,11 @@
   }
 
   // The recorded spoken summary of an answer: a small player that loads on click (it is only worth downloading when played).
+  const voiceRows = new Set();      // paths already shown: the console announces one recording more than once (live push, replay, per segment)
   function addVoice(ev) {
     const path = String(ev.path || "");
-    if (!path) return;
+    if (!path || voiceRows.has(path)) return;
+    voiceRows.add(path);
     const row = el("div", "artifact voice");
     const b = el("button", "icon sm");
     b.innerHTML = ui.icon("play");

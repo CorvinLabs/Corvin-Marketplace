@@ -68,6 +68,7 @@
     recording: false,
     transcribing: false,
     voiceOut: true,
+    lastSpeakAt: 0,             // when this view last asked for a spoken summary (its own live "voice" event is then not shown as a row)
     voiceIn: true,
     current: null,
     tools: new Map(),
@@ -145,6 +146,10 @@
     "layout-left": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
     "layout-right": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 5v14"/>',
     chevron: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+    cube: '<path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/>',
+    "plane": '<path d="M4 8l8-3.5L20 8l-8 3.5z"/><path d="M4 12.5l8 3.5 8-3.5M4 16.5l8 3.5 8-3.5" opacity=".6"/>',
+    "folder-open": '<path d="M3.5 18.5l2.2-8a1.5 1.5 0 0 1 1.4-1.1H20l-2.2 8.2a1.5 1.5 0 0 1-1.4 1.1z"/><path d="M3.5 18.5V6.5a2 2 0 0 1 2-2H9l2 2.2h6a2 2 0 0 1 2 2v.7"/>',
+    "list-tree": '<path d="M4 6h4M4 12h4M4 18h4M12 6h8M12 12h8M12 18h8"/>',
     "file-code": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4.5M10.5 12.5l-1.7 1.7 1.7 1.7M13.5 12.5l1.7 1.7-1.7 1.7"/>',
     diff: '<path d="M8.5 4.5v8M4.5 8.5h8"/><path d="M12 17.5h7.5"/>',
     goto: '<path d="M5 12h12M12 6.5l5.5 5.5-5.5 5.5"/>',
@@ -571,6 +576,7 @@
       cur.outer.classList.remove("streaming");
       if (state.asked && state.voiceOut && cur.all.trim()) {
         setSpeaking(true);
+        state.lastSpeakAt = Date.now();
         post({ type: "speak", text: cur.all, id: ++state.speakSeq });
       }
       state.asked = false;                           // one question, one summary: a replay of this turn is silent
@@ -664,6 +670,9 @@
         else line("muted", `File: ${String(ev.name ?? ev.path ?? "artifact")}`);
         break;
       case "voice":
+        // The console pushes a "voice" event for every summary it synthesises, also for the one THIS view asked for and plays itself:
+        // a player row for it would be a second, silent copy of what was just spoken. Recordings of other clients and replays stay.
+        if (state.voiceOut && Date.now() - state.lastSpeakAt < 180000) break;
         if (rich()) rich().voice(ev);
         break;
       case "bg_status":

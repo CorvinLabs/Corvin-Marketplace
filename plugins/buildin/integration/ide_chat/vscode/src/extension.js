@@ -661,7 +661,7 @@ class ChatController {
         break;
       case "pickParentFolder": {
         const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
-          openLabel: "Create the project in this folder", defaultUri: vscode.Uri.file(path.join(os.homedir(), "projects")) });
+          openLabel: m.mode === "adopt" ? "Open this folder as a project" : "Create the project in this folder", defaultUri: vscode.Uri.file(path.join(os.homedir(), "projects")) });
         if (picked && picked[0] && picked[0].scheme === "file") this.post({ type: "pickedParentFolder", path: picked[0].fsPath });
         break;
       }
