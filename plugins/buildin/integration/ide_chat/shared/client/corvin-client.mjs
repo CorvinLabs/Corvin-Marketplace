@@ -127,6 +127,8 @@ const API_ALLOW = [
   // code <-> knowledge-base navigation (Corvin-Knowledge ADR-2352 decision 7): one knowledge base's read-only anchor index (paths, docs,
   // commits, task evidence) and the tenant's repo map. Reads only; the repo map's PUT is console-only and never relayed.
   ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/anchors\\?project=${PID}$`)],
+  // line-level anchors (ADR-2355): the rows that bind knowledge entries to lines of ONE file or the code locations of ONE entry; reads only
+  ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/code-anchors\\?project=${PID}&(?:repo=[A-Za-z0-9][A-Za-z0-9._-]{0,99}&path=[A-Za-z0-9._~%-]{1,3072}|entity=[A-Za-z0-9._%-]{1,200})$`)],
   ["GET", /^\/v1\/console\/plugins\/corvin-knowledge\/ide-nav\/repos$/],
   ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
 ];

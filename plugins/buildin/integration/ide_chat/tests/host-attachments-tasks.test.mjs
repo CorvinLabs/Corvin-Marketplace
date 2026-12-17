@@ -565,10 +565,11 @@ test("finding 6: the extension activates on startup (status bar visible at once)
     assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
     assert.equal(h.bar.shown, true, "the status bar item is shown");
     // the knowledge-base navigation is registered from activate() (and reads nothing until a provider is used)
-    assert.deepEqual(h.navProviders, ["links", "definition", "hover", "symbols", "codelens", "references"]);
+    assert.deepEqual(h.navProviders, ["links", "definition", "hover", "symbols", "codelens", "references", "codelens", "hover"]);   // the last two: the line-level layer (ADR-2355)
     assert.ok(h.uriHandler && typeof h.uriHandler.handleUri === "function", "the vscode://corvinos.corvinos-chat URI handler is registered");
     for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine", "corvinos.adrsForFile",
-      "corvinos.tasksForFile", "corvinos.openKbEntry", "corvinos.pickRepoForFolder"]) assert.ok(h.commands[c], `${c} is registered`);
+      "corvinos.tasksForFile", "corvinos.openKbEntry", "corvinos.pickRepoForFolder", "corvinos.anchorsAtLine", "corvinos.openLineAnchor",
+      "corvinos.openCodeLocations", "corvinos.askAboutLine"]) assert.ok(h.commands[c], `${c} is registered`);
     assert.ok(h.api.nav, "activate() returns the navigation for the suite");
     assert.ok(pkg.activationEvents.includes("onUri"), "a vscode:// link can start the extension");
   } finally { globalThis.fetch = realFetch; net.Socket.prototype.connect = realConnect; }

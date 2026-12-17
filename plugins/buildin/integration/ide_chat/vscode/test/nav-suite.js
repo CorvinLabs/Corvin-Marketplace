@@ -383,7 +383,7 @@ async function run() {
   // line-1 lenses on the code file ADR-0001, ADR-0002 (a glob) and CONCEPT-0001 name in paths:
   await closeAll();
   const lenses = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", repoFile, 10);
-  const ours = lenses.filter((l) => l.command && /^corvinos\./.test(l.command.command));
+  const ours = lenses.filter((l) => l.command && /^corvinos\./.test(l.command.command) && l.command.command !== "corvinos.anchorsAtLine");   // ADR-2352's file-level lenses; the line-level ones are asserted in their own section
   console.log(`[nav] lenses on kb_layout.py: ${JSON.stringify(ours.map((l) => [l.range.start.line, l.command.title]))}`);
   const cl = ours.find((l) => l.command.command === "corvinos.adrsForFile");
   assert.ok(cl, "a constrain lens");
@@ -393,7 +393,7 @@ async function run() {
   assert.ok(tl && tl.command.title === "1 task recorded · 1 inferred", tl && tl.command.title);
   const untouched = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(FX.repo, "other/untouched.py")));   // the command needs a model
   const noLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", untouched.uri, 10))
-    .filter((l) => l.command && /^corvinos\./.test(l.command.command));
+    .filter((l) => l.command && /^corvinos\./.test(l.command.command) && l.command.command !== "corvinos.anchorsAtLine");
   assert.deepStrictEqual(noLens, [], "a file no entry names has no lens");
   const bigLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.Uri.file(path.join(FX.repo, "core/big_file.py")), 10))
     .filter((l) => l.command && l.command.command === "corvinos.adrsForFile");
@@ -989,6 +989,124 @@ async function run() {
     const code = await Promise.race([exited, sleep(10000).then(() => "running")]);
     if (code === "running") { try { child.kill(); } catch { /* gone */ } }
     console.log(`[nav] --open-url: ${results.openUrl} (second start exit ${code})`);
+  }
+
+  // ---- ADR-2355: line-level anchors, in both directions, in the real window ----
+  if (!FX.lineIndex) {
+    results.lineAnchors = "SKIPPED: the engine checkout has no code_anchors.py, so the fixture has no line index";
+    console.log(`[nav] ${results.lineAnchors}`);
+  } else {
+    const lines = ctl.lineAnchors;
+    assert.ok(lines && typeof lines.openRow === "function", "the controller carries the line anchors");
+    const adrUid = FX.corvin.adr1;
+    lines.invalidate();
+    await closeAll();
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(repoFile));
+    // code -> KB: the line that names ADR-0001 carries a lens, a hover, and opens the entry
+    const before = lines.requests;
+    const lensesAll = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", repoFile, 100);
+    const lineLenses = lensesAll.filter((l) => l.command && l.command.command === "corvinos.anchorsAtLine");
+    assert.ok(lineLenses.length > 0, `line lenses on kb_layout.py (got ${lensesAll.map((l) => l.command && l.command.command)})`);
+    const named = lineLenses.find((l) => l.range.start.line === 1);
+    assert.ok(named && /ADR-0001/.test(named.command.title), `a lens on line 2, the line that names ADR-0001: ${lineLenses.map((l) => `${l.range.start.line + 1}:${l.command.title}`)}`);
+    assert.ok(lines.requests > before, "the console was asked");
+    const asked = lines.requests;
+    await vscode.commands.executeCommand("vscode.executeCodeLensProvider", repoFile, 100);
+    await vscode.commands.executeCommand("vscode.executeHoverProvider", repoFile, new vscode.Position(12, 5));
+    assert.strictEqual(lines.requests, asked, "a second lens pass and a hover inside the cache window send no further request");
+    const hv = await vscode.commands.executeCommand("vscode.executeHoverProvider", repoFile, new vscode.Position(12, 5));
+    const hoverText = plain(hv.flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n"));
+    assert.match(hoverText, /ADR-0001/, "the hover on line 13 names ADR-0001");
+    assert.match(hoverText, /introduced by a bound commit/, "line 13 is bound through the commit, not through text");
+    assert.ok(hoverText.includes(FX.sha.slice(0, 9)), "the hover names the binding commit");
+    const hv2 = await vscode.commands.executeCommand("vscode.executeHoverProvider", repoFile, new vscode.Position(1, 5));
+    assert.match(plain(hv2.flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n")), /named on this line/);
+    // "ask about this line": the entries bound to line 2 and the core of what ADR-0264 decides go into the chat input (nothing is sent)
+    const realReveal = ctl.reveal;
+    let prefilled = null;
+    ctl.reveal = async (t) => { prefilled = t; };
+    try {
+      const ask = await vscode.commands.executeCommand("corvinos.askAboutLine", { uri: repoFile.toString(), line: 2 });
+      assert.ok(ask && ask.entries.includes("ADR-0001") && ask.entries.includes("ADR-0264"), JSON.stringify(ask && ask.entries));
+      assert.strictEqual(prefilled, ask.text, "the text went to the chat input");
+      assert.match(prefilled, /^Explain the code at core\/projects\/kb_layout\.py:2 \(fixture-code\)/);
+      assert.match(prefilled, /ADR-0264 \([a-z]+\) .*\[mention\]/, "ADR-0264 is named with how it is bound");
+      assert.match(prefilled, /Decides: \S/, "and with the core of its Decision");
+    } finally {
+      ctl.reveal = realReveal;
+    }
+    // other/untouched.py is named by no entry's paths:, but the fixture's ADR-0002 lists the ROOT commit that created it: bound by commit only
+    const other = vscode.Uri.file(path.join(FX.repo, "other/untouched.py"));
+    const otherLenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", other, 100)).filter((l) => l.command && l.command.command === "corvinos.anchorsAtLine");
+    assert.strictEqual(otherLenses.length, 1, `one lens: the root commit's lines belong to ADR-0002 (${otherLenses.map((l) => l.command.title)})`);
+    assert.match(otherLenses[0].command.title, /^ADR-0002/);
+    const otherHover = (await vscode.commands.executeCommand("vscode.executeHoverProvider", other, new vscode.Position(0, 3)))
+      .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n");
+    assert.match(plain(otherHover), /ADR-0002/);
+    assert.match(plain(otherHover), new RegExp(`commit ${FX.rootSha.slice(0, 9)}`), "the hover names the root commit that binds the line");
+    // the lens opens the entry's Markdown file
+    // line 13 is bound through ONE commit to three entries (ADR-0001 and ADR-0002 list it in commits:, the evidence task records it): a pick of exactly those, then the chosen one opens
+    const realPick = vscode.window.showQuickPick;
+    let pickedFrom = null;
+    vscode.window.showQuickPick = async (items) => { pickedFrom = items.map((i) => i.label); return items.find((i) => i.label === "ADR-0001"); };
+    try {
+      await vscode.commands.executeCommand("corvinos.anchorsAtLine", { uri: repoFile.toString(), line: 13, project: "corvin" });
+    } finally {
+      vscode.window.showQuickPick = realPick;
+    }
+    assert.deepStrictEqual([...pickedFrom].sort(), ["ADR-0001", "ADR-0002", FX.corvin.evTaskId].sort(), `the pick offers the three entries bound to line 13: ${pickedFrom}`);
+    assert.strictEqual(activePath(), corvinAdr1, "the chosen entry, ADR-0001, opened");
+    // the demo project's file of the same relative path is not bound to the operator knowledge base
+    await closeAll();
+    const demoLenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", demoFile, 100)).filter((l) => l.command && l.command.command === "corvinos.anchorsAtLine");
+    assert.deepStrictEqual(demoLenses, [], "a project's own file is not bound to another knowledge base by its relative path");
+
+    // KB -> code: the entry's file carries the lens, and the pick opens the EXACT lines
+    const adrDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(corvinAdr1));
+    await vscode.window.showTextDocument(adrDoc);
+    const kbLenses = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.Uri.file(corvinAdr1), 100);
+    const codeLens = kbLenses.find((l) => l.command && l.command.command === "corvinos.openCodeLocations");
+    assert.ok(codeLens && /^Code: \d+ line ranges? in \d+ files?$/.test(codeLens.command.title), `the Code lens on ADR-0001: ${kbLenses.map((l) => l.command && l.command.title)}`);
+    const origPick = vscode.window.showQuickPick;
+    let offered = null;
+    vscode.window.showQuickPick = async (items) => { offered = items; return items.find((i) => i.row && i.row.k === "mention" && i.row.s === 2 && i.row.p === "core/projects/kb_layout.py"); };
+    try {
+      const opened = await vscode.commands.executeCommand("corvinos.openCodeLocations", codeLens.command.arguments[0]);
+      assert.ok(offered && offered.some((i) => i.kind === vscode.QuickPickItemKind.Separator), "the pick groups by kind");
+      assert.ok(opened && opened.how === "exact" && opened.line === 2, JSON.stringify(opened));
+      assert.strictEqual(activePath(), real(repoFile.fsPath), "the pick opened the code file");
+      assert.strictEqual(vscode.window.activeTextEditor.selection.start.line, 1, "and selected line 2");
+      // the same entry's commit-bound lines open as a range
+      vscode.window.showQuickPick = async (items) => items.find((i) => i.row && i.row.k === "blame" && i.row.p === "core/projects/kb_layout.py");
+      const range = await vscode.commands.executeCommand("corvinos.openCodeLocations", codeLens.command.arguments[0]);
+      assert.ok(range && range.how === "exact" && range.line === 1 && range.endLine === 14, JSON.stringify(range));
+      assert.strictEqual(vscode.window.activeTextEditor.selection.end.line, 13, "the whole commit-bound range is selected");
+      // an edit that is not saved moved the mentioned line: the id is found again, nothing is guessed
+      const ed = vscode.window.activeTextEditor;
+      await ed.edit((b) => b.insert(new vscode.Position(0, 0), "# one\n# two\n# three\n"));
+      const mention = (await lines.ask("corvin", { entity: adrUid })).rows.find((r) => r.k === "mention" && r.s === 2 && r.p === "core/projects/kb_layout.py");
+      assert.ok(mention, "the index holds the mention row of line 2");
+      const moved = await lines.openRow("corvin", mention);
+      assert.ok(moved && moved.how === "moved" && moved.line === 5, `the mention moved from line 2 to line 5: ${JSON.stringify(moved)}`);
+      const gone = await lines.openRow("corvin", { ...mention, e: "ADR-4242", u: "" });
+      assert.ok(gone && gone.how === "approx", `an id that is nowhere near is reported as approximate, not invented: ${JSON.stringify(gone)}`);
+      await vscode.commands.executeCommand("workbench.action.files.revert");
+    } finally {
+      vscode.window.showQuickPick = origPick;
+    }
+    // a row's path never leaves the open folders
+    const nBefore = nav.notices.length;
+    assert.strictEqual(await lines.openRow("corvin", { e: "ADR-0001", u: "", r: "fixture-code", p: "../../../etc/hosts", s: 1, n: 1, k: "blame" }), null);
+    assert.strictEqual(await lines.openRow("corvin", { e: "ADR-0001", u: "", r: "no-such-repo", p: "x.py", s: 1, n: 1, k: "blame" }), null);
+    assert.ok(nav.notices.length > nBefore, "an unopenable row is explained, not silent");
+    // the relay admits one file or one entity, never a line filter or a wider read
+    await assert.rejects(async () => client.api("GET", "/v1/console/plugins/corvin-knowledge/code-anchors?project=corvin&repo=fixture-code&path=a.py&line=3"), (e) => e.code === "not_allowed");
+    const raw = await client.api("GET", `/v1/console/plugins/corvin-knowledge/code-anchors?project=corvin&entity=${encodeURIComponent(adrUid)}`);
+    assert.strictEqual(raw.kb.state, "ok");
+    assert.ok(raw.rows.some((r) => r.k === "blame" && r.c === FX.sha), "the console's rows bind the commit of the fixture");
+    results.lineAnchors = `ok: ${lineLenses.length} line lenses, hover by text and by commit, KB->code opens line 2 and the 14-line range, a moved mention is found again`;
+    console.log(`[nav] ${results.lineAnchors}`);
+    await closeAll();
   }
 
   // ---- no chat was created by anything above ----

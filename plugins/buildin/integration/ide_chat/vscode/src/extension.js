@@ -19,6 +19,7 @@ const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
+const { LineAnchors } = require("./lineanchors");
 const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
@@ -2649,8 +2650,11 @@ function registerNavigation(context, ctl) {
   };
   const nav = new KbNav({ makeClient, ctl, isCorvinSource, globalState: context.globalState, workspaceState: context.workspaceState });
   ctl.nav = nav;
+  // line-level anchors (ADR-2355): lenses and hovers on code lines, the code locations of a knowledge-base entry
+  const lines = new LineAnchors(nav);
+  ctl.lineAnchors = lines;
   // a changed anchor index: the task board's chips follow (only for the project the board asked about)
-  context.subscriptions.push(nav.onAnchorsChanged(() => {
+  context.subscriptions.push(nav.onAnchorsChanged(() => lines.invalidate()), lines, nav.onAnchorsChanged(() => {
     if (ctl._navEvidencePid) ctl.post({ type: "navEvidence", project: ctl._navEvidencePid, items: nav.evidenceChips(ctl._navEvidencePid) });
   }), { dispose: () => nav.dispose() });
   const selector = [{ scheme: "file" }, { scheme: "untitled" }, { scheme: "git" }];
@@ -2668,6 +2672,8 @@ function registerNavigation(context, ctl) {
         // the anchor index (ADR-2352): line-1 lenses on code files, frontmatter lenses on KB files, References on ids
         vscode.languages.registerCodeLensProvider({ scheme: "file" }, { onDidChangeCodeLenses: nav.onAnchorsChanged, provideCodeLenses: (doc) => nav.provideCodeLenses(doc) }),
         vscode.languages.registerReferenceProvider(selector, { provideReferences: (doc, pos, ctx, token) => nav.provideReferences(doc, pos, ctx, token) }),
+        vscode.languages.registerCodeLensProvider({ scheme: "file" }, { onDidChangeCodeLenses: lines.onChanged, provideCodeLenses: (doc) => lines.provideCodeLenses(doc) }),
+        vscode.languages.registerHoverProvider({ scheme: "file" }, { provideHover: (doc, pos) => lines.provideHover(doc, pos) }),
       ];
     } else if (!on && providers.length) {
       for (const d of providers) d.dispose();
@@ -2678,6 +2684,10 @@ function registerNavigation(context, ctl) {
   context.subscriptions.push(
     { dispose: () => { for (const d of providers) d.dispose(); providers = []; } },
     vscode.commands.registerCommand("corvinos.openRef", (arg) => nav.openRef(arg)),
+    vscode.commands.registerCommand("corvinos.anchorsAtLine", (arg) => lines.anchorsAtLine(arg)),
+    vscode.commands.registerCommand("corvinos.openLineAnchor", (arg) => lines.openLineAnchor(arg)),
+    vscode.commands.registerCommand("corvinos.askAboutLine", (arg) => lines.askAboutLine(arg)),
+    vscode.commands.registerCommand("corvinos.openCodeLocations", (arg) => lines.openCodeLocations(arg)),
     vscode.commands.registerCommand("corvinos.askAbout", async (arg) => {
       const ref = arg && typeof arg.ref === "string" && arg.ref.length <= 200 ? arg.ref : "";
       const r = KbRefs.parseRef(ref);

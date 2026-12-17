@@ -120,7 +120,7 @@ if (mode === "kb") {
   mkdirSync(scripts, { recursive: true });
   for (const f of ["kb.py", "kb_lib.py", "kb_model.py"]) cpSync(join(engine, f), join(scripts, f));
   write(join(K, "kb/_meta/sources.yaml"), SOURCES);
-  write(join(K, ".gitignore"), "__pycache__/\n.kb-cache/\n");
+  write(join(K, ".gitignore"), "__pycache__/\n.kb-cache/\nkb/anchors/\n");
   git(K, "init", "-q");
   git(K, "symbolic-ref", "HEAD", "refs/heads/main");
   git(K, "add", "-A");
@@ -186,12 +186,20 @@ if (mode === "kb") {
   // the twins are deliberate: recorded in the fixture's own (new) baseline, so `kb heal` - the console's projector runs it - keeps them
   kb(K, scripts, "baseline", "--init");
   kb(K, scripts, "index");
+  // the line-level index (Corvin-Knowledge ADR-2355): built by the engine checkout's own code_anchors.py over the fixture's two repositories;
+  // an engine checkout without it leaves `lineIndex` false and the suite says it skipped that part
+  const caScript = join(engine, "code_anchors.py");
+  let lineIndex = false;
+  if (existsSync(caScript)) {
+    run("python3", ["-I", caScript, "--kb", K, "build", "--repo-map", `fixture-code=${R}`], K);
+    lineIndex = existsSync(join(K, "kb/anchors/anchors.jsonl"));
+  }
   const graph = readFileSync(join(K, "kb/graph/entities.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const twins = graph.filter((e) => e.id === "ADR-0007");
   if (twins.length !== 2) throw new Error(`the fixture lost its ADR-0007 twins: ${JSON.stringify(twins)}`);
 
   Object.assign(fixture, {
-    root, kb: K, repo: R, engine: scripts, sha, rootSha,
+    root, kb: K, repo: R, engine: scripts, sha, rootSha, lineIndex,
     corvin: { adr1: adr1.uid, adr2: adr2.uid, concept: concept.uid, conceptId: concept.id, task: task.uid, taskId: task.id, epicId: epic.id,
       evTask: evTask.uid, evTaskId: evTask.id, real,
       twins: ["01M9ZG0000000000000000TWNA", "01M9ZG0000000000000000TWNB"], eightLive: "01M9ZG0000000000000000E1GB", markup: "01M9ZG0000000000000000MKP9" },

@@ -246,6 +246,21 @@
         "command": "corvinos.pickRepoForFolder",
         "title": "Choose the repository of a folder for knowledge-base links",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.anchorsAtLine",
+        "title": "Knowledge bound to this line",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openCodeLocations",
+        "title": "Open the code bound to this knowledge entry",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.askAboutLine",
+        "title": "Ask Corvin about this line, with the knowledge bound to it",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -259,6 +274,16 @@
           "command": "corvinos.decisionForLine",
           "when": "isWorkspaceTrusted && resourceScheme == file",
           "group": "corvinos@2"
+        },
+        {
+          "command": "corvinos.anchorsAtLine",
+          "when": "resourceScheme == file",
+          "group": "corvinos@3"
+        },
+        {
+          "command": "corvinos.askAboutLine",
+          "when": "resourceScheme == file",
+          "group": "corvinos@4"
         }
       ],
       "explorer/context": [
