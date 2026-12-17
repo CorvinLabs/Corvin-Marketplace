@@ -47,7 +47,7 @@ writeFileSync(join(bin, "git"), `#!/bin/sh
 echo "$*" >> ${JSON.stringify(join(sb, "git.log"))}
 case "$1" in
   --version) echo "git version 2.0-stand-in"; exit 0 ;;
-  ls-remote) exit 0 ;;
+  ls-remote) if [ -f ${JSON.stringify(join(sb, "fail-ls-once"))} ]; then rm -f ${JSON.stringify(join(sb, "fail-ls-once"))}; exit 2; fi; exit 0 ;;
   clone) d=""; for a in "$@"; do d="$a"; done
     mkdir -p "$d/.git" && : > "$d/pyproject.toml" && : > "$d/.corvin_repo"
     cp ${JSON.stringify(join(sb, "install.sh"))} "$d/install.sh"; exit 0 ;;
@@ -89,6 +89,7 @@ function endStandIns() {
 const calls = { terminals: [], info: [], warnings: [], errors: [], progress: [], commands: [] };
 let settings = {};
 let trusted = true;
+const trustCallbacks = [];
 const anything = new Proxy(function () {}, {
   get: (_t, k) => (k === "then" ? undefined : k === "dispose" ? () => {} : anything),
   apply: () => anything,
@@ -104,6 +105,7 @@ const vscodeStub = new Proxy({
   workspace: new Proxy({
     getConfiguration: () => ({ get: (k) => settings[k], inspect: (k) => ({ globalValue: settings[k] }), update: async () => {} }),
     get isTrusted() { return trusted; },
+    onDidGrantWorkspaceTrust: (cb) => { trustCallbacks.push(cb); return { dispose() { const i = trustCallbacks.indexOf(cb); if (i >= 0) trustCallbacks.splice(i, 1); } }; },
     workspaceFolders: [],
   }, { get: (t, k) => (k in t ? t[k] : anything) }),
   window: new Proxy({
@@ -167,6 +169,8 @@ function reset(dir) {
   calls.terminals = []; calls.info = []; calls.warnings = []; calls.errors = []; calls.progress = []; calls.commands = [];
   rmSync(join(sb, "install.args"), { force: true });
   rmSync(join(sb, "git.log"), { force: true });
+  rmSync(join(sb, "fail-ls-once"), { force: true });
+  trustCallbacks.length = 0;
   rmSync(join(process.env.HOME, ".local"), { recursive: true, force: true });
   if (dir) rmSync(dir, { recursive: true, force: true });
   setup.writeAutoState(setup.autoStateDir(), null);
@@ -346,4 +350,67 @@ test("the per-user folder cannot be written: nothing runs on its own (no lock, n
     await until(async () => run.ctl.setupBusy === null && !run.ctl._autoBusy, 30000, "the run's end");
     assert.ok(existsSync(join(dir, ".corvin_repo")));
   } finally { run.stop(); endStandIns(); process.env.XDG_STATE_HOME = old; }
+});
+
+test("a fresh VS Code: the workspace is not trusted at start (nothing may run), the person trusts it a moment later - the setup then runs BY ITSELF, no Retry", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "trust", "CorvinOS");
+  reset(dir);
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = false;
+  const { ctl, stop } = activateOnce();
+  try {
+    await tick(4500);                                                           // the automatic check has run: untrusted, so nothing
+    await until(async () => !ctl._autoBusy, 5000, "the first check");
+    assert.deepEqual(calls.terminals, [], "nothing runs in a workspace that is not trusted");
+    assert.match(ctl.setup.hint, /not trusted/);
+    assert.equal(trustCallbacks.length >= 1, true, "the extension listens for the trust being granted");
+    trusted = true;                                                             // "Yes, I trust the authors"
+    for (const cb of [...trustCallbacks]) cb();
+    await until(() => calls.terminals.length === 1, 10000, "the installer starts without any button");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200, "the console is up");
+    assert.ok(ctl.inits >= 1, "the chat connected");
+    assert.deepEqual(calls.errors, []);
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("a first attempt that fails for a moment is retried by the window itself - the person does not wait an hour or press Retry", { skip, timeout: 90000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "retry", "CorvinOS");
+  reset(dir);
+  writeFileSync(join(sb, "fail-ls-once"), "");                                  // GitHub is "not reachable" for the first attempt only
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = true;
+  const { ctl, stop } = activateOnce();
+  ctl.autoRetryDelays = [800];                                                  // 1 minute in production
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the first attempt");
+    await until(() => calls.terminals.length === 2, 30000, "the window's own retry (the hourly backoff does not bind it)");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200, "the console came up on the retry");
+    assert.deepEqual(setup.readAutoState(setup.autoStateDir()), {}, "a success clears the record");
+    assert.deepEqual(calls.errors, [], "no error notification for a failure that the retry made good");
+  } finally { stop(); endStandIns(); }
+});
+
+test("retries are used up: the last failure is said out loud (a notification), and no further run starts by itself", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "noretry", "CorvinOS");
+  reset(dir);
+  writeFileSync(join(sb, "fail-ls-once"), "");
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = true;
+  const { ctl, stop } = activateOnce();
+  ctl.autoRetryDelays = [];                                                     // no retry left
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the attempt");
+    await until(() => calls.errors.length === 1, 30000, "the notification");
+    assert.match(calls.errors[0], /could not be set up automatically/);
+    await tick(2500);
+    assert.equal(calls.terminals.length, 1, "nothing else started");
+  } finally { stop(); endStandIns(); }
 });

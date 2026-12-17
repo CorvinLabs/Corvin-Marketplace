@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.4 (2026-12-17)
+
+The first impression after the install: the voice speaks the language of the answer, starts by itself, the setup does not wait for a button,
+and the player takes less room.
+
+- **The voice speaks the language of the answer, also with an older console.** A German answer was read with the IDE's English voice (an English
+  accent) whenever the console on the computer predated "lang auto" and the extension sent `auto`. The extension now asks the console once what it
+  can do (`GET /v1/console/version` lists `features`). A current console reads the answer's language itself; for an older one the extension decides
+  the language from the answer text (the same function-word method as the console, all 20 languages, code ignored) and sends it as a plain code.
+  A text that names no language (a short "OK") falls back to the IDE language. Danish and Norwegian share their words: the IDE language settles that
+  one pair.
+- **An older console is said out loud, once.** When the console has no feature list, the extension says so (once per version) and what to do: restart
+  CorvinOS, it updates itself a minute after it starts. The newest console also picks a voice and an accent instruction per language; an older one
+  cannot.
+- **The voice summary starts by itself.** A browser lets a page make sound only after the person has used it. When the summary arrives before that,
+  it is kept and starts with the next click or key press (anywhere in the chat, also on the Voice summary button, which does not also switch the voice
+  off). The sentence "Click the Voice summary button twice" is gone. A summary that is replaced by a newer one no longer reports a failure, and a real
+  failure names its reason.
+- **A slim player.** The recorded voice summary is one line (34 px, it was 75 px): the play button, then a slim player.
+- **The setup does not wait for Retry.** On a fresh VS Code the folder is not trusted at the moment the extension starts, so nothing may run; trusting
+  the folder a moment later started nothing until Retry was pressed. Trusting the workspace now runs the setup by itself. A first attempt that fails
+  (network, a slow disk) is retried by the window itself, 1 and 5 minutes later, instead of after an hour; only when those are used up is the failure
+  said in a notification.
+- **A project folder is recognised in more cases.** A folder opened INSIDE a registered project (the deepest registered folder wins) and a Windows
+  path that differs only in case or separators are that project; the "make it a project" banner no longer offers to register them again. When the
+  console is asked to register a folder that is already in the list, it names the project and says whether it is this folder, and the extension
+  completes that project; when ANOTHER folder holds the id, the message names that folder and says what to do. (Needs the newest console for the
+  names; an older one is handled by a path comparison that ignores case and separators on Windows.)
+- Not checked on a real Windows or macOS machine; the JetBrains plugin shares the view fixes (voice start, slim player, project banner) but not the
+  language decision or the setup retries.
+
 ## 0.6.3 (2026-12-17)
 
 CorvinOS installs and starts itself with the plugin, the console starts by itself after the install, and the first run is faster: no question you already answered by pressing a button.

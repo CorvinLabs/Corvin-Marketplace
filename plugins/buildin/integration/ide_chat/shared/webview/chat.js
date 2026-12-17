@@ -1013,6 +1013,7 @@
   });
   micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
   speakBtn.addEventListener("click", () => {
+    if (swallowSpeakClick) { swallowSpeakClick = false; return; }  // this very press started the waiting summary (the capture handler ran first): it is not a switch
     state.voiceOut = !state.voiceOut;
     if (!state.voiceOut) stopSpeaking();
     post({ type: "setVoiceOut", on: state.voiceOut });
@@ -1176,19 +1177,96 @@
   });
 
   // ---- audio -------------------------------------------------------------
-  let player = null;
-  // The voice summary is the signature feature: the button shows while it is being prepared and read.
+  // The voice summary is the signature feature and it must start BY ITSELF. A browser only lets a page make sound once the person has used
+  // that page (a click or a key) and a view that was just created has not been used yet: play() then fails with NotAllowedError. That is
+  // not an error to explain ("click twice"): the summary is kept and starts at the person's next click or key press, whatever it is.
+  let player = null;                 // the element that speaks now
+  let pending = null;                // { el, url } a summary the browser refused to start yet; the next gesture starts it
+  let hintLine = null;               // the one-line note that says so
+  let audioCtx = null;               // unlocked by the first gesture; the way out when an element cannot decode what the console sent
+  let swallowSpeakClick = false;     // the press on the Voice summary button that started a waiting summary: its click must not also switch the voice off
+
   function setSpeaking(on) {
     speakBtn.classList.toggle("speaking", on);
     speakBtn.setAttribute("aria-busy", String(on));
   }
+  function clearHint() {
+    if (hintLine && hintLine.parentNode) hintLine.parentNode.removeChild(hintLine);
+    hintLine = null;
+  }
+  function release(el, url) {
+    if (el) { el.onended = null; el.onerror = null; try { el.pause(); } catch { /* gone */ } }
+    if (url) { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }
+  }
   function stopSpeaking() {
-    if (player) {
-      player.pause();
-      try { URL.revokeObjectURL(player.src); } catch { /* already gone */ }
-      player = null;
-    }
+    const old = player;
+    const waiting = pending;
+    player = null;                    // BEFORE pause(): the pause rejects the element's own play() promise, and that is no failure
+    pending = null;
+    if (old) release(old, old.src);
+    if (waiting && waiting.el !== old) release(waiting.el, waiting.url);
+    clearHint();
     setSpeaking(false);
+  }
+  function ensureContext() {
+    if (audioCtx) return audioCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch { audioCtx = null; }
+    return audioCtx;
+  }
+  /** Starts what the browser would not start before, from inside the gesture (the only place it is allowed to). */
+  function startPending() {
+    const w = pending;
+    if (!w || w.el !== player) { pending = null; clearHint(); return; }
+    pending = null;
+    w.el.play().then(clearHint, (e) => fail(w.el, w.url, e));
+  }
+  function unlockAudio(ev) {
+    if (ev && ev.type === "pointerdown") swallowSpeakClick = false;     // a press that never became a click must not eat the next real one
+    const ctx = ensureContext();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    if (pending) {
+      if (ev && ev.type === "pointerdown" && ev.target && ev.target.closest && ev.target.closest("#speak")) swallowSpeakClick = true;
+      startPending();
+    }
+  }
+  for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+
+  function fail(el, url, e) {
+    if (el !== player) return;        // replaced or stopped meanwhile: the old element's interrupted play() is not a failure
+    if (e && e.name === "NotAllowedError") {
+      pending = { el, url };
+      setSpeaking(true);
+      if (!hintLine) hintLine = line("muted", "The voice summary is ready. It starts with your next click or key press.");
+      return;
+    }
+    if (e && e.name === "AbortError") return;
+    // The element could not decode it (NotSupportedError): the audio engine has its own decoders.
+    const name = (e && e.name) || "unknown";
+    decodeFallback(el, url, name);
+  }
+  async function decodeFallback(el, url, name) {
+    const ctx = ensureContext();
+    try {
+      if (!ctx) throw new Error("no audio engine");
+      const data = await (await fetch(url)).arrayBuffer();
+      const buf = await ctx.decodeAudioData(data);
+      if (el !== player) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
+      el.pause = () => { try { src.stop(); } catch { /* ended */ } };      // stopSpeaking() stops this one the same way
+      if (ctx.state === "suspended") await ctx.resume();
+      src.start();
+    } catch (err) {
+      if (el !== player) return;
+      release(el, url);
+      player = null;
+      setSpeaking(false);
+      line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
+    }
   }
   function playAudio(mime, b64, id) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
@@ -1199,12 +1277,13 @@
       const bytes = new Uint8Array(bin.length);
       for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      if (player) { player.pause(); URL.revokeObjectURL(player.src); }
-      player = new Audio(url);
+      stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
+      const el = new Audio(url);
+      player = el;
       setSpeaking(true);
-      player.addEventListener("ended", () => { URL.revokeObjectURL(url); setSpeaking(false); }, { once: true });
-      player.addEventListener("error", () => setSpeaking(false), { once: true });
-      player.play().catch(() => { setSpeaking(false); line("muted", "Audio could not start. Click the Voice summary button twice to allow playback."); });
+      el.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
+      el.onerror = () => { if (player === el) fail(el, url, { name: "NotSupportedError" }); };
+      el.play().catch((e) => fail(el, url, e));
     } catch {
       line("error", "The audio answer could not be played.");
     }

@@ -3,9 +3,10 @@
 // ships audio. The server contract is core/console/corvin_console/routes/chat.py
 // and routes/voice.py in CorvinOS; docs/PROTOCOL.md describes what is used.
 import WebSocket from "ws";
+import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.3";
+export const CLIENT_VERSION = "0.6.4";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -312,7 +313,16 @@ export class CorvinClient {
       const retryAfter = r.headers && typeof r.headers.get === "function" ? r.headers.get("retry-after") : null;
       let raw = "";
       try { raw = (await r.json())?.detail ?? ""; } catch { /* not JSON */ }
-      const structured = raw && typeof raw === "object" && typeof raw.message === "string" && raw.message ? { message: String(raw.message ?? "").slice(0, 400), reason_class: String(raw.reason_class ?? "").slice(0, 60) } : undefined;
+      // Only these fields cross into the view, each checked: the id of a project (the holder of an id that is taken) and whether it is the
+      // folder asked about (POST /projects/adopt, feature projects.id_taken_detail). Nothing else of an error body is passed on.
+      const structured = raw && typeof raw === "object" && typeof raw.message === "string" && raw.message
+        ? {
+          message: String(raw.message ?? "").slice(0, 400),
+          reason_class: String(raw.reason_class ?? "").slice(0, 60),
+          ...(typeof raw.project_id === "string" && new RegExp(`^${PID}$`).test(raw.project_id) ? { project_id: raw.project_id } : {}),
+          ...(typeof raw.same_folder === "boolean" ? { same_folder: raw.same_folder } : {}),
+        }
+        : undefined;
       const text = typeof raw === "string" ? raw : String(raw?.message ?? JSON.stringify(raw)).slice(0, 300);
       // http_<status>: the console answered with an error (CorvinClient.java uses the same codes)
       throw new CorvinError(structured?.message || `${method} ${path} failed: HTTP ${r.status}${text ? ` (${text})` : ""}`, { status: r.status, code: `http_${r.status}`, detail: structured, retryAfter: retryAfter ? String(retryAfter).slice(0, 64) : null });
@@ -468,11 +478,25 @@ export class CorvinClient {
     return { status: r.status, etag: tag, body };
   }
 
-  /** The Corvin project registered at a folder, or null. Paths are compared after resolving links. */
-  async projectAt(folder, realpath = (p) => p) {
-    const want = realpath(folder);
+  /**
+   * The Corvin project a folder belongs to, or null: the one registered AT the folder, else the one whose folder CONTAINS it (a person who opens
+   * a subfolder of a project is still in that project - the deepest registered folder wins). Paths are compared after resolving links, without
+   * a trailing separator, and without regard to case on Windows (a drive letter's case differs between what VS Code and the console store).
+   */
+  async projectAt(folder, realpath = (p) => p, { platform = process.platform } = {}) {
+    const fold = (p) => {
+      const x = String(realpath(p) ?? "").replace(/[\\/]+$/, "");
+      return platform === "win32" ? x.toLowerCase().replace(/\\/g, "/") : x;
+    };
+    const want = fold(folder);
+    if (!want) return null;
     const d = await this._request("GET", "/v1/console/projects");
-    return (Array.isArray(d?.projects) ? d.projects : []).find((p) => typeof p?.path === "string" && realpath(p.path) === want) ?? null;
+    const list = (Array.isArray(d?.projects) ? d.projects : []).filter((p) => typeof p?.path === "string" && p.path);
+    const exact = list.find((p) => fold(p.path) === want);
+    if (exact) return exact;
+    const within = list.filter((p) => { const root = fold(p.path); return root && want.startsWith(root + "/"); });
+    within.sort((a, b) => fold(b.path).length - fold(a.path).length);       // the deepest root
+    return within[0] ?? null;
   }
 
   /** The project a chat is attached to now: {project_id, title, ...}; project_id is null when none. */
@@ -498,6 +522,29 @@ export class CorvinClient {
   }
 
   /**
+   * What this console can do beyond the basics: the names `GET /v1/console/version` lists under `features` (a Set). A console that predates the
+   * list has none, so every name is a "no". Asked once per client; a console that does not answer counts as having none (the answer then fails
+   * on its own, and the plain behaviour is the safe one).
+   */
+  async consoleFeatures() {
+    if (this._features) return this._features;
+    let names = [];
+    try {
+      const v = await this._request("GET", "/v1/console/version");
+      if (Array.isArray(v?.features)) names = v.features.filter((x) => typeof x === "string");
+      this._features = new Set(names);
+    } catch {
+      return new Set();                       // not cached: the next call asks again
+    }
+    return this._features;
+  }
+
+  /** The language code to send to a console that cannot read the answer's language itself: the text's own, else the IDE's, else English. */
+  _ownLanguage(text, hint) {
+    return detectLanguage(text, hint) || (hint ? hint.split("-")[0].toLowerCase() : "en");
+  }
+
+  /**
    * Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them.
    * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
    * the answer is `null` when another client speaks it - nothing was synthesised and this client stays silent.
@@ -507,17 +554,27 @@ export class CorvinClient {
     if (!t) throw new CorvinError("Nothing to speak");
     const BCP47 = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/;
     const safeLang = BCP47.test(lang) ? lang : "auto";
-    // "auto": the console reads the language from the ANSWER text and speaks in it; `hint` (the IDE language) is only the fallback for a
-    // text that names none. A console that predates "auto" (it rejects the unknown lang_hint field with 422) gets the hint as the language.
-    const auto = safeLang.toLowerCase() === "auto" && !this._autoLangUnsupported;
     const goodHint = typeof hint === "string" && BCP47.test(hint) ? hint : "";
+    // "auto": the language of the ANSWER decides the voice. A console that has the feature reads it itself (`hint`, the IDE language, is only
+    // its fallback for a text that names none). An OLDER console would take "auto" for an unknown language and speak the answer with the
+    // IDE's voice (a German answer with an English accent): there the language is decided here, from the text, and sent as a plain code.
+    let sendLang = safeLang;
+    let sendHint = "";
+    if (safeLang.toLowerCase() === "auto") {
+      if (!this._autoLangUnsupported && (await this.consoleFeatures()).has("voice.tts.lang_auto")) {
+        sendLang = "auto";
+        sendHint = goodHint;
+      } else {
+        sendLang = this._ownLanguage(t, goodHint);
+      }
+    }
     // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
     const named = sid && SID_RE.test(sid);
     const claimed = named && !this._claimUnsupported && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId);
     const body = {
       text: t,
-      lang: auto ? "auto" : (safeLang.toLowerCase() === "auto" ? (goodHint || "en") : safeLang),
-      ...(auto && goodHint ? { lang_hint: goodHint } : {}),
+      lang: sendLang,
+      ...(sendHint ? { lang_hint: sendHint } : {}),
       ...(named ? { sid } : {}),
     };
     let r;
@@ -536,9 +593,9 @@ export class CorvinClient {
       try {
         r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
       } catch (e) {
-        if (!(auto && e?.status === 422)) throw e;
-        this._autoLangUnsupported = true;          // an older console: speak in the IDE language, as before
-        r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: goodHint || "en", ...(named ? { sid } : {}) }, { raw: true, timeoutMs: 90_000 });
+        if (!(sendLang === "auto" && e?.status === 422)) throw e;
+        this._autoLangUnsupported = true;          // a console that rejects the field: the language is decided here from now on
+        r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: this._ownLanguage(t, goodHint), ...(named ? { sid } : {}) }, { raw: true, timeoutMs: 90_000 });
       }
     }
     if (fellBack) this._claimUnsupported = true;   // only once the plain request worked: the claim fields were the problem

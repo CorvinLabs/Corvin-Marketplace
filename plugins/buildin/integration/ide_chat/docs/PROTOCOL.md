@@ -175,6 +175,21 @@ string literals and parsed once in the page). Both hosts validate every field.
   it; an open list is drawn again when the chat's project changes and closed when the chat changes.
 
 
+## What a console can do: GET /v1/console/version (0.6.4, docs/ADR-0012)
+
+`GET /v1/console/version` (no login) answers `{"version": "2.0.0", "features": ["voice.tts.lang_auto", "projects.id_taken_detail"]}`. `features`
+lists what this console can do that a client may rely on; a console that predates a feature does not list it, and one that predates the list
+sends no `features` at all, so an absent name is a "no". Names are append-only. The client asks once per connection (`consoleFeatures()`).
+
+- `voice.tts.lang_auto`: `POST /v1/console/voice/tts` accepts `lang: "auto"` with `lang_hint`. Without it the client decides the language itself
+  (`shared/client/lang-detect.mjs`, the console's own function-word method) and sends a plain code in `lang`; it never sends `lang_hint` to such a
+  console.
+- `projects.id_taken_detail`: a 409 `id_taken` of `POST /v1/console/projects/adopt` carries `project_id` (who holds the id) and `same_folder`
+  (true: it is THIS folder, complete that project; false: another folder holds it, the message names it). Without it the client reads the project
+  list and compares paths (resolved, no trailing separator, case-insensitive for a Windows path).
+
+`projectAt(folder)` in the client returns the project registered at the folder, else the one whose folder contains it (the deepest wins).
+
 ## Automatic setup (0.6.3, docs/ADR-0011)
 
 CorvinOS installs and starts itself with the plugin. There is no Start button and no `startCorvin` message any more.

@@ -269,11 +269,17 @@
         } catch (e) {
           const rc = (e && e.detail && e.detail.reason_class) || "";
           if (rc === "id_taken" || rc === "already_registered") {
-            // The host resolved the project of this folder (links, drive-letter case); a plain path comparison is the fallback.
-            project = workspace.projectId ? { id: workspace.projectId } : null;
+            // A console that names the holder of the id says whether it is THIS folder: then that project is completed (by its id, no path
+            // comparison); when ANOTHER folder holds the id, its sentence (which folder, what to do) is the answer.
+            const d = (e && e.detail) || {};
+            if (d.same_folder === false) throw e;
+            // Otherwise the host resolved the project of this folder (links, drive-letter case); a plain path comparison is the last fallback.
+            project = d.same_folder === true && d.project_id ? { id: d.project_id } : (workspace.projectId ? { id: workspace.projectId } : null);
             if (!project) {
               const all = await api("GET", "/v1/console/projects");
-              project = (all.projects || []).find((p) => p.path === workspace.path);
+              const win = /^[A-Za-z]:[\\/]/.test(workspace.path || "");                  // a Windows path: separators and case do not tell folders apart
+              const norm = (x) => { const t = String(x || "").replace(/[\\/]+$/, ""); return win ? t.replace(/\\/g, "/").toLowerCase() : t; };
+              project = (all.projects || []).find((p) => norm(p.path) === norm(workspace.path));
             }
             if (!project) throw e;
             logLine("The folder is already a project; completing it.");

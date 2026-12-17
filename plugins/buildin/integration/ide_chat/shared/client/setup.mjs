@@ -533,7 +533,7 @@ export function autoStateDir({ platform = process.platform, env = process.env, h
  * Idempotent: a running console, a run in another window and a recent failed attempt end in "none", so no second installer starts.
  */
 export function autoSetupPlan({ enabled = true, manual = false, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
-  folderProblem = "", lockHeld = false, state = {}, now = Date.now(), triedStart = false } = {}) {
+  folderProblem = "", lockHeld = false, state = {}, now = Date.now(), triedStart = false, scheduledRetry = false } = {}) {
   if (consoleUp) return { action: "none", reason: "running" };
   if (!enabled) return manual ? { action: "ask", reason: "disabled" } : { action: "none", reason: "disabled" };
   if (!trusted) return manual ? { action: "ask", reason: "untrusted-workspace" } : { action: "none", reason: "untrusted-workspace" };
@@ -542,7 +542,9 @@ export function autoSetupPlan({ enabled = true, manual = false, trusted = true, 
   const attempts = Number(state && state.attempts) || 0;
   const last = Number(state && state.lastAttemptAt) || 0;
   // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
-  if (!manual && !triedStart && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
+  // `scheduledRetry`: the window's own follow-up of a failed attempt (VS Code only: 1 and 5 minutes later, twice at most) - the hour binds the
+  // attempts of a new start, not the retries that run inside the window that just failed
+  if (!manual && !triedStart && !scheduledRetry && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
   if (serve && !triedStart) return { action: "start", reason: "installed-not-running" };
   if (!git) return { action: "blocked", reason: "git-missing" };
   if (folderProblem) return { action: "blocked", reason: "folder-refused" };

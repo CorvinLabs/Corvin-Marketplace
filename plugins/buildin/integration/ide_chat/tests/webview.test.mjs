@@ -441,6 +441,49 @@ test("the wizard completes an already registered folder through the host's resol
   assert.ok(!(await posted()).some((x) => x.type === "api" && x.method === "GET" && x.path === "/v1/console/projects"), "no list lookup needed");
 });
 
+async function wizardUntilAdopt(t, workspace) {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace, items: [] });
+  await send({ type: "wizard" });
+  const reply = async (match, ok, data, error) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data, error });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [{ id: "knowledge-only", title: "K", features: ["core", "kb"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  await page.uncheck("#wizard-access");
+  await page.click("#wizard-run");
+  return { page, send, posted, reply };
+}
+
+test("'a project with this id is already registered' for THIS folder: the console names the project, the wizard completes it - no path comparison", { skip }, async (t) => {
+  // the host did not resolve the folder (projectId null) and the list's path would not match: before, this ended in the bare sentence
+  const { page, posted, reply } = await wizardUntilAdopt(t, { name: "t", path: "/home/u/projects/t", projectId: null });
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "this folder is already the project 'proj-t' in the list", detail: { reason_class: "id_taken", project_id: "proj-t", same_folder: true } });
+  await reply("PUT /v1/console/projects/proj-t/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  assert.ok(!(await posted()).some((x) => x.type === "api" && x.method === "GET" && x.path === "/v1/console/projects"), "no list lookup: the id came with the answer");
+});
+
+test("the id is held by ANOTHER folder: the wizard shows the console's sentence (which folder, what to do) and completes nothing", { skip }, async (t) => {
+  const { page, posted, reply } = await wizardUntilAdopt(t, { name: "t", path: "/home/u/projects/t", projectId: null });
+  const said = "a project with the id 't' is already registered for another folder (/home/u/old/t). Give this folder's project.yaml another id, or remove that project from the list.";
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: said, detail: { reason_class: "id_taken", project_id: "t", same_folder: false } });
+  await page.waitForFunction((x) => document.getElementById("wizard-log").textContent.includes(x), "another folder (/home/u/old/t)");
+  const out = await posted();
+  assert.ok(!out.some((x) => x.type === "projectDone"));
+  assert.ok(!out.some((x) => x.type === "api" && x.path.includes("/features")), "nothing was changed on a project that is not this folder's");
+});
+
+test("an older console (no detail beyond id_taken): the list is read and a Windows path that differs only in case or separators is still this folder", { skip }, async (t) => {
+  const { page, reply } = await wizardUntilAdopt(t, { name: "t", path: "C:\\Users\\Ann\\projects\\t\\", projectId: null });
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "a project with this id is already registered", detail: { reason_class: "id_taken" } });
+  await reply("GET /v1/console/projects", true, { projects: [{ id: "t", path: "c:/users/ann/projects/t" }] });
+  await reply("PUT /v1/console/projects/t/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+});
+
 test("a template with only the core feature skips the features call", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
   await send({ type: "readiness", workspace: { name: "calc", path: "/home/u/calc", projectId: null }, items: [] });

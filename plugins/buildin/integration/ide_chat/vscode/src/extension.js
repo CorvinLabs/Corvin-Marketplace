@@ -364,6 +364,24 @@ class ChatController {
     return p;
   }
 
+  /**
+   * A console that predates this extension still works, but it cannot read the language of an answer (the voice then follows what the extension
+   * guesses) and names no project holder; the voices of the newest console also sound right for every language. Said ONCE per extension
+   * version, with what to do: a console updates itself a minute after it starts (README), so a restart is the whole step.
+   */
+  async noteConsoleAge(client) {
+    const features = await client.consoleFeatures();
+    if (features.has("voice.tts.lang_auto")) return;
+    const KEY = "corvinos.oldConsoleNoticeFor";
+    const { version } = require("../package.json");
+    if (this.context.globalState.get(KEY) === version) return;
+    await this.context.globalState.update(KEY, version);
+    vscode.window.showInformationMessage(
+      "The CorvinOS console on this computer is older than this extension. It works, but answers may be spoken with the wrong accent and a project folder may not be recognised. "
+      + "Restart CorvinOS: it updates itself a minute after it starts (or run \"sh update.sh\" in your CorvinOS folder), then reload this window.",
+    ).then(undefined, () => {});
+  }
+
   async _init() {
     const gen = this.dropConnection();
     this._initGen = gen;
@@ -377,6 +395,7 @@ class ChatController {
       const sessions = await client.listSessions();
       if (gen !== this._gen) return;
       this.client = client;
+      this.noteConsoleAge(client).catch(() => {});
       this.project = null;              // a new console knows nothing of the old one's project or attachments
       this._attachedKey = null;
       this.sessions = sessions;
@@ -1510,7 +1529,8 @@ class ChatController {
   }
 
   realpath(p) {
-    try { return fs.realpathSync(p); } catch { return p; }
+    // the native form also gives the real case of a path on Windows and macOS (a drive letter, a folder typed in another case)
+    try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return p; }
   }
 
   /** What must be true for the chat to work well, with one action per open item. */
@@ -1999,17 +2019,34 @@ class ChatController {
    * this window (`_autoBusy`) and across every window and both IDEs (the lock file in autoStateDir); after a failed automatic attempt the next
    * automatic one waits an hour (the attempt record, shared too). Never throws; what happened is on the setup card.
    */
-  async autoSetup({ manual = false } = {}) {
+  async autoSetup({ manual = false, retry = false } = {}) {
     if (this._autoBusy) return;
     this._autoBusy = true;
     try {
-      await this._autoSetup(manual);
+      await this._autoSetup(manual, retry);
     } finally {
       this._autoBusy = false;
     }
   }
 
-  async _autoSetup(manual) {
+  /**
+   * After an automatic attempt that did not bring a console up, the window tries again by itself - 1 minute and 5 minutes later, twice at most -
+   * instead of leaving the person with a Retry button for an hour (a first attempt can fail for a moment: the network, a slow disk, a download
+   * that was cut). Nothing is scheduled for what only the person can fix (git missing, a foreign install folder). Returns true when a retry is
+   * scheduled; false when the retries are used up.
+   */
+  scheduleAutoRetry() {
+    const delays = this.autoRetryDelays || [60_000, 5 * 60_000];
+    this._autoRetryCount = this._autoRetryCount || 0;
+    if (this._autoRetryCount >= delays.length || this._disposed) return false;
+    const ms = delays[this._autoRetryCount++];
+    clearTimeout(this._autoRetryTimer);
+    this._autoRetryTimer = setTimeout(() => { this.autoSetup({ retry: true }).catch(() => {}); }, ms);
+    if (this._autoRetryTimer.unref) this._autoRetryTimer.unref();
+    return true;
+  }
+
+  async _autoSetup(manual, retry = false) {
     const setup = await loadSetup();
     let base;
     try {
@@ -2020,6 +2057,8 @@ class ChatController {
     }
     const stateDir = setup.autoStateDir();
     if (await this.consoleUp(base)) {
+      this._autoRetryCount = 0;
+      clearTimeout(this._autoRetryTimer);
       if (setup.readAutoState(stateDir).attempts) setup.writeAutoState(stateDir, null);   // healthy again: the next failure counts afresh
       if (manual && this.connState !== "connected") await this.init();
       return;
@@ -2034,7 +2073,7 @@ class ChatController {
       const plan = setup.autoSetupPlan({
         enabled: autoSetupEnabled(), manual, trusted: vscode.workspace.isTrusted !== false, remote: !!vscode.env.remoteName,
         serve: found.serve, git: found.git, folderProblem: setup.installFolderProblem({ dir, port }),
-        lockHeld: !triedStart && setup.autoLockHeld(setup.readAutoLock(stateDir)), state, triedStart,
+        lockHeld: !triedStart && setup.autoLockHeld(setup.readAutoLock(stateDir)), state, triedStart, scheduledRetry: retry,
       });
       return { found, state, plan };
     };
@@ -2099,6 +2138,7 @@ class ChatController {
       setup.releaseAutoLock(stateDir, lock.info);
     }
     if (ok || manual) return;
+    if (this.scheduleAutoRetry()) return;      // the card says what failed; the window tries again by itself, a notification waits for the last failure
     // not awaited: the run is over (and Retry must work) while the notification is still open
     vscode.window.showErrorMessage(`CorvinOS could not be set up automatically. ${(this.setup && this.setup.hint) || "The console did not come up."}`, "Open CorvinOS chat")
       .then((pick) => { if (pick === "Open CorvinOS chat") this.showChat().catch(() => {}); }, () => {});
@@ -2470,6 +2510,8 @@ class ChatController {
   }
 
   dispose() {
+    this._disposed = true;
+    clearTimeout(this._autoRetryTimer);
     this.tasks.stop();
     clearInterval(this._poll);
     clearInterval(this._claudeWatch);
@@ -2622,10 +2664,14 @@ function activate(context) {
   // Sets CorvinOS up by itself when no console answers (setting corvinos.install.auto, docs/ADR-0011). Never in extension tests; never
   // blocks activation.
   if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
-    const t = setTimeout(() => {
-      ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
-    }, 3000);
+    const run = () => ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
+    const t = setTimeout(run, 3000);
     context.subscriptions.push({ dispose: () => clearTimeout(t) });
+    // A fresh VS Code asks whether to trust the folder, and the setup decides ONCE at start: while the workspace is not trusted nothing may run,
+    // and when the person says yes a minute later nothing started it again - only Retry did. Trusting the workspace runs the decision again.
+    if (typeof vscode.workspace.onDidGrantWorkspaceTrust === "function") {
+      context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { run(); }));
+    }
   }
   const nav = registerNavigation(context, ctl);
   // Exposed for the extension's own integration tests (the navigation suite drives `nav`: handleUri, openRef, the index).

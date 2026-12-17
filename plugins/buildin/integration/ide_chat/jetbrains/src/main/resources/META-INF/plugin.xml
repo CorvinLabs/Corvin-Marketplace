@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.3</version>
+  <version>0.6.4</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,14 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
+  <change-notes><![CDATA[<p>0.6.4: the first impression after the install.</p>
+  <ul>
+    <li><b>Voice summary starts by itself:</b> a summary that arrives before the view was used starts with your next click or key press; the "click twice" hint is gone.</li>
+    <li><b>Slim player:</b> the recorded voice summary is one line instead of a tall card.</li>
+    <li><b>Project folder:</b> a folder inside a project, and a Windows path in another case, is recognised; "already registered" names the project.</li>
+    <li><b>VS Code:</b> the voice follows the language of the answer also with an older console; the setup runs by itself when the folder is trusted and retries a failed first attempt.</li>
+  </ul>
+  <p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
   <ul>
     <li><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts the installed CorvinOS, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window, without a question (with the Claude Code CLI when it is missing, on Linux and macOS). The chat shows each step and connects when the console is up.</li>
     <li><b>No Start button:</b> the setup card shows what happens and, after a failure, the reason and <i>Retry</i>, the only setup button.</li>
