@@ -43,6 +43,13 @@ function bundledFfmpeg(roots, home = os.homedir(), env = process.env) {
   return null;
 }
 
+/** The ffmpeg to record with: one on PATH, else the one the running console names (`hint`, its /voice/status; CorvinOS can be installed
+ *  anywhere), else a CorvinOS install in one of the known places. Only a file that is called ffmpeg is ever taken from the console. */
+function findFfmpeg(roots = [], hint = "") {
+  const named = typeof hint === "string" && path.isAbsolute(hint) && /^ffmpeg[\w.-]*$/i.test(path.basename(hint)) && fs.existsSync(hint) ? hint : null;
+  return which("ffmpeg") || named || bundledFfmpeg(roots);
+}
+
 function windowsAudioDevice(ffmpeg) {
   return new Promise((resolve) => {
     execFile(ffmpeg, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { timeout: 8000, windowsHide: true }, (_e, _o, stderr) => {
@@ -53,14 +60,14 @@ function windowsAudioDevice(ffmpeg) {
 }
 
 /** Returns a recorder spec or null when no tool is available. */
-async function detect(device, roots = []) {
+async function detect(device, roots = [], hint = "") {
   const dev = typeof device === "string" ? device.trim() : "";
   if (process.platform === "linux") {
     const arecord = which("arecord");
     if (arecord && !dev) {
       return { bin: arecord, args: (f, s) => ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", String(s), "-t", "wav", f], stop: "SIGINT" };
     }
-    const ffmpeg = which("ffmpeg") || bundledFfmpeg(roots);
+    const ffmpeg = findFfmpeg(roots, hint);
     if (ffmpeg) {
       return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "pulse", "-i", dev || "default", "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
     }
@@ -69,7 +76,7 @@ async function detect(device, roots = []) {
     }
     return null;
   }
-  const ffmpeg = which("ffmpeg") || bundledFfmpeg(roots);
+  const ffmpeg = findFfmpeg(roots, hint);
   if (!ffmpeg) return null;
   if (process.platform === "darwin") {
     return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-i", `:${dev || "0"}`, "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
@@ -97,12 +104,12 @@ class Recorder {
   get active() { return !!this.proc || this._claimed; }
 
   /** Starts recording; `onAutoStop` fires when the time limit ends the recording. */
-  async start({ device, maxSeconds = 120, onAutoStop } = {}) {
+  async start({ device, roots, ffmpeg, maxSeconds = 120, onAutoStop } = {}) {
     if (this.proc || this._claimed) throw new Error("Already recording");
     this._claimed = true;
     this._abort = false;
     try {
-      await this._start({ device, maxSeconds, onAutoStop });
+      await this._start({ device, roots, ffmpeg, maxSeconds, onAutoStop });
     } finally {
       this._claimed = false;
     }
@@ -116,8 +123,8 @@ class Recorder {
     if (this._claimed && !this.proc) this._abort = true;
   }
 
-  async _start({ device, roots, maxSeconds, onAutoStop }) {
-    const spec = await detect(device, roots);
+  async _start({ device, roots, ffmpeg, maxSeconds, onAutoStop }) {
+    const spec = await detect(device, roots, ffmpeg);
     if (this._abort) {
       this._abort = false;
       throw new Error("Recording cancelled.");
@@ -209,4 +216,4 @@ class Recorder {
   }
 }
 
-module.exports = { Recorder, detect, bundledFfmpeg };
+module.exports = { Recorder, detect, findFfmpeg, bundledFfmpeg };

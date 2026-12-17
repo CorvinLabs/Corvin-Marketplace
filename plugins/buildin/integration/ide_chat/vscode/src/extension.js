@@ -12,7 +12,7 @@ const os = require("os");
 function installerWhere() {
   return { cwd: os.homedir(), env: { NoDefaultCurrentDirectoryInExePath: "1" } };
 }
-const { Recorder, detect } = require("./recorder");
+const { Recorder, detect, findFfmpeg } = require("./recorder");
 const { Player } = require("./player");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
 const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
@@ -466,7 +466,7 @@ class ChatController {
       }
       return;
     }
-    this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots()));
+    this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots(), this.consoleFfmpeg));
     this.postState();
     this.postContext();
     this.refreshReadiness();
@@ -1653,10 +1653,15 @@ class ChatController {
       const stt = ready("stt");
       const loading = /downloading/i.test(String(v?.stt?.local?.detail ?? ""));
       // no recorder yet? it may have arrived with the installation since the chat connected
-      if (!this.voiceIn) this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots()));
+      if (typeof v?.ffmpeg === "string" && v.ffmpeg) this.consoleFfmpeg = v.ffmpeg;     // CorvinOS says where its own ffmpeg is
+      if (!this.voiceIn) {
+        this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots(), this.consoleFfmpeg));
+        if (this.voiceIn) this.postState();
+      }
       const noStt = loading ? "is ready; speech input is being set up (the speech model is downloading)."
         : !stt ? "is ready; speech input is not (set it up in the console under Voice)."
-          : "is ready; speech input needs a microphone recorder (install ffmpeg).";
+          : findFfmpeg(installRoots(), this.consoleFfmpeg) ? "is ready; speech input needs a microphone, and none was found (connect one, or allow microphone access)."
+            : "is ready; speech input needs a microphone recorder (install ffmpeg).";
       items.push(tts && stt && this.voiceIn
         ? { id: "voice", label: "Voice summary", state: "ok", detail: "and speech input are ready." }
         : { id: "voice", label: "Voice summary", state: tts ? "warn" : "todo", detail: tts ? noStt : "has no speech engine ready (set one up in the console under Voice)." });
@@ -1733,7 +1738,7 @@ class ChatController {
   recheckVoice(items) {
     clearTimeout(this._voiceTimer);
     const voice = items.find((i) => i.id === "voice");
-    if (!voice || voice.state === "ok") { this._voiceTries = 0; return; }
+    if (voice?.state === "ok") { this._voiceTries = 0; return; }      // no voice item = its status could not be read: look again too
     if ((this._voiceTries = (this._voiceTries ?? 0) + 1) > 60) return;
     this._voiceTimer = setTimeout(() => { this.refreshReadiness().then(() => this.postState()).catch(() => {}); }, 20_000);
     this._voiceTimer.unref?.();
@@ -2539,6 +2544,7 @@ class ChatController {
       await this.recorder.start({
         device: cfg().get("voice.inputDevice"),
         roots: installRoots(),
+        ffmpeg: this.consoleFfmpeg,
         maxSeconds: cfg().get("voice.maxSeconds"),
         onAutoStop: () => this.stopRecording().catch((e) => this.post({ type: "error", message: e.message })),
       });

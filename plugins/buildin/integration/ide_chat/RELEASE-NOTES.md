@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.13 (2026-12-17)
+
+- Speech input turns green by itself: the extension records with the ffmpeg the running CorvinOS names, wherever it is installed, also while recording; it keeps checking and says whether the microphone or ffmpeg is missing. Needs a current CorvinOS.
+- Cost and efficiency: share of answers per model (Opus, Sonnet, Haiku) with its cost; an older CorvinOS still shows its cost, marked as a lower bound; the figures are read again after a reconnect.
+- **Corvin's own source folder gets the Corvin project without a click.** Opening the CorvinOS checkout no longer shows the "This is the CorvinOS source
+  folder itself ..." banner: the chat is connected to the built-in Corvin project (its knowledge and tasks) by itself, and the setup card shows it as
+  ready. The folder is still never made a project and its `docs/` is never moved. If the console has no usable built-in project yet, the card says why
+  and the banner button stays as the fallback. Both IDEs.
+
 ## 0.6.12 (2026-12-17)
 
 Voice with two keys, and no click before Corvin speaks.

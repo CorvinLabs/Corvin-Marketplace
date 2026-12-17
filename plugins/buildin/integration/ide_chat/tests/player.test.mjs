@@ -54,3 +54,20 @@ test("the ffmpeg CorvinOS ships is found when none is installed", async () => {
   assert.equal(bundledFfmpeg([root], none, {}), join(dir, "ffmpeg-win-x86_64-v7.1.exe"));
   assert.equal(bundledFfmpeg([], none, {}), null);
 });
+
+test("findFfmpeg takes the ffmpeg the console names, and only a file that is called ffmpeg", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { findFfmpeg } = createRequire(import.meta.url)("../vscode/src/recorder.js");
+  const dir = mkdtempSync(join(tmpdir(), "ff-"));
+  const exe = join(dir, "ffmpeg-win-x86_64-v7.1.exe"), other = join(dir, "evil.exe");
+  writeFileSync(exe, ""); writeFileSync(other, "");
+  const saved = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    assert.equal(findFfmpeg([], exe), exe);
+    assert.notEqual(findFfmpeg([], other), other);
+    assert.notEqual(findFfmpeg([], join(dir, "ffmpeg-missing")), join(dir, "ffmpeg-missing"));
+  } finally { process.env.PATH = saved; rmSync(dir, { recursive: true, force: true }); }
+});

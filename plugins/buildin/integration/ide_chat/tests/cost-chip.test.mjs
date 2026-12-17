@@ -51,7 +51,26 @@ test("chipModel: hidden without an answer or without a turn; the text is cost an
   const rows = Object.fromEntries(m.rows);
   assert.equal(rows["Lines changed"], "40+", "a truncated diff is a lower bound");
   assert.equal(rows["Subagents (1 answers)"], "904 output tokens");
-  assert.equal(rows["claude-haiku-5-5"], "$0.23");
+});
+
+test("chipModel: the share of answers per model; an unused tier is 0%, subagent cost counts for its model", () => {
+  const share = [{ model: "claude-sonnet-5-5", answers: 3, cost_usd: 1.0 }, { model: "claude-opus-5-5", answers: 1, cost_usd: 0.2 },
+    { model: "claude-haiku-5-5", answers: 0, cost_usd: 0.0345 }];
+  const rows = Object.fromEntries(C.chipModel({ ...EFF, model_share: share }).rows);
+  assert.equal(rows["Model Sonnet"], "75% · 3 answers · $1.00");
+  assert.equal(rows["Model Opus"], "25% · 1 answer · $0.20");
+  assert.equal(rows["Model Haiku"], "0% · 0 answers · $0.03");
+});
+
+test("chipModel: an older console still shows its cost, as a lower bound, and the shares from its model list", () => {
+  const m = C.chipModel({ coverage: { turns: 2 }, cost: { total_usd: 0.4279, per_turn_usd: 0.4279 }, cache: { hit_rate: 0.97 },
+    models: [{ model: "claude-sonnet-5-5", turns: 1, cost_usd: 0.4279 }, { model: "claude-haiku-5-5", turns: 1, cost_usd: null }] });
+  assert.equal(m.text, "$0.43 · 97% cache");
+  assert.equal(m.level, "partial");
+  const rows = Object.fromEntries(m.rows);
+  assert.equal(rows["Model Sonnet"], "50% · 1 answer · $0.43");
+  assert.equal(rows["Model Haiku"], "50% · 1 answer · –");
+  assert.equal(rows["Model Opus"], "0% · 0 answers · $0.00");
 });
 
 test("chipModel: complete only when every answer is priced by the CLI; an unknown total is a dash, not $0", () => {
