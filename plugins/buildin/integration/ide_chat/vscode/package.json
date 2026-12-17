@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -66,7 +66,13 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
+      "restrictedConfigurations": [
+        "corvinos.consoleUrl",
+        "corvinos.install.directory",
+        "corvinos.install.auto",
+        "corvinos.autoInstall"
+      ],
+      "description": "In Restricted Mode CorvinOS still sets itself up: it starts the installed CorvinOS and installs it from github.com/CorvinLabs/CorvinOS, because nothing of that comes from the open folder (the settings that decide it cannot be set by a folder). The one exception: when the code that would run lies INSIDE a folder you opened, nothing runs until you trust it. Otherwise only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
     },
     "virtualWorkspaces": true
   },

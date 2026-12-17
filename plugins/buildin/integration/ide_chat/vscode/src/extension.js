@@ -2070,8 +2070,18 @@ class ChatController {
     const facts = (triedStart) => {
       const found = setup.setupState();
       const state = setup.readAutoState(stateDir);
+      // Workspace Trust (docs/ADR-0013): an untrusted workspace does not stop the setup - what runs is not the workspace's - unless the code
+      // that would run (the install folder's installer, corvinos-serve, git) lives INSIDE a folder that was opened: an untrusted folder could
+      // have put it there. The settings that decide the paths are machine-scoped (a workspace cannot set them), the installer URL is fixed.
+      const trusted = vscode.workspace.isTrusted !== false;
+      let overlap = null;
+      if (!trusted) {
+        const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
+        overlap = setup.workspaceOverlap({ folders, paths: [dir, found.serve, found.git], realpath: (p) => this.realpath(p) });
+      }
+      this._trustOverlap = overlap;
       const plan = setup.autoSetupPlan({
-        enabled: autoSetupEnabled(), manual, trusted: vscode.workspace.isTrusted !== false, remote: !!vscode.env.remoteName,
+        enabled: autoSetupEnabled(), manual, trusted, workspaceOverlap: !!overlap, remote: !!vscode.env.remoteName,
         serve: found.serve, git: found.git, folderProblem: setup.installFolderProblem({ dir, port }),
         lockHeld: !triedStart && setup.autoLockHeld(setup.readAutoLock(stateDir)), state, triedStart, scheduledRetry: retry,
       });
@@ -2150,6 +2160,11 @@ class ChatController {
       lastError: state && state.lastError, lastAttemptAt: state && state.lastAttemptAt,
       folderProblem: plan.reason === "folder-refused" ? `${setup.installFolderProblem({ dir })} (setting: corvinos.install.directory)` : "",
     });
+    if (h && plan.reason === "untrusted-workspace" && this._trustOverlap) {
+      // the general sentence would say "not trusted": say WHICH code is the problem, so the person knows what trusting would allow
+      h.hint = `This folder is not trusted, and what would run to set CorvinOS up (${this._trustOverlap}) lies inside a folder you opened - code that could have come from it. `
+        + "Trust the workspace and CorvinOS sets itself up at once, or press Retry (an installation asks first).";
+    }
     this._autoHint = h;                    // kept for a view that goes offline later (goOffline would start from an empty card)
     if (!h) return;
     this.setup = { ...(this.setup || {}), hint: h.hint, hintKind: h.kind };

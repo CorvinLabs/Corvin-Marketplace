@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.6.5 (2026-12-17)
+
+CorvinOS sets itself up in a folder that is not trusted, too - no Retry.
+
+- **Restricted Mode no longer stops the setup.** On a fresh VS Code the open folder is not trusted, and until now that was enough for the extension to
+  run nothing: CorvinOS stayed "installed but its console is not running" with a Retry button. Workspace Trust protects against code that comes FROM
+  the workspace; what the setup runs (the installed `corvinos-serve`, the installer of the CorvinOS checkout, `git`) does not, and the settings that
+  decide where they are (`corvinos.consoleUrl`, `corvinos.install.directory`, `corvinos.install.auto`) are machine-scoped, so a folder cannot set them
+  (they are also listed under `restrictedConfigurations`). So the console is started, and CorvinOS is installed, by itself, in an untrusted window too.
+- **The one limit, kept on purpose.** When any of that code lies INSIDE a folder you opened (the install folder below it, `corvinos-serve` among its
+  files, a development install), an untrusted folder could have put it there: nothing runs, the card names the path, and trusting the workspace runs the
+  setup at once (no Retry). The extension never marks a workspace trusted and never asks VS Code to. The remaining limits are written down in the
+  extension's Workspace Trust declaration and in the plugin docs (ADR-0013).
+- Everything else of Restricted Mode is unchanged: selected text only, no git history, no project setup in the folder.
+- Not run on a real Windows or macOS machine.
+
 ## 0.6.4 (2026-12-17)
 
 The first impression after the install: the voice speaks the language of the answer, starts by itself, the setup does not wait for a button,

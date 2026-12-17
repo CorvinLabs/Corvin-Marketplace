@@ -190,6 +190,19 @@ sends no `features` at all, so an absent name is a "no". Names are append-only. 
 
 `projectAt(folder)` in the client returns the project registered at the folder, else the one whose folder contains it (the deepest wins).
 
+## Workspace Trust and the automatic setup (0.6.5, docs/ADR-0013)
+
+The extension declares `capabilities.untrustedWorkspaces.supported: "limited"`. The setup decision (`autoSetupPlan`) takes `trusted` as VS Code reports it
+(`vscode.workspace.isTrusted`) and a second fact, `workspaceOverlap`, which defaults to `true` (strict: an untrusted workspace stops the setup; the Java
+mirror never passes it). The VS Code host passes `false` only after `workspaceOverlap({ folders, paths })` found that none of what would run - the install
+folder, the `corvinos-serve` binary, `git` - lies inside a folder that was opened (real paths; Windows without regard to case or separator style). Then an
+untrusted workspace is decided exactly like a trusted one. Trusting the workspace (`onDidGrantWorkspaceTrust`) runs the decision again.
+
+What a folder can and cannot do to the setup: it cannot set the paths (`corvinos.install.directory`, `corvinos.consoleUrl`, `corvinos.install.auto` are
+machine-scoped and listed in `restrictedConfigurations`) and it cannot change the installer's address (fixed in the extension). It can PUT CODE where the
+setup would run it - that is the one case that waits for trust, and the card names the path. VS Code's own limits of Restricted Mode (tasks, debugging,
+workspace settings) are untouched; the extension never sets trust itself.
+
 ## Automatic setup (0.6.3, docs/ADR-0011)
 
 CorvinOS installs and starts itself with the plugin. There is no Start button and no `startCorvin` message any more.

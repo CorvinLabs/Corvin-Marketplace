@@ -89,6 +89,8 @@ function endStandIns() {
 const calls = { terminals: [], info: [], warnings: [], errors: [], progress: [], commands: [] };
 let settings = {};
 let trusted = true;
+let folders = [];                                   // the folders the person opened: [{ uri: { scheme: "file", fsPath } }]
+const openFolder = (fsPath) => ({ uri: { scheme: "file", fsPath } });
 const trustCallbacks = [];
 const anything = new Proxy(function () {}, {
   get: (_t, k) => (k === "then" ? undefined : k === "dispose" ? () => {} : anything),
@@ -106,7 +108,7 @@ const vscodeStub = new Proxy({
     getConfiguration: () => ({ get: (k) => settings[k], inspect: (k) => ({ globalValue: settings[k] }), update: async () => {} }),
     get isTrusted() { return trusted; },
     onDidGrantWorkspaceTrust: (cb) => { trustCallbacks.push(cb); return { dispose() { const i = trustCallbacks.indexOf(cb); if (i >= 0) trustCallbacks.splice(i, 1); } }; },
-    workspaceFolders: [],
+    get workspaceFolders() { return folders; },
   }, { get: (t, k) => (k in t ? t[k] : anything) }),
   window: new Proxy({
     createTerminal(o) {
@@ -171,6 +173,7 @@ function reset(dir) {
   rmSync(join(sb, "git.log"), { force: true });
   rmSync(join(sb, "fail-ls-once"), { force: true });
   trustCallbacks.length = 0;
+  folders = [];
   rmSync(join(process.env.HOME, ".local"), { recursive: true, force: true });
   if (dir) rmSync(dir, { recursive: true, force: true });
   setup.writeAutoState(setup.autoStateDir(), null);
@@ -314,19 +317,83 @@ test("a failed attempt: recorded, the next activation within the hour waits (car
   } finally { run.stop(); endStandIns(); }
 });
 
-test("an untrusted workspace: nothing runs unasked; the card says why", { skip, timeout: 30000 }, async () => {
+test("an untrusted workspace, CorvinOS installed but its console not running: the console is started by itself - no Retry (the reported case)", { skip, timeout: 40000 }, async () => {
+  const port = await freePort();
+  reset();
+  mkdirSync(join(process.env.HOME, ".local", "bin"), { recursive: true });
+  writeFileSync(join(process.env.HOME, ".local", "bin", "corvinos-serve"), serveScript);
+  chmodSync(join(process.env.HOME, ".local", "bin", "corvinos-serve"), 0o755);
+  trusted = false;
+  folders = [openFolder(join(sb, "some-project"))];                              // an unrelated folder, opened and not trusted
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "never-created") };
+  const { ctl, stop } = activateOnce();
+  try {
+    await until(() => readdirSync(pids).some((n) => n.startsWith("console-")), 10000, "corvinos-serve started in an untrusted workspace");
+    assert.equal(readFileSync(join(pids, readdirSync(pids).find((n) => n.startsWith("console-"))), "utf8"), `--no-browser --port ${port}`);
+    await until(async () => !ctl._autoBusy, 20000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200);
+    await until(async () => (ctl.inits || 0) >= 1, 10000, "the chat connects (the next poll of the wait)");
+    assert.deepEqual(calls.terminals, []);
+    assert.equal(vscodeStub.workspace.isTrusted, false, "the trust was not touched: the workspace is still untrusted");
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("an untrusted workspace, nothing installed: CorvinOS installs itself in the visible terminal and the console comes up - no Retry", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "untrusted-install", "CorvinOS");
+  reset(dir);
+  trusted = false;
+  folders = [openFolder(join(sb, "some-project"))];
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  const { ctl, stop } = activateOnce();
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the installer's terminal");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200);
+    assert.deepEqual(calls.errors, []);
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("an untrusted workspace that CONTAINS the install folder: nothing runs (that code could be the workspace's); the card names the path", { skip, timeout: 30000 }, async () => {
   const port = await freePort();
   reset();
   trusted = false;
-  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "untrusted") };
+  const opened = join(sb, "opened-home");
+  folders = [openFolder(opened)];
+  const dir = join(opened, "CorvinOS");                                         // the installer would run from INSIDE the opened folder
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
   const { ctl, stop } = activateOnce();
   try {
     await tick(4500);
     await until(async () => !ctl._autoBusy, 5000, "the check");
     assert.deepEqual(calls.terminals, []);
     assert.match(ctl._autoHint.hint, /not trusted/);
-    assert.ok(!existsSync(join(sb, "untrusted")));
-  } finally { stop(); trusted = true; }
+    assert.ok(ctl._autoHint.hint.includes(dir), "it says which path is the problem");
+    assert.ok(!existsSync(dir));
+  } finally { trusted = true; stop(); }
+});
+
+test("an untrusted workspace that CONTAINS corvinos-serve (a development install inside the opened folder): it is not started", { skip, timeout: 30000 }, async () => {
+  const port = await freePort();
+  reset();
+  trusted = false;
+  const opened = join(sb, "opened-dev");
+  mkdirSync(join(opened, "bin"), { recursive: true });
+  writeFileSync(join(opened, "bin", "corvinos-serve"), serveScript);
+  chmodSync(join(opened, "bin", "corvinos-serve"), 0o755);
+  const realPath = process.env.PATH;
+  process.env.PATH = `${join(opened, "bin")}${delimiter}${realPath}`;            // found on PATH, but it lives in the opened folder
+  folders = [openFolder(opened)];
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "never-created-2") };
+  const { ctl, stop } = activateOnce();
+  try {
+    await tick(4500);
+    await until(async () => !ctl._autoBusy, 5000, "the check");
+    assert.equal(readdirSync(pids).filter((n) => n.startsWith("console-")).length, 0, "nothing was started from the opened folder");
+    assert.deepEqual(calls.terminals, []);
+    assert.match(ctl._autoHint.hint, /not trusted/);
+  } finally { process.env.PATH = realPath; trusted = true; stop(); endStandIns(); }
 });
 
 test("the per-user folder cannot be written: nothing runs on its own (no lock, no guarantee of one run); Retry runs anyway", { skip, timeout: 60000 }, async () => {
@@ -352,18 +419,20 @@ test("the per-user folder cannot be written: nothing runs on its own (no lock, n
   } finally { run.stop(); endStandIns(); process.env.XDG_STATE_HOME = old; }
 });
 
-test("a fresh VS Code: the workspace is not trusted at start (nothing may run), the person trusts it a moment later - the setup then runs BY ITSELF, no Retry", { skip, timeout: 60000 }, async () => {
+test("the folder that holds the install folder is not trusted at start; the person trusts it a moment later - the setup then runs BY ITSELF, no Retry", { skip, timeout: 60000 }, async () => {
   const port = await freePort();
   process.env.FAKE_CONSOLE_PORT = String(port);
-  const dir = join(sb, "trust", "CorvinOS");
+  const opened = join(sb, "trust-home");
+  const dir = join(opened, "CorvinOS");
   reset(dir);
   settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
   trusted = false;
+  folders = [openFolder(opened)];
   const { ctl, stop } = activateOnce();
   try {
-    await tick(4500);                                                           // the automatic check has run: untrusted, so nothing
+    await tick(4500);                                                           // the automatic check has run: untrusted and overlapping, so nothing
     await until(async () => !ctl._autoBusy, 5000, "the first check");
-    assert.deepEqual(calls.terminals, [], "nothing runs in a workspace that is not trusted");
+    assert.deepEqual(calls.terminals, [], "nothing runs from a folder that is not trusted");
     assert.match(ctl.setup.hint, /not trusted/);
     assert.equal(trustCallbacks.length >= 1, true, "the extension listens for the trust being granted");
     trusted = true;                                                             // "Yes, I trust the authors"
