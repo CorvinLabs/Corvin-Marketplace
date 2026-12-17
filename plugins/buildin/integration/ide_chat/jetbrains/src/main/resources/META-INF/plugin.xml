@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.3</version>
+  <version>0.6.4</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,13 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
+  <change-notes><![CDATA[<p>0.6.4: every code line can lead to the knowledge bound to it, and every entry back to its code.</p>
+  <ul>
+    <li><b>Line Code Vision:</b> an entry above every anchored line range names the decisions, concepts and tasks bound to it; the tooltip says how (declared by the entry, the id written on the line, or a commit the entry lists); a click opens the entry.</li>
+    <li><b>Back to the code:</b> a knowledge-base file shows <i>Code: n line ranges in m files</i>; the list opens the chosen location at its line, only inside this window's folders.</li>
+    <li>Needs a CorvinOS console that serves the line index (Corvin-Knowledge ADR-2355).</li>
+  </ul>
+  <p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
   <ul>
     <li><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts the installed CorvinOS, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window, without a question (with the Claude Code CLI when it is missing, on Linux and macOS). The chat shows each step and connects when the console is up.</li>
     <li><b>No Start button:</b> the setup card shows what happens and, after a failure, the reason and <i>Retry</i>, the only setup button.</li>

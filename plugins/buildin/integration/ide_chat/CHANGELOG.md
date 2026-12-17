@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.4 (2026-12-17)
 
 Every line of code can lead to the knowledge entries bound to it, and every entry back to its exact lines.
 

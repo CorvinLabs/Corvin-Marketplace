@@ -231,7 +231,15 @@ async function run() {
   assert.match(hv, /Demo project decision one/);
   assert.match(hv, /command:corvinos\.openRef/);
   assert.match(hv, /command:corvinos\.askAbout/);
-  const md = hov[0].contents[0];
+  // VS Code merges the hovers of every provider and does not promise their order (the packaged extension lists the line hover first):
+  // the reference hover is found by its content, and NO hover of this extension may trust a command that is not its own
+  const ownCommands = new Set(["corvinos.openRef", "corvinos.askAbout", "corvinos.openLineAnchor"]);
+  for (const c of hov.flatMap((h) => h.contents)) {
+    if (c && typeof c === "object" && "isTrusted" in c && c.isTrusted && typeof c.isTrusted === "object") {
+      for (const cmd of c.isTrusted.enabledCommands || []) assert.ok(ownCommands.has(cmd), `a hover trusts a foreign command: ${cmd}`);
+    }
+  }
+  const md = hov.flatMap((h) => h.contents).find((c) => c && typeof c === "object" && /command:corvinos\.openRef/.test(c.value || ""));
   if (md && typeof md === "object" && "isTrusted" in md) {
     assert.deepStrictEqual(md.isTrusted, { enabledCommands: ["corvinos.openRef", "corvinos.askAbout"] }, "only the own navigation commands are trusted");
     assert.ok(!md.supportHtml, "no HTML in hovers");
@@ -1045,17 +1053,19 @@ async function run() {
     assert.match(plain(otherHover), /ADR-0002/);
     assert.match(plain(otherHover), new RegExp(`commit ${FX.rootSha.slice(0, 9)}`), "the hover names the root commit that binds the line");
     // the lens opens the entry's Markdown file
-    // line 13 is bound through ONE commit to three entries (ADR-0001 and ADR-0002 list it in commits:, the evidence task records it): a pick of exactly those, then the chosen one opens
-    const realPick = vscode.window.showQuickPick;
-    let pickedFrom = null;
-    vscode.window.showQuickPick = async (items) => { pickedFrom = items.map((i) => i.label); return items.find((i) => i.label === "ADR-0001"); };
-    try {
-      await vscode.commands.executeCommand("corvinos.anchorsAtLine", { uri: repoFile.toString(), line: 13, project: "corvin" });
-    } finally {
-      vscode.window.showQuickPick = realPick;
-    }
-    assert.deepStrictEqual([...pickedFrom].sort(), ["ADR-0001", "ADR-0002", FX.corvin.evTaskId].sort(), `the pick offers the three entries bound to line 13: ${pickedFrom}`);
-    assert.strictEqual(activePath(), corvinAdr1, "the chosen entry, ADR-0001, opened");
+    // line 13 is bound through ONE commit to three entries (ADR-0001 and ADR-0002 list it in commits:, the evidence task records it): the
+    // real pick offers exactly those (read from lastLinePick - a stub of showQuickPick would not reach a PACKAGED extension's own API object),
+    // a closed pick opens nothing, and the entry opens through the hover link's command
+    lines.lastLinePick = null;
+    const pendingLine = vscode.commands.executeCommand("corvinos.anchorsAtLine", { uri: repoFile.toString(), line: 13, project: "corvin" });
+    await waitFor(() => lines.lastLinePick, 10000, "the pick of line 13");
+    assert.deepStrictEqual(lines.lastLinePick.items.map((i) => i.label).sort(), ["ADR-0001", "ADR-0002", FX.corvin.evTaskId].sort(),
+      `the pick offers the three entries bound to line 13: ${lines.lastLinePick.items.map((i) => i.label)}`);
+    await sleep(300);
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    assert.strictEqual(await pendingLine, null, "a closed pick opens nothing");
+    await vscode.commands.executeCommand("corvinos.openLineAnchor", { project: "corvin", key: adrUid });
+    assert.strictEqual(activePath(), corvinAdr1, "the hover link's command opens ADR-0001");
     // the demo project's file of the same relative path is not bound to the operator knowledge base
     await closeAll();
     const demoLenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", demoFile, 100)).filter((l) => l.command && l.command.command === "corvinos.anchorsAtLine");
@@ -1067,33 +1077,35 @@ async function run() {
     const kbLenses = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.Uri.file(corvinAdr1), 100);
     const codeLens = kbLenses.find((l) => l.command && l.command.command === "corvinos.openCodeLocations");
     assert.ok(codeLens && /^Code: \d+ line ranges? in \d+ files?$/.test(codeLens.command.title), `the Code lens on ADR-0001: ${kbLenses.map((l) => l.command && l.command.title)}`);
-    const origPick = vscode.window.showQuickPick;
-    let offered = null;
-    vscode.window.showQuickPick = async (items) => { offered = items; return items.find((i) => i.row && i.row.k === "mention" && i.row.s === 2 && i.row.p === "core/projects/kb_layout.py"); };
-    try {
-      const opened = await vscode.commands.executeCommand("corvinos.openCodeLocations", codeLens.command.arguments[0]);
-      assert.ok(offered && offered.some((i) => i.kind === vscode.QuickPickItemKind.Separator), "the pick groups by kind");
-      assert.ok(opened && opened.how === "exact" && opened.line === 2, JSON.stringify(opened));
-      assert.strictEqual(activePath(), real(repoFile.fsPath), "the pick opened the code file");
-      assert.strictEqual(vscode.window.activeTextEditor.selection.start.line, 1, "and selected line 2");
-      // the same entry's commit-bound lines open as a range
-      vscode.window.showQuickPick = async (items) => items.find((i) => i.row && i.row.k === "blame" && i.row.p === "core/projects/kb_layout.py");
-      const range = await vscode.commands.executeCommand("corvinos.openCodeLocations", codeLens.command.arguments[0]);
-      assert.ok(range && range.how === "exact" && range.line === 1 && range.endLine === 14, JSON.stringify(range));
-      assert.strictEqual(vscode.window.activeTextEditor.selection.end.line, 13, "the whole commit-bound range is selected");
-      // an edit that is not saved moved the mentioned line: the id is found again, nothing is guessed
-      const ed = vscode.window.activeTextEditor;
-      await ed.edit((b) => b.insert(new vscode.Position(0, 0), "# one\n# two\n# three\n"));
-      const mention = (await lines.ask("corvin", { entity: adrUid })).rows.find((r) => r.k === "mention" && r.s === 2 && r.p === "core/projects/kb_layout.py");
-      assert.ok(mention, "the index holds the mention row of line 2");
-      const moved = await lines.openRow("corvin", mention);
-      assert.ok(moved && moved.how === "moved" && moved.line === 5, `the mention moved from line 2 to line 5: ${JSON.stringify(moved)}`);
-      const gone = await lines.openRow("corvin", { ...mention, e: "ADR-4242", u: "" });
-      assert.ok(gone && gone.how === "approx", `an id that is nowhere near is reported as approximate, not invented: ${JSON.stringify(gone)}`);
-      await vscode.commands.executeCommand("workbench.action.files.revert");
-    } finally {
-      vscode.window.showQuickPick = origPick;
-    }
+    lines.lastLocationPick = null;
+    const pendingLoc = vscode.commands.executeCommand("corvinos.openCodeLocations", codeLens.command.arguments[0]);
+    await waitFor(() => lines.lastLocationPick, 10000, "the pick of ADR-0001's code locations");
+    const offeredLabels = lines.lastLocationPick.items.map((i) => i.label);
+    assert.ok(offeredLabels.includes("core/projects/kb_layout.py:2"), `the pick offers the mention on line 2: ${offeredLabels.slice(0, 8)}`);
+    assert.ok(offeredLabels.includes("core/projects/kb_layout.py:1-14"), "and the 14-line commit-bound range");
+    await sleep(300);
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    assert.strictEqual(await pendingLoc, null, "a closed pick opens nothing");
+    // the rows open at their exact lines (the same openRow the pick calls)
+    const rowsOf = (await lines.ask("corvin", { entity: adrUid })).rows.filter((r) => r.p === "core/projects/kb_layout.py");
+    const mention = rowsOf.find((r) => r.k === "mention" && r.s === 2);
+    const blameRow = rowsOf.find((r) => r.k === "blame");
+    assert.ok(mention && blameRow, "the index holds the mention of line 2 and the commit-bound range");
+    const opened = await lines.openRow("corvin", mention);
+    assert.ok(opened && opened.how === "exact" && opened.line === 2, JSON.stringify(opened));
+    assert.strictEqual(activePath(), real(repoFile.fsPath), "the row opened the code file");
+    assert.strictEqual(vscode.window.activeTextEditor.selection.start.line, 1, "and selected line 2");
+    const range = await lines.openRow("corvin", blameRow);
+    assert.ok(range && range.how === "exact" && range.line === 1 && range.endLine === 14, JSON.stringify(range));
+    assert.strictEqual(vscode.window.activeTextEditor.selection.end.line, 13, "the whole commit-bound range is selected");
+    // an edit that is not saved moved the mentioned line: the id is found again, nothing is guessed
+    const ed = vscode.window.activeTextEditor;
+    await ed.edit((b) => b.insert(new vscode.Position(0, 0), "# one\n# two\n# three\n"));
+    const moved = await lines.openRow("corvin", mention);
+    assert.ok(moved && moved.how === "moved" && moved.line === 5, `the mention moved from line 2 to line 5: ${JSON.stringify(moved)}`);
+    const gone = await lines.openRow("corvin", { ...mention, e: "ADR-4242", u: "" });
+    assert.ok(gone && gone.how === "approx", `an id that is nowhere near is reported as approximate, not invented: ${JSON.stringify(gone)}`);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
     // a row's path never leaves the open folders
     const nBefore = nav.notices.length;
     assert.strictEqual(await lines.openRow("corvin", { e: "ADR-0001", u: "", r: "fixture-code", p: "../../../etc/hosts", s: 1, n: 1, k: "blame" }), null);

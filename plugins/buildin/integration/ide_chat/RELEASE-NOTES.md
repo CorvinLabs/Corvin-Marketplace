@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.4 (2026-12-17)
+
+Every line of code can lead to the knowledge entries bound to it, and every entry back to its exact lines (Corvin-Knowledge ADR-2355).
+
+- **VS Code:** a lens above each anchored range, a hover that says how the line is bound, *Knowledge bound to this line*, *Ask Corvin
+  about this line*, and on a knowledge-base file *Code: n line ranges in m files* that opens the exact lines.
+- **PyCharm / IntelliJ:** Code Vision above each anchored range and on knowledge-base files; no per-line hover yet.
+- Needs a CorvinOS console that serves `GET .../code-anchors` and a line index built by Corvin-Knowledge's `scripts/code_anchors.py`.
+
 ## 0.6.3 (2026-12-17)
 
 CorvinOS installs and starts itself with the plugin, the console starts by itself after the install, and the first run is faster: no question you already answered by pressing a button.
