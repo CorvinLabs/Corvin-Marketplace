@@ -62,6 +62,24 @@ or `commits:`, by position).
   knowledge base inside the workspace, or with *Refresh knowledge-base links*; an unchanged index costs one 304). A console without the anchor
   index (older CorvinOS) keeps links, hovers and definitions; lenses, references beyond text and chips need it.
 
+## Line-level anchors (ADR-2355)
+
+Needs a console that serves `GET .../corvin-knowledge/code-anchors` and a line index (`kb/anchors/anchors.jsonl`, built by Corvin-Knowledge's
+`scripts/code_anchors.py build`); without either, none of this shows and the file-level navigation above is unchanged. The same setting,
+`corvinos.kbNavigation`, switches it off.
+
+| Where | What |
+|---|---|
+| Above the first line of an anchored range | a lens: `ADR-0314 · title`, or `ADR-0314, ADR-2125 +2` (at most 60 per file) |
+| Any line of a range | a hover: the entry, its status, how the line is bound (declared / named on the line / introduced by a bound commit), the commit and the enclosing symbol |
+| `CorvinOS: Knowledge bound to this line` (editor context menu) | a pick of the entries bound to the cursor line; one click opens the entry |
+| `CorvinOS: Ask Corvin about this line, with the knowledge bound to it` | puts the entries and the core of each Decision into the chat input; nothing is sent |
+| A knowledge-base file | the lens `Code: n line ranges in m files`; `CorvinOS: Open the code bound to this knowledge entry` groups the locations by kind and opens the chosen one at its exact lines |
+
+A row's path is joined only onto a folder the window has open; a repository that is not open is named in a notice. A `mention` row's id is
+searched again within 60 lines of the recorded line, so an unsaved edit that moved the line does not send you to the wrong one; if it is gone the
+enclosing symbol is used, and otherwise the file opens near the recorded line and the notice says so. The index describes the committed HEAD.
+
 ## Screenshots
 
 All pictures of the extension, VS Code and PyCharm. The Marketplace page of the VS Code extension shows only the VS Code ones;
