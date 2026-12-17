@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.13 (2026-12-17)
+
+- Speech input turns green by itself: the extension records with the ffmpeg the running CorvinOS names, wherever it is installed, also while recording; it keeps checking and says whether the microphone or ffmpeg is missing. Needs a current CorvinOS.
+- Cost and efficiency: share of answers per model (Opus, Sonnet, Haiku) with its cost; an older CorvinOS still shows its cost, marked as a lower bound; the figures are read again after a reconnect.
+
 ## 0.6.12 (2026-12-17)
 
 Voice with two keys, and no click before Corvin speaks.

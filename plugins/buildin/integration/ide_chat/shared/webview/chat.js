@@ -1264,7 +1264,8 @@
   let nativeId = null;                                   // the summary the host plays right now
   function onNativePlaying(id, on) {
     if (on) {
-      if (player && player.corvinId === id) { const el = player; player = null; pending = null; clearHint(); release(el, el.src); }
+      if (player && player.corvinId === id) { const el = player; player = null; pending = null; release(el, el.src); }
+      clearHint();                  // it speaks: "starts with your next click" is no longer true, also when the element gave up meanwhile
       nativeId = id;
       setSpeaking(true);
     } else if (nativeId === id) {
@@ -1407,11 +1408,15 @@
         break;
       case "state": {
         if (typeof m.conn === "string" && m.conn !== state.conn) state.connectError = "";   // a new connection state ends an earlier error
+        if (m.conn === "offline") state.effStale = true;          // figures asked for while the console was away came back empty
+        const backAgain = m.conn === "connected" && state.effStale === true;
+        if (backAgain) state.effStale = false;
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
         if (state.sid !== prevSid) state.asked = false;           // another chat: a question asked in the old one is not answered here
         if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
+        else if (backAgain && state.sid) askEfficiency();
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") { state.recording = m.recording; if (m.recording) state.recStarting = false; }
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
