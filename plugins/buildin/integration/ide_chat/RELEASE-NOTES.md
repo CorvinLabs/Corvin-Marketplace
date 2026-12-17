@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.6.2 (2026-12-17)
+
+A faster first run: from the install to the first running Corvin project with no question you already answered by pressing a button.
+
+- **The console starts by itself after the install.** When the installer ends and no console answers, the extension no longer waits for a button: it waits a moment for the console the installer started, starts CorvinOS itself, repairs the installation once if that did not help, and connects the chat as soon as the console serves. Only if all of that fails does the card say why (with the last output of the console) and offer Retry.
+- **No second question.** *Install Claude Code* and *Allow Corvin to edit files* start at once: the row names the exact installer command and what
+  allowing edits means, and the press is the consent (the console still gets its own `confirm: true`, only from that press). Deleting a chat,
+  making room in a full chat list, and moving your own `docs/` folder still ask, because a press cannot carry that consent.
+- **A ready project says what to do next.** A project that is set up and a chat with no message show three one-click first steps: explain
+  the project, plan the first tasks, record a decision. A click sends an ordinary message.
+- **New project, any time.** Next to *Make it a CorvinOS project* the banner offers *New project instead*; with a folder open the new
+  project opens in a window of its own and your folder stays as it is (an empty window becomes the project).
+- Same behaviour in VS Code and in PyCharm / IntelliJ (ADR-0006 of this plugin).
+
 ## 0.6.0 (2026-12-16)
 
 Navigation between code and the knowledge bases, in VS Code and in PyCharm / IntelliJ.

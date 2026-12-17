@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.0</version>
+  <version>0.6.2</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -26,7 +26,14 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.0: navigation between your code and the knowledge bases.</p>
+  <change-notes><![CDATA[<p>0.6.2: a faster first run.</p>
+  <ul>
+    <li><b>Console starts by itself after the install (VS Code):</b> the extension waits for the console the installer started, starts CorvinOS itself, repairs once if needed and connects the chat; Retry only after all of that failed.</li>
+    <li><b>No second question:</b> Install Claude Code and Allow Corvin to edit files start at once; the row names what runs. Deleting a chat and moving your docs folder still ask.</li>
+    <li><b>First steps:</b> a set-up project with an empty chat offers three one-click prompts (explain the project, plan the first tasks, record a decision).</li>
+    <li><b>New project instead:</b> next to the one-click conversion; it opens in a new window and leaves your folder alone.</li>
+  </ul>
+  <p>0.6.0: navigation between your code and the knowledge bases.</p>
   <ul>
     <li><b>Corvin references are links:</b> Ctrl+click / Go to Declaration on a decision, concept or task id, a corvin://kb/ reference or kb:&lt;uid&gt; in comments and plain text; Quick Documentation shows title, status, knowledge base and which other knowledge bases know the id; Search Everywhere has a "Corvin KB" tab.</li>
     <li><b>Code Vision on line 1:</b> the decisions and concepts whose paths: name the file and the tasks that touch it (recorded and inferred, labelled); on a knowledge-base file its paths: and docs: entries.</li>
@@ -107,7 +114,7 @@
     <li>The project assistant says so when the folder already has its own docs/ folder, instead of failing after the project was registered.</li>
   </ul>
   <p>0.1.1: the plugin is listed as "CorvinOS".</p>
-  <p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
+  <p>0.1.0: first release. Chat with voice summary, slash commands, setup card, Corvin project
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>

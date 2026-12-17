@@ -176,16 +176,19 @@
       : "";
   }
 
-  async function openWizard() {
+  // forceNew: a NEW project although a folder is open (the open folder is left alone; the new project opens in a window of its own).
+  async function openWizard(forceNew) {
     wiz.hidden = false;
     card.hidden = false;
     wLog.textContent = "";
     wRun.disabled = true;
-    const hasFolder = !!workspace.path;
+    const hasFolder = !!workspace.path && forceNew !== true;
     mode = hasFolder ? "retrofit" : "new";
     wMode.textContent = hasFolder
       ? `Set up the open folder "${workspace.name}" as a Corvin project. Your files stay as they are; Corvin adds project.yaml, a knowledge base with tasks, and rules for the assistant, and commits what it creates.`
-      : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
+      : workspace.path
+        ? "Create a new Corvin project. It is placed in your CorvinOS projects folder and opens in a new window; the open folder stays as it is."
+        : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
     wName.hidden = hasFolder;
     wName.value = "";
     if (hasFolder && workspace.docsOccupied) {
@@ -321,6 +324,7 @@
     });
     $("convert-alt").addEventListener("click", () => post({ type: "fix", id: "recheck" }));
     $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
+    $("convert-new").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(true); });
   }
   wCancel.addEventListener("click", closeWizard);
 
@@ -353,5 +357,48 @@
     }
   });
 
-  window.CorvinOnboard = { openWizard };
+  // ---- first steps ---------------------------------------------------------
+  // A project that is set up and a chat with no message yet: three one-click prompts (onboard-model.js, startersView). A click puts the
+  // prompt into the composer and presses Send, so it is an ordinary message in the ordinary path (slash handling, attachments, context).
+  const st = $("starters");
+  function renderStarters() {
+    if (!st || !ui || !window.CorvinOnboardModel) return;
+    const proj = items.find((i) => i.id === "project");
+    const empty = !ui.log.querySelector(".msg");
+    const v = window.CorvinOnboardModel.startersView({
+      connected: ui.state.conn === "connected",
+      projectOk: !!proj && proj.state === "ok",
+      writeOk: true,                       // the Project row is "ok" only when Corvin may edit; read-only is a warning row
+      empty,
+      busy: !!ui.state.busy,
+      title: workspace.name,
+    });
+    st.hidden = !v;
+    if (!v) return;
+    st.querySelector(".st-title").textContent = v.title;
+    st.querySelector(".st-text").textContent = v.text;
+    const box = st.querySelector(".st-chips");
+    box.textContent = "";
+    for (const c of v.chips) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = c.label;
+      b.addEventListener("click", () => {
+        ui.input.value = c.prompt;
+        ui.input.dispatchEvent(new Event("input", { bubbles: true }));
+        $("send").click();
+        st.hidden = true;
+      });
+      box.appendChild(b);
+    }
+  }
+  if (st && ui) {
+    new MutationObserver(renderStarters).observe(ui.log, { childList: true });
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (m && (m.type === "readiness" || m.type === "state")) setTimeout(renderStarters, 0);
+    });
+  }
+
+  window.CorvinOnboard = { openWizard: () => openWizard() };
 })();

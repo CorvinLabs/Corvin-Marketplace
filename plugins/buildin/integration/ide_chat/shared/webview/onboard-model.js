@@ -369,5 +369,27 @@
     return m;
   }
 
-  root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
+  /**
+   * The "what now" card of a project that is set up and has no conversation yet: three one-click first steps, each a plain prompt for the
+   * chat (the console's assistant does the work; nothing here decides anything). Null whenever it would only be noise: not connected, no
+   * project that is fully set up, a chat that already has messages, or an answer running.
+   * @param {object} a  connected, projectOk (the Project row is ok), writeOk (Corvin may edit files), empty (no message in the chat),
+   *                    busy (an answer runs), title (the project's name)
+   */
+  function startersView({ connected = false, projectOk = false, writeOk = true, empty = false, busy = false, title = "" } = {}) {
+    if (!connected || !projectOk || !empty || busy) return null;
+    const name = typeof title === "string" && title.trim() ? title.trim().slice(0, 60) : "your project";
+    const chips = [
+      { id: "overview", label: "Explain this project", prompt: "Give me a short overview of this project: its structure, what it does, and what looks unfinished." },
+      { id: "tasks", label: "Plan the first tasks", prompt: "Look at this project and plan the next steps as tasks on the board." },
+      { id: "decision", label: "Record a decision", prompt: "Write an ADR for the most important design decision in this project so far." },
+    ];
+    return {
+      title: `${name} is ready`,
+      text: writeOk ? "Pick a first step, or just write below." : "Corvin may read this project but not change files. Pick a first step, or write below.",
+      chips,
+    };
+  }
+
+  root.CorvinOnboardModel = { startersView, STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
 })(typeof window !== "undefined" ? window : globalThis);

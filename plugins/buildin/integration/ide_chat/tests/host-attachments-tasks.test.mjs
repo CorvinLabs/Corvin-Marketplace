@@ -743,7 +743,7 @@ test("Sign in starts claude auth login by its ABSOLUTE path with fixed arguments
     cwd: "C:\\Users\\me\\.local\\bin", env: { NoDefaultCurrentDirectoryInExePath: "1" } });
 });
 
-test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' offers Start", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' hands over to the automatic ladder", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
   const h = installHost(t, { git: "exit 0" }, { consoleUrl: "http://127.0.0.1:8799" });
   const dir = join(h.d, "CorvinOS");
   vscodeStub.workspace.getConfiguration = () => ({ get: (k) => ({ consoleUrl: "http://127.0.0.1:8799", "install.directory": dir })[k] });
@@ -762,16 +762,14 @@ test("Install: the person chooses Install / Install without Claude Code; the add
   assert.deepEqual(h.terminals[0].options.env, { NoDefaultCurrentDirectoryInExePath: "1" });
   assert.equal(h.ctl.setupBusy, "installing");
   assert.equal(h.waits.at(-1), 45);
-  // install.sh exits 2: installed, but the console is not up. corvinos-serve exists now: the card offers Start, and keeps looking.
-  writeFileSync(join(h.bin, "corvinos-serve"), "#!/bin/sh\nexit 0\n");
-  chmodSync(join(h.bin, "corvinos-serve"), 0o755);
+  // install.sh exits 2: installed, but the console is not up. No button: the host starts the console itself (tests/console-converge.test.mjs
+  // drives that ladder against a real console and a real corvinos-serve).
+  const converged = [];
+  h.ctl.convergeConsole = async (o) => { converged.push(o); return true; };
   h.terminals[0].exitStatus = { code: 2 };
   await new Promise((r) => setTimeout(r, 1800));
-  assert.equal(h.ctl.setupBusy, null);
-  assert.equal(h.ctl.setup.canStart, true);
-  assert.equal(h.ctl.setup.place, "terminal");
-  assert.match(h.ctl.setup.hint, /installed, but its console did not come up \(exit code 2\)\. Press Start CorvinOS/);
-  assert.equal(h.waits.at(-1), 5, "the console is still looked for");
+  assert.deepEqual(converged, [{ repaired: false, needReady: false, graceSeconds: 0 }], "console down: the ladder starts at once (no grace), no repair yet");
+  assert.equal(h.ctl.setupBusy, "starting", "the card shows the start, not a button");
 });
 
 test("Install: Cancel runs nothing; a failure and a closed terminal unlock the card with what happened", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
@@ -960,4 +958,25 @@ test("after the chat is connected to the folder's new project, the page gets the
   posts.length = 0;
   await ctl.ensureAttached();
   assert.equal(posts.length, 0, "an attach that changed nothing posts nothing");
+});
+
+// 0.6.2 first-run journey: the person pressed the button, so no second question stands in the way. The press IS the consent; the row
+// names what runs (the exact installer command) and what "Allow" allows.
+test("0.6.2: Install Claude Code and Allow edits open no modal dialog; the press starts the installer / sends the console's own confirm", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, {}, {});
+  h.ctl.watchClaude = () => {};
+  const saved = { setTimeout: global.setTimeout, setInterval: global.setInterval, clearInterval: global.clearInterval };
+  global.setTimeout = () => 1;                      // the installer's 30-minute timer and exit watcher must not keep the test process alive
+  global.setInterval = () => 1;
+  global.clearInterval = () => {};
+  t.after(() => Object.assign(global, saved));
+  await h.ctl.fix("claude_install");
+  assert.equal(h.asked.length, 0, "no dialog was asked");
+  assert.equal(h.terminals.length, 1, "the installer terminal opened at once");
+  const calls = [];
+  h.ctl.project = { id: "demo", title: "Demo" };
+  h.ctl.client = { api: async (method, path, body) => { calls.push({ method, path, body }); return {}; } };
+  await h.ctl.fix("allow_write");
+  assert.equal(h.asked.length, 0, "Allow edits asked nothing either");
+  assert.deepEqual(calls, [{ method: "PUT", path: "/v1/console/projects/demo/settings", body: { assistant_access: "write", confirm: true } }]);
 });

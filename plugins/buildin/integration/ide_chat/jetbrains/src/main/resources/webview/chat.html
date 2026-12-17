@@ -488,6 +488,14 @@ header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
 button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
 
+/* First steps of a project that is set up and has no conversation yet (onboard.js, startersView) */
+#starters { margin: 8px 12px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#starters[hidden] { display: none; }
+#starters .st-title { margin: 0 0 2px; font-weight: 600; }
+#starters .st-text { margin: 0 0 8px; font-size: 12px; }
+#starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#starters .st-chips button { padding: 5px 12px; border-radius: 999px; }
+
 /* ---- task views: the switcher and what every view shares ---- */
 .tv-switchbar { justify-content: center; }
 .tv-switch button.icon { width: 34px; }
@@ -809,6 +817,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <div class="cv-opts">
     <label class="wz-row"><input id="convert-write" type="checkbox" checked> Let Corvin edit files in this project</label>
     <button id="convert-options" type="button" class="link">Options</button>
+    <button id="convert-new" type="button" class="link" title="Create a separate new project instead of converting this folder">New project instead</button>
   </div>
   <div id="convert-log" aria-live="polite"></div>
 </section>
@@ -847,6 +856,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 <section id="activity" aria-live="polite" hidden></section>
 </div>
 <main id="log" aria-live="polite"></main>
+<section id="starters" aria-label="First steps" hidden>
+  <p class="st-title"></p>
+  <p class="st-text muted"></p>
+  <div class="st-chips"></div>
+</section>
 <button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
 <section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">
@@ -1325,7 +1339,29 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return m;
   }
 
-  root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
+  /**
+   * The "what now" card of a project that is set up and has no conversation yet: three one-click first steps, each a plain prompt for the
+   * chat (the console's assistant does the work; nothing here decides anything). Null whenever it would only be noise: not connected, no
+   * project that is fully set up, a chat that already has messages, or an answer running.
+   * @param {object} a  connected, projectOk (the Project row is ok), writeOk (Corvin may edit files), empty (no message in the chat),
+   *                    busy (an answer runs), title (the project's name)
+   */
+  function startersView({ connected = false, projectOk = false, writeOk = true, empty = false, busy = false, title = "" } = {}) {
+    if (!connected || !projectOk || !empty || busy) return null;
+    const name = typeof title === "string" && title.trim() ? title.trim().slice(0, 60) : "your project";
+    const chips = [
+      { id: "overview", label: "Explain this project", prompt: "Give me a short overview of this project: its structure, what it does, and what looks unfinished." },
+      { id: "tasks", label: "Plan the first tasks", prompt: "Look at this project and plan the next steps as tasks on the board." },
+      { id: "decision", label: "Record a decision", prompt: "Write an ADR for the most important design decision in this project so far." },
+    ];
+    return {
+      title: `${name} is ready`,
+      text: writeOk ? "Pick a first step, or just write below." : "Corvin may read this project but not change files. Pick a first step, or write below.",
+      chips,
+    };
+  }
+
+  root.CorvinOnboardModel = { startersView, STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script nonce="{{NONCE}}">// The reference grammar of plugin-wide navigation (Corvin-Knowledge ADR-2351): which text names a knowledge entity, a file, a symbol or
@@ -3981,16 +4017,19 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       : "";
   }
 
-  async function openWizard() {
+  // forceNew: a NEW project although a folder is open (the open folder is left alone; the new project opens in a window of its own).
+  async function openWizard(forceNew) {
     wiz.hidden = false;
     card.hidden = false;
     wLog.textContent = "";
     wRun.disabled = true;
-    const hasFolder = !!workspace.path;
+    const hasFolder = !!workspace.path && forceNew !== true;
     mode = hasFolder ? "retrofit" : "new";
     wMode.textContent = hasFolder
       ? `Set up the open folder "${workspace.name}" as a Corvin project. Your files stay as they are; Corvin adds project.yaml, a knowledge base with tasks, and rules for the assistant, and commits what it creates.`
-      : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
+      : workspace.path
+        ? "Create a new Corvin project. It is placed in your CorvinOS projects folder and opens in a new window; the open folder stays as it is."
+        : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
     wName.hidden = hasFolder;
     wName.value = "";
     if (hasFolder && workspace.docsOccupied) {
@@ -4126,6 +4165,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     });
     $("convert-alt").addEventListener("click", () => post({ type: "fix", id: "recheck" }));
     $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
+    $("convert-new").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(true); });
   }
   wCancel.addEventListener("click", closeWizard);
 
@@ -4158,7 +4198,50 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   });
 
-  window.CorvinOnboard = { openWizard };
+  // ---- first steps ---------------------------------------------------------
+  // A project that is set up and a chat with no message yet: three one-click prompts (onboard-model.js, startersView). A click puts the
+  // prompt into the composer and presses Send, so it is an ordinary message in the ordinary path (slash handling, attachments, context).
+  const st = $("starters");
+  function renderStarters() {
+    if (!st || !ui || !window.CorvinOnboardModel) return;
+    const proj = items.find((i) => i.id === "project");
+    const empty = !ui.log.querySelector(".msg");
+    const v = window.CorvinOnboardModel.startersView({
+      connected: ui.state.conn === "connected",
+      projectOk: !!proj && proj.state === "ok",
+      writeOk: true,                       // the Project row is "ok" only when Corvin may edit; read-only is a warning row
+      empty,
+      busy: !!ui.state.busy,
+      title: workspace.name,
+    });
+    st.hidden = !v;
+    if (!v) return;
+    st.querySelector(".st-title").textContent = v.title;
+    st.querySelector(".st-text").textContent = v.text;
+    const box = st.querySelector(".st-chips");
+    box.textContent = "";
+    for (const c of v.chips) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = c.label;
+      b.addEventListener("click", () => {
+        ui.input.value = c.prompt;
+        ui.input.dispatchEvent(new Event("input", { bubbles: true }));
+        $("send").click();
+        st.hidden = true;
+      });
+      box.appendChild(b);
+    }
+  }
+  if (st && ui) {
+    new MutationObserver(renderStarters).observe(ui.log, { childList: true });
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (m && (m.type === "readiness" || m.type === "state")) setTimeout(renderStarters, 0);
+    });
+  }
+
+  window.CorvinOnboard = { openWizard: () => openWizard() };
 })();
 </script>
 <script nonce="{{NONCE}}">// Layout of the knowledge graph, ported from the Corvin console's Knowledge Graph explorer (pages/corvin-knowledge/island-layout.ts):

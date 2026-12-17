@@ -874,7 +874,9 @@ class ChatController {
         const p = str(m.path, 1000);
         if (!path.isAbsolute(p)) return;
         const inRemote = vscode.workspace.workspaceFolders?.some((f) => f.uri.scheme !== "file");
-        await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(p), { forceNewWindow: !!inRemote });
+        // A window that already holds a folder keeps it: the new project opens beside it. An empty window becomes the project.
+        const hasFolder = !!vscode.workspace.workspaceFolders?.length;
+        await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(p), { forceNewWindow: !!inRemote || hasFolder });
         break;
       }
       case "installCorvin":
@@ -1506,7 +1508,7 @@ class ChatController {
     if (st.unknown) {
       items.push({ id: "claude", label: "Claude Code", state: "warn", detail: "did not answer in time, so its state is unknown. Check it in a terminal (claude auth status)." });
     } else if (!st.installed) {
-      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: st.broken ? "does not start. Reinstall it." : "is not installed. The chat runs on it.", action: { id: "claude_install", label: "Install Claude Code" } });
+      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: st.broken ? "does not start. Reinstall it." : `is not installed. The chat runs on it. One click runs Anthropic\u2019s installer in a terminal (${claudeInstallCommand().display}).`, action: { id: "claude_install", label: "Install Claude Code" } });
     } else if (!st.loggedIn) {
       items.push({ id: "claude", label: "Claude Code", state: "todo", detail: "is installed but not signed in.", action: { id: "claude_login", label: "Sign in" } });
     } else {
@@ -1549,7 +1551,7 @@ class ChatController {
         const missingKb = !proj.kb;
         const readOnly = proj.assistant_access !== "write";
         if (missingKb) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" has no knowledge base yet.`, action: { id: "project", label: "Complete setup" } });
-        else if (readOnly) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" is set up, but Corvin may only read it.`, action: { id: "allow_write", label: "Allow edits" } });
+        else if (readOnly) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" is set up, but Corvin may only read it. Allowing edits lets the assistant create and change files in this folder; the console\u2019s data rules still apply.`, action: { id: "allow_write", label: "Allow Corvin to edit files" } });
         else items.push({ id: "project", label: "Project", state: "ok", detail: `"${proj.title || proj.id}" is set up with a knowledge base and tasks.` });
       }
     }
@@ -1740,11 +1742,7 @@ class ChatController {
       if (this._claudeInstalling) return;               // one installer at a time: a second click while the question or the install is open
       this._claudeInstalling = true;
       const c = claudeInstallCommand();
-      const ok = await vscode.window.showWarningMessage(
-        "Install Claude Code?",
-        { modal: true, detail: `The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in a terminal:\n\n${c.display}` },
-        "Install");
-      if (ok !== "Install") { this._claudeInstalling = false; this.refreshReadiness(); return; }
+      // No second question: the person pressed "Install Claude Code", and the row says what runs (the exact command, in its detail).
       const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args, ...installerWhere() });
       term.show();
       this.watchClaude();
@@ -1775,16 +1773,12 @@ class ChatController {
       term.show();
       this.watchClaude();
     } else if (id === "allow_write" && this.project) {
-      const ok = await vscode.window.showWarningMessage(
-        `Let Corvin edit files in "${this.project.title || this.project.id}"?`,
-        { modal: true, detail: "The assistant can then create and change files in this project folder when you ask it to. The console's data-class rules still apply." },
-        "Allow edits");
-      if (ok === "Allow edits") {
-        try {
-          await this.client.api("PUT", `/v1/console/projects/${this.project.id}/settings`, { assistant_access: "write", confirm: true });
-        } catch (e) {
-          this.post({ type: "error", message: e.message });
-        }
+      // No dialog: pressing "Allow Corvin to edit files" is the explicit choice (the row says what it allows), and the console still needs
+      // its own `confirm: true`, which only this press sends.
+      try {
+        await this.client.api("PUT", `/v1/console/projects/${this.project.id}/settings`, { assistant_access: "write", confirm: true });
+      } catch (e) {
+        this.post({ type: "error", message: e.message });
       }
       this._attachedKey = null;
       await this.refreshReadiness();
@@ -1956,18 +1950,17 @@ class ChatController {
       // What the run printed, as far as this host can read it (VS Code cannot read a terminal): the run's log file. Only read, never changed.
       const log = setup.readRunLog(setup.installLogSources({}), startedAt);
       const end = installEnded({ code: typeof code === "number" ? code : null, place: INSTALL_PLACE, log, target: plan.target, repair });
-      if (end.kind === "installed") {
-        // installed: the console needs a moment (a first uv sync, the web build); a repair is over only when the web interface serves
-        this.waitForConsole(end.waitMinutes, { needReady: repair }).catch(() => {});
+      if (end.kind === "installed" || end.kind === "consoleDown") {
+        // Installed. The console needs a moment (a first uv sync, the web build), or did not come up at all (exit 2 / 3): either way the
+        // rest runs by itself - wait, start it, repair once - and the chat connects when the console serves. No button is needed.
+        // A repair is over only when the web interface serves.
+        this.setupBusy = "starting";
+        this.postState();
+        this.convergeConsole({ repaired: repair, needReady: repair, graceSeconds: end.kind === "consoleDown" ? 0 : undefined })
+          .catch((e) => { this.setupBusy = null; this.setup = { ...this.setup, hint: `CorvinOS is installed, but its console could not be brought up: ${e.message}`, hintKind: "run" }; this.postState(); });
         return;
       }
       this.setupBusy = null;
-      if (end.kind === "consoleDown") {
-        // Installed, but the console is not serving: keep looking for it a while, and let Start CorvinOS do the rest.
-        this.waitForConsole(end.waitMinutes).catch(() => {});
-        this.refreshSetup(end.hint).catch(() => {});
-        return;
-      }
       clearInterval(this._poll);
       this._poll = null;
       this.setup = { ...this.setup, hint: end.hint, hintKind: "run" };
@@ -2038,6 +2031,106 @@ class ChatController {
     const hint = this.setup?.hint || "The console did not come up.";
     const pick = await vscode.window.showErrorMessage(`CorvinOS could not be set up automatically. ${hint}`, "Open CorvinOS chat");
     if (pick === "Open CorvinOS chat") await this.showChat();
+  }
+
+  /**
+   * Polls the console at `base` until it answers (`needReady`: until its web interface serves), then connects the chat and checks that it
+   * connected. False when `ms` ran out or `stop()` said the thing that should bring it up is already dead. Used by the ladder, which must
+   * know the answer before it takes its next step (waitForConsole only polls in the background).
+   */
+  async awaitConsole(base, ms, { needReady = false, stop = null } = {}) {
+    const until = Date.now() + ms;
+    for (;;) {
+      const verdict = await this.probeConsole(base);
+      const ok = needReady ? verdict.state === "ready" : verdict.state !== "down";
+      await this.refreshProgress(verdict.state !== "down").catch(() => {});
+      if (ok) {
+        this.setupBusy = null;
+        if (this.connState !== "connected") await this.init();
+        // The chat is connected only when it says so: a console that answers but refused the login is not "live" yet.
+        for (let i = 0; i < 20 && this.connState !== "connected"; i++) await new Promise((r) => setTimeout(r, 500));
+        this.postState();
+        return true;
+      }
+      if ((stop && stop()) || Date.now() >= until) return false;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+
+  /**
+   * corvinos-serve, detached, on the console's port, its output kept in a log file in the temp folder (stdio "ignore" threw the reason away).
+   * Returns false when it could not be started at all; `this._serveExit` is set when the process ends with a code.
+   */
+  spawnServeLogged(serve, port, startArgs, logPath) {
+    const { spawn } = require("child_process");
+    this._serveExit = null;
+    let fd = "ignore";
+    try { fd = fs.openSync(logPath, "w"); } catch { /* no log: the start still runs */ }
+    try {
+      const child = spawn(serve, startArgs(port), { detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+      child.on("error", (e) => { this._serveExit = `error: ${e.message}`; });
+      child.on("exit", (code) => { this._serveExit = code === null ? "signal" : code; });
+      child.unref();
+      return true;
+    } catch (e) {
+      this._serveExit = `error: ${e.message}`;
+      return false;
+    } finally {
+      if (typeof fd === "number") try { fs.closeSync(fd); } catch { /* the child holds its own copy */ }
+    }
+  }
+
+  /** The last lines a console the host started printed (secret-free: a console prints paths and errors, never credentials), for the hint. */
+  startLogTail(logPath) {
+    try {
+      const text = fs.readFileSync(logPath, "utf8").trim();
+      return text ? text.slice(-300).replace(/\s+/g, " ") : "";
+    } catch { return ""; }
+  }
+
+  /**
+   * The installer ended and the console may not answer: walk the ladder of setup.convergePlan with no click. Returns true once the console
+   * serves and the chat is connected; false after it ran out of steps (the card then says why and offers Retry). A repair step starts the
+   * installer in repair mode; ITS end calls this again with repaired = true, so the ladder never repairs twice.
+   */
+  async convergeConsole({ repaired = false, needReady = false, graceSeconds } = {}) {
+    const setup = await loadSetup();
+    let base;
+    try { base = await this.consoleBase(); } catch { this.setupBusy = null; this.postState(); return false; }
+    clearInterval(this._poll);
+    this._poll = null;
+    const port = await this.consolePort();
+    const logPath = path.join(os.tmpdir(), setup.START_LOG_NAME);
+    let started = false;
+    const grace = (graceSeconds ?? setup.CONSOLE_GRACE_SECONDS) * 1000;
+    if (await this.awaitConsole(base, grace, { needReady })) return true;
+    for (let round = 0; round < 3; round++) {
+      const verdict = await this.probeConsole(base);
+      const plan = setup.convergePlan({
+        consoleUp: verdict.state !== "down", serve: setup.setupState().serve, started, repaired, repairPossible: await this.repairPossible().catch(() => false),
+      });
+      if (plan.action === "start") {
+        started = true;
+        this.setupBusy = "starting";
+        this.postState();
+        if (this.spawnServeLogged(setup.setupState().serve, port, setup.startArgs, logPath)
+          && await this.awaitConsole(base, setup.SERVED_WAIT_MINUTES * 60_000, { needReady, stop: () => this._serveExit !== null && this._serveExit !== 0 && this._serveExit !== "signal" })) return true;
+        continue;
+      }
+      if (plan.action === "repair") {
+        // One repair, in the visible terminal, without a question. Its end handler continues the ladder.
+        this.setupBusy = null;
+        await this.installCorvinConfirmed({ auto: true, repair: true });
+        return false;
+      }
+      break;
+    }
+    const tail = this.startLogTail(logPath);
+    this.setupBusy = null;
+    this.setup = { ...this.setup, canStart: !!setup.setupState().serve, hintKind: "run",
+      hint: `CorvinOS is installed, but its console did not come up, even after starting it${repaired ? " and repairing it" : ""} automatically.${tail ? ` The last output: ${tail}` : ""} Press Retry.` };
+    this.postState();
+    return false;
   }
 
   async startCorvin() {

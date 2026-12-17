@@ -140,4 +140,3 @@ not attached at all.
 All settings and commands, each with its default, are listed in the [reference](https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/ide_chat/docs/VSCODE-REFERENCE.md). They are also in VS Code's
 Settings UI under **Extensions > CorvinOS** and in the Command Palette under "CorvinOS" (`Ctrl+Alt+K` opens the chat).
 
-This is a preview release (0.x): the chat and the setup flow are complete, the polish is ongoing.
