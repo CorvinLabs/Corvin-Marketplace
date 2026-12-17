@@ -67,14 +67,23 @@ test("the order: setting, trust, remote and lock come before the record and befo
 });
 
 // ---- the sentences ---------------------------------------------------------------------------------------------------------------------
-test("the card's sentences: each plan that runs nothing names why and what Retry does; the hourly limit names the last error and the wait", () => {
-  for (const reason of ["untrusted-workspace", "remote-window"]) assert.match(autoSetupHint({ reason }).hint, /not installed or started from it automatically.*press Retry \(an installation asks first\)/);
+test("a scheduled retry (the window's own follow-up of a failed attempt) is not held back by the hourly limit; a new start of the IDE still is", () => {
+  const recent = { attempts: 1, lastAttemptAt: NOW - 30_000 };
+  const base2 = { ...base, state: recent, now: NOW };
+  assert.deepEqual(autoSetupPlan({ ...base2 }), { action: "none", reason: "backoff" }, "a new start within the hour waits");
+  assert.deepEqual(autoSetupPlan({ ...base2, scheduledRetry: true }), { action: "install", reason: "not-installed" }, "the window's own retry does not");
+  assert.deepEqual(autoSetupPlan({ ...base2, scheduledRetry: true, git: null }), { action: "blocked", reason: "git-missing" }, "it still stops where only the person can help");
+  assert.deepEqual(autoSetupPlan({ ...base2, scheduledRetry: true, trusted: false, workspaceOverlap: true }), { action: "none", reason: "untrusted-workspace" }, "and never where nothing may run unasked");
+});
+
+test("the card's sentences: each plan that runs nothing names why and what happens next (no Retry button); the hourly limit names the last error and the wait", () => {
+  for (const reason of ["untrusted-workspace", "remote-window"]) assert.match(autoSetupHint({ reason }).hint, /not installed or started from it automatically.*Set CorvinOS up now.*\(an installation asks first\)/);
   assert.match(autoSetupHint({ reason: "attempt-in-progress" }).hint, /another IDE window/);
-  assert.match(autoSetupHint({ reason: "no-lock" }).hint, /cannot write its lock.*does not run on its own.*Press Retry/);
+  assert.match(autoSetupHint({ reason: "no-lock" }).hint, /cannot write its lock.*does not run on its own.*Set CorvinOS up now/);
   const b = autoSetupHint({ reason: "backoff" }, { lastError: "The installer stopped with exit code 1", now: NOW, lastAttemptAt: NOW - 20 * MIN });
-  assert.deepEqual(b, { hint: "The automatic setup did not succeed. The installer stopped with exit code 1. It tries again by itself in about 40 min (at most once an hour); press Retry to try now.", kind: "run" });
+  assert.deepEqual(b, { hint: "The automatic setup did not succeed. The installer stopped with exit code 1. It tries again by itself in about 40 min.", kind: "run" });
   assert.match(autoSetupHint({ reason: "backoff" }, { now: NOW, lastAttemptAt: NOW }).hint, /did not succeed\. The console did not come up\. It tries again by itself in about 60 min/);
-  assert.deepEqual(autoSetupHint({ reason: "git-missing" }), { hint: "Installing needs git. Install git first, then press Retry.", kind: "precheck" });
+  assert.deepEqual(autoSetupHint({ reason: "git-missing" }), { hint: "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", kind: "precheck" });
   assert.deepEqual(autoSetupHint({ reason: "folder-refused" }, { folderProblem: "F" }), { hint: "F", kind: "precheck" });
   for (const reason of ["running", "disabled", "installed-not-running", "not-installed"]) assert.equal(autoSetupHint({ reason }), null);
   // no sentence names a Start button: there is none (ADR-0011)

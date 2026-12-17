@@ -6,6 +6,25 @@ Depends on: ADR-0001 (thin client), ADR-0009 (ready means the web interface serv
 
 (The number ADR-0006 was asked for; it is taken by the IDE workbench, so this record is the next free one.)
 
+> **Amendment 2026-12-17 (0.6.11) - there is no Retry button; the window tries again by itself until the console is live.**
+> The person asked for an installation that runs through without a click. What changed, and what the text below says about Retry no longer holds:
+> - **No Retry anywhere.** The card shows states, the reason, "Show the terminal", and - only where the host must not act without a yes (an untrusted
+>   folder or project, a remote window, no lock to write) or after its last automatic attempt (`gaveUp`) - one button, **Set CorvinOS up now**
+>   (the message `installCorvin`, the old Retry's path). With the automatic setup off: **Install CorvinOS**, or **Set CorvinOS up now** for an
+>   installed CorvinOS, and Repair. Still no Start button.
+> - **Automatic retries, staggered:** after a failed attempt the window tries again 30 s, 1, 2 and 5 minutes later and then every 10 minutes, up to
+>   12 attempts (about an hour and a half); the card says when (`nextAttemptAt`). The hourly limit now binds only a NEW start of the IDE, not the
+>   window's own follow-ups (`scheduledRetry`). VS Code: `scheduleAutoRetry`; JetBrains: the same in `ChatPanel` (it had no retry at all before).
+> - **It looks again by itself:** while the card shows "offline", every 15 s (`armRecheck`) the window asks whether a console answers now (the
+>   autostart, another IDE) and, for what only the person can fix (git installed, a corrected address or folder), asks the setup to look again,
+>   silently. "Install git; CorvinOS notices it within half a minute."
+> - **Proof:** `tests/fresh/run.sh` runs the real host class on a bare Ubuntu (only git and curl) with nothing pressed and requires a connected chat
+>   on a console that serves its web interface and no Retry button in any state of the card; `BLOCK_GITHUB_SECONDS=100` makes the first attempts
+>   fail for real and requires the window to carry on by itself. `tests/auto-activation.test.mjs` pins the retries beyond two (positive control: the
+>   old limit makes it fail).
+> - **Not covered:** Windows and macOS (the plan and sentences are compared with the Java mirror, no run on those systems), and a failure that
+>   repeats every time (it stops after the 12th attempt and says so).
+
 ## Context
 
 **Conceptual.** A person installs "CorvinOS" from the VS Code Marketplace or the JetBrains Marketplace and expects CorvinOS. Until 0.6.0

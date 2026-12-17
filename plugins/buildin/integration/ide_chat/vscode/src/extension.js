@@ -432,7 +432,7 @@ class ChatController {
       await this.openChat(sid, gen);
     } catch (e) {
       // The console answered the login but the chat could not be created or opened (an HTTP error, an unreadable answer): a terminal
-      // state with Retry, never a chat left at "Connecting..." for good.
+      // state that looks again by itself, never a chat left at "Connecting..." for good.
       if (gen === this._gen) {
         this.post({ type: "error", message: e.message });
         this.dropConnection();
@@ -463,11 +463,15 @@ class ChatController {
       canInstall: !!found.git,
       place: INSTALL_PLACE,
       hint: auto ? auto.hint : unreachable
-        ? (found.git || found.serve ? "" : "Installing needs git. Install git first, then press Retry.")
+        ? (found.git || found.serve ? "" : "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.")
         : err.message,
       // what the hint is about: "precheck" (nothing ran: git missing, the folder or the address refused), "run" (a start or install
       // ended without a console), "connection" (a console answered with an error; errorKind says which). Identical in ChatPanel.java.
       hintKind: auto ? auto.kind : unreachable ? "precheck" : "connection",
+      needsConsent: !!(auto && auto.needsConsent),
+      // the window's own next attempt and whether it stopped trying (see scheduleAutoRetry): kept across the card's rebuilds
+      nextAttemptAt: Number(this.setup && this.setup.nextAttemptAt) || 0,
+      gaveUp: !!(this.setup && this.setup.gaveUp),
       // "unreachable": no console answers (a setup question); "api": a console refused or failed the chat's login or request, or answered
       // too slowly (not a setup problem: Start or Install would not change it); "address": the address setting is unusable or its TLS handshake failed
       errorKind: errorKindOf(err?.code, err?.status),
@@ -475,6 +479,7 @@ class ChatController {
     await this.refreshProgress(false).catch(() => {});
     this.postState();
     this.checkConsoleUi();                  // a console that answers but whose chat API is gone is told apart from one that is not there
+    this.armRecheck();                      // no Retry button: the window looks again by itself
   }
 
   /** Chats the console holds as far as this window knows: the listed ones plus every create still running (it will be one more). */
@@ -926,7 +931,7 @@ class ChatController {
           await this.refreshProgress(false).catch(() => {});
           break;
         }
-        // Retry / Install on the setup card: the setup decision, pressed by the person (docs/ADR-0011); Repair is its own run
+        // Install / Set CorvinOS up now on the setup card: the setup decision, chosen by the person (docs/ADR-0011); Repair is its own run (an older view may still send retry)
         if (m.repair === true) await this.installCorvin({ repair: true });
         else await this.setupNow();
         break;
@@ -1141,7 +1146,7 @@ class ChatController {
     }
     if (!up) {
       this._dropConsoleTab();          // a tab left on an address that does not answer is closed, not left dead
-      await this.offerBrowser(base, `The CorvinOS console does not answer at ${base}. Open the CorvinOS chat (it sets CorvinOS up, or press Retry there) or check the setting corvinos.consoleUrl, then open the console again.`);
+      await this.offerBrowser(base, `The CorvinOS console does not answer at ${base}. Open the CorvinOS chat (it sets CorvinOS up by itself) or check the setting corvinos.consoleUrl, then open the console again.`);
       return;
     }
     if (cfg().get("console.openIn") === "browser") { await vscode.env.openExternal(vscode.Uri.parse(`${base}/console/`)); return; }
@@ -1965,7 +1970,7 @@ class ChatController {
     const { installPlan, installDialog, installEnded, setupState, defaultInstallDir, INSTALL_WAIT_MINUTES } = setup;
     const found = setupState();
     if (!found.git) {
-      this.setup = { ...this.setup, hint: "Installing needs git. Install git first, then press Retry.", hintKind: "precheck" };
+      this.setup = { ...this.setup, hint: "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", hintKind: "precheck" };
       this.postState();
       return;
     }
@@ -2058,30 +2063,65 @@ class ChatController {
   async autoSetup({ manual = false, retry = false } = {}) {
     if (this._autoBusy) return;
     this._autoBusy = true;
+    // an attempt is starting: the time of the next one that the card named belongs to the attempt that just ended
+    if (this.setup && this.setup.nextAttemptAt) this.setup = { ...this.setup, nextAttemptAt: 0 };
     try {
       await this._autoSetup(manual, retry);
     } finally {
       this._autoBusy = false;
       this._autoStartPending = false;
-      this.postState();                       // the card shows Retry only when no automatic attempt is about to run (see onboard-model)
+      this.postState();                       // the card shows what the next automatic attempt is (nextAttemptAt)
     }
   }
 
   /**
-   * After an automatic attempt that did not bring a console up, the window tries again by itself - 1 minute and 5 minutes later, twice at most -
-   * instead of leaving the person with a Retry button for an hour (a first attempt can fail for a moment: the network, a slow disk, a download
-   * that was cut). Nothing is scheduled for what only the person can fix (git missing, a foreign install folder). Returns true when a retry is
-   * scheduled; false when the retries are used up.
+   * After an automatic attempt that did not bring a console up, the window tries again by itself - 30 s, 1, 2, 5 and then every 10 minutes, up to
+   * `autoRetryMax` attempts (about an hour and a half), instead of leaving the person with a Retry button (a first attempt can fail for a while:
+   * the network, a slow disk, a download that was cut). The card shows when the next attempt comes (`nextAttemptAt`). Nothing is scheduled for
+   * what only the person can fix (git missing, a foreign install folder): armRecheck looks for that. Returns true when an attempt is scheduled;
+   * false when they are used up - the card then offers "Set CorvinOS up now" (`gaveUp`), never a Retry.
    */
   scheduleAutoRetry() {
-    const delays = this.autoRetryDelays || [60_000, 5 * 60_000];
+    const delays = this.autoRetryDelays || [30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000];
+    const max = this.autoRetryMax ?? 12;
     this._autoRetryCount = this._autoRetryCount || 0;
-    if (this._autoRetryCount >= delays.length || this._disposed) return false;
-    const ms = delays[this._autoRetryCount++];
+    if (this._disposed) return false;
+    if (!delays.length || this._autoRetryCount >= max) {
+      this.setup = { ...(this.setup || {}), gaveUp: true, nextAttemptAt: 0 };
+      this.postState();
+      return false;
+    }
+    const ms = delays[Math.min(this._autoRetryCount++, delays.length - 1)];
     clearTimeout(this._autoRetryTimer);
     this._autoRetryTimer = setTimeout(() => { this.autoSetup({ retry: true }).catch(() => {}); }, ms);
     if (this._autoRetryTimer.unref) this._autoRetryTimer.unref();
+    this.setup = { ...(this.setup || {}), nextAttemptAt: Date.now() + ms, gaveUp: false };
+    this.postState();
     return true;
+  }
+
+  /**
+   * The setup card has no Retry button: while it shows "offline" the window looks again by itself - every 15 s (`recheckMs`) it asks whether a
+   * console answers now (the autostart, another IDE, a start that took long), and for what only the person could fix (git installed, a corrected
+   * address or install folder) it asks the automatic setup to look again, silently. It stops when the chat is connected or the view is gone.
+   */
+  armRecheck() {
+    if (this._recheckTimer || this._disposed) return;
+    const tick = async () => {
+      this._recheckTimer = null;
+      if (this._disposed || this.connState !== "offline") return;
+      try {
+        const base = await this.consoleBase().catch(() => null);
+        if (base && !this.setupBusy && (await this.consoleUp(base))) {
+          await this.init();                                              // connects; goOffline arms the next look when it fails again
+        } else if (base && !this.setupBusy && !this._autoBusy && autoSetupEnabled() && this.setup && this.setup.hintKind === "precheck" && this.setup.needsConsent !== true) {
+          await this.autoSetup({ retry: true });
+        }
+      } catch { /* the next look */ }
+      if (!this._disposed && this.connState === "offline" && !this._recheckTimer) this.armRecheck();
+    };
+    this._recheckTimer = setTimeout(() => { tick().catch(() => {}); }, this.recheckMs ?? 15_000);
+    if (this._recheckTimer.unref) this._recheckTimer.unref();
   }
 
   async _autoSetup(manual, retry = false) {
@@ -2135,14 +2175,14 @@ class ChatController {
     };
     let { found, state, plan } = facts(false);
     if (plan.action === "ask") {
-      // Retry where nothing may run unasked: as before 0.6.3 - the installed CorvinOS is started, an installation asks first
+      // the person said yes where nothing may run unasked: the installed CorvinOS is started, an installation asks first
       if (found.serve) await this.startCorvin();
       else await this.installCorvin();
       return;
     }
     if (plan.action === "none" || plan.action === "blocked") {
       this.sayAutoPlan(setup, plan, state, dir);
-      if (plan.action === "blocked" && !manual) {
+      if (plan.action === "blocked" && !manual && !retry) {
         // said once an hour at most: the attempt record makes the next automatic start "backoff" (the card keeps the reason)
         const h = setup.autoSetupHint(plan, { folderProblem: setup.installFolderProblem({ dir, port }) });
         setup.writeAutoState(stateDir, { attempts: (state.attempts || 0) + 1, lastAttemptAt: Date.now(), lastError: h ? h.hint : "" });
@@ -2159,7 +2199,7 @@ class ChatController {
       this.waitForConsole(setup.INSTALL_WAIT_MINUTES + setup.AFTER_INSTALL_WAIT_MINUTES).catch(() => {});
       return;
     }
-    // The lock cannot be written at all (no user folder, no rights): nothing runs on its own; a Retry the person pressed runs anyway.
+    // The lock cannot be written at all (no user folder, no rights): nothing runs on its own; a "Set CorvinOS up now" the person chose runs anyway.
     if (!lock.ok && !manual) {
       this.sayAutoPlan(setup, { action: "none", reason: "no-lock" }, state, dir);
       return;
@@ -2195,7 +2235,7 @@ class ChatController {
     }
     if (ok || manual) return;
     if (this.scheduleAutoRetry()) return;      // the card says what failed; the window tries again by itself, a notification waits for the last failure
-    // not awaited: the run is over (and Retry must work) while the notification is still open
+    // not awaited: the run is over while the notification is still open
     vscode.window.showErrorMessage(`CorvinOS could not be set up automatically. ${(this.setup && this.setup.hint) || "The console did not come up."}`, "Open CorvinOS chat")
       .then((pick) => { if (pick === "Open CorvinOS chat") this.showChat().catch(() => {}); }, () => {});
   }
@@ -2209,11 +2249,14 @@ class ChatController {
     if (h && plan.reason === "untrusted-workspace" && this._trustOverlap) {
       // the general sentence would say "not trusted": say WHICH code is the problem, so the person knows what trusting would allow
       h.hint = `This folder is not trusted, and what would run to set CorvinOS up (${this._trustOverlap}) lies inside a folder you opened - code that could have come from it. `
-        + "Trust the workspace and CorvinOS sets itself up at once, or press Retry (an installation asks first).";
+        + "Trust the workspace and CorvinOS sets itself up at once, or choose \"Set CorvinOS up now\" (an installation asks first).";
     }
+    // what only a "yes" of the person starts: an untrusted folder, a remote window, no lock to write (the card offers "Set CorvinOS up now")
+    const needsConsent = ["untrusted-workspace", "remote-window", "no-lock"].includes(plan.reason);
+    if (h) h.needsConsent = needsConsent;
     this._autoHint = h;                    // kept for a view that goes offline later (goOffline would start from an empty card)
     if (!h) return;
-    this.setup = { ...(this.setup || {}), hint: h.hint, hintKind: h.kind };
+    this.setup = { ...(this.setup || {}), hint: h.hint, hintKind: h.kind, needsConsent };
     this.postState();
   }
 
@@ -2307,7 +2350,7 @@ class ChatController {
 
   /**
    * The installer ended and the console may not answer: walk the ladder of setup.convergePlan with no click. Returns true once the console
-   * serves and the chat is connected; false after it ran out of steps (the card then says why and offers Retry). A repair step starts the
+   * serves and the chat is connected; false after it ran out of steps (the card then says why; the setup tries again by itself). A repair step starts the
    * installer in repair mode; ITS end calls this again with repaired = true, so the ladder never repairs twice.
    */
   async convergeConsole({ repaired = false, needReady = false, graceSeconds } = {}) {
@@ -2345,7 +2388,7 @@ class ChatController {
     const tail = this.startLogTail(logPath);
     this.setupBusy = null;
     this.setup = { ...this.setup, canStart: !!setup.setupState().serve, hintKind: "run",
-      hint: `CorvinOS is installed, but its console did not come up, even after starting it${repaired ? " and repairing it" : ""} automatically.${tail ? ` The last output: ${tail}` : ""} Press Retry.` };
+      hint: `CorvinOS is installed, but its console did not come up, even after starting it${repaired ? " and repairing it" : ""} automatically.${tail ? ` The last output: ${tail}` : ""} The setup tries again by itself.` };
     this.postState();
     return false;
   }
@@ -2573,6 +2616,7 @@ class ChatController {
   dispose() {
     this._disposed = true;
     clearTimeout(this._autoRetryTimer);
+    clearTimeout(this._recheckTimer);
     this.tasks.stop();
     clearInterval(this._poll);
     clearInterval(this._claudeWatch);
@@ -2615,7 +2659,7 @@ const mo=new MutationObserver(send);mo.observe(document.documentElement,{attribu
 </body></html>`;
 }
 
-/** The console tab's page while the console answers but serves no web interface: the sentence, the next step, Retry. */
+/** The console tab's page while the console answers but serves no web interface: the sentence, the next step (it opens the console by itself, no Retry). */
 function consoleUnavailableHtml(nonce, probe) {
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const csp = `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
@@ -2625,8 +2669,8 @@ h2{font-size:15px;margin:0 0 10px}p{margin:0 0 10px}.next{color:var(--vscode-des
 <body><h2 id="title">The console answers but its web interface is not available</h2>
 <p id="reason">${esc(probe.reason)}</p><p class="next" id="next">${esc(probe.next)}</p>
 <p class="next">This tab opens the console by itself as soon as it serves its web interface.</p>
-${probe.repair ? '<button id="repair" type="button">Repair CorvinOS</button> ' : ""}<button id="retry" type="button">Retry</button>
-<script nonce="${nonce}">const api=acquireVsCodeApi();document.getElementById("retry").onclick=()=>api.postMessage({type:"retry"});const rp=document.getElementById("repair");if(rp)rp.onclick=()=>api.postMessage({type:"repair"});</script></body></html>`;
+${probe.repair ? '<button id="repair" type="button">Repair CorvinOS</button> ' : ""}
+<script nonce="${nonce}">const api=acquireVsCodeApi();const rp=document.getElementById("repair");if(rp)rp.onclick=()=>api.postMessage({type:"repair"});</script></body></html>`;
 }
 
 function activate(context) {

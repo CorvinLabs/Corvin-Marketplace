@@ -326,13 +326,13 @@ public final class PrintPlans {
         boolean[] bs = {false, true};
         for (boolean enabled : bs) for (boolean manual : bs) for (boolean trusted : bs) for (boolean remote : bs) for (boolean consoleUp : bs)
             for (boolean serve : bs) for (boolean git : bs) for (String folder : new String[]{"", "F"}) for (boolean lockHeld : bs)
-                for (boolean triedStart : bs) for (Object[] st : states) {
+                for (boolean triedStart : bs) for (boolean scheduledRetry : bs) for (Object[] st : states) {
                     StringBuilder bits = new StringBuilder();
-                    for (boolean b : new boolean[]{enabled, manual, trusted, remote, consoleUp, serve, git, !folder.isEmpty(), lockHeld, triedStart}) {
+                    for (boolean b : new boolean[]{enabled, manual, trusted, remote, consoleUp, serve, git, !folder.isEmpty(), lockHeld, triedStart, scheduledRetry}) {
                         bits.append(b ? '1' : '0');
                     }
                     CorvinSetup.AutoPlan pl = CorvinSetup.autoSetupPlan(new CorvinSetup.AutoFacts(enabled, manual, trusted, remote, consoleUp, serve, git,
-                            folder, lockHeld, (CorvinSetup.AutoState) st[1], now, triedStart));
+                            folder, lockHeld, (CorvinSetup.AutoState) st[1], now, triedStart, scheduledRetry));
                     JsonObject o = new JsonObject();
                     o.addProperty("action", pl.action());
                     o.addProperty("reason", pl.reason());

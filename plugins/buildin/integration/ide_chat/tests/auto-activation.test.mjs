@@ -15,6 +15,13 @@ import { delimiter, dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+/** The onboarding view's model (shared/webview/onboard-model.js, a browser file): what the setup card shows for a host's facts. */
+function loadModel() {
+  const box = {};
+  new Function("window", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "shared/webview/onboard-model.js"), "utf8"))(box);
+  return box.CorvinOnboardModel;
+}
+
 const skip = process.platform === "win32" && "POSIX stand-ins (/bin/sh); the Windows plan is compared in tests/print-plans.mjs";
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,7 +54,8 @@ writeFileSync(join(bin, "git"), `#!/bin/sh
 echo "$*" >> ${JSON.stringify(join(sb, "git.log"))}
 case "$1" in
   --version) echo "git version 2.0-stand-in"; exit 0 ;;
-  ls-remote) if [ -f ${JSON.stringify(join(sb, "fail-ls-once"))} ]; then rm -f ${JSON.stringify(join(sb, "fail-ls-once"))}; exit 2; fi; exit 0 ;;
+  ls-remote) if [ -f ${JSON.stringify(join(sb, "fail-ls-once"))} ]; then rm -f ${JSON.stringify(join(sb, "fail-ls-once"))}; exit 2; fi
+    if [ -f ${JSON.stringify(join(sb, "fail-ls-count"))} ]; then n=$(cat ${JSON.stringify(join(sb, "fail-ls-count"))}); if [ "$n" -gt 0 ]; then echo $((n - 1)) > ${JSON.stringify(join(sb, "fail-ls-count"))}; exit 2; fi; fi; exit 0 ;;
   clone) d=""; for a in "$@"; do d="$a"; done
     mkdir -p "$d/.git" && : > "$d/pyproject.toml" && : > "$d/.corvin_repo"
     cp ${JSON.stringify(join(sb, "install.sh"))} "$d/install.sh"; exit 0 ;;
@@ -281,7 +289,7 @@ test("another window holds the lock (a live process): activation starts no secon
   } finally { stop(); holder.kill(); rmSync(join(dir, setup.AUTO_LOCK_FILE), { force: true }); }
 });
 
-test("a failed attempt: recorded, the next activation within the hour waits (card: Retry); Retry tries at once", { skip, timeout: 60000 }, async () => {
+test("a failed attempt: recorded, the next activation within the hour waits (the card names the wait, no Retry button); \"Set CorvinOS up now\" tries at once", { skip, timeout: 60000 }, async () => {
   const port = await freePort();
   process.env.FAKE_CONSOLE_PORT = String(port);
   reset();
@@ -306,8 +314,8 @@ test("a failed attempt: recorded, the next activation within the hour waits (car
     await tick(4500);
     await until(async () => !run.ctl._autoBusy, 5000, "the check");
     assert.deepEqual(calls.warnings, [], "said once an hour at most");
-    assert.match(run.ctl._autoHint.hint, /did not succeed\..*exists and is not a CorvinOS checkout.*at most once an hour\); press Retry/);
-    // the folder is fixed (removed), Retry on the card: installs at once, the hourly wait does not apply
+    assert.match(run.ctl._autoHint.hint, /did not succeed\..*exists and is not a CorvinOS checkout.*tries again by itself in about \d+ min\./);
+    // the folder is fixed (removed), the person chooses Set CorvinOS up now (the same message the old Retry sent): installs at once, the hourly wait does not apply
     rmSync(dir, { recursive: true, force: true });
     await run.ctl.onMessage({ type: "installCorvin" });
     await until(() => calls.terminals.length === 1, 10000, "the installer after Retry");
@@ -465,7 +473,34 @@ test("a first attempt that fails for a moment is retried by the window itself - 
   } finally { stop(); endStandIns(); }
 });
 
-test("retries are used up: the last failure is said out loud (a notification), and no further run starts by itself", { skip, timeout: 60000 }, async () => {
+test("the window does not give up after two failures: it keeps trying by itself until the console is live, and the card never offers Retry", { skip, timeout: 120000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "keeps-going", "CorvinOS");
+  reset(dir);
+  writeFileSync(join(sb, "fail-ls-count"), "3");                                // GitHub is "not reachable" for the first THREE attempts (the old limit was two retries)
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = true;
+  const { ctl, stop } = activateOnce();
+  ctl.autoRetryDelays = [300, 300, 300, 300];                                   // 30 s, 1, 2, 5 and 10 minutes in production
+  const seen = [];
+  const M = loadModel();
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the first attempt");
+    // between attempts the card says when the next one comes and has no button at all
+    await until(() => Number(ctl.setup && ctl.setup.nextAttemptAt) > 0, 10000, "the card knows the next attempt");
+    const view = M.onboardingView({ setup: { ...ctl.setup, autoInstall: true }, conn: "offline", now: Date.now() });
+    seen.push(view.actions.map((a) => a.label));
+    assert.deepEqual(view.actions.filter((a) => /retry/i.test(a.label) || a.id === "retry"), [], "no Retry button between attempts");
+    await until(() => calls.terminals.length === 4, 60000, "the fourth attempt (three failed before it)");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 60000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200, "the console came up on the fourth attempt");
+    assert.deepEqual(setup.readAutoState(setup.autoStateDir()), {}, "a success clears the record");
+    assert.deepEqual(calls.errors, [], "no error notification for failures that a later attempt made good");
+  } finally { stop(); endStandIns(); rmSync(join(sb, "fail-ls-count"), { force: true }); }
+});
+
+test("retries are used up: the last failure is said out loud (a notification), the card then offers Set CorvinOS up now (never Retry), and no further run starts by itself", { skip, timeout: 60000 }, async () => {
   const port = await freePort();
   process.env.FAKE_CONSOLE_PORT = String(port);
   const dir = join(sb, "noretry", "CorvinOS");
@@ -475,10 +510,12 @@ test("retries are used up: the last failure is said out loud (a notification), a
   trusted = true;
   const { ctl, stop } = activateOnce();
   ctl.autoRetryDelays = [];                                                     // no retry left
+  ctl.autoRetryMax = 0;
   try {
     await until(() => calls.terminals.length === 1, 10000, "the attempt");
     await until(() => calls.errors.length === 1, 30000, "the notification");
     assert.match(calls.errors[0], /could not be set up automatically/);
+    assert.equal(ctl.setup.gaveUp, true, "the card knows the window stopped trying: it offers the one button that is not Retry");
     await tick(2500);
     assert.equal(calls.terminals.length, 1, "nothing else started");
   } finally { stop(); endStandIns(); }

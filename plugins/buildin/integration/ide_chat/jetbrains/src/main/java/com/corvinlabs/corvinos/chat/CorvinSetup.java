@@ -507,22 +507,21 @@ public final class CorvinSetup {
      * refused the audit chain (leftovers of an earlier installation): the hint names the uninstaller; the IDE never deletes or runs anything.
      */
     public static Ended installEnded(Integer code, boolean win, String place, String log, String target, boolean repair) {
-        String again = repair ? "Repair" : "Install";
         if (code != null && code == 0) {
             return new Ended("installed", AFTER_INSTALL_WAIT_MINUTES, "");
         }
         if (code == null) {
-            return new Ended("closed", 0, "The installer was closed before it finished. Press " + again + " to continue where it stopped.");
+            return new Ended("closed", 0, "The installer was closed before it finished. The next setup run continues where it stopped.");
         }
         if (chainRefused(log)) {
             return new Ended("chainRefused", 0, "CorvinOS is installed, but its console refused to start: leftovers of an earlier CorvinOS installation block the start "
                     + "(the boot check found audit records that do not belong to this installation, \"chain_replaced\", and stops on that by design). Run the CorvinOS uninstaller: "
-                    + uninstallCommand(target, win) + " - it backs up your data first and asks before it removes anything. Then press Install again. The " + place + " names the details.");
+                    + uninstallCommand(target, win) + " - it backs up your data first and asks before it removes anything. Then the setup runs again. The " + place + " names the details.");
         }
         if (code == consoleDownExit(win)) {
-            return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). Press Retry to start it; the " + place + " names the reason.");
+            return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). The " + place + " names the reason; the setup starts it again by itself.");
         }
-        return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, then press " + again + " again."
+        return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, and the setup continues where it stopped."
                 + (win ? " " + LOG_HINT : ""));
     }
 
@@ -710,7 +709,12 @@ public final class CorvinSetup {
 
     /** The facts autoSetupPlan decides on (setup.mjs: the same names). */
     public record AutoFacts(boolean enabled, boolean manual, boolean trusted, boolean remote, boolean consoleUp, boolean serve, boolean git,
-                            String folderProblem, boolean lockHeld, AutoState state, long now, boolean triedStart) {
+                            String folderProblem, boolean lockHeld, AutoState state, long now, boolean triedStart, boolean scheduledRetry) {
+        /** The facts without a scheduled retry (what the plan comparison and the first look use). */
+        public AutoFacts(boolean enabled, boolean manual, boolean trusted, boolean remote, boolean consoleUp, boolean serve, boolean git,
+                         String folderProblem, boolean lockHeld, AutoState state, long now, boolean triedStart) {
+            this(enabled, manual, trusted, remote, consoleUp, serve, git, folderProblem, lockHeld, state, now, triedStart, false);
+        }
     }
 
     /** Mirrors autoSetupPlan in setup.mjs. */
@@ -732,7 +736,8 @@ public final class CorvinSetup {
         }
         AutoState st = f.state() == null ? AutoState.NONE : f.state();
         // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
-        if (!f.manual() && !f.triedStart() && st.attempts() > 0 && f.now() - st.lastAttemptAt() < AUTO_RETRY_MINUTES * 60_000L) {
+        // `scheduledRetry`: the panel's own follow-up of a failed attempt - the hour binds the attempts of a new start, not the retries inside the panel
+        if (!f.manual() && !f.triedStart() && !f.scheduledRetry() && st.attempts() > 0 && f.now() - st.lastAttemptAt() < AUTO_RETRY_MINUTES * 60_000L) {
             return new AutoPlan("none", "backoff");
         }
         if (f.serve() && !f.triedStart()) {
@@ -748,7 +753,11 @@ public final class CorvinSetup {
     }
 
     /** The card's sentence for a plan that runs nothing, and its hint kind (mirrors autoSetupHint); null = no sentence. */
-    public record AutoHint(String hint, String kind) {
+    public record AutoHint(String hint, String kind, boolean needsConsent) {
+        /** A sentence that needs no yes of the person (the plan comparison and most hints). */
+        public AutoHint(String hint, String kind) {
+            this(hint, kind, false);
+        }
     }
 
     public static AutoHint autoSetupHint(AutoPlan plan, String lastError, String folderProblem, long now, long lastAttemptAt) {
@@ -756,10 +765,10 @@ public final class CorvinSetup {
             return null;
         }
         return switch (plan.reason()) {
-            case "untrusted-workspace" -> new AutoHint("This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace, or press Retry (an installation asks first).", "precheck");
-            case "remote-window" -> new AutoHint("This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or press Retry (an installation asks first).", "precheck");
+            case "untrusted-workspace" -> new AutoHint("This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace and CorvinOS sets itself up at once, or choose \"Set CorvinOS up now\" (an installation asks first).", "precheck");
+            case "remote-window" -> new AutoHint("This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or choose \"Set CorvinOS up now\" (an installation asks first).", "precheck");
             case "attempt-in-progress" -> new AutoHint("CorvinOS is being set up from another IDE window. This chat connects by itself when the console is up.", "precheck");
-            case "no-lock" -> new AutoHint("The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Press Retry to set CorvinOS up now.", "precheck");
+            case "no-lock" -> new AutoHint("The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Choose \"Set CorvinOS up now\" to set it up now.", "precheck");
             case "backoff" -> {
                 long left = Math.max(1, (long) Math.ceil((AUTO_RETRY_MINUTES * 60_000.0 - (now - lastAttemptAt)) / 60_000.0));
                 String why = lastError == null ? "" : lastError.strip();
@@ -770,9 +779,9 @@ public final class CorvinSetup {
                     why += ".";
                 }
                 yield new AutoHint("The automatic setup did not succeed. " + why + " It tries again by itself in about " + left
-                        + " min (at most once an hour); press Retry to try now.", "run");
+                        + " min.", "run");
             }
-            case "git-missing" -> new AutoHint("Installing needs git. Install git first, then press Retry.", "precheck");
+            case "git-missing" -> new AutoHint("Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", "precheck");
             case "folder-refused" -> new AutoHint(folderProblem == null ? "" : folderProblem, "precheck");
             default -> null;
         };

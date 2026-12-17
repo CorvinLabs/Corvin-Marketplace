@@ -53,7 +53,8 @@ test("onboarding: a fresh computer, then an automatic install step by step, with
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null, progress: {} } });
   assert.equal(await page.textContent("#setup-title"), "Welcome to CorvinOS");
   assert.deepEqual(await steps(page), { check: "done", download: "todo", install: "todo", start: "todo", connect: "todo" });
-  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS", "Retry"]);
+  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS"], "no Retry button");
+  assert.equal(await page.locator("#setup-retry").count(), 0, "the element is gone, not hidden");
 
   const startedAt = Date.now() - 65_000;
   const run = { canStart: false, canInstall: true, busy: "installing", place: "terminal", terminal: "CorvinOS install", auto: true, startedAt, target: "/home/u/CorvinOS" };
@@ -94,14 +95,14 @@ test("onboarding: a fresh computer, then an automatic install step by step, with
   assert.deepEqual(errors, []);
 });
 
-test("onboarding: a failed install names the failed step and offers Install again, Show the terminal; a console that does not come up offers Retry and Repair", { skip }, async (t) => {
+test("onboarding: a failed install names the failed step and offers Install again, Show the terminal; a console that does not come up offers Set CorvinOS up now and Repair (never Retry)", { skip }, async (t) => {
   const { page, send, errors, posted } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null, place: "Run window", terminal: "CorvinOS install",
-    hint: "The installer stopped with exit code 1. The Run window says why (git, network, proxy, disk); fix that, then press Install again.", progress: { checkout: true } } });
+    hint: "The installer stopped with exit code 1. The Run window says why (git, network, proxy, disk); fix that, and the setup continues where it stopped.", progress: { checkout: true } } });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS could not be installed");
   assert.equal((await steps(page)).install, "failed");
   assert.ok(await page.evaluate(() => document.getElementById("setup").classList.contains("failed")));
-  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS", "Show the Run window", "Retry"]);
+  assert.deepEqual(await visibleButtons(page), ["Install CorvinOS", "Show the Run window"]);
   assert.match(await page.textContent("#setup-help"), /continues where the installer stopped/);
   await page.click("#setup-install");
   assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin" });
@@ -109,10 +110,10 @@ test("onboarding: a failed install names the failed step and offers Install agai
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true, serve: true } } });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS did not come up");
   assert.equal((await steps(page)).start, "failed");
-  assert.deepEqual(await visibleButtons(page), ["Retry", "Repair (run the installer again)"]);
+  assert.deepEqual(await visibleButtons(page), ["Set CorvinOS up now", "Repair (run the installer again)"]);
   await page.click("#setup-repair");
   assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin", repair: true });
-  // Retry is the setup step: the host starts the installed CorvinOS (there is no Start button and no startCorvin message, ADR-0011)
+  // Set CorvinOS up now is the setup step: the host starts the installed CorvinOS (there is no Start button and no startCorvin message, ADR-0011)
   await page.click("#setup-install");
   assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin" });
   assert.equal((await posted("startCorvin")).length, 0);
@@ -187,7 +188,7 @@ test("dots: each colour state with its accessible name (green, amber, red, grey)
   assert.deepEqual(errors, []);
 });
 
-test("connected but /console/ is not served: the onboarding view says so, 'ready' is never shown, the connect step is not done, Retry is offered", { skip }, async (t) => {
+test("connected but /console/ is not served: the onboarding view says so, 'ready' is never shown, the connect step is not done, there is no Retry button", { skip }, async (t) => {
   const { page, send, posted, errors } = await open(t);
   const NOUI = { state: "ui_unavailable", kind: "build_failed", status: 503, reason: "The console answers, but its web interface is not available. The console started without its built web interface (HTTP 503, \"build failed\").", next: "Rebuild the web interface, restart the console, then press Retry." };
   await send({ type: "state", conn: "connected", consoleUrl: "http://127.0.0.1:8765", consoleUi: NOUI, setup: null, ...SESS });
@@ -198,9 +199,7 @@ test("connected but /console/ is not served: the onboarding view says so, 'ready
   assert.match(text, /Rebuild the web interface/);
   assert.doesNotMatch(text, /CorvinOS is ready/);
   assert.notEqual((await steps(page)).connect, "done");
-  assert.deepEqual(await visibleButtons(page), ["Retry"]);
-  await page.click("#setup-retry");
-  assert.equal((await posted("retry")).length, 1, "Retry reaches the host");
+  assert.deepEqual(await visibleButtons(page), [], "no Retry: the host asks the console again by itself");
   // it serves now: the view says ready, not before
   await send({ type: "state", conn: "connected", consoleUi: READY, setup: null, ...SESS });
   assert.equal(await page.isVisible("#setup"), false);
@@ -299,11 +298,11 @@ test("an invalid project matching the open folder: the refused attach names the 
 });
 
 // review round 1, finding 2 (drawn): a console that answers with an error shows a connection error, not a failed setup
-test("an API error of a running console is a connection error with Retry, not Start/Install", { skip }, async (t) => {
+test("an API error of a running console is a connection error with no button, not Start/Install/Retry", { skip }, async (t) => {
   const { page, send, errors } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, errorKind: "api", hint: "Login failed (HTTP 403): no session cookie", progress: { serve: true, checkout: true } } });
   assert.equal(await page.textContent("#setup-title"), "The chat cannot connect to CorvinOS");
-  assert.deepEqual(await visibleButtons(page), ["Retry"]);
+  assert.deepEqual(await visibleButtons(page), []);
   assert.equal((await steps(page)).connect, "failed");
   assert.equal((await steps(page)).start, "done");
   assert.deepEqual(errors, []);
@@ -393,7 +392,7 @@ test("JetBrains-shaped messages: after a successful Install the ready card close
 });
 
 // review round 5, finding 2 (view): an error while the chat is opened after a run ends the "Connecting the chat" step
-test("after a Start, an error while the chat is opened ends 'Connecting the chat' with Retry instead of an endless spinner", { skip }, async (t) => {
+test("after a Start, an error while the chat is opened ends 'Connecting the chat' with the error and no Retry button instead of an endless spinner", { skip }, async (t) => {
   const { page, send, errors, posted } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: "starting", startedAt: Date.now(), progress: {} } });
   await send({ type: "state", conn: "connecting", setup: null });
@@ -403,10 +402,8 @@ test("after a Start, an error while the chat is opened ends 'Connecting the chat
   assert.equal((await steps(page)).connect, "failed");
   assert.equal(await page.getAttribute('#setup-steps [data-step="connect"]', "aria-current"), null, "nothing in progress any more");
   assert.match(await page.textContent("#setup-text"), /HTTP 503/);
-  assert.deepEqual(await visibleButtons(page), ["Retry"]);
-  await page.click("#setup-retry");
-  assert.equal((await posted("retry")).length, 1);
-  // the host connects on Retry: the error is gone, the steps finish
+  assert.deepEqual(await visibleButtons(page), [], "nothing to press: the chat looks again by itself");
+  // the host connects by itself: the error is gone, the steps finish
   await send({ type: "state", conn: "connecting", setup: null });
   await send({ type: "state", conn: "connected", consoleUi: { state: "ready", kind: "ready", status: 200, reason: "", next: "" }, setup: null, ...SESS });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS is ready");

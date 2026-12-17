@@ -464,14 +464,14 @@ test("Claude Code: Linux and macOS offer Install / Install without Claude Code; 
   assert.doesNotMatch(co.message, /nothing is downloaded or updated/);
 });
 
-test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling and offer Retry (it starts CorvinOS); a close says so", () => {
+test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling, the setup starts the console again by itself (no Retry button); a close says so", () => {
   assert.equal(consoleDownExit("linux"), 2);
   assert.equal(consoleDownExit("win32"), 3);
   assert.deepEqual(installEnded({ code: 0, platform: "linux" }), { kind: "installed", waitMinutes: 5, hint: "" });
   const down = installEnded({ code: 2, platform: "linux", place: "Run window" });
   assert.equal(down.kind, "consoleDown");
   assert.equal(down.waitMinutes, 5);
-  assert.match(down.hint, /installed, but its console did not come up \(exit code 2\)\. Press Retry to start it; the Run window names the reason\./);
+  assert.match(down.hint, /installed, but its console did not come up \(exit code 2\)\. The Run window names the reason; the setup starts it again by itself\./);
   assert.doesNotMatch(down.hint, /press Install again/i);
   assert.equal(installEnded({ code: 3, platform: "win32" }).kind, "consoleDown");
   assert.equal(installEnded({ code: 2, platform: "win32" }).kind, "failed", "install.ps1 2 = prerequisites missing");

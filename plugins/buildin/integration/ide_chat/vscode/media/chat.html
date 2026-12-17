@@ -877,7 +877,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
     <button id="setup-repair" type="button" hidden>Repair (run the installer again)</button>
     <button id="setup-show" type="button" hidden>Show the terminal</button>
-    <button id="setup-retry" type="button">Retry</button>
     <button id="setup-close" type="button" hidden>Close</button>
   </div>
   <div id="setup-steps" class="su-steps" role="list" aria-label="Setup steps"></div>
@@ -1032,7 +1031,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
    * @param {object} a
    * @param {object|null} a.setup    the host's setup facts (state.setup): canStart, canInstall, busy, place, hint, startedAt, auto, terminal,
    *                                 platform, target, progress { checkout, serve, consoleUp }, autoInstall (the automatic setup is on:
-   *                                 the host starts or installs CorvinOS by itself, docs/ADR-0011 - the card shows states and Retry only)
+   *                                 the host starts or installs CorvinOS by itself and tries again by itself, docs/ADR-0011 - the card shows states, never a Retry button),
+   *                                 needsConsent (the host waits for the person's yes: untrusted folder, remote window), nextAttemptAt (ms: the
+   *                                 host's next automatic attempt)
    * @param {string} a.conn          connecting | connected | reconnecting | offline | gone
    * @param {number} a.now           ms
    * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
@@ -1061,7 +1062,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const openFailed = connecting && !!str(connectError);
     // The host's error kind: "api" = a console answered but refused or failed the chat's login or request, "address" = the address
     // setting is not usable. Neither is a setup problem (Start or Install would not change it, a busy port would make Start fail), so
-    // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
+    // no setup step is marked failed and no button is offered (the host looks again by itself). Anything else ("unreachable", none) is the setup question.
     const errorKind = str(s && s.errorKind);
     const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
     // CorvinOS is known to be installed: corvinos-serve was found. A download alone is not enough (an install can fail after it), and
@@ -1084,7 +1085,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const hintKind = str(s && s.hintKind) || "run";
     const precheck = offline && !busy && !!hint && !connErr && hintKind === "precheck";
     // The automatic setup (docs/ADR-0011, a host from 0.6.3 on): the host starts or installs CorvinOS by itself, so the card shows what happens
-    // and Retry - never a Start button. An older host sends no autoInstall: its cards stay as they were.
+    // and no button - the host tries again by itself until the console is up. An older host sends no autoInstall: its cards stay as they were.
     const autoMode = !!(s && s.autoInstall === true);
     const failed = offline && !busy && !!hint && !connErr && hintKind === "run";
 
@@ -1143,6 +1144,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     } else if (starting) {
       title = "Starting CorvinOS";
       text = "Starting CorvinOS...";
+    } else if (busy === "confirming" && autoMode) {
+      // the host takes the setup step before its first await, also for its own automatic attempt: nothing is confirmed there
+      title = "Setting up CorvinOS";
+      text = "CorvinOS is being set up automatically; the chat connects when it is ready.";
     } else if (busy === "confirming") {
       title = "Install CorvinOS";
       text = "Confirm the installation in the dialog.";
@@ -1178,27 +1183,27 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
 
     const canRepair = serve && !!(s && s.canInstall) && p.checkout === true;
+    // There is no Retry button anywhere: the host looks again by itself (the console, the install, what the person has to fix). A button is
+    // offered only where the host must not act without a yes (needsConsent), where the automatic setup is off, or where Install is the answer.
+    const gaveUp = !!(s && s.gaveUp === true);                  // the host used up its automatic attempts: one more is the person's call
+    const consent = !!(s && s.needsConsent === true) || gaveUp;
     const actions = [];
     if (openFailed) {
-      actions.push({ id: "retry", label: "Retry", primary: true });
+      // the chat looks again by itself every few seconds
     } else if (connErr) {
-      actions.push({ id: "retry", label: "Retry", primary: true });
       if (foreign) actions.push({ id: "install", label: "Install CorvinOS", disabled: !(s && s.canInstall) });
     } else if (offline && !busy) {
-      // "install" is the host's setup step (the message installCorvin): it starts an installed CorvinOS, otherwise it installs - by itself
-      // with the automatic setup on, after a confirmation with it off. There is no Start button (docs/ADR-0011): Retry starts it.
-      if (autoMode && !failed && !precheck && s && s.autoPending === true) {
-        // The host is setting CorvinOS up by itself and has not failed (yet): there is nothing for the person to press, so no button
-        // (a Retry here only invited a click on something that already runs). Retry appears when an attempt has failed.
-      } else if (autoMode || serve) {
-        actions.push({ id: "install", label: "Retry", primary: true });
+      if (consent) {
+        actions.push({ id: "install", label: "Set CorvinOS up now", primary: true });
+      } else if (autoMode) {
+        // The host is setting CorvinOS up by itself, or waits for its next attempt: there is nothing for the person to press.
+      } else if (serve) {
+        actions.push({ id: "install", label: "Set CorvinOS up now", primary: true });   // no Start button (ADR-0011): it starts, or installs
       } else {
         actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
-        actions.push({ id: "retry", label: "Retry" });
       }
-      // Repair runs the installer on the install folder the host uses: only when that folder holds the download. Someone who installed
-      // CorvinOS elsewhere (corvinos-serve on PATH, nothing in ~/CorvinOS) would otherwise get a second copy cloned. With the automatic
-      // setup on, Retry is the only setup button (a Retry that does not start the console runs the installer, which repairs).
+      // Repair runs the installer on the install folder the host uses: only when that folder holds the download, and only with the automatic
+      // setup off (with it on, every automatic attempt runs the installer, which repairs).
       if (canRepair && !autoMode) actions.push({ id: "repair", label: "Repair (run the installer again)" });
     }
     if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
@@ -1207,26 +1212,30 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     let help = "";
     if (connErr) {
       help = errorKind === "address"
-        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765), then press Retry."
+        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765). The chat looks again by itself."
         : foreign
           ? "CorvinOS was not found on this computer, and another program may be using this address. Choose a free address in the settings or stop that program, then install CorvinOS."
-          : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; press Retry once it is fixed.";
+          : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; the chat looks again by itself every few seconds.";
     } else if (precheck) {
       help = !(s && s.canInstall) && !serve
-        ? "Install git, then press Retry."
+        ? "Install git. The setup notices it within half a minute and goes on by itself."
         : serve || autoMode
-          ? "Fix what is named above, then press Retry."
+          ? "Fix what is named above. The setup notices it within half a minute and goes on by itself."
           : "Choose another install folder in the settings, then press Install CorvinOS.";
     } else if (failed) {
-      help = autoMode
-        ? "Retry runs the setup again now: it starts CorvinOS, or runs the installer, which continues where it stopped and repairs a damaged installation. On its own the setup tries again at most once an hour."
+      const next = Number(s && s.nextAttemptAt) || 0;
+      const nextText = next > now ? ` The next attempt is in about ${Math.max(1, Math.ceil((next - now) / 60000))} min.` : "";
+      help = autoMode && gaveUp
+        ? "The setup tried again by itself several times and stopped. The message above names the reason; choose \"Set CorvinOS up now\" to run it once more."
+        : autoMode
+        ? `The setup tries again by itself: it starts CorvinOS, or runs the installer, which continues where it stopped and repairs a damaged installation.${nextText}`
         : canRepair
-          ? "Retry starts the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
+          ? "Set CorvinOS up now starts the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
           : serve
-            ? "Retry starts the console once more; the reason it stopped is named above."
+            ? "Set CorvinOS up now starts the console once more; the reason it stopped is named above."
             : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
-    if (openFailed) help = "This is not an installation problem. The message above names the reason; press Retry once it is fixed.";
+    if (openFailed) help = "This is not an installation problem. The message above names the reason; the chat looks again by itself every few seconds.";
     return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected && !repairing };
   }
 
@@ -1239,9 +1248,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "start" ? "failed" : x.id === "connect" ? "todo" : "done", detail: "" }));
     steps.find((x) => x.id === "start").detail = "the web interface is not served";
     const repairOffered = ui.repair === true;
-    const actions = repairOffered
-      ? [{ id: "repair", label: "Repair CorvinOS", primary: true }, { id: "retry", label: "Retry" }]
-      : [{ id: "retry", label: "Retry", primary: true }];
+    // no Retry: the host asks the console again by itself
+    const actions = repairOffered ? [{ id: "repair", label: "Repair CorvinOS", primary: true }] : [];
     const terminal = str(s && s.terminal);
     const place = str(s && s.place) || "terminal";
     const repairHint = s && s.repair === true ? str(s.hint) : "";
@@ -2128,7 +2136,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const setupBox = $("setup");
   const setupText = $("setup-text");
   const setupInstall = $("setup-install");
-  const setupRetry = $("setup-retry");
   const setupRepair = $("setup-repair");
   const setupShow = $("setup-show");
   const setupClose = $("setup-close");
@@ -3136,9 +3143,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   // The person came to this chat (clicked into it, or opened its side bar while it was already showing): it takes the chat over. A side bar
   // that was already visible changes no visibility, so without this the chat stayed in the other one until "Use the chat here" was clicked.
   window.addEventListener("focus", () => { if (document.body.classList.contains("moved")) post({ type: "useHere" }); });
-  // the setup step (docs/ADR-0011): labelled Install CorvinOS or Retry by onboard-model.js; the host starts or installs
+  // the setup step (docs/ADR-0011): labelled Install CorvinOS or Set CorvinOS up now by onboard-model.js (there is no Retry button: the host tries again by itself); the host starts or installs
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
-  setupRetry.addEventListener("click", () => post({ type: "retry" }));
   setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
   setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
   setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
@@ -3167,7 +3173,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
   let setupTick = null;
   let readyTimer = null;
-  const ACTION_BUTTONS = { install: setupInstall, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  const ACTION_BUTTONS = { install: setupInstall, repair: setupRepair, show: setupShow, dismiss: setupClose };
   function renderSetup() {
     const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError, consoleUi: state.consoleUi }) : null;
     if (!v) {

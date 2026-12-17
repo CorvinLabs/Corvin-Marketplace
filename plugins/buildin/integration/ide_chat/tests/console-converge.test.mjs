@@ -125,7 +125,7 @@ test("the console the installer started answers within the grace: nothing is sta
   });
 });
 
-test("a start that dies: no repair possible -> one clear failure with the reason and Retry, started exactly once", { timeout: 60000 }, async () => {
+test("a start that dies: no repair possible -> one clear failure with the reason, the setup tries again by itself (no Retry), started exactly once", { timeout: 60000 }, async () => {
   await withServe({ behaviour: "die" }, async ({ port, serve }) => {
     const ctl = freshCtl();
     const ok = await ctl.convergeConsole({ graceSeconds: 0 });
@@ -134,7 +134,7 @@ test("a start that dies: no repair possible -> one clear failure with the reason
     assert.equal(serve.calls().length, 1, "a dead start is not retried in a loop");
     assert.match(ctl.setup.hint, /did not come up, even after starting it automatically/);
     assert.match(ctl.setup.hint, /boom: the audit chain check refused to start/, "the console's own words are in the hint");
-    assert.match(ctl.setup.hint, /Press Retry\.$/);
+    assert.match(ctl.setup.hint, /The setup tries again by itself\.$/);
   });
 });
 

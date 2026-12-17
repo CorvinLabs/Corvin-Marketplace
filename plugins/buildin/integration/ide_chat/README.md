@@ -27,7 +27,7 @@ an hour. Turn it off with `corvinos.install.auto` (VS Code) or *Set CorvinOS up 
 | Voice output (answers read aloud) | yes | yes |
 | Note to a running answer (`/btw`), stop an answer | yes | yes |
 | CorvinOS installs and starts itself when no console runs (setting to turn it off; then Install asks first) | yes | yes |
-| Onboarding view while CorvinOS is set up: steps with live state, elapsed time, where the output is, Retry, Repair | yes | yes |
+| Onboarding view while CorvinOS is set up: steps with live state, elapsed time, where the output is, the next automatic attempt, Repair (no Retry button) | yes | yes |
 | Connection row: Claude Code (version, ready) and the Corvin console (address, connected) | yes | yes |
 | Project picker in the message box row: search, the chat's project marked, projects that cannot be attached yet shown disabled with the reason | yes | yes (same webview) |
 | Voice summary on from the first start | yes | yes |
@@ -69,18 +69,20 @@ When no CorvinOS console answers, the plugin sets CorvinOS up by itself (0.6.3, 
 which replaces [ADR-0002](docs/ADR-0002-install-corvinos-from-the-ide.md)): an installed CorvinOS is started
 (`corvinos-serve --no-browser --port <port of the console address>`, in the background); otherwise the public repository is cloned and its
 installer runs in a visible terminal ("CorvinOS install") or the Run window, without a question. The chat shows each step and connects when
-the console is up. There is no Start button; the card shows what happens and, after a failure, the reason and **Retry**.
+the console is up. There is no Start button and **no Retry button**; the card shows what happens and, after a failure, the reason and when the
+window tries again by itself (0.6.11).
 
 - **One at a time.** A lock file in a per-user folder (`~/.local/state/corvinos-ide`, `~/Library/Application Support/corvinos-ide`,
   `%LOCALAPPDATA%\corvinos-ide`) keeps a second window or the other IDE from starting a second run; it ends when its process ends.
-- **At most once an hour.** After an automatic attempt that did not bring a console up, the next automatic one waits an hour; **Retry**
-  tries at once.
+- **Carries on by itself.** After an automatic attempt that did not bring a console up the window tries again 30 s, 1, 2 and 5 minutes
+  later and then every 10 minutes (12 attempts, about an hour and a half); the card names the next one. A new start of the IDE within an hour of
+  a failure waits for its turn instead of starting a second run.
 - **Not unasked:** never in a VS Code window in Restricted Mode or a remote / dev container window, never in an untrusted JetBrains project
-  or a remote-development backend - the card says why, and Retry asks first there. A folder at the install path that is not a CorvinOS
+  or a remote-development backend - the card says why, and **Set CorvinOS up now** asks first there. A folder at the install path that is not a CorvinOS
   checkout is never touched; without git nothing runs. Both are said on the card.
 - **Turn it off** with `corvinos.install.auto` (VS Code, machine scope; an explicit `corvinos.autoInstall: false` from before 0.6.3 still
   counts) or *Set CorvinOS up by itself* in Settings | Tools | CorvinOS Chat. Then the card offers **Install CorvinOS** (after a
-  confirmation that names the folder, the commands and the downloads) or **Retry** (starts an installed CorvinOS). The first automatic run
+  confirmation that names the folder, the commands and the downloads) or **Set CorvinOS up now** (starts an installed CorvinOS). The first automatic run
   shows a notification that says this.
 - When Claude Code is missing, the automatic install on Linux and macOS installs it too (Anthropic's installer, `--with-claude-code`);
   with the setting off the dialog asks **Install** or **Install without Claude Code**. On Windows `install.ps1` cannot install it;
@@ -98,8 +100,8 @@ the console is up. There is no Start button; the card shows what happens and, af
 - While a start or an install runs, the chat shows an onboarding view: the steps *check this computer*, *download*, *install*,
   *start the console* and *connect the chat* with their live state (read from the install folder, `corvinos-serve` and the console's
   health check, every 3 s), the time since the run started, where the output is (the terminal or Run window "CorvinOS install";
-  on Windows also the log in `%TEMP%`), and after a failure the reason, *Retry* and *Show the terminal* (with the automatic setup off:
-  *Install CorvinOS*, or *Retry* and *Repair (run the installer again)* for an installed CorvinOS).
+  on Windows also the log in `%TEMP%`), and after a failure the reason, when the window tries again, and *Show the terminal* (with the automatic setup off:
+  *Install CorvinOS*, or *Set CorvinOS up now* and *Repair (run the installer again)* for an installed CorvinOS).
 - Windows passes the console address's port to `install.ps1 -Port`; `install.sh` always starts the
   console on 8765, so a different port in the address is warned about in the dialog (the automatic install keeps polling the address's
   port and reports "did not come up").

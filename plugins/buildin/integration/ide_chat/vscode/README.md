@@ -102,19 +102,19 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   what you do all the time (new chat, voice summary, files, folder, microphone, send).
 - **Works right after the install.** CorvinOS sets itself up: when VS Code starts and no console answers, the extension starts the
   installed CorvinOS or installs it in a visible terminal, without a question (with the Claude Code CLI when it is missing, on Linux and
-  macOS). At most one run at a time - also across windows - and after a failed attempt at most one automatic attempt an hour; never in
+  macOS). At most one run at a time - also across windows - and after a failed attempt the window tries again by itself (30 s, 1, 2, 5 minutes, then every 10 minutes); never in
   Restricted Mode or a remote window; a folder at the install path that is not a CorvinOS checkout is never touched. Turn it off with
   `corvinos.install.auto`; the first automatic run says so in a notification. While it runs, the chat shows each step (check, download,
   install, start the console, connect) with its live state, how long it has run and where the installer's output is; when it fails, the
-  reason and *Retry*. The view also checks Claude Code, signs you in and checks voice. When the console answers but its web interface is missing, the chat and the console tab offer *Repair CorvinOS* (the installer in repair mode). Once
+  reason and when it tries again - there is no Retry button. The view also checks Claude Code, signs you in and checks voice. When the console answers but its web interface is missing, the chat and the console tab offer *Repair CorvinOS* (the installer in repair mode). Once
   connected, a row under the header names both connections: Claude Code with its version, and the Corvin console with its address.
 
 ### Get started
 
 1. Install the extension.
 2. Open the **CorvinOS** view (the `>_` prompt icon in the activity bar).
-3. CorvinOS is set up by itself (the chat shows each step); if the setup card shows open items, press the button next to each one -
-   **Retry** after a failed setup. With `corvinos.install.auto` off, **Install CorvinOS** asks first, and when Claude Code is missing,
+3. CorvinOS is set up by itself (the chat shows each step); if the setup card shows open items, press the button next to each one - a failed
+   setup needs none, it tries again by itself. With `corvinos.install.auto` off, **Install CorvinOS** asks first, and when Claude Code is missing,
    Linux and macOS let you choose **Install** (Claude Code too) or **Install without Claude Code**; on Windows the setup card offers
    **Install Claude Code** once CorvinOS runs. **Sign in** then opens the Claude sign-in in its own terminal. The installer starts the
    console on port 8765; Windows uses the port of `corvinos.consoleUrl` instead, and starting an installed CorvinOS always does. Only a

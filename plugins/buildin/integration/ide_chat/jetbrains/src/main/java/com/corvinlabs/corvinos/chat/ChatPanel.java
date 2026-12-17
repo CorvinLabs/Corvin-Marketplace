@@ -572,7 +572,7 @@ public final class ChatPanel implements Disposable {
         o.add("consoleUi", ui == null ? JsonNull.INSTANCE : ui.toJson());
         if (setupShown() && setup != null) {
             JsonObject s = setup.deepCopy();
-            s.addProperty("autoInstall", d.autoInstall);        // the automatic setup is on: the card shows states and Retry (docs/ADR-0011)
+            s.addProperty("autoInstall", d.autoInstall);        // the automatic setup is on: the card shows states and no button, the panel tries again by itself (docs/ADR-0011)
             s.addProperty("busy", setupBusy);
             JsonObject run = setupRun;
             if (run != null) {
@@ -710,7 +710,7 @@ public final class ChatPanel implements Disposable {
         }
     }
 
-    /** Shows the setup card: install, start or retry. */
+    /** Shows the setup card: what runs, what failed and when the next automatic attempt comes (there is no Retry button). */
     private void goOffline(CorvinClient.CorvinException err) {
         readinessGen.incrementAndGet();     // a late result must not paint a ready card over the offline state
         connState = "offline";
@@ -727,12 +727,17 @@ public final class ChatPanel implements Disposable {
         // what the automatic setup said last (another window installs, the hourly limit, an attempt that failed): kept while nothing answers
         CorvinSetup.AutoHint auto = unreachable && autoHint != null && !autoHint.hint().isEmpty() ? autoHint : null;
         String hint = auto != null ? auto.hint() : unreachable
-                ? (git == null && serve == null ? "Installing needs git. Install git first, then press Retry." : "")
+                ? (git == null && serve == null ? "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself." : "")
                 : err.getMessage();
         s.addProperty("hint", hint);
         // what the hint is about, as in VS Code: "precheck" (nothing ran), "run" (a start or install ended without a console),
         // "connection" (a console answered with an error; errorKind says which)
         s.addProperty("hintKind", auto != null ? auto.kind() : unreachable ? "precheck" : "connection");
+        s.addProperty("needsConsent", auto != null && auto.needsConsent());
+        // the panel's own next attempt and whether it stopped trying (scheduleAutoRetry): kept across the card's rebuilds
+        JsonObject before = setup;
+        s.addProperty("nextAttemptAt", before != null && before.has("nextAttemptAt") ? before.get("nextAttemptAt").getAsLong() : 0L);
+        s.addProperty("gaveUp", before != null && before.has("gaveUp") && before.get("gaveUp").getAsBoolean());
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
         s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code, err == null ? 0 : err.status));
@@ -740,8 +745,10 @@ public final class ChatPanel implements Disposable {
         refreshProgress(false);
         postState();
         checkConsoleUi();                   // a console that answers but whose chat API is gone is told apart from one that is not there
+        armRecheck();                       // no Retry button: the panel looks again by itself
         // The automatic setup (docs/ADR-0011): this panel's first look at the console found none - it starts or installs CorvinOS. Only the
-        // first one: a console that goes away later is said on the card (Retry), not set up again on its own.
+        // first one starts it; after a failed attempt the panel tries again by itself (scheduleAutoRetry), a console that goes away later is
+        // said on the card and found again by armRecheck.
         if (!autoChecked) {
             autoChecked = true;
             if (unreachable) {
@@ -3061,7 +3068,7 @@ public final class ChatPanel implements Disposable {
             if (System.currentTimeMillis() > until) {
                 cancelPoll();
                 setupBusy = null;
-                setupHint("The console did not come up. Check the output, then retry.", "run");
+                setupHint("The console did not come up. Check the output; the setup tries again by itself.", "run");
                 return;
             }
             boolean up = false;
@@ -3196,7 +3203,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         if (findTool("git") == null) {
-            setupHint("Installing needs git. Install git first, then press Retry.", "precheck");
+            setupHint("Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", "precheck");
             return;
         }
         boolean claudeMissing = findTool("claude") == null;
@@ -3381,21 +3388,107 @@ public final class ChatPanel implements Disposable {
 
     /** The decision (CorvinSetup.autoSetupPlan, the same as VS Code's) on this computer's facts. */
     static CorvinSetup.AutoPlan autoPlan(Project project, boolean manual, boolean triedStart, String stateDir) {
+        return autoPlan(project, manual, triedStart, stateDir, false);
+    }
+
+    static CorvinSetup.AutoPlan autoPlan(Project project, boolean manual, boolean triedStart, String stateDir, boolean scheduledRetry) {
         int port = CorvinSetup.portOf(CorvinSettings.get().data().consoleUrl);
         return CorvinSetup.autoSetupPlan(new CorvinSetup.AutoFacts(CorvinSettings.get().data().autoInstall, manual, projectTrusted(project),
                 remoteWindow(), false, findTool("corvinos-serve") != null, findTool("git") != null,
                 CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), port, CorvinSetup.REAL_PROBE),
                 !triedStart && CorvinSetup.autoLockHeld(CorvinSetup.readAutoLock(stateDir), System.currentTimeMillis(), CorvinSetup::pidAlive),
-                CorvinSetup.readAutoState(stateDir), System.currentTimeMillis(), triedStart));
+                CorvinSetup.readAutoState(stateDir), System.currentTimeMillis(), triedStart, scheduledRetry));
+    }
+
+    private static final long[] AUTO_RETRY_DELAYS_MS = {30_000L, 60_000L, 120_000L, 300_000L, 600_000L};
+    /** Automatic attempts of one panel, about an hour and a half (mirrors VS Code's autoRetryMax); then the card offers "Set CorvinOS up now". */
+    private static final int AUTO_RETRY_MAX = 12;
+    private static final long RECHECK_MS = 15_000L;
+    private volatile int autoRetryCount;
+    private volatile ScheduledFuture<?> autoRetryTimer;
+    private volatile ScheduledFuture<?> recheckTimer;
+
+    private static void cancelTimer(ScheduledFuture<?> t) {
+        if (t != null) {
+            t.cancel(false);
+        }
+    }
+
+    /**
+     * After an automatic attempt that did not bring a console up the panel tries again by itself - 30 s, 1, 2, 5 and then every 10 minutes - instead
+     * of leaving a Retry button (mirrors VS Code's scheduleAutoRetry). The card shows when the next attempt comes (nextAttemptAt). Returns false when
+     * the attempts are used up: the card then offers "Set CorvinOS up now" (gaveUp), never a Retry.
+     */
+    private boolean scheduleAutoRetry() {
+        if (disposed) {
+            return false;
+        }
+        if (autoRetryCount >= AUTO_RETRY_MAX) {
+            setupField("gaveUp", true);
+            setupField("nextAttemptAt", 0L);
+            postState();
+            return false;
+        }
+        long ms = AUTO_RETRY_DELAYS_MS[Math.min(autoRetryCount++, AUTO_RETRY_DELAYS_MS.length - 1)];
+        cancelTimer(autoRetryTimer);
+        autoRetryTimer = AppExecutorUtil.getAppScheduledExecutorService().schedule(
+                () -> pool("Setting up CorvinOS", () -> autoSetup(false, true)), ms, TimeUnit.MILLISECONDS);
+        setupField("nextAttemptAt", System.currentTimeMillis() + ms);
+        setupField("gaveUp", false);
+        postState();
+        return true;
+    }
+
+    /**
+     * The setup card has no Retry button: while it shows "offline" the panel looks again by itself - every 15 s it asks whether a console answers
+     * now (the autostart, another IDE, a slow start), and for what only the person could fix (git installed, a corrected address or folder) it asks
+     * the automatic setup to look again, silently. Mirrors VS Code's armRecheck.
+     */
+    private void armRecheck() {
+        if (disposed || (recheckTimer != null && !recheckTimer.isDone())) {
+            return;
+        }
+        recheckTimer = AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> {
+            if (disposed || !"offline".equals(connState)) {
+                return;
+            }
+            try {
+                JsonObject s = setup;
+                boolean precheck = s != null && s.has("hintKind") && "precheck".equals(s.get("hintKind").getAsString())
+                        && !(s.has("needsConsent") && s.get("needsConsent").getAsBoolean());
+                if (setupBusy == null && !autoBusy.get()) {
+                    if (consoleAnswers(ConsoleReady.client())) {
+                        runSerial(this::init);                    // connects; goOffline arms the next look when it fails again
+                    } else if (precheck && CorvinSettings.get().data().autoInstall) {
+                        autoSetup(false, true);
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException e) {
+                // the next look
+            }
+            if (!disposed && "offline".equals(connState)) {
+                armRecheck();
+            }
+        }, RECHECK_MS, TimeUnit.MILLISECONDS);
     }
 
     /** One run at a time in this panel; the lock file guards the other panels, windows and the VS Code extension. */
     private void autoSetup(boolean manual) {
+        autoSetup(manual, false);
+    }
+
+    /** `retry`: the panel's own follow-up of a failed attempt (scheduleAutoRetry) or look-again (armRecheck): the hourly limit does not bind it. */
+    private void autoSetup(boolean manual, boolean retry) {
         if (!autoBusy.compareAndSet(false, true)) {
             return;
         }
+        // an attempt is starting: the time of the next one that the card named belongs to the attempt that just ended
+        setupField("nextAttemptAt", 0L);
         try {
-            autoSetupRun(manual);
+            autoSetupRun(manual, retry);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -3413,13 +3506,16 @@ public final class ChatPanel implements Disposable {
                 ? CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), consolePort(), CorvinSetup.REAL_PROBE) + " (Settings | Tools | CorvinOS Chat)"
                 : "";
         CorvinSetup.AutoHint h = CorvinSetup.autoSetupHint(plan, state.lastError(), folder, System.currentTimeMillis(), state.lastAttemptAt());
-        autoHint = h;
+        // what only a "yes" of the person starts: an untrusted project, a remote window, no lock to write (the card offers "Set CorvinOS up now")
+        boolean consent = "untrusted-workspace".equals(plan.reason()) || "remote-window".equals(plan.reason()) || "no-lock".equals(plan.reason());
+        autoHint = h == null ? null : new CorvinSetup.AutoHint(h.hint(), h.kind(), consent);
         if (h != null) {
+            setupField("needsConsent", consent);
             setupHint(h.hint(), h.kind());
         }
     }
 
-    private void autoSetupRun(boolean manual) throws InterruptedException {
+    private void autoSetupRun(boolean manual, boolean retry) throws InterruptedException {
         try {
             CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
         } catch (CorvinClient.CorvinException e) {
@@ -3431,6 +3527,8 @@ public final class ChatPanel implements Disposable {
         HttpClient http = ConsoleReady.client();
         String stateDir = CorvinSetup.autoStateDir();
         if (consoleAnswers(http)) {
+            autoRetryCount = 0;
+            cancelTimer(autoRetryTimer);
             if (CorvinSetup.readAutoState(stateDir).attempts() > 0) {
                 CorvinSetup.writeAutoState(stateDir, null);       // healthy again: the next failure counts afresh
             }
@@ -3443,7 +3541,7 @@ public final class ChatPanel implements Disposable {
             return;                                               // a start or an install of this panel runs
         }
         CorvinSetup.AutoState state = CorvinSetup.readAutoState(stateDir);
-        CorvinSetup.AutoPlan plan = autoPlan(project, manual, false, stateDir);
+        CorvinSetup.AutoPlan plan = autoPlan(project, manual, false, stateDir, retry);
         if ("ask".equals(plan.action())) {
             // Retry where nothing may run unasked: as before 0.6.3 - the installed CorvinOS is started, an installation asks first
             if (findTool("corvinos-serve") != null) {
@@ -3455,7 +3553,7 @@ public final class ChatPanel implements Disposable {
         }
         if ("none".equals(plan.action()) || "blocked".equals(plan.action())) {
             sayAutoPlan(plan, state);
-            if ("blocked".equals(plan.action()) && !manual) {
+            if ("blocked".equals(plan.action()) && !manual && !retry) {
                 CorvinSetup.AutoHint h = autoHint;
                 // said once an hour at most: the attempt record makes the next automatic start "backoff" (the card keeps the reason)
                 CorvinSetup.writeAutoState(stateDir, new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), h == null ? "" : h.hint()));
@@ -3515,7 +3613,8 @@ public final class ChatPanel implements Disposable {
             String why = sNow != null && sNow.has("hint") && !sNow.get("hint").getAsString().isEmpty() ? sNow.get("hint").getAsString() : "The console did not come up.";
             CorvinSetup.writeAutoState(stateDir, ok ? null : new CorvinSetup.AutoState(attempt.attempts(), attempt.lastAttemptAt(), why));
             autoHint = ok ? null : new CorvinSetup.AutoHint(why, "run");
-            if (!ok && !manual && !disposed) {
+            // the card says what failed and when the panel tries again; a notification waits for the last failure
+            if (!ok && !manual && !disposed && !scheduleAutoRetry()) {
                 notifySetup("CorvinOS could not be set up automatically. " + why, com.intellij.notification.NotificationType.ERROR);
             }
         } finally {
@@ -3591,7 +3690,7 @@ public final class ChatPanel implements Disposable {
         }
         // timers of the IDE's shared scheduler hold this panel (and so the plugin's class loader) until they run: ended here, so an
         // uninstall or update can unload the plugin at once
-        for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer}) {
+        for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer, autoRetryTimer, recheckTimer}) {
             if (f != null) {
                 f.cancel(false);
             }

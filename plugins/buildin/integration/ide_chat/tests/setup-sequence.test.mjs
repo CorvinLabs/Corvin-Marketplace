@@ -42,7 +42,7 @@ function freshCtl() {
 const lastState = (ctl) => ctl.posts.filter((m) => m.type === "state").at(-1);
 
 // review round 2, finding 1
-test("Start: the health check answers but the console refuses the chat's login - the run ends, the view shows a connection error with Retry", { timeout: 20000 }, async () => {
+test("Start: the health check answers but the console refuses the chat's login - the run ends, the view shows a connection error and looks again by itself (no Retry)", { timeout: 20000 }, async () => {
   // healthz 200 (the console runs), local-login 500 without a cookie (the chat cannot log in)
   const s = http.createServer((q, r) => { r.writeHead(q.url.includes("healthz") ? 200 : 500); r.end("{}"); });
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
@@ -63,12 +63,15 @@ test("Start: the health check answers but the console refuses the chat's login -
     assert.equal(ctl.setupBusy, null, "the run is over once the console answered; it does not stay 'starting'");
     assert.equal(st.setup.busy, null);
     assert.match(st.setup.hint, /Login failed \(HTTP 500\)/);
-    // what the view draws from it: Retry, not a Starting card without buttons
+    // what the view draws from it: a connection error with no button - the window looks again by itself (armRecheck), not a Starting card
     const box = {};
     new Function("window", (await import("node:fs")).readFileSync(join(root, "shared/webview/onboard-model.js"), "utf8"))(box);
     const v = box.CorvinOnboardModel.onboardingView({ setup: st.setup, conn: "offline" });
     assert.equal(v.busy, null);
-    assert.ok(v.actions.some((a) => a.id === "retry"));
+    assert.equal(v.connectionError, true);
+    // no console of CorvinOS is known on this port: Install is the answer, never Retry
+    assert.deepEqual(v.actions.map((a) => a.id), ["install"], "no Retry button");
+    assert.ok(ctl._recheckTimer, "the window looks again by itself");
   } finally {
     clearInterval(ctl._poll);
     s.close();
@@ -160,7 +163,7 @@ const model = async () => {
 };
 
 // review round 5, finding 1: HTTP errors and unreadable answers have codes, and a running console's 500 is never "did not come up"
-test("a real client against a console answering 500 (sessions, whoami) or garbage: http_<status> / bad_answer, kind api, Retry only", async () => {
+test("a real client against a console answering 500 (sessions, whoami) or garbage: http_<status> / bad_answer, kind api, no button (the chat looks again by itself)", async () => {
   const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
   const { errorKindOf } = await import("../shared/client/setup.mjs");
   const M = await model();
@@ -175,7 +178,7 @@ test("a real client against a console answering 500 (sessions, whoami) or garbag
       const v = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: e.message, errorKind: errorKindOf(e.code, e.status),
         progress: { checkout: true, serve: true } }, conn: "offline" });
       assert.equal(v.title, "The chat cannot connect to CorvinOS", JSON.stringify(opts));
-      assert.deepEqual(v.actions.map((a) => a.id), ["retry"], "no Start (it would collide with the running console), no Repair");
+      assert.deepEqual(v.actions.map((a) => a.id), [], "no Retry, no Start (it would collide with the running console), no Repair");
       assert.ok(!v.steps.some((x) => x.id !== "connect" && x.state === "failed"));
     } finally { f.s.close(); }
   }
@@ -184,7 +187,7 @@ test("a real client against a console answering 500 (sessions, whoami) or garbag
   assert.equal(errorKindOf(undefined, 0), "unreachable");
 });
 
-// review round 5, finding 2 (VS Code host): login and the list work, creating the chat fails - a terminal offline state with Retry
+// review round 5, finding 2 (VS Code host): login and the list work, creating the chat fails - a terminal offline state that looks again by itself (no Retry button)
 test("init: the chat cannot be created (HTTP 503) or the answer is unreadable - the host goes offline with kind api, never stays connecting", { timeout: 20000 }, async () => {
   for (const create of [503, 200]) {
     const f = await fakeConsole({ create });
@@ -250,8 +253,8 @@ test("ensureAttached and chooseProject send the project's state and reason with 
   assert.match(M.humanError(info.message, info.project), /no longer exists/);
 });
 
-// review round 9: a connected chat whose console stops reaches the offline view with Retry (it starts CorvinOS), never "reconnecting" for good
-test("the console stops while a chat is connected: the reconnect's login fails unreachable, the host goes offline and Retry (the setup step) is offered", async () => {
+// review round 9: a connected chat whose console stops reaches the offline view (the setup step starts CorvinOS), never "reconnecting" for good
+test("the console stops while a chat is connected: the reconnect's login fails unreachable, the host goes offline and the setup step (Set CorvinOS up now, never Retry) is offered", async () => {
   const { CorvinClient, ChatConnection } = await import("../shared/client/corvin-client.mjs");
   const net = await import("node:net");
   const { mkdirSync, chmodSync } = await import("node:fs");
@@ -297,8 +300,10 @@ test("the console stops while a chat is connected: the reconnect's login fails u
     assert.equal(st.setup.canStart, true);
     const M = await model();
     const v = M.onboardingView({ setup: st.setup, conn: "offline" });
-    assert.deepEqual([v.actions[0].id, v.actions[0].label], ["install", "Retry"], JSON.stringify(v.actions));
-    assert.ok(!v.actions.some((a) => a.id === "start"), "no Start button (ADR-0011)");
+    // the automatic setup is on here: nothing to press, the window looks again by itself (the manual labels are pinned in onboard-model.test.mjs)
+    assert.deepEqual(v.actions, [], JSON.stringify(v.actions));
+    assert.ok(ctl._recheckTimer, "the window looks again by itself");
+    assert.ok(!v.actions.some((a) => a.id === "start" || a.id === "retry"), "no Start and no Retry button (ADR-0011)");
     assert.equal(v.connectionError, false);
   } finally {
     process.env.PATH = oldPath;

@@ -112,18 +112,18 @@ test("probeConsole against a real console whose web interface files were deleted
   } finally { await c.close(); }
 });
 
-test("the view: Repair CorvinOS + Retry while the web interface is missing; a repair run is never 'ready', its failure is said", () => {
+test("the view: Repair CorvinOS (no Retry: the host asks again by itself) while the web interface is missing; a repair run is never 'ready', its failure is said", () => {
   const ui = classifyConsole({ health: { status: 200 }, page: { status: 404 }, platform: "win32", repair: true });
   for (const conn of ["connected", "offline", "connecting"]) {
     const v = M.onboardingView({ setup: null, conn, consoleUi: ui, ran: false });
-    assert.deepEqual(v.actions.map((a) => a.id), ["repair", "retry"], conn);
+    assert.deepEqual(v.actions.map((a) => a.id), ["repair"], conn);
     assert.equal(v.actions[0].label, "Repair CorvinOS");
     assert.ok(v.actions[0].primary);
     assert.doesNotMatch(v.title + v.text, /is ready|is running/, conn);
     assert.ok(!v.actions.some((a) => a.id === "start"), "no second console is started on a port that answers");
   }
   const plain = M.onboardingView({ setup: null, conn: "connected", consoleUi: { ...ui, repair: false } });
-  assert.deepEqual(plain.actions.map((a) => a.id), ["retry"]);
+  assert.deepEqual(plain.actions.map((a) => a.id), []);
   // the repair runs (the chat may be connected: the API answered all along)
   const running = { busy: "installing", repair: true, terminal: "CorvinOS repair", place: "terminal", startedAt: Date.now() - 1000, progress: { checkout: true, serve: true } };
   const r = M.onboardingView({ setup: running, conn: "connected", consoleUi: ui, ran: true });
@@ -137,7 +137,7 @@ test("the view: Repair CorvinOS + Retry while the web interface is missing; a re
   const failed = { repair: true, hint: "The installer stopped with exit code 1. The terminal says why (git, network, proxy, disk); fix that, then press Repair again.", terminal: "CorvinOS repair", place: "terminal" };
   const f = M.onboardingView({ setup: failed, conn: "connected", consoleUi: ui });
   assert.match(f.text, /press Repair again/);
-  assert.deepEqual(f.actions.map((a) => a.id), ["repair", "retry", "show"]);
+  assert.deepEqual(f.actions.map((a) => a.id), ["repair", "show"]);
 });
 
 test("the chat page keeps the host's repair flag and a long next step (it used to cut it at 400 characters)", () => {
@@ -366,7 +366,7 @@ test("installer exit 3 / 2 with the tripwire's words: leftovers of an earlier in
   assert.equal(w.waitMinutes, 0, "no polling: Start would not help");
   assert.match(w.hint, /leftovers of an earlier CorvinOS installation block the start/);
   assert.match(w.hint, /powershell -ExecutionPolicy Bypass -File "C:\\Users\\a\\CorvinOS\\uninstall\.ps1"/);
-  assert.match(w.hint, /backs up your data first and asks before it removes anything\. Then press Install again\./);
+  assert.match(w.hint, /backs up your data first and asks before it removes anything\. Then the setup runs again\./);
   assert.doesNotMatch(w.hint, /Start CorvinOS|CORVIN_HOME =|delete the/);
   const p = installEnded({ code: 2, platform: "linux", log: "TripwireError: audit_chain_intact: chain_replaced", target: "/home/a/CorvinOS" });
   assert.equal(p.kind, "chainRefused");
@@ -514,7 +514,7 @@ test("VS Code: an install whose console the boot tripwire refused (its log says 
     assert.equal(refused.setupBusy, null);
     assert.match(refused.setup.hint, /leftovers of an earlier CorvinOS installation block the start/);
     assert.match(refused.setup.hint, new RegExp(`bash "${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/uninstall\\.sh"`));
-    assert.doesNotMatch(refused.setup.hint, /Press Retry to start it/);
+    assert.doesNotMatch(refused.setup.hint, /Retry/);
     assert.equal(refused.setup.hintKind, "run");
     assert.equal(refused.converged, null, "a refused boot is not started again by the ladder: it needs the uninstaller");
     assert.equal(existsSync(logFile), true, "the log is only read");
@@ -526,7 +526,7 @@ test("VS Code: an install whose console the boot tripwire refused (its log says 
   }
 });
 
-test("VS Code: without a CorvinOS checkout in the install folder no Repair is offered (Retry only), and the console tab has no Repair button", { timeout: 20000 }, async () => {
+test("VS Code: without a CorvinOS checkout in the install folder no Repair is offered (and no Retry), and the console tab has no Repair button", { timeout: 20000 }, async () => {
   const c = await fakeConsole("ui-missing");
   const d = mkdtempSync(join(tmpdir(), "corvin-norepair-"));
   settings = { consoleUrl: c.base, "install.directory": join(d, "CorvinOS") };
@@ -535,7 +535,7 @@ test("VS Code: without a CorvinOS checkout in the install folder no Repair is of
     const v = await ctl.probeConsole(c.base);
     assert.equal(v.repair, false);
     const view = M.onboardingView({ setup: null, conn: "offline", consoleUi: lastState(ctl).consoleUi });
-    assert.deepEqual(view.actions.map((a) => a.id), ["retry"]);
+    assert.deepEqual(view.actions.map((a) => a.id), []);
     const src = readFileSync(join(root, "vscode/src/extension.js"), "utf8");
     assert.match(src, /\$\{probe\.repair \? '<button id="repair" type="button">Repair CorvinOS<\/button> ' : ""\}/, "the console tab offers Repair only with the verdict's flag");
     assert.match(src, /m\.type === "repair"\) this\.repairFromConsoleTab\(\)/);

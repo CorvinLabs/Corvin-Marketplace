@@ -208,10 +208,10 @@ for (const platform of ["linux", "win32"]) {
   const STATES = [["none", {}], ["recent", { attempts: 2, lastAttemptAt: NOW - 59 * 60_000, lastError: "x" }], ["old", { attempts: 2, lastAttemptAt: NOW - 61 * 60_000, lastError: "x" }]];
   const B = [false, true];
   for (const enabled of B) for (const manual of B) for (const trusted of B) for (const remote of B) for (const consoleUp of B) for (const serve of B)
-    for (const git of B) for (const folder of ["", "F"]) for (const lockHeld of B) for (const triedStart of B) for (const [sname, state] of STATES) {
-      const bits = [enabled, manual, trusted, remote, consoleUp, serve, git, !!folder, lockHeld, triedStart].map((b) => (b ? 1 : 0)).join("");
+    for (const git of B) for (const folder of ["", "F"]) for (const lockHeld of B) for (const triedStart of B) for (const scheduledRetry of B) for (const [sname, state] of STATES) {
+      const bits = [enabled, manual, trusted, remote, consoleUp, serve, git, !!folder, lockHeld, triedStart, scheduledRetry].map((b) => (b ? 1 : 0)).join("");
       out(`auto-plan/${bits}/${sname}`, autoSetupPlan({ enabled, manual, trusted, remote, consoleUp, serve: serve ? "/x/corvinos-serve" : null, git: git ? "/usr/bin/git" : null,
-        folderProblem: folder, lockHeld, state, now: NOW, triedStart }));
+        folderProblem: folder, lockHeld, state, now: NOW, triedStart, scheduledRetry }));
     }
   const REASONS = ["untrusted-workspace", "remote-window", "attempt-in-progress", "no-lock", "backoff", "git-missing", "folder-refused", "running", "disabled", "not-installed"];
   const ERRS = ["", "x", "Ends with a dot.", "  spaced out!  ", "Two lines\nhere?"];

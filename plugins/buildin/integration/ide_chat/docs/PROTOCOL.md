@@ -113,7 +113,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   errorKind: "unreachable"|"api"|"address", terminal,
   platform, repair, progress: {checkout, serve, consoleUp}}` (`repair`: the run is / was a Repair CorvinOS run - its view is "Repairing
   CorvinOS", never "ready", and its failure hint is shown with the `consoleUi` verdict) (`errorKind` "api": a console answered but refused or failed the chat's login or
-  request, "address": the address setting is unusable; both are shown as a connection error with Retry only, never as a failed setup step;
+  request, "address": the address setting is unusable; both are shown as a connection error with no button (the host looks again by itself every 15 s), never as a failed setup step;
   a start or install resets it to "unreachable"; the hosts derive it with `errorKindOf` / `CorvinSetup.errorKindOf` from the client's code,
   where a request without an HTTP answer is `timeout` (→ "api": only a console that took the connection and did not answer in time; a
   connect that was refused or timed out is `unreachable`, every attempt of Node's happy-eyeballs AggregateError is read), `tls` (→ "address": the TLS handshake failed, i.e. an https:// address
@@ -123,7 +123,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   installed (`corvinos-serve` found; a download alone is not enough), otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
   folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
   `startedAt` (ms), `auto` (the run is an automatic one) and `target` (the install directory) while a run is busy; `autoInstall` (0.6.3)
-  is the automatic setup setting (`corvinos.install.auto` / the JetBrains setting): with it on, the card shows states and Retry only. `setup` is always
+  is the automatic setup setting (`corvinos.install.auto` / the JetBrains setting): with it on, the card shows states and no button (never Retry; `needsConsent`, `gaveUp` and `nextAttemptAt` say when the one button "Set CorvinOS up now" appears and when the next automatic attempt comes). `setup` is always
   present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. `hintKind` says what
   the hint is about: "precheck" (nothing ran: git missing, the install folder or the address refused - the welcome stays, no step fails,
   the help says what to fix), "run" (a start or install ended without a console - the step that did not finish fails), "connection" (a
@@ -132,7 +132,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   `errorKindOf(code, status)` reads those, and any error with an HTTP status but no code, as "api". Answers of the wrong shape are
   checked, never assumed: a chat without a valid `session.sid` is `bad_answer`, a whoami without a string `csrf_token` is
   `login_failed`, a non-string `tenant_id` is no tenant (identical in Node and Java; `HttpErrorsE2E` runs the table). When the login works but the chat
-  cannot be created or opened, the host goes offline with that kind (Retry); when the console stops (or answers with an error) while a
+  cannot be created or opened, the host goes offline with that kind (no button; it looks again by itself); when the console stops (or answers with an error) while a
   chat is connected, the reconnect's login reports "offline" with its error and the host goes offline with it (Retry - it starts or installs - or Install); a view that still gets an `error` while "connecting" after
   a run ends the Connect step as failed with Retry.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install

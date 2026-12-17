@@ -12,6 +12,14 @@ the second one marked "main line".
 - **From the main line:** a lens, a hover and *Ask Corvin about this line* for every anchored line, the code bound to a knowledge entry, and the
   cost and efficiency chip in the chat header.
 
+- **The setup runs through without a click and has no Retry button.** After a failed attempt the window tries again by itself - 30 s, 1, 2 and
+  5 minutes later, then every 10 minutes, up to 12 attempts - and the card says when. While the card is offline the window looks again every
+  15 seconds (a console that came up, git that was installed, a corrected address). Where the plugin must not act without a yes (an untrusted
+  folder, a remote window) or after its last attempt the one button is **Set CorvinOS up now**, never *Retry*. PyCharm had no automatic retry at
+  all before. Proof: the real host on a bare Ubuntu with only git and curl, nothing pressed, ends with a connected chat on a console that serves
+  its web interface (`tests/fresh/run.sh`), also when GitHub is unreachable for the first minutes.
+- The card no longer flashes "Install CorvinOS - confirm in the dialog" at the start of an automatic attempt.
+
 ## 0.6.9 (2026-12-17)
 
 A German answer is not read with an English accent - and when a voice does not match, the plugin says why.

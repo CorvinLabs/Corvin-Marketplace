@@ -432,19 +432,18 @@ export function readRunLog(sources, since) {
  */
 export function installEnded({ code, platform = process.platform, place = "terminal", log = "", target = "", repair = false } = {}) {
   const win = platform === "win32";
-  const again = repair ? "Repair" : "Install";
   if (code === 0) return { kind: "installed", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: "" };
-  if (code == null) return { kind: "closed", waitMinutes: 0, hint: `The installer was closed before it finished. Press ${again} to continue where it stopped.` };
+  if (code == null) return { kind: "closed", waitMinutes: 0, hint: `The installer was closed before it finished. The next setup run continues where it stopped.` };
   if (chainRefused(log)) {
     return { kind: "chainRefused", waitMinutes: 0, hint: "CorvinOS is installed, but its console refused to start: leftovers of an earlier CorvinOS installation block the start "
       + `(the boot check found audit records that do not belong to this installation, "chain_replaced", and stops on that by design). Run the CorvinOS uninstaller: ${uninstallCommand({ target, platform })} `
-      + `- it backs up your data first and asks before it removes anything. Then press Install again. The ${place} names the details.` };
+      + `- it backs up your data first and asks before it removes anything. Then the setup runs again. The ${place} names the details.` };
   }
   if (code === consoleDownExit(platform)) {
-    return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). Press Retry to start it; the ${place} names the reason.` };
+    return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). The ${place} names the reason; the setup starts it again by itself.` };
   }
   const log2 = win ? ` ${LOG_HINT}` : "";
-  return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, then press ${again} again.${log2}` };
+  return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, and the setup continues where it stopped.${log2}` };
 }
 
 /**
@@ -584,21 +583,21 @@ export function workspaceOverlap({ folders = [], paths = [], realpath = (p) => p
 export function autoSetupHint(plan, { lastError = "", folderProblem = "", now = Date.now(), lastAttemptAt = 0 } = {}) {
   switch (plan && plan.reason) {
     case "untrusted-workspace":
-      return { hint: "This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace, or press Retry (an installation asks first).", kind: "precheck" };
+      return { hint: "This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace and CorvinOS sets itself up at once, or choose \"Set CorvinOS up now\" (an installation asks first).", kind: "precheck" };
     case "remote-window":
-      return { hint: "This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or press Retry (an installation asks first).", kind: "precheck" };
+      return { hint: "This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or choose \"Set CorvinOS up now\" (an installation asks first).", kind: "precheck" };
     case "attempt-in-progress":
       return { hint: "CorvinOS is being set up from another IDE window. This chat connects by itself when the console is up.", kind: "precheck" };
     case "no-lock":
-      return { hint: "The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Press Retry to set CorvinOS up now.", kind: "precheck" };
+      return { hint: "The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Choose \"Set CorvinOS up now\" to set it up now.", kind: "precheck" };
     case "backoff": {
       const left = Math.max(1, Math.ceil((AUTO_RETRY_MINUTES * 60_000 - (now - (Number(lastAttemptAt) || 0))) / 60_000));
       let why = String(lastError || "").trim() || "The console did not come up.";
       if (!/[.!?]$/.test(why)) why += ".";
-      return { hint: `The automatic setup did not succeed. ${why} It tries again by itself in about ${left} min (at most once an hour); press Retry to try now.`, kind: "run" };
+      return { hint: `The automatic setup did not succeed. ${why} It tries again by itself in about ${left} min.`, kind: "run" };
     }
     case "git-missing":
-      return { hint: "Installing needs git. Install git first, then press Retry.", kind: "precheck" };
+      return { hint: "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", kind: "precheck" };
     case "folder-refused":
       return { hint: String(folderProblem || ""), kind: "precheck" };
     default:
