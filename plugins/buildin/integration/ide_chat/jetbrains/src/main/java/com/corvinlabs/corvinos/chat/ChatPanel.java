@@ -3346,9 +3346,15 @@ public final class ChatPanel implements Disposable {
         }
     }
 
+    /**
+     * True in the backend (host) process of a remote-development session: nothing may be installed or started unasked there. The platform's
+     * own product mode answers it ({@code IdeProductMode}, experimental but public); the former {@code AppMode.isRemoteDevHost()} is
+     * {@code @ApiStatus.Internal}, which the JetBrains Marketplace verifier reports. A platform that cannot answer is treated as remote
+     * (fail-closed: the card then offers the confirmed path).
+     */
     static boolean remoteWindow() {
         try {
-            return com.intellij.idea.AppMode.isRemoteDevHost();
+            return com.intellij.platform.ide.productMode.IdeProductMode.isBackend();
         } catch (RuntimeException | LinkageError e) {
             return true;
         }
