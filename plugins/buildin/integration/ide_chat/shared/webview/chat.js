@@ -54,7 +54,6 @@
   const setupBox = $("setup");
   const setupText = $("setup-text");
   const setupInstall = $("setup-install");
-  const setupStart = $("setup-start");
   const setupRetry = $("setup-retry");
   const setupRepair = $("setup-repair");
   const setupShow = $("setup-show");
@@ -1051,8 +1050,8 @@
   // The person came to this chat (clicked into it, or opened its side bar while it was already showing): it takes the chat over. A side bar
   // that was already visible changes no visibility, so without this the chat stayed in the other one until "Use the chat here" was clicked.
   window.addEventListener("focus", () => { if (document.body.classList.contains("moved")) post({ type: "useHere" }); });
+  // the setup step (docs/ADR-0011): labelled Install CorvinOS or Retry by onboard-model.js; the host starts or installs
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
-  setupStart.addEventListener("click", () => post({ type: "startCorvin" }));
   setupRetry.addEventListener("click", () => post({ type: "retry" }));
   setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
   setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
@@ -1082,7 +1081,7 @@
   // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
   let setupTick = null;
   let readyTimer = null;
-  const ACTION_BUTTONS = { install: setupInstall, start: setupStart, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  const ACTION_BUTTONS = { install: setupInstall, retry: setupRetry, repair: setupRepair, show: setupShow, dismiss: setupClose };
   function renderSetup() {
     const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError, consoleUi: state.consoleUi }) : null;
     if (!v) {

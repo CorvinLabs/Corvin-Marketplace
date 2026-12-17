@@ -4,6 +4,7 @@
 // (chain_replaced, leftovers of an earlier install) ended in a bare exit code 3. This file proves each fix through the real boundaries:
 // the console-readiness verdict against real HTTP servers, the install plans EXECUTED with a real git against a local "GitHub" (sh, dash,
 // bash and, where available, PowerShell), the end of a run read from its real log file, and the VS Code host driven against a fake console.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -510,11 +511,11 @@ test("VS Code: an install whose console the boot tripwire refused (its log says 
     assert.equal(refused.setupBusy, null);
     assert.match(refused.setup.hint, /leftovers of an earlier CorvinOS installation block the start/);
     assert.match(refused.setup.hint, new RegExp(`bash "${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/uninstall\\.sh"`));
-    assert.doesNotMatch(refused.setup.hint, /Press Start CorvinOS/);
+    assert.doesNotMatch(refused.setup.hint, /Press Retry to start it/);
     assert.equal(refused.setup.hintKind, "run");
     assert.equal(existsSync(logFile), true, "the log is only read");
     const down = await runOnce("the console did not come up at http://127.0.0.1:8765\n");
-    assert.match(down.setup.hint, /Press Start CorvinOS/, "without the tripwire's words it is the plain console-down case");
+    assert.match(down.setup.hint, /Press Retry to start it/, "without the tripwire's words it is the plain console-down case");
   } finally {
     if (oldLog === undefined) delete process.env.CORVIN_INSTALL_LOG; else process.env.CORVIN_INSTALL_LOG = oldLog;
     rmSync(d, { recursive: true, force: true });

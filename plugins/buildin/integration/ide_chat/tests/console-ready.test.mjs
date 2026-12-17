@@ -3,6 +3,7 @@
 // "build failed" page, one whose console failed to import (gateway /healthz 200, everything under /v1/console and /console 404), a
 // healthy one. The classification, the probe, and the VS Code host's three real triggers (the 3-s wait poll, the Open console command,
 // the autoSetup wait loop) are driven against them.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";

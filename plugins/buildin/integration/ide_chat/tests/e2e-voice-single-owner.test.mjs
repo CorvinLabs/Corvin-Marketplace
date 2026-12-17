@@ -4,6 +4,7 @@
 // the IDE chat webview in a second Chromium page, driven by the real VS Code host class (ChatController) with a stubbed `vscode`.
 // Counted: every HTMLMediaElement.play() of each page, and every synthesis the console really ran.
 // Skipped without Playwright (PLAYWRIGHT_DIR) or without that sandbox console. Never point CORVIN_URL at the live console.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

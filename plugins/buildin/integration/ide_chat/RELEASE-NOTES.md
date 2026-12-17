@@ -1,5 +1,28 @@
 # Release notes
 
+## 0.7.0 (2026-12-17)
+
+CorvinOS installs and starts itself with the plugin (VS Code and PyCharm / IntelliJ).
+
+- **CorvinOS installs and starts itself with the plugin.** When VS Code starts (or a JetBrains project opens) and no CorvinOS console runs on
+  this computer, the plugin starts the installed CorvinOS (`corvinos-serve --no-browser`), or installs it from github.com/CorvinLabs/CorvinOS
+  with its official installer in a terminal / Run window you can watch - without a question, with the Claude Code CLI when it is missing
+  (Linux, macOS). The chat shows each step and connects when the console is up. New in PyCharm / IntelliJ; VS Code had it since 0.5.1.
+- **No Start button.** The setup card shows what happens (checking, downloading, installing, starting, connecting) and, after a failure,
+  the reason and **Retry** - the only setup button. Retry starts or installs at once.
+- **One attempt at a time, at most once an hour.** A lock in a per-user folder keeps a second window - or the other IDE - from starting a
+  second run (it ends when its process ends). After an automatic attempt that failed, the next automatic one waits an hour.
+- **Not unasked:** never in VS Code's Restricted Mode, a remote or dev container window, an untrusted JetBrains project or a
+  remote-development backend; a folder at the install path that is not a CorvinOS checkout is never touched; without git nothing runs.
+  The card says why in each case.
+- **Turn it off:** `corvinos.install.auto` (VS Code; replaces `corvinos.autoInstall`, whose `false` still counts) or *Set CorvinOS up by
+  itself* in Settings | Tools | CorvinOS Chat. Off, the card offers *Install CorvinOS* (asks first) or *Retry*. The first automatic run
+  shows a notification that says what happens and how to turn it off.
+- The command *CorvinOS: Install CorvinOS* is now *CorvinOS: Set Up CorvinOS Now*. The webview message `startCorvin` is gone; `installCorvin`
+  is the setup step.
+- Not checked on real machines: Windows and macOS (the plans and the decision are compared byte for byte on Linux, the installers have
+  their own tests there).
+
 ## 0.6.0 (2026-12-16)
 
 Navigation between code and the knowledge bases, in VS Code and in PyCharm / IntelliJ.

@@ -173,23 +173,35 @@ test("history renders user and assistant turns with tools", { skip }, async (t) 
   assert.match(await page.textContent(".tool summary"), /Read · x\.py/);
 });
 
-test("offline shows the setup card with install or start", { skip }, async (t) => {
+test("offline shows the setup card: Install (automatic setup off) or Retry; there is no Start button and no startCorvin message (ADR-0011)", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
+  assert.equal(await page.locator("#setup-start").count(), 0, "the page has no Start button at all");
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null } });
   assert.ok(await page.isVisible("#setup"));
   assert.ok(await page.isVisible("#setup-install"));
-  assert.ok(!(await page.isVisible("#setup-start")));
+  assert.equal(await page.textContent("#setup-install"), "Install CorvinOS");
   await page.click("#setup-install");
   assert.deepEqual((await posted()).at(-1), { type: "installCorvin" });
+  // installed, the automatic setup off: the setup step is "Retry" (the host starts the installed CorvinOS)
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null } });
-  assert.ok(await page.isVisible("#setup-start"));
-  await page.click("#setup-start");
-  assert.deepEqual((await posted()).at(-1), { type: "startCorvin" });
-  await send({ type: "state", conn: "connected", setup: null });
-  assert.ok(!(await page.isVisible("#setup")));
+  assert.equal(await page.textContent("#setup-install"), "Retry");
+  await page.click("#setup-install");
+  assert.deepEqual((await posted()).at(-1), { type: "installCorvin" });
+  // the automatic setup on: the card shows what happens and Retry - the only setup button
+  for (const canStart of [false, true]) {
+    await send({ type: "state", conn: "offline", setup: { autoInstall: true, canStart, canInstall: true, busy: null, progress: { serve: canStart, checkout: canStart } } });
+    assert.match(await page.textContent("#setup-text"), canStart ? /started automatically/ : /installed automatically/);
+    const shown = await page.evaluate(() => [...document.querySelectorAll("#setup button")].filter((b) => !b.hidden && b.offsetParent !== null).map((b) => b.textContent));
+    assert.deepEqual(shown, ["Retry"]);
+  }
+  await send({ type: "state", conn: "offline", setup: { autoInstall: true, canStart: false, canInstall: true, busy: "installing", auto: true, startedAt: Date.now(), terminal: "CorvinOS install" } });
+  assert.equal(await page.textContent("#setup-title"), "Setting up CorvinOS");
+  assert.ok(!(await page.isVisible("#setup-install")), "no setup button while it runs");
+  assert.ok(!(await page.isVisible("#setup-retry")));
+  assert.ok(!(await posted()).some((m) => m.type === "startCorvin"));
 });
 
-test("the setup card names where the installer runs (terminal / Run window) and offers Start after 'installed, console down'", { skip }, async (t) => {
+test("the setup card names where the installer runs (terminal / Run window) and offers Retry (it starts CorvinOS) after 'installed, console down'", { skip }, async (t) => {
   const { page, send } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing", place: "Run window" } });
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the Run window\./);
@@ -197,12 +209,12 @@ test("the setup card names where the installer runs (terminal / Run window) and 
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing" } });
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./, "an older host without place");
-  const hint = "CorvinOS is installed, but its console did not come up (exit code 2). Press Start CorvinOS; the Run window names the reason.";
+  const hint = "CorvinOS is installed, but its console did not come up (exit code 2). Press Retry to start it; the Run window names the reason.";
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, place: "Run window", hint } });
-  assert.ok(await page.isVisible("#setup-start"));
-  assert.equal(await page.isDisabled("#setup-start"), false);
-  assert.ok(!(await page.isVisible("#setup-install")));
-  assert.match(await page.textContent("#setup-text"), /Press Start CorvinOS/);
+  assert.ok(await page.isVisible("#setup-install"));
+  assert.equal(await page.textContent("#setup-install"), "Retry");
+  assert.equal(await page.isDisabled("#setup-install"), false);
+  assert.match(await page.textContent("#setup-text"), /Press Retry to start it/);
 });
 
 test("a huge diff is capped and a huge answer still renders", { skip }, async (t) => {

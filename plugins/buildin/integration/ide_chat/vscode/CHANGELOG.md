@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.0 (2026-12-17)
+
+CorvinOS installs and starts itself with the plugin, in VS Code and in JetBrains IDEs (plugin docs/ADR-0011, replacing ADR-0002).
+
+- **CorvinOS installs and starts itself with the plugin.** When VS Code starts (or a JetBrains project opens) and no CorvinOS console runs on
+  this computer, the plugin starts the installed CorvinOS (`corvinos-serve --no-browser`), or installs it from github.com/CorvinLabs/CorvinOS
+  with its official installer in a terminal / Run window you can watch - without a question, with the Claude Code CLI when it is missing
+  (Linux, macOS). The chat shows each step and connects when the console is up. New in PyCharm / IntelliJ; VS Code had it since 0.5.1.
+- **No Start button.** The setup card shows what happens (checking, downloading, installing, starting, connecting) and, after a failure,
+  the reason and **Retry** - the only setup button. Retry starts or installs at once.
+- **One attempt at a time, at most once an hour.** A lock in a per-user folder keeps a second window - or the other IDE - from starting a
+  second run (it ends when its process ends). After an automatic attempt that failed, the next automatic one waits an hour.
+- **Not unasked:** never in VS Code's Restricted Mode, a remote or dev container window, an untrusted JetBrains project or a
+  remote-development backend; a folder at the install path that is not a CorvinOS checkout is never touched; without git nothing runs.
+  The card says why in each case.
+- **Turn it off:** `corvinos.install.auto` (VS Code; replaces `corvinos.autoInstall`, whose `false` still counts) or *Set CorvinOS up by
+  itself* in Settings | Tools | CorvinOS Chat. Off, the card offers *Install CorvinOS* (asks first) or *Retry*. The first automatic run
+  shows a notification that says what happens and how to turn it off.
+- The command *CorvinOS: Install CorvinOS* is now *CorvinOS: Set Up CorvinOS Now*. The webview message `startCorvin` is gone; `installCorvin`
+  is the setup step.
+- Tests: the decision (`autoSetupPlan`, every branch), the lock and attempt record on real files (a race of 8 processes), VS Code's
+  `activate()` with stand-ins for git, the installer and corvinos-serve, and the same decision, sentences and files in Java
+  (`jetbrains/test.sh`: byte-identical to Node, the lock shared between the two IDEs).
+
 ## 0.6.0 (2026-12-16)
 
 Move between your code and the knowledge base in the editor itself: Corvin references are links in every file, line 1 says which decisions,

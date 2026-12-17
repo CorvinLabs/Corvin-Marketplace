@@ -3,7 +3,16 @@
 Tool window **CorvinOS** (right side) with the CorvinOS chat, connected to the CorvinOS console
 on this computer. Same features as the VS Code extension: streaming answers, chat history,
 editor context, tool calls with diffs, voice input (Java Sound, default microphone) and output,
-notes to a running answer, and **Install CorvinOS** / **Start CorvinOS** when no console runs.
+notes to a running answer, and CorvinOS sets itself up when no console runs.
+
+- **CorvinOS installs and starts itself** (plugin docs/ADR-0011): when a project opens and no console answers, `CorvinAutoStart`
+  (a `postStartupActivity`) shows the CorvinOS tool window and its chat starts the installed CorvinOS (`corvinos-serve --no-browser`) or
+  runs the installer in the Run window "CorvinOS install", without a question (with the Claude Code CLI when it is missing, Linux/macOS).
+  The decision is `CorvinSetup.autoSetupPlan`, byte-identical to VS Code's; one run at a time across windows and both IDEs (a lock file
+  in `~/.local/state/corvinos-ide`, `~/Library/Application Support/corvinos-ide` or `%LOCALAPPDATA%\corvinos-ide`), at most one automatic
+  attempt an hour after a failure, never in an untrusted project (`TrustedProjects`) or a remote-development backend. The card shows the
+  steps and, after a failure, the reason and **Retry** - there is no Start button. Turn it off with *Set CorvinOS up by itself* in
+  *Settings | Tools | CorvinOS Chat*; then **Install CorvinOS** asks first.
 
 - Needs a JetBrains IDE 2026.3 or newer (build 263+) with the bundled JCEF browser.
 - Settings: *Settings | Tools | CorvinOS Chat*.
@@ -93,5 +102,6 @@ glob cases (`KbGlobE2E`; with `CORVIN_SRC=<CorvinOS checkout>` also the copy com
 sandbox of `test/ide-e2e.sh --console-only` run it as `JAVA_TOOL_OPTIONS=-Duser.home=$JB_E2E_HOME ./test.sh`.
 
 Install: the install and Claude Code installer scripts are the same text as the VS Code extension's (`shared/client/setup.mjs`,
-`vscode/src/claude.js`); `./test.sh` compares them with `tests/print-plans.mjs` (needs Node). A folder with its own `docs/` cannot become a Corvin
+`vscode/src/claude.js`); `./test.sh` compares them with `tests/print-plans.mjs` (needs Node), together with the automatic setup's decision,
+sentences and per-user folder, and `AutoSetupE2E` checks that its lock and attempt record are shared with the Node side. A folder with its own `docs/` cannot become a Corvin
 project (the project assistant says so and offers *Check again*).
