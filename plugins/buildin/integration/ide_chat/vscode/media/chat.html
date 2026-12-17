@@ -496,6 +496,18 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 #starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 #starters .st-chips button { padding: 5px 12px; border-radius: 999px; }
 
+/* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
+.cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.cost-chip[hidden] { display: none; }
+.cost-chip:hover, .cost-chip[aria-expanded="true"] { color: inherit; }
+.cost-chip[data-level="partial"]::after { content: " +"; }
+#cost-pop { margin: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, var(--muted)); border-radius: 6px; font-size: 12px; }
+#cost-pop[hidden] { display: none; }
+#cost-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 0; }
+#cost-rows dt { color: var(--muted); }
+#cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }
+
 /* ---- task views: the switcher and what every view shares ---- */
 .tv-switchbar { justify-content: center; }
 .tv-switch button.icon { width: 34px; }
@@ -769,6 +781,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
   <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
+  <button id="cost-chip" type="button" class="cost-chip" aria-haspopup="true" aria-expanded="false" aria-label="Cost and efficiency of this chat" hidden></button>
   <span id="conn-bar" role="group" aria-label="Connections"></span>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
@@ -778,6 +791,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
 </nav>
+<section id="cost-pop" role="dialog" aria-label="Cost and efficiency of this chat" hidden>
+  <dl id="cost-rows"></dl>
+  <ul id="cost-notes"></ul>
+</section>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
     <span class="set-label">Chat opens in</span>
@@ -1636,6 +1653,78 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   if (typeof module !== "undefined" && module.exports) module.exports = root.CorvinKbRefs;
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
+<script nonce="{{NONCE}}">// The cost-and-efficiency chip of a chat (console GET /chat/sessions/{sid}/efficiency, Corvin-Knowledge ADR-2324). ONE implementation for the
+// webview of both IDEs (inlined into chat.html by scripts/build.mjs). Pure functions, no I/O and no DOM: `chipModel` turns the console's answer
+// into what the chip shows, so tests/cost-chip.test.mjs can pin every rule.
+//
+// What the two numbers are (the choice is documented in README.md, "Cost and efficiency"):
+//   cost       = cost.total_all_usd: the CLI's own list-price total of every turn, subagents included, where the turn carries it, the rate-card
+//                price of the main loop where it does not (cost.basis counts which). Delegated ACS workers and the voice-summary calls are NOT in it.
+//   efficiency = cache.hit_rate: the share of the input tokens that were read from the prompt cache. It is the lever that moves the cost of a
+//                long chat, it needs no judgement of which work was "worth" it, and it is known for every turn that reported its usage.
+// Unknown is never zero: a figure the console did not give is shown as an en dash, and the detail rows say what is missing.
+(function (root) {
+  "use strict";
+
+  const DASH = "–";
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+  /** "$12.34", "$0.42", "$0.0042" (below a cent four decimals, so a small chat is not "$0.00"), "$1.2k" from 1000 on; the dash for an unknown. */
+  function usd(v) {
+    if (!isNum(v)) return DASH;
+    if (v === 0) return "$0.00";
+    if (v < 0.01) return `$${v.toFixed(4)}`;
+    if (v < 1000) return `$${v.toFixed(2)}`;
+    return `$${(v / 1000).toFixed(1)}k`;
+  }
+  const pct = (v) => (isNum(v) ? `${Math.round(Math.min(v, 1) * 100)}%` : DASH);
+  const int = (v) => (isNum(v) ? Math.round(v).toLocaleString("en-US") : DASH);
+
+  /**
+   * @param {object|null} eff the console's efficiency answer (or null when none was read)
+   * @returns {object} { hidden, text, label, rows: [[name, value]], notes: [string], level }
+   */
+  function chipModel(eff) {
+    if (!eff || typeof eff !== "object" || !eff.cost || !eff.coverage) {
+      return { hidden: true, text: "", label: "", rows: [], notes: [], level: "none" };
+    }
+    const cost = eff.cost, cov = eff.coverage, tok = eff.tokens || {}, code = eff.code || {}, inc = eff.includes || {};
+    const total = isNum(cost.total_all_usd) ? cost.total_all_usd : null;
+    const hit = isNum(eff.cache && eff.cache.hit_rate) ? eff.cache.hit_rate : null;
+    const basis = cost.basis && typeof cost.basis === "object" ? cost.basis : {};
+    const turns = isNum(cov.turns) ? cov.turns : 0;
+    const text = turns === 0 ? "" : `${usd(total)} · ${pct(hit)} cache`;
+    const rows = [];
+    rows.push(["Cost, all answers", usd(total)]);
+    rows.push(["Per answer", usd(cost.per_turn_all_usd)]);
+    rows.push(["Cache hit rate", pct(hit)]);
+    if (isNum(cost.cache_saving_usd)) rows.push(["Saved by the cache (rate card)", usd(cost.cache_saving_usd)]);
+    if (isNum(cost.per_1k_output_tokens_usd)) rows.push(["Per 1k output tokens (rate card, main loop)", usd(cost.per_1k_output_tokens_usd)]);
+    if (isNum(code.lines_changed) && code.lines_changed > 0) {
+      rows.push(["Lines changed", `${int(code.lines_changed)}${code.lines_lower_bound ? "+" : ""}`]);
+      if (isNum(code.cost_per_changed_line_usd)) rows.push(["Per changed line (rate card, main loop)", usd(code.cost_per_changed_line_usd)]);
+    }
+    rows.push(["Tokens in / out", `${int((tok.input || 0) + (tok.cache_read || 0) + (tok.cache_write || 0))} / ${int(tok.output)}`]);
+    const sub = cost.subagents && typeof cost.subagents === "object" ? cost.subagents : null;
+    if (sub && isNum(sub.output_tokens) && sub.output_tokens > 0) rows.push([`Subagents (${int(sub.turns)} answers)`, `${int(sub.output_tokens)} output tokens`]);
+    for (const m of Array.isArray(cost.by_model_cli) ? cost.by_model_cli.slice(0, 6) : []) {
+      if (m && typeof m.model === "string") rows.push([String(m.model).slice(0, 40), usd(m.cost_usd)]);
+    }
+    const notes = [];
+    const cli = isNum(basis.cli_reported) ? basis.cli_reported : 0, rate = isNum(basis.rate_card) ? basis.rate_card : 0, un = isNum(basis.unpriced) ? basis.unpriced : 0;
+    if (turns > 0) notes.push(`${cli} of ${turns} answers priced by the CLI (subagents included), ${rate} by the rate card (main loop only), ${un} without a price.`);
+    if (rate > 0 || un > 0) notes.push("Answers recorded before this figure existed, or without usage, are not complete: the total is a lower bound.");
+    if (inc.delegated_workers === false || inc.side_calls === false) notes.push("Not included: delegated ACS workers and the voice-summary calls.");
+    if (eff.window && eff.window.history_truncated) notes.push("Only the newest part of a very long chat was read.");
+    const level = turns === 0 ? "none" : (rate > 0 || un > 0 || total === null ? "partial" : "complete");
+    const label = turns === 0 ? "" : `Cost ${usd(total)}, cache hit rate ${pct(hit)}${level === "partial" ? ", a lower bound" : ""}`;
+    return { hidden: turns === 0, text, label, rows, notes, level };
+  }
+
+  root.CorvinCost = { chipModel, usd, pct };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.CorvinCost;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
 (function (root) {
@@ -2026,6 +2115,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const model = window.CorvinOnboardModel;
 
   const state = {
+    eff: null,                        // the console's cost-and-efficiency answer for the chat on screen (chip)
     conn: "connecting",
     sid: null,
     busy: false,
@@ -2634,6 +2724,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         if (rich()) rich().bgStatus(ev);
         break;
       case "done":
+        askEfficiency();
         if (ev.interrupted) {
           abandonTurn(true);
           line("muted", "Connection lost. Reconnecting; the answer keeps running in CorvinOS.").dataset.interrupted = "1";
@@ -3174,17 +3265,56 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   }
 
+  // ---- cost and efficiency of this chat (console /efficiency, shown as a chip; model in cost-chip.js) ----
+  const costChip = $("cost-chip");
+  const costPop = $("cost-pop");
+  let costTimer = null;
+  function renderCost() {
+    const model = window.CorvinCost ? window.CorvinCost.chipModel(state.eff) : { hidden: true };
+    costChip.hidden = !!model.hidden;
+    if (model.hidden) { costPop.hidden = true; costChip.setAttribute("aria-expanded", "false"); return; }
+    costChip.textContent = model.text;
+    costChip.dataset.level = model.level;
+    costChip.setAttribute("aria-label", model.label);
+    costChip.title = `${model.label}. Click for the details.`;
+    const rows = $("cost-rows");
+    rows.textContent = "";
+    for (const [k, v] of model.rows) {
+      const dt = document.createElement("dt"); dt.textContent = k;
+      const dd = document.createElement("dd"); dd.textContent = v;
+      rows.append(dt, dd);
+    }
+    const notes = $("cost-notes");
+    notes.textContent = "";
+    for (const n of model.notes) { const li = document.createElement("li"); li.textContent = n; notes.append(li); }
+  }
+  /** Ask the host for this chat's figures; coalesced, so a burst of events asks once. */
+  function askEfficiency() {
+    clearTimeout(costTimer);
+    costTimer = setTimeout(() => { if (state.sid) post({ type: "refreshEfficiency", sid: state.sid }); }, 300);
+  }
+  costChip.addEventListener("click", () => {
+    costPop.hidden = !costPop.hidden;
+    costChip.setAttribute("aria-expanded", String(!costPop.hidden));
+    if (!costPop.hidden) askEfficiency();
+  });
+
   // ---- messages from the host --------------------------------------------
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     switch (m.type) {
+      case "efficiency":
+        // only the chat on screen: a late answer for the chat left behind is dropped
+        if (m.sid === state.sid) { state.eff = m.data && typeof m.data === "object" ? m.data : null; renderCost(); }
+        break;
       case "state": {
         if (typeof m.conn === "string" && m.conn !== state.conn) state.connectError = "";   // a new connection state ends an earlier error
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
         if (state.sid !== prevSid) state.asked = false;           // another chat: a question asked in the old one is not answered here
+        if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") state.recording = m.recording;
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;

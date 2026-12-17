@@ -1261,6 +1261,7 @@ public final class ChatPanel implements Disposable {
             case "moveDocs" -> pool("Moving docs/", this::moveDocs);
             case "attachBuiltin" -> pool("Choosing the project", this::attachBuiltin);
             case "settingsOpen" -> pool("Reading the settings", this::postSettings);
+            case "refreshEfficiency" -> pool("Reading the cost", this::postEfficiency);
             case "setLocation" -> {
                 // the IDE moves its tool windows itself (canPlace is false): nothing to do
             }
@@ -2294,6 +2295,24 @@ public final class ChatPanel implements Disposable {
     /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
     private static String projectChoice(String forSid) {
         return forSid == null ? null : PropertiesComponent.getInstance().getValue("corvinos.project." + forSid);
+    }
+
+    /** The cost and efficiency figures of the chat on screen for its chip. A failed read clears the chip (data: null): a figure is never invented. */
+    private void postEfficiency() {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null) return;
+        JsonElement data = JsonNull.INSTANCE;
+        try {
+            data = cl.chatEfficiency(s);
+        } catch (CorvinClient.CorvinException ignored) {
+            // a console without the route, or offline: no chip
+        }
+        if (!s.equals(sid)) return;   // another chat came on screen meanwhile
+        JsonObject o = msg("efficiency");
+        o.addProperty("sid", s);
+        o.add("data", data);
+        post(o);
     }
 
     /** What the Settings area shows: which project this chat works in (the location is the IDE's business here). */

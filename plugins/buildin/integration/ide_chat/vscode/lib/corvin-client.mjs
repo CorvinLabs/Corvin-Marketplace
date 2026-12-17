@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.4";
+export const CLIENT_VERSION = "0.6.9";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -475,6 +475,11 @@ export class CorvinClient {
     const want = realpath(folder);
     const d = await this._request("GET", "/v1/console/projects");
     return (Array.isArray(d?.projects) ? d.projects : []).find((p) => typeof p?.path === "string" && realpath(p.path) === want) ?? null;
+  }
+
+  /** Cost and token-efficiency of one chat (console ADR-2324): the figures the chat's cost chip shows. */
+  chatEfficiency(sid) {
+    return this._request("GET", `/v1/console/chat/sessions/${assertSid(sid)}/efficiency`);
   }
 
   /** The project a chat is attached to now: {project_id, title, ...}; project_id is null when none. */

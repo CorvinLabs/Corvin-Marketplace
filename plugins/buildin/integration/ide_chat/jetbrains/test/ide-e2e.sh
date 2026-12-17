@@ -15,6 +15,7 @@
 #
 # Usage: KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir with node_modules/playwright-core>
 #        [IDE_HOME=<PyCharm>] [JB_PLUGIN_ZIP=<zip>] [JB_E2E_OUT=<folder for screenshots and the log>] [JB_E2E_WAIT=<s to wait for the port>]
+#        JB_E2E_COST_CHIP=1  (with CORVINOS_SERVE = a wrapper that starts core/console/tests/cost_sandbox_console.py on --port): also proves the cost chip in the real chat view
 #        bash jetbrains/test/ide-e2e.sh                     the real-IDE run
 #        bash jetbrains/test/ide-e2e.sh --console-only CMD   the same sandbox console and fixture, then CMD (e.g. jetbrains/test.sh)
 # Exit: 0 all steps passed; 1 a step failed; 2 refused (8765, port taken); 3 the sandbox, the display or the IDE did not start.
@@ -409,6 +410,10 @@ if [ -n "${PLAYWRIGHT_DIR:-}" ]; then
   if grep -E -q "CorvinOS nav e2e: openAt kbProject=demo .* -> .*not in a folder open in this window" "$LOG"; then
     pass "review-4 the host refused the demo path: not in a folder open in this window"
   else fail "review-4 no refusal of the demo path was logged (the openAt step did not reach the host, or it was not refused)"; fi
+  # the cost chip (plugin 0.6.5): only against the scripted console (JB_E2E_COST_CHIP=1, see cdp-webview.mjs step 6)
+  if [ "${JB_E2E_COST_CHIP:-}" = "1" ]; then
+    if echo "$cdp" | grep -q '"step":"costChip","ok":true'; then pass "cost chip: a turn in the real PyCharm chat shows its complete cost, the subagent's model in the details"; else fail "cost chip in the real PyCharm chat"; fi
+  fi
   sleep 1; shot 12-reader-and-evidence
 else
   fail "T-0609/T-0610 webview steps: PLAYWRIGHT_DIR is not set"

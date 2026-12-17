@@ -775,6 +775,9 @@ public final class ClientE2E {
             JsonObject here = c.projectAt(System.getenv().getOrDefault("CORVIN_PROBE_PROJECT", "/nonexistent"));
             check(here == null, "projectAt finds nothing for an unknown folder");
             check(c.turns(sid).size() == 0, "new chat has no turns");
+            JsonObject eff = c.chatEfficiency(sid);
+            check(eff.has("cost") && eff.getAsJsonObject("cost").has("basis") && eff.getAsJsonObject("coverage").get("turns").getAsInt() == 0,
+                  "chatEfficiency reads the cost and efficiency of a new chat: no answers counted, the basis named");
             attachmentsAndTasks(c, sid);
             check("no_active_stream".equals(c.btw(sid, "test note").get("status").getAsString()), "btw without a running turn");
 

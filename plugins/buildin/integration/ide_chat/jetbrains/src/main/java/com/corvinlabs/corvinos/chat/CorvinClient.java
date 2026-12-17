@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.6.4";
+    public static final String CLIENT_VERSION = "0.6.9";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -321,6 +321,12 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("session_id", assertSid(sid));
         send("POST", "/v1/console/projects/" + projectId + "/attach", body, true);
+    }
+
+    /** Cost and token-efficiency of one chat (console ADR-2324): the figures the cost chip shows. */
+    public JsonObject chatEfficiency(String sid) throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/efficiency", null, true);
+        return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
     }
 
     /** Which project a chat works in: {project_id, title, ...}; project_id is absent or null when it has none. */

@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.4</version>
+  <version>0.6.9</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,8 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.4: every code line can lead to the knowledge bound to it, and every entry back to its code.</p>
+  <change-notes><![CDATA[<p>0.6.9: a cost and efficiency chip in the chat header: the chat's complete cost (subagents included) and the share of input read from the prompt cache; details on click.</p>
+  <p>0.6.4: every code line can lead to the knowledge bound to it, and every entry back to its code.</p>
   <ul>
     <li><b>Line Code Vision:</b> an entry above every anchored line range names the decisions, concepts and tasks bound to it; the tooltip says how (declared by the entry, the id written on the line, or a commit the entry lists); a click opens the entry.</li>
     <li><b>Back to the code:</b> a knowledge-base file shows <i>Code: n line ranges in m files</i>; the list opens the chosen location at its line, only inside this window's folders.</li>

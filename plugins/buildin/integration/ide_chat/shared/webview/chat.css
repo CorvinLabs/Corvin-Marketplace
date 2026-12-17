@@ -487,3 +487,15 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 #starters .st-text { margin: 0 0 8px; font-size: 12px; }
 #starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 #starters .st-chips button { padding: 5px 12px; border-radius: 999px; }
+
+/* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
+.cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.cost-chip[hidden] { display: none; }
+.cost-chip:hover, .cost-chip[aria-expanded="true"] { color: inherit; }
+.cost-chip[data-level="partial"]::after { content: " +"; }
+#cost-pop { margin: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, var(--muted)); border-radius: 6px; font-size: 12px; }
+#cost-pop[hidden] { display: none; }
+#cost-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 0; }
+#cost-rows dt { color: var(--muted); }
+#cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }

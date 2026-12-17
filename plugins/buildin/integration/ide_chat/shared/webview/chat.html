@@ -17,6 +17,7 @@
   <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
   <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
+  <button id="cost-chip" type="button" class="cost-chip" aria-haspopup="true" aria-expanded="false" aria-label="Cost and efficiency of this chat" hidden></button>
   <span id="conn-bar" role="group" aria-label="Connections"></span>
   <span id="status" role="status" data-conn="connecting">Connecting...</span>
 </header>
@@ -26,6 +27,10 @@
   <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
 </nav>
+<section id="cost-pop" role="dialog" aria-label="Cost and efficiency of this chat" hidden>
+  <dl id="cost-rows"></dl>
+  <ul id="cost-notes"></ul>
+</section>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
     <span class="set-label">Chat opens in</span>
@@ -217,6 +222,7 @@
 </footer>
 <script nonce="{{NONCE}}">{{ONBOARD_MODEL_JS}}</script>
 <script nonce="{{NONCE}}">{{KB_REFS_JS}}</script>
+<script nonce="{{NONCE}}">{{COST_CHIP_JS}}</script>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
 <script nonce="{{NONCE}}">{{SLASH_JS}}</script>
 <script nonce="{{NONCE}}">{{CHAT_JS}}</script>

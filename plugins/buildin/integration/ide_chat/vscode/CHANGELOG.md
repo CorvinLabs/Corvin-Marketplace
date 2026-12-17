@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.9 (2026-12-17)
+
+A small chip in the chat header shows what the chat has cost and how well the prompt cache served it.
+
+- **Cost and efficiency chip** (VS Code and PyCharm): `$1.23 · 88% cache`. The cost is the CLI's own list-price total of every answer of the chat,
+  **subagents included**; the efficiency is the share of the input read from the prompt cache. A click lists the cost per answer, per model, the
+  subagents' output, lines changed and what is not counted (delegated ACS workers, voice-summary calls). A chat with older answers is marked as a lower
+  bound; a figure the console did not give is a dash, never a zero.
+- Needs a CorvinOS console that records the CLI's whole-process cost per answer (Corvin-Knowledge ADR-2324 follow-up); an older console shows no chip.
+
 ## 0.6.4 (2026-12-17)
 
 Every line of code can lead to the knowledge entries bound to it, and every entry back to its exact lines.

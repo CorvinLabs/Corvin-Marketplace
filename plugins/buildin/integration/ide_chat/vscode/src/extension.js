@@ -817,6 +817,9 @@ class ChatController {
       case "settingsOpen":
         await this.postSettings();
         break;
+      case "refreshEfficiency":
+        await this.postEfficiency(typeof m.sid === "string" ? m.sid : this.sid);
+        break;
       case "setLocation": {
         const where = ["left", "right", "editor"].includes(m.where) ? m.where : null;
         if (!where) return;
@@ -1591,6 +1594,14 @@ class ChatController {
 
   /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
   /** What the Settings area shows: where the chat opens and which project this chat works in. */
+  /** The cost and efficiency figures of a chat for its chip. A failed read clears the chip (data: null): a figure is never invented. */
+  async postEfficiency(sid) {
+    if (!this.client || !sid || sid !== this.sid) return;
+    let data = null;
+    try { data = await this.client.chatEfficiency(sid); } catch { /* console without the route, or offline: no chip */ }
+    if (sid === this.sid) this.post({ type: "efficiency", sid, data });
+  }
+
   async postSettings() {
     let project = null;
     if (this.client && this.sid) {

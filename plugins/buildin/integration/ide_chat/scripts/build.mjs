@@ -21,6 +21,8 @@ const parts = {
   // the reference grammar (ADR-2351): one file for the webview of both IDEs and, copied below, for the VS Code host's require
   KB_REFS_JS: read("shared/webview/kb-refs.js"),
   WORKBENCH_JS: read("shared/webview/workbench.js"),
+  // the cost-and-efficiency chip model (console /efficiency, ADR-2324): pure, shared by both IDEs
+  COST_CHIP_JS: read("shared/webview/cost-chip.js"),
 };
 for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);

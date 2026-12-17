@@ -62,6 +62,7 @@
   const model = window.CorvinOnboardModel;
 
   const state = {
+    eff: null,                        // the console's cost-and-efficiency answer for the chat on screen (chip)
     conn: "connecting",
     sid: null,
     busy: false,
@@ -670,6 +671,7 @@
         if (rich()) rich().bgStatus(ev);
         break;
       case "done":
+        askEfficiency();
         if (ev.interrupted) {
           abandonTurn(true);
           line("muted", "Connection lost. Reconnecting; the answer keeps running in CorvinOS.").dataset.interrupted = "1";
@@ -1210,17 +1212,56 @@
     }
   }
 
+  // ---- cost and efficiency of this chat (console /efficiency, shown as a chip; model in cost-chip.js) ----
+  const costChip = $("cost-chip");
+  const costPop = $("cost-pop");
+  let costTimer = null;
+  function renderCost() {
+    const model = window.CorvinCost ? window.CorvinCost.chipModel(state.eff) : { hidden: true };
+    costChip.hidden = !!model.hidden;
+    if (model.hidden) { costPop.hidden = true; costChip.setAttribute("aria-expanded", "false"); return; }
+    costChip.textContent = model.text;
+    costChip.dataset.level = model.level;
+    costChip.setAttribute("aria-label", model.label);
+    costChip.title = `${model.label}. Click for the details.`;
+    const rows = $("cost-rows");
+    rows.textContent = "";
+    for (const [k, v] of model.rows) {
+      const dt = document.createElement("dt"); dt.textContent = k;
+      const dd = document.createElement("dd"); dd.textContent = v;
+      rows.append(dt, dd);
+    }
+    const notes = $("cost-notes");
+    notes.textContent = "";
+    for (const n of model.notes) { const li = document.createElement("li"); li.textContent = n; notes.append(li); }
+  }
+  /** Ask the host for this chat's figures; coalesced, so a burst of events asks once. */
+  function askEfficiency() {
+    clearTimeout(costTimer);
+    costTimer = setTimeout(() => { if (state.sid) post({ type: "refreshEfficiency", sid: state.sid }); }, 300);
+  }
+  costChip.addEventListener("click", () => {
+    costPop.hidden = !costPop.hidden;
+    costChip.setAttribute("aria-expanded", String(!costPop.hidden));
+    if (!costPop.hidden) askEfficiency();
+  });
+
   // ---- messages from the host --------------------------------------------
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     switch (m.type) {
+      case "efficiency":
+        // only the chat on screen: a late answer for the chat left behind is dropped
+        if (m.sid === state.sid) { state.eff = m.data && typeof m.data === "object" ? m.data : null; renderCost(); }
+        break;
       case "state": {
         if (typeof m.conn === "string" && m.conn !== state.conn) state.connectError = "";   // a new connection state ends an earlier error
         if (typeof m.conn === "string") state.conn = m.conn;
         const prevSid = state.sid;
         if ("sid" in m) state.sid = m.sid ?? null;
         if (state.sid !== prevSid) state.asked = false;           // another chat: a question asked in the old one is not answered here
+        if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") state.recording = m.recording;
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;

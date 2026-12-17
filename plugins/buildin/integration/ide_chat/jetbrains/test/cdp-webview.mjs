@@ -94,4 +94,26 @@ if (fixture.demo && fixture.demo.path) {
   out({ step: "openAtUnopenedProject", sent: true });
   await new Promise((r) => setTimeout(r, 2500));
 }
+// 6. the cost chip (only with a SCRIPTED console, JB_E2E_COST_CHIP=1, core/console/tests/cost_sandbox_console.py): a turn asked in the
+// real PyCharm chat view makes the chip show the turn's COMPLETE cost (a haiku subagent included: $0.038, 66 % cache), through ChatPanel's
+// refreshEfficiency handler, CorvinClient.chatEfficiency and the console's real /efficiency route
+if (process.env.JB_E2E_COST_CHIP === "1") {
+  // the earlier steps left the Knowledge reader on screen: back to the chat view, where the composer is
+  await page.click("#tab-chat");
+  await page.waitForFunction(() => { const i = document.getElementById("input"); return i && i.offsetParent !== null && !i.disabled; }, null, { timeout: 30000 });
+  const hiddenBefore = await page.$eval("#cost-chip", (e) => e.hidden);
+  await page.fill("#input", "say done");
+  await page.press("#input", "Enter");
+  let chip = null;
+  try {
+    await page.waitForFunction(() => { const e = document.getElementById("cost-chip"); return e && !e.hidden && e.textContent.includes("cache"); }, null, { timeout: 60000 });
+    await page.click("#cost-chip");
+    chip = await page.evaluate(() => ({ text: document.getElementById("cost-chip").textContent, level: document.getElementById("cost-chip").dataset.level,
+      rows: [...document.querySelectorAll("#cost-rows dt, #cost-rows dd")].map((e) => e.textContent), notes: document.getElementById("cost-notes").textContent }));
+  } catch { /* reported below */ }
+  const at = (k) => (chip ? chip.rows[chip.rows.indexOf(k) + 1] : undefined);
+  out({ step: "costChip", ok: hiddenBefore && !!chip && chip.text === "$0.04 \u00b7 66% cache" && chip.level === "complete" && at("claude-haiku-5-5") === "$0.0080"
+    && at("Subagents (1 answers)") === "904 output tokens", hiddenBefore, chip });
+  await new Promise((r) => setTimeout(r, 500));
+}
 process.exit(0);           // never browser.close(): over CDP it could close the IDE's own JCEF browser

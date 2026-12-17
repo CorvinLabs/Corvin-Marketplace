@@ -211,6 +211,17 @@ CorvinOS installs and starts itself with the plugin. There is no Start button an
   counts while the new one is not set) / Settings | Tools | CorvinOS Chat, "Set CorvinOS up by itself". Off: nothing runs on its own; the
   card offers Install CorvinOS (asks first) or Retry (starts an installed CorvinOS), as in 0.6.0 minus the Start button.
 
+## Cost and efficiency chip
+
+- View → host: `refreshEfficiency {sid}` (the chat came on screen, or an answer finished: coalesced to one ask per 300 ms).
+- Host → view: `efficiency {sid, data}`: `data` is the console's `GET /v1/console/chat/sessions/{sid}/efficiency` answer verbatim, or `null` when it
+  could not be read (an older console, offline): the chip is then hidden, a figure is never invented. The view drops an answer whose `sid` is not
+  the chat on screen. The model is `shared/webview/cost-chip.js` (`chipModel`), pinned by `tests/cost-chip.test.mjs`.
+- What the chip shows: **cost** = `cost.total_all_usd`, the CLI's own list-price total of every answer (subagents included, `result.modelUsage` /
+  `total_cost_usd` snapshotted per turn by the console) where the answer carries it, the rate-card price of the main loop where it does not;
+  `cost.basis` counts which, and a chip over a mixed chat is marked as a lower bound. **Efficiency** = `cache.hit_rate`, the share of the input
+  tokens read from the prompt cache. Not included, and said so in the details: delegated ACS workers and the voice-summary calls.
+
 ## Settings area and the chat's project
 
 - View → host: `settingsOpen` (the page opened its Settings area), `setLocation {where: "left"|"right"|"editor"}` (VS Code moves the chat
