@@ -55,7 +55,7 @@ with the official installer in a terminal you can watch (one attempt at a time; 
 The full CorvinOS chat inside VS Code, with a **spoken voice summary of every answer**.
 
 - **Voice summary, on from the first start.** Every answer is read to you as a short, condensed summary. Speak to the chat with the
-  microphone button or `Ctrl+Alt+V` (`Cmd+Alt+V`). Switch the summary off with the **Voice summary** button.
+  **Space** bar (Space again pauses, **Enter** sends), the microphone button or `Ctrl+Alt+V` (`Cmd+Alt+V`). Switch the summary off with the **Voice summary** button.
 - **All slash commands.** Type `/` for the list: `/help`, `/whoami`, `/quota`, `/engine`, `/audit`, `/federation`, `/resume`,
   `/delegate`, `/use-engine`, `/create task`, `/btw`, `/new`, `/stop` and the rest of the console's commands.
 - **A full chat, not a lookalike.** The same engine, tools and history as the CorvinOS console and the Claude Code CLI: streaming

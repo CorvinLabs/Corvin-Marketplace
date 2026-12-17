@@ -13,6 +13,7 @@ function installerWhere() {
   return { cwd: os.homedir(), env: { NoDefaultCurrentDirectoryInExePath: "1" } };
 }
 const { Recorder, detect } = require("./recorder");
+const { Player } = require("./player");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
 const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { TaskWatcher } = require("./tasks");
@@ -44,6 +45,12 @@ let beforeSeq = 0;
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const KEY_SID = "corvinos.sid";
 const KEY_VOICE_OUT = "corvinos.voiceOut";
+const KEY_GREETED = "corvinos.voiceGreeted";
+// Spoken once, after the first connection of a new installation. In the language of the MACHINE (not of VS Code's UI).
+const GREETING = {
+  de: "Corvin ist bereit. Drücke die Leertaste, um zu sprechen, und noch einmal, um zu pausieren. Mit Enter sendest du ab.",
+  en: "Corvin is ready. Press the space bar to speak, and press it again to pause. Press Enter to send.",
+};
 const KEY_CONTEXT = "corvinos.includeContext";
 const DEFAULT_TITLE = "IDE chat";
 // Said before anything is registered: the knowledge base needs docs/ for itself (the scaffold never mixes with a person's own files).
@@ -93,6 +100,23 @@ function voiceLang() {
   const set = String(cfg().get("voice.language") || "").trim();
   const lang = set || vscode.env.language || "en";
   return lang.split("-")[0].toLowerCase();
+}
+
+/** Where CorvinOS was installed, when the person chose a folder (the default places are searched anyway). */
+function installRoots() {
+  const set = String(cfg().get("install.directory") || "").trim();
+  return set ? [set] : [];
+}
+
+/** Speech INPUT: only what the person set. Otherwise the speech recognition hears the language itself - forcing
+    VS Code's UI language here turned German speech into English text. */
+function speechInputLang() {
+  return String(cfg().get("voice.language") || "").trim().split("-")[0].toLowerCase() || undefined;
+}
+
+function machineLang() {
+  const set = String(cfg().get("voice.language") || "").trim();
+  return (set || Intl.DateTimeFormat().resolvedOptions().locale || vscode.env.language || "en").split("-")[0].toLowerCase();
 }
 
 /** Last selected line; a selection ending at column 0 does not include that line. */
@@ -158,6 +182,7 @@ class ChatController {
     this.consoleUi = null;           // what the last check of the console's web interface found (console-ready.mjs facts); null = not asked yet
     this._uiPoll = null;
     this.recorder = new Recorder();
+    this.player = new Player();
     this.transcribing = false;
     this.speaking = false;
     this.voiceIn = true;
@@ -275,6 +300,7 @@ class ChatController {
       this.view = null;
       this.dropConnection();
       this.recorder.dispose();
+      this.player.stop();
       this.tasks.stop();
       // the chat moves to another surface the person can see
       const next = [...this.surfaces].find((x) => x.visible);
@@ -440,11 +466,12 @@ class ChatController {
       }
       return;
     }
-    this.voiceIn = !!(await detect(cfg().get("voice.inputDevice")));
+    this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots()));
     this.postState();
     this.postContext();
     this.refreshReadiness();
     this.checkConsoleUi();
+    this.greetOnce().catch(() => {});
   }
 
   /** Shows the setup card: install, start or retry. */
@@ -762,6 +789,12 @@ class ChatController {
       case "setContext":
         await this.context.globalState.update(KEY_CONTEXT, m.on === true);
         break;
+      case "playBlocked":
+        this.playBlocked(Number(m.id)).catch(() => {});        // not awaited: stopAudio must get through while it plays
+        break;
+      case "stopAudio":
+        this.player.stop();
+        break;
       case "speak":
         await this.speak(str(m.text, 50_000), Number.isFinite(Number(m.id)) ? Number(m.id) : undefined);
         break;
@@ -969,6 +1002,7 @@ class ChatController {
           // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
           const heard = await this.client.tts(job.text, "auto", this.sid, job.turnId ? { turnId: job.turnId, origin: true } : undefined, voiceLang());
           if (heard) {
+            this._lastAudio = { id: job.id, data: heard.data, mime: heard.mime };   // if the view may not play it, the host does
             this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
             await this.noteVoice(heard);
           } else failed = true;             // another client speaks it: no audio here, and no complaint either
@@ -985,6 +1019,36 @@ class ChatController {
     } finally {
       this._pendingSpeak = null;
       this.speaking = false;
+    }
+  }
+
+  /** The view's browser refused to start the summary (no click yet): play it on the machine, so nobody has to click. */
+  async playBlocked(id) {
+    const a = this._lastAudio;
+    if (!a || a.id !== id || !this.voiceOut || cfg().get("voice.autoplay") === false) return;
+    let started = false;
+    await this.player.play(a.data, a.mime, () => { started = true; this.post({ type: "nativePlaying", id, on: true }); });
+    if (started) this.post({ type: "nativePlaying", id, on: false });
+  }
+
+  /** The first connection of a new installation is greeted aloud, with the chat in front and the keyboard in it. */
+  async greetOnce() {
+    if (this._greeting || !this.client?.greeting || !this.voiceOut || cfg().get("voice.autoplay") === false) return;
+    if (this.context.globalState.get(KEY_GREETED, false)) return;
+    this._greeting = true;
+    try {
+      await this.showChat();
+      this.post({ type: "focusInput" });
+      const lang = GREETING[machineLang()] ? machineLang() : "en";
+      const heard = await this.client.greeting(GREETING[lang], lang);
+      let started = false;
+      const played = await this.player.play(heard.data, heard.mime, () => { started = true; });
+      if (!played && !started) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), autoplay: true });
+      await this.context.globalState.update(KEY_GREETED, true);
+    } catch (e) {
+      console.warn(`CorvinOS: the welcome could not be spoken: ${e.message}`);   // tried again at the next connection
+    } finally {
+      this._greeting = false;
     }
   }
 
@@ -1587,9 +1651,15 @@ class ChatController {
       const ready = (group) => Object.values(v?.[group] ?? {}).some((x) => x && x.ready === true);
       const tts = ready("tts");
       const stt = ready("stt");
-      items.push(tts && stt
+      const loading = /downloading/i.test(String(v?.stt?.local?.detail ?? ""));
+      // no recorder yet? it may have arrived with the installation since the chat connected
+      if (!this.voiceIn) this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots()));
+      const noStt = loading ? "is ready; speech input is being set up (the speech model is downloading)."
+        : !stt ? "is ready; speech input is not (set it up in the console under Voice)."
+          : "is ready; speech input needs a microphone recorder (install ffmpeg).";
+      items.push(tts && stt && this.voiceIn
         ? { id: "voice", label: "Voice summary", state: "ok", detail: "and speech input are ready." }
-        : { id: "voice", label: "Voice summary", state: tts ? "warn" : "todo", detail: tts ? "is ready; speech input is not (set it up in the console under Voice)." : "has no speech engine ready (set one up in the console under Voice)." });
+        : { id: "voice", label: "Voice summary", state: tts ? "warn" : "todo", detail: tts ? noStt : "has no speech engine ready (set one up in the console under Voice)." });
     } catch { /* the console is up; voice status is optional */ }
     const remote = vscode.workspace.workspaceFolders?.[0] && vscode.workspace.workspaceFolders[0].uri.scheme !== "file";
     let known = true;
@@ -1635,10 +1705,21 @@ class ChatController {
       if (gen !== this._gen || seq !== this._readySeq) return;
       if (r.known) this.project = r.proj;
       this.post({ type: "readiness", items: r.items, workspace: r.workspace });
+      this.recheckVoice(r.items);
       await this.ensureAttached();
     } catch (e) {
       this.post({ type: "info", message: `Setup check failed: ${e.message}` });
     }
+  }
+
+  /** While voice is still being set up (a model downloads) the setup check looks again by itself, for up to 20 minutes. */
+  recheckVoice(items) {
+    clearTimeout(this._voiceTimer);
+    const voice = items.find((i) => i.id === "voice");
+    if (!voice || voice.state === "ok") { this._voiceTries = 0; return; }
+    if ((this._voiceTries = (this._voiceTries ?? 0) + 1) > 60) return;
+    this._voiceTimer = setTimeout(() => { this.refreshReadiness().then(() => this.postState()).catch(() => {}); }, 20_000);
+    this._voiceTimer.unref?.();
   }
 
   /** Connects the open chat to the folder's Corvin project, so the assistant sees its rules and files. */
@@ -2440,6 +2521,7 @@ class ChatController {
     try {
       await this.recorder.start({
         device: cfg().get("voice.inputDevice"),
+        roots: installRoots(),
         maxSeconds: cfg().get("voice.maxSeconds"),
         onAutoStop: () => this.stopRecording().catch((e) => this.post({ type: "error", message: e.message })),
       });
@@ -2461,8 +2543,8 @@ class ChatController {
       const { data, mime } = await this.recorder.stop();
       this.postState();
       if (!this.client) throw new Error("Not connected to CorvinOS. The recording was discarded.");
-      const r = await this.client.transcribe(data, mime, voiceLang());
-      this.post({ type: "transcript", text: String(r?.text ?? ""), autoSend: cfg().get("voice.autoSend") !== false });
+      const r = await this.client.transcribe(data, mime, speechInputLang());
+      this.post({ type: "transcript", text: String(r?.text ?? ""), autoSend: cfg().get("voice.autoSend") === true });
     } catch (e) {
       this.post({ type: "error", message: e.message });
     } finally {
@@ -2622,6 +2704,8 @@ class ChatController {
     clearInterval(this._claudeWatch);
     this.conn?.close();
     this.recorder.dispose();
+    this.player.stop();
+    clearTimeout(this._voiceTimer);
     clearTimeout(this._ctxTimer);
     clearTimeout(this._urlTimer);
     clearInterval(this._uiPoll);

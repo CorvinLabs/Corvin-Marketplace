@@ -2058,7 +2058,7 @@ public final class ChatPanel implements Disposable {
             if (cl == null) {
                 throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
             }
-            String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().voiceLanguage());
+            String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().speechInputLanguage());
             JsonObject o = msg("transcript");
             o.addProperty("text", text);
             o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);

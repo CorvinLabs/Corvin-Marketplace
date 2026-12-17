@@ -1011,10 +1011,53 @@
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      submit();
+      if (!sendRecording()) submit();
     } else if (e.key === "Escape" && state.busy) {
       post({ type: "cancel" });
     }
+  });
+  // Space and Enter are all it takes: Space starts speaking, Space again pauses (the text lands in the message box),
+  // Space continues, Enter sends. Space types a space as soon as the person writes by keyboard.
+  state.recStarting = false;
+  state.sendAfter = false;
+  state.dictated = "";
+  function sendRecording() {
+    if (state.recording || state.transcribing) {
+      state.sendAfter = true;
+      if (state.recording) post({ type: "recordStop" });
+      return true;
+    }
+    if (state.recStarting) { state.recStarting = false; post({ type: "recordStop" }); }
+    return false;
+  }
+  function toggleDictation() {
+    if (state.transcribing) return;
+    if (state.recording || state.recStarting) {
+      state.recStarting = false;
+      post({ type: "recordStop" });
+    } else if (!micBtn.disabled) {
+      stopSpeaking();                                     // never record the own voice
+      state.recStarting = true;
+      post({ type: "recordStart" });
+    }
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (input.closest("[hidden]")) return;                // another tab is in front
+    const t = e.target;
+    const nowhere = t === document.body || t === document.documentElement;
+    if (e.key === "Enter") {
+      if (!nowhere) return;                               // the message box handles its own Enter; buttons stay buttons
+      e.preventDefault();
+      if (!sendRecording() && input.value.trim()) submit();
+      return;
+    }
+    if (e.key !== " ") return;
+    const dictating = state.recording || state.recStarting || state.transcribing;
+    if (t === input) { if (!dictating && input.value !== "" && input.value !== state.dictated) return; }
+    else if (!nowhere) return;
+    e.preventDefault();
+    if (!e.repeat) toggleDictation();
   });
   input.addEventListener("input", () => {
     autoGrow();
@@ -1212,10 +1255,22 @@
     const waiting = pending;
     player = null;                    // BEFORE pause(): the pause rejects the element's own play() promise, and that is no failure
     pending = null;
+    if (nativeId !== null) { nativeId = null; post({ type: "stopAudio" }); }
     if (old) release(old, old.src);
     if (waiting && waiting.el !== old) release(waiting.el, waiting.url);
     clearHint();
     setSpeaking(false);
+  }
+  let nativeId = null;                                   // the summary the host plays right now
+  function onNativePlaying(id, on) {
+    if (on) {
+      if (player && player.corvinId === id) { const el = player; player = null; pending = null; clearHint(); release(el, el.src); }
+      nativeId = id;
+      setSpeaking(true);
+    } else if (nativeId === id) {
+      nativeId = null;
+      setSpeaking(false);
+    }
   }
   function ensureContext() {
     if (audioCtx) return audioCtx;
@@ -1229,6 +1284,7 @@
     const w = pending;
     if (!w || w.el !== player) { pending = null; clearHint(); return; }
     pending = null;
+    post({ type: "stopAudio" });                        // the host may just be about to play the same summary
     w.el.play().then(clearHint, (e) => fail(w.el, w.url, e));
   }
   function unlockAudio(ev) {
@@ -1248,6 +1304,7 @@
       pending = { el, url };
       setSpeaking(true);
       if (!hintLine) hintLine = line("muted", "The voice summary is ready. It starts with your next click or key press.");
+      if (Number.isFinite(el.corvinId)) post({ type: "playBlocked", id: el.corvinId });   // the host plays it without a click
       return;
     }
     if (e && e.name === "AbortError") return;
@@ -1294,6 +1351,7 @@
       }
       stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
       const el = new Audio(url);
+      el.corvinId = id;
       player = el;
       setSpeaking(true);
       el.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
@@ -1355,7 +1413,7 @@
         if (state.sid !== prevSid) state.asked = false;           // another chat: a question asked in the old one is not answered here
         if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
-        if (typeof m.recording === "boolean") state.recording = m.recording;
+        if (typeof m.recording === "boolean") { state.recording = m.recording; if (m.recording) state.recStarting = false; }
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
@@ -1401,18 +1459,25 @@
         break;
       case "transcript": {
         const t = String(m.text ?? "").trim();
-        if (!t) { line("muted", "Nothing was understood."); break; }
+        const sendNow = state.sendAfter;
+        state.sendAfter = false;
+        state.recStarting = false;
+        if (!t) { line("muted", "Nothing was understood."); if (sendNow && input.value.trim()) submit(); break; }
         hideSlash();
-        if (m.autoSend && !state.busy) {
-          input.value = t;
-          submit();
-        } else {
-          input.value = input.value ? `${input.value} ${t}` : t;
-          autoGrow();
-          input.focus();
-        }
+        input.value = input.value ? `${input.value.replace(/\s+$/, "")} ${t}` : t;
+        state.dictated = input.value;                     // while the text is as dictated, Space records on
+        autoGrow();
+        if (sendNow || (m.autoSend && !state.busy)) submit();
+        else input.focus();
         break;
       }
+      case "nativePlaying":
+        onNativePlaying(Number(m.id), m.on === true);
+        break;
+      case "focusInput":
+        window.focus();
+        input.focus();
+        break;
       case "voiceNotice":
         // the voice that read the summary does not match the answer's language: one muted line with the console's own reason (once per language)
         if (typeof m.text === "string" && m.text) { const l = line("muted", m.text.slice(0, 600)); l.dataset.voiceNotice = String(m.kind || ""); }
@@ -1465,6 +1530,8 @@
         input.focus();
         break;
       case "error":
+        state.sendAfter = false;                          // a failed recording must not send the next one by itself
+        state.recStarting = false;
         line("error", human(String(m.message ?? "Error"), m.project));
         // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
         if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }

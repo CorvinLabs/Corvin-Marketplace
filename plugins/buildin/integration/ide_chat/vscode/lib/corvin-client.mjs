@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.11";
+export const CLIENT_VERSION = "0.6.12";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -369,6 +369,15 @@ export class CorvinClient {
     const text = String(instruction ?? "").trim().slice(0, LIMITS.btwChars);
     if (!text) throw new CorvinError("Empty note");
     return this._request("POST", `/v1/console/chat/sessions/${assertSid(sid)}/btw`, { instruction: text, via: via === "voice" ? "voice" : "text" });
+  }
+
+  /** A fixed, already localised sentence, spoken as written (no summary). Returns {mime, data}. */
+  async greeting(text, lang) {
+    const r = await this._request("POST", "/v1/console/voice/tts", { text, lang, system_generated: true }, { raw: true, timeoutMs: 90_000 });
+    const mime = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
+    return { mime, data };
   }
 
   async transcribe(audio, mime = "audio/wav", lang) {

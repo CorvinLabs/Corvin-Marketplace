@@ -25,6 +25,24 @@ function which(bin) {
   return null;
 }
 
+/** The ffmpeg CorvinOS itself ships (the imageio-ffmpeg wheel): a fresh Windows or macOS has none on PATH. */
+function bundledFfmpeg(roots, home = os.homedir(), env = process.env) {
+  const all = [...roots, path.join(home, "CorvinOS"),
+    path.join(env.APPDATA || path.join(home, ".local", "share"), "uv", "tools", "corvinos")].filter(Boolean);
+  const ls = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  for (const root of all) {
+    for (const env_ of [path.join(root, ".venv"), root]) {
+      const libs = [path.join(env_, "Lib"), ...ls(path.join(env_, "lib")).filter((n) => n.startsWith("python")).map((n) => path.join(env_, "lib", n))];
+      for (const lib of libs) {
+        const dir = path.join(lib, "site-packages", "imageio_ffmpeg", "binaries");
+        const exe = ls(dir).find((n) => /^ffmpeg[\w.-]*?(\.exe)?$/i.test(n) && !/\.(md|py)$/i.test(n));
+        if (exe) return path.join(dir, exe);
+      }
+    }
+  }
+  return null;
+}
+
 function windowsAudioDevice(ffmpeg) {
   return new Promise((resolve) => {
     execFile(ffmpeg, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { timeout: 8000, windowsHide: true }, (_e, _o, stderr) => {
@@ -35,14 +53,14 @@ function windowsAudioDevice(ffmpeg) {
 }
 
 /** Returns a recorder spec or null when no tool is available. */
-async function detect(device) {
+async function detect(device, roots = []) {
   const dev = typeof device === "string" ? device.trim() : "";
   if (process.platform === "linux") {
     const arecord = which("arecord");
     if (arecord && !dev) {
       return { bin: arecord, args: (f, s) => ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", String(s), "-t", "wav", f], stop: "SIGINT" };
     }
-    const ffmpeg = which("ffmpeg");
+    const ffmpeg = which("ffmpeg") || bundledFfmpeg(roots);
     if (ffmpeg) {
       return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "pulse", "-i", dev || "default", "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
     }
@@ -51,7 +69,7 @@ async function detect(device) {
     }
     return null;
   }
-  const ffmpeg = which("ffmpeg");
+  const ffmpeg = which("ffmpeg") || bundledFfmpeg(roots);
   if (!ffmpeg) return null;
   if (process.platform === "darwin") {
     return { bin: ffmpeg, args: (f, s) => ["-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-i", `:${dev || "0"}`, "-t", String(s), "-ac", "1", "-ar", "16000", "-y", f], stop: "q" };
@@ -98,8 +116,8 @@ class Recorder {
     if (this._claimed && !this.proc) this._abort = true;
   }
 
-  async _start({ device, maxSeconds, onAutoStop }) {
-    const spec = await detect(device);
+  async _start({ device, roots, maxSeconds, onAutoStop }) {
+    const spec = await detect(device, roots);
     if (this._abort) {
       this._abort = false;
       throw new Error("Recording cancelled.");
@@ -191,4 +209,4 @@ class Recorder {
   }
 }
 
-module.exports = { Recorder, detect };
+module.exports = { Recorder, detect, bundledFfmpeg };

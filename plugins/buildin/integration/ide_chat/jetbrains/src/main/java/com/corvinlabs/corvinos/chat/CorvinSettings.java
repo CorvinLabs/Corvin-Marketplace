@@ -12,7 +12,7 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
     public static final class Data {
         public String consoleUrl = "http://127.0.0.1:8765";
         public String voiceLanguage = "";
-        public boolean voiceAutoSend = true;
+        public boolean voiceAutoSend = false;
         public int voiceMaxSeconds = 120;
         public String installDirectory = "";
         /**
@@ -48,6 +48,12 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
     @Override
     public void loadState(@NotNull Data state) {
         data = state;
+    }
+
+    /** Language for speech INPUT: only the setting. Empty = the speech recognition hears the language itself. */
+    public String speechInputLanguage() {
+        String v = data.voiceLanguage == null ? "" : data.voiceLanguage.trim();
+        return v.matches("[a-zA-Z]{2,8}") ? v.toLowerCase(java.util.Locale.ROOT) : "";
     }
 
     /** Language for speech: the setting, else the IDE locale. */

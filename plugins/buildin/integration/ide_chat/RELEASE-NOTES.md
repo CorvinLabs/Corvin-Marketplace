@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.6.12 (2026-12-17)
+
+Voice with two keys, and no click before Corvin speaks.
+
+- **Space and Enter are all it takes.** Space starts speaking, Space again pauses and the text appears in the message box, Space continues, Enter sends
+  (also while still recording). Space types a space again as soon as you write by keyboard. Sending right after a recording is now off by default
+  (`corvinos.voice.autoSend`).
+- **The voice summary plays without a click.** When VS Code's view may not start audio yet, the extension plays it on the machine
+  (`ffplay`, Windows media player, `afplay`, `paplay`).
+- **A spoken welcome after installation**, once, in the language of your machine, with the chat in front.
+- **All three setup checks turn green by themselves.** A speech model that is still downloading (or broke off) is fetched by the console, the setup
+  check looks again on its own, and the microphone uses the `ffmpeg` CorvinOS ships when none is installed. Needs the current CorvinOS.
+- **Speech input hears your language.** It no longer forces VS Code's display language, which turned German speech into English text.
+
 ## 0.6.11 (2026-12-17)
 
 One line of work again. The plugin had grown two lines that did not know each other: the voice / setup / entry-point line (0.6.4 to 0.6.9) and the
