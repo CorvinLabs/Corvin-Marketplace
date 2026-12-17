@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -355,6 +355,12 @@
           "default": true,
           "scope": "machine",
           "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in Restricted Mode or a remote window. Turn off to install only after a confirmation."
+        },
+        "corvinos.voice.autoplay": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Play the voice summary by itself as soon as an answer is finished. Off: the summary is still made and added to the chat as an audio message you can play later (the speaker button in the chat still switches the summary off completely)."
         },
         "corvinos.autoInstall": {
           "type": "boolean",

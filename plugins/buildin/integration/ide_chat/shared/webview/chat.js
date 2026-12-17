@@ -1277,7 +1277,7 @@
       line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
     }
   }
-  function playAudio(mime, b64, id) {
+  function playAudio(mime, b64, id, autoplay) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
     if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
     if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
@@ -1286,6 +1286,12 @@
       const bytes = new Uint8Array(bin.length);
       for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      if (autoplay === false) {
+        // Automatic playback is off (setting): the summary is still made and stays in the chat as an audio message, to be played later.
+        setSpeaking(false);
+        if (rich() && rich().voiceClip) rich().voiceClip(url);
+        return;
+      }
       stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
       const el = new Audio(url);
       player = el;
@@ -1369,7 +1375,7 @@
         break;
       }
       case "audio":
-        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN);
+        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN, m.autoplay);
         break;
       case "context":
         // Only a real file shows as a chip (its name; a click opens it); with no active file there is nothing to say.

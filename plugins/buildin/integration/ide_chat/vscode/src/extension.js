@@ -209,7 +209,7 @@ class ChatController {
       consoleUrl: String(cfg().get("consoleUrl") || ""),
       consoleUi: this.consoleUi,
       // the onboarding view: what the card offers, what runs now (since when, where) and how far the setup has come
-      setup: this.setupShown() ? { ...this.setup, autoInstall: autoSetupEnabled(), busy: this.setupBusy,
+      setup: this.setupShown() ? { ...this.setup, autoInstall: autoSetupEnabled(), autoPending: this._autoStartPending === true || this._autoBusy === true, busy: this.setupBusy,
         ...(this.setupRun ? { terminal: this.setupRun.terminal, platform: this.setupRun.platform, repair: !!this.setupRun.repair } : {}),   // a failed run still names its terminal
         ...(this.setupBusy ? this.setupRun : {}), progress: this.setupProgress ?? {} } : null,
       ...extra,
@@ -956,7 +956,7 @@ class ChatController {
         try {
           // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
           const heard = await this.client.tts(job.text, "auto", this.sid, job.turnId ? { turnId: job.turnId, origin: true } : undefined, voiceLang());
-          if (heard) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id });
+          if (heard) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
           else failed = true;               // another client speaks it: no audio here, and no complaint either
         } catch (e) {
           failed = true;
@@ -2026,6 +2026,8 @@ class ChatController {
       await this._autoSetup(manual, retry);
     } finally {
       this._autoBusy = false;
+      this._autoStartPending = false;
+      this.postState();                       // the card shows Retry only when no automatic attempt is about to run (see onboard-model)
     }
   }
 
@@ -2056,6 +2058,14 @@ class ChatController {
       return;
     }
     const stateDir = setup.autoStateDir();
+    // At window start a console that is just coming up (the autostart service of the login, the other IDE) may not have bound its port yet:
+    // a second start would only fight it. A second at most, polled every 100 ms and left the moment it answers - not a fixed wait.
+    if (!manual && !retry && !(await this.consoleUp(base))) {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (await this.consoleUp(base)) break;
+      }
+    }
     if (await this.consoleUp(base)) {
       this._autoRetryCount = 0;
       clearTimeout(this._autoRetryTimer);
@@ -2680,12 +2690,15 @@ function activate(context) {
   // blocks activation.
   if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
     const run = () => ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
-    const t = setTimeout(run, 3000);
+    // No waiting: the setup decides right after activation (it used to wait 3 seconds, and the card offered Retry meanwhile). Until the first
+    // decision is made the card says it is being set up and offers no button.
+    if (autoSetupEnabled()) ctl._autoStartPending = true;
+    const t = setTimeout(run, 0);
     context.subscriptions.push({ dispose: () => clearTimeout(t) });
     // A fresh VS Code asks whether to trust the folder, and the setup decides ONCE at start: while the workspace is not trusted nothing may run,
     // and when the person says yes a minute later nothing started it again - only Retry did. Trusting the workspace runs the decision again.
     if (typeof vscode.workspace.onDidGrantWorkspaceTrust === "function") {
-      context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { run(); }));
+      context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { if (autoSetupEnabled()) ctl._autoStartPending = true; run(); }));
     }
   }
   const nav = registerNavigation(context, ctl);

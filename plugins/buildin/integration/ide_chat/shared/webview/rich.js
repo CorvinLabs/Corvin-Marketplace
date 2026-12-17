@@ -225,6 +225,19 @@
     ui.scrollDown();
   }
 
+  /** A voice summary that was made but is not played by itself: a row with the player, the audio already loaded (blob URL, kept alive). */
+  function addVoiceClip(url) {
+    const row = el("div", "artifact voice");
+    const au = el("audio");
+    au.controls = true;
+    au.src = url;
+    au.preload = "auto";
+    au.setAttribute("aria-label", "Voice summary of the last answer");
+    row.append(au);
+    ui.log.append(row);
+    ui.scrollDown();
+  }
+
   // ---- attachments -------------------------------------------------------
   const bar = $("attach-bar");
   const filesBtn = $("attach-files");
@@ -492,6 +505,7 @@
   window.CorvinRich = {
     artifact: addArtifact,
     voice: addVoice,
+    voiceClip: addVoiceClip,
     bgStatus: onBgStatus,
     splitAttachments,
     chipsFor,

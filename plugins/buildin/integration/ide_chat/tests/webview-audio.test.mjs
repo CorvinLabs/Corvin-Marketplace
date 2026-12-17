@@ -149,3 +149,29 @@ test("the recorded voice summary is one slim line: at most 40 px high before and
   assert.ok((await box(".artifact.voice audio")) <= 30, "the media control itself");
   assert.deepEqual(v.errors, []);
 });
+
+test("automatic playback off (setting): the summary is still made and stays in the chat as an audio message, and nothing plays by itself", { skip, timeout: 60000 }, async (t) => {
+  const v = await open(t, [[250, STATE], [500, { type: "audio", mime: "audio/wav", base64: wav(0.6), autoplay: false }]]);
+  await tick(1200);
+  assert.deepEqual(await v.plays(), [], "play() was never called");
+  assert.equal(await v.page.locator(".artifact.voice audio").count(), 1, "one audio message in the chat");
+  assert.equal(await v.speaking(), false, "the voice button does not wait for a playback that will not start");
+  assert.equal(await v.hint(), "", "no 'starts with your next click' note");
+  const box = await v.page.evaluate(() => Math.round(document.querySelector(".artifact.voice").getBoundingClientRect().height));
+  assert.ok(box <= 40, `the row is slim (${box} px)`);
+  // the person plays it later, by hand
+  await v.page.evaluate(() => document.querySelector(".artifact.voice audio").play());
+  await tick(300);
+  assert.deepEqual(await v.plays(), ["played"]);
+  assert.deepEqual(v.errors, []);
+});
+
+test("automatic playback on (default, and a host that says nothing): the summary plays as before", { skip, timeout: 60000 }, async (t) => {
+  const v = await open(t, [[250, STATE]]);
+  await tick(600);
+  await v.page.click("#input");
+  await v.page.evaluate((b64) => window.dispatchEvent(new MessageEvent("message", { data: { type: "audio", mime: "audio/wav", base64: b64 } })), wav(0.5));
+  await tick(300);
+  assert.deepEqual(await v.plays(), ["played"]);
+  assert.equal(await v.page.locator(".artifact.voice").count(), 0, "no extra row: it was played");
+});

@@ -23,6 +23,7 @@ public final class SpeakQueue {
     private final Executor executor;
     private final Consumer<JsonObject> post;
     private final BooleanSupplier voiceOut;
+    private final BooleanSupplier autoplay;
     private final Object lock = new Object();
     private boolean speaking;
     private String pendingText;
@@ -30,9 +31,15 @@ public final class SpeakQueue {
     private Long current;               // the id being prepared (released by abandon() if an Error ends the loop)
 
     public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut) {
+        this(executor, post, voiceOut, () -> true);
+    }
+
+    /** {@code autoplay}: whether a finished summary plays by itself; off, the view still gets it and adds it to the chat as an audio message. */
+    public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut, BooleanSupplier autoplay) {
         this.executor = executor;
         this.post = post;
         this.voiceOut = voiceOut;
+        this.autoplay = autoplay;
     }
 
     private static JsonObject msg(String type, Long id) {
@@ -127,6 +134,7 @@ public final class SpeakQueue {
                     JsonObject o = msg("audio", id);
                     o.addProperty("mime", a.mime);
                     o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                    o.addProperty("autoplay", autoplay.getAsBoolean());
                     post.accept(o);
                 }
             } catch (Exception e) {

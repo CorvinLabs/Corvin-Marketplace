@@ -16,6 +16,7 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.statusBar` | `true` | Show the CorvinOS item in the status bar |
 | `corvinos.consoleUrl` | `http://127.0.0.1:8765` | Local console address (this machine only) |
 | `corvinos.install.auto` | `true` | Set CorvinOS up by itself: when VS Code starts and no console answers, start the installed CorvinOS or install it in a visible terminal, without a question (one run at a time, at most one automatic attempt an hour after a failure; not in Restricted Mode or a remote window). Off: installing asks first |
+| `corvinos.voice.autoplay` | `true` | Play the voice summary by itself when an answer is finished. Off: the summary is still made and added to the chat as an audio message to play later (the speaker button switches the summary off completely). JetBrains: *Play the voice summary by itself* |
 | `corvinos.autoInstall` | `true` | Deprecated, replaced by `corvinos.install.auto`; an explicit `false` here still turns the automatic setup off while `corvinos.install.auto` is not set |
 | `corvinos.install.directory` | `~/CorvinOS` | Where CorvinOS is installed |
 | `corvinos.console.openIn` | `editor` | Where the Console symbol opens the console: an editor tab, or the system `browser` |

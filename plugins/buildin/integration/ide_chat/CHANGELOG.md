@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.7 (2026-12-17)
+
+No Retry while CorvinOS is being set up, the voice of the exact locale, and a setting for the automatic start of the voice summary.
+
+- **The setup starts at once, and the card has no button while it runs.** The window no longer waits 3 seconds before it decides (a console that is just
+  coming up is given up to one second, polled every 100 ms, and never waited for longer than it takes to answer). Until the first decision is made the card
+  says "Setting up CorvinOS" / "Starting CorvinOS" and offers nothing to press; Retry appears only after an attempt failed, or when the console stops later
+  and nothing is about to run (VS Code; the JetBrains card keeps its Retry as before).
+- **The edge voice follows the exact locale of the answer** (console, `say.py`): Austrian German is read with the Austrian voice, Canadian French with the
+  Canadian one, British English, Mexican Spanish, Swiss and Belgian variants, Portuguese of Portugal, Hong Kong Chinese and Arabic of Saudi Arabia and the
+  Emirates likewise; 29 more languages (Slovak, Bulgarian, Croatian, Slovenian, Catalan, Persian, Swahili, Tamil, ...) have a voice of their own instead of
+  falling through to another language. Every voice was listed or synthesised by the live Edge service.
+- **Setting `corvinos.voice.autoplay` (VS Code) / "Play the voice summary by itself" (JetBrains), default on.** Off: nothing plays by itself, but the summary is
+  still made and added to the chat as an audio message, ready to play later. The speaker button in the chat still switches the summary off completely.
+- Not run on a real Windows or macOS machine.
+
 ## 0.6.6 (2026-12-17)
 
 One voice summary per answer, foldable menus with symbols, a project from any folder, and the knowledge graph in 3D.

@@ -112,14 +112,19 @@ test("installed but the console does not come up (automatic setup off): Retry st
 
 // docs/ADR-0011: with the automatic setup on, the card shows what happens and Retry - the only setup button
 test("automatic setup on: the card shows states and Retry only - no Start, no Install, no Repair button", () => {
-  const auto = (setup, conn = "offline") => M.onboardingView({ setup: { autoInstall: true, canInstall: true, place: "terminal", ...setup }, conn, now: 10_000 });
+  const auto = (setup, conn = "offline") => M.onboardingView({ setup: { autoInstall: true, autoPending: true, canInstall: true, place: "terminal", ...setup }, conn, now: 10_000 });
   const fresh = auto({ canStart: false, busy: null, hint: "" });
-  assert.equal(fresh.title, "Welcome to CorvinOS");
+  assert.equal(fresh.title, "Setting up CorvinOS");
   assert.match(fresh.text, /installed automatically; the chat connects when it is ready/);
-  assert.deepEqual(fresh.actions.map((a) => [a.id, a.label]), [["install", "Retry"]]);
+  assert.deepEqual(fresh.actions, [], "nothing failed yet: the setup runs by itself, there is no button to press");
   const installed = auto({ canStart: true, busy: null, progress: { serve: true, checkout: true } });
   assert.match(installed.text, /started automatically/);
-  assert.deepEqual(installed.actions.map((a) => [a.id, a.label]), [["install", "Retry"]], "no Repair beside Retry");
+  assert.deepEqual(installed.actions, [], "starting by itself: no Retry before an attempt failed");
+  assert.equal(installed.title, "Starting CorvinOS");
+  const idleAuto = auto({ canStart: true, busy: null, autoPending: false, progress: { serve: true, checkout: true } });
+  assert.deepEqual(idleAuto.actions.map((a) => [a.id, a.label]), [["install", "Retry"]], "no attempt is about to run (the console stopped later): Retry restarts it");
+  const failedAuto = auto({ canStart: true, busy: null, hint: "CorvinOS stopped right away (exit code 1).", hintKind: "run", progress: { serve: true, checkout: true } });
+  assert.deepEqual(failedAuto.actions.map((a) => [a.id, a.label]), [["install", "Retry"]], "after a failed attempt Retry is there, and no Repair beside it");
   const installing = auto({ busy: "installing", auto: true, startedAt: 1_000, terminal: "CorvinOS install" });
   assert.equal(installing.title, "Setting up CorvinOS");
   assert.equal(installing.busy, "installing");

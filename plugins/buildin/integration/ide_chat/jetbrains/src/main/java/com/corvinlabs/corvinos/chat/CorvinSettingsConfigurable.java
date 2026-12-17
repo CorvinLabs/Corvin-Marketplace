@@ -20,6 +20,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
     private JSpinner maxSeconds;
     private JBTextField installDir;
     private JBCheckBox autoInstall;
+    private JBCheckBox voiceAutoplay;
     private JBCheckBox consoleInBrowser;
 
     @Nls
@@ -40,11 +41,15 @@ public final class CorvinSettingsConfigurable implements Configurable {
                 + " or installs it from github.com/CorvinLabs/CorvinOS (with the Claude Code CLI when it is missing) in the Run window, without a question."
                 + "<br>One attempt at a time; after a failed one the next automatic attempt waits an hour (Retry in the chat tries at once)."
                 + " Never in an untrusted project or a remote-development backend.<br>Off: CorvinOS is installed only after a confirmation.</html>");
+        voiceAutoplay = new JBCheckBox("Play the voice summary by itself");
+        voiceAutoplay.setToolTipText("<html>On: every finished answer is read to you as a short spoken summary.<br>Off: the summary is still made and added to the chat"
+                + " as an audio message you can play later (the speaker button in the chat switches the summary off completely).</html>");
         consoleInBrowser = new JBCheckBox("Open the console in the system browser instead of the IDE");
         JPanel panel = FormBuilder.createFormBuilder()
                 .addLabeledComponent("Console address (this machine only):", url)
                 .addLabeledComponent("Speech language (empty = IDE language):", language)
                 .addComponent(autoSend)
+                .addComponent(voiceAutoplay)
                 .addLabeledComponent("Longest recording (seconds):", maxSeconds)
                 .addComponent(consoleInBrowser)
                 .addComponent(autoInstall)
@@ -64,6 +69,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
                 || ((Number) maxSeconds.getValue()).intValue() != d.voiceMaxSeconds
                 || !installDir.getText().trim().equals(d.installDirectory)
                 || autoInstall.isSelected() != d.autoInstall
+                || voiceAutoplay.isSelected() != d.voiceAutoplay
                 || consoleInBrowser.isSelected() != "browser".equals(d.consoleOpenIn);
     }
 
@@ -91,6 +97,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
         d.voiceMaxSeconds = ((Number) maxSeconds.getValue()).intValue();
         d.installDirectory = dir;
         d.autoInstall = autoInstall.isSelected();
+        d.voiceAutoplay = voiceAutoplay.isSelected();
         d.consoleOpenIn = consoleInBrowser.isSelected() ? "browser" : "ide";
         if (urlChanged) {
             ChatPanel.reconnectAll();
@@ -107,6 +114,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
         maxSeconds.setValue(Math.max(5, Math.min(600, d.voiceMaxSeconds)));
         installDir.setText(d.installDirectory);
         autoInstall.setSelected(d.autoInstall);
+        voiceAutoplay.setSelected(d.voiceAutoplay);
         consoleInBrowser.setSelected("browser".equals(d.consoleOpenIn));
     }
 }

@@ -1131,12 +1131,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       title = "Install CorvinOS";
       text = "Confirm the installation in the dialog.";
     } else if (serve) {
-      title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
+      title = failed ? "CorvinOS did not come up" : autoMode && !precheck && s && s.autoPending === true ? "Starting CorvinOS" : "CorvinOS is not running";
       text = autoMode && !failed && !precheck
         ? "CorvinOS is installed but its console is not running. It is started automatically; the chat connects when it is up."
         : "CorvinOS is installed but its console is not running.";
     } else {
-      title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
+      title = failed ? "CorvinOS could not be installed" : autoMode && !precheck && s && s.autoPending === true ? "Setting up CorvinOS" : "Welcome to CorvinOS";
       text = autoMode
         ? (failed || precheck ? "CorvinOS was not found on this computer." : "CorvinOS was not found on this computer. It is installed automatically; the chat connects when it is ready.")
         : "CorvinOS was not found on this computer. Install it to use the chat.";
@@ -1171,7 +1171,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     } else if (offline && !busy) {
       // "install" is the host's setup step (the message installCorvin): it starts an installed CorvinOS, otherwise it installs - by itself
       // with the automatic setup on, after a confirmation with it off. There is no Start button (docs/ADR-0011): Retry starts it.
-      if (autoMode || serve) {
+      if (autoMode && !failed && !precheck && s && s.autoPending === true) {
+        // The host is setting CorvinOS up by itself and has not failed (yet): there is nothing for the person to press, so no button
+        // (a Retry here only invited a click on something that already runs). Retry appears when an attempt has failed.
+      } else if (autoMode || serve) {
         actions.push({ id: "install", label: "Retry", primary: true });
       } else {
         actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
@@ -3260,7 +3263,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
     }
   }
-  function playAudio(mime, b64, id) {
+  function playAudio(mime, b64, id, autoplay) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
     if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
     if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
@@ -3269,6 +3272,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       const bytes = new Uint8Array(bin.length);
       for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      if (autoplay === false) {
+        // Automatic playback is off (setting): the summary is still made and stays in the chat as an audio message, to be played later.
+        setSpeaking(false);
+        if (rich() && rich().voiceClip) rich().voiceClip(url);
+        return;
+      }
       stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
       const el = new Audio(url);
       player = el;
@@ -3352,7 +3361,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         break;
       }
       case "audio":
-        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN);
+        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN, m.autoplay);
         break;
       case "context":
         // Only a real file shows as a chip (its name; a click opens it); with no active file there is nothing to say.
@@ -3653,6 +3662,19 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     ui.scrollDown();
   }
 
+  /** A voice summary that was made but is not played by itself: a row with the player, the audio already loaded (blob URL, kept alive). */
+  function addVoiceClip(url) {
+    const row = el("div", "artifact voice");
+    const au = el("audio");
+    au.controls = true;
+    au.src = url;
+    au.preload = "auto";
+    au.setAttribute("aria-label", "Voice summary of the last answer");
+    row.append(au);
+    ui.log.append(row);
+    ui.scrollDown();
+  }
+
   // ---- attachments -------------------------------------------------------
   const bar = $("attach-bar");
   const filesBtn = $("attach-files");
@@ -3920,6 +3942,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   window.CorvinRich = {
     artifact: addArtifact,
     voice: addVoice,
+    voiceClip: addVoiceClip,
     bgStatus: onBgStatus,
     splitAttachments,
     chipsFor,
