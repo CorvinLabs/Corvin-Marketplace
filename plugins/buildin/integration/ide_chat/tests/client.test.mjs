@@ -248,30 +248,125 @@ test("apiConditional: a 503 'index not ready yet' carries the console's Retry-Af
   await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=big"), (e) => e.status === 413 && e.retryAfter === null);
 });
 
-test("speech defaults to lang auto and sends the IDE language only as a hint; an older console that rejects it still gets spoken to", async () => {
+// A fake console: GET /v1/console/version lists `features`; POST /v1/console/voice/tts records its body and answers audio (or a 422 for lang_hint).
+function ttsConsole({ features, rejectHint = false } = {}) {
+  const bodies = [];
+  let versionAsks = 0;
+  const fetchImpl = async (url, init) => {
+    if (String(url).endsWith("/v1/console/version")) {
+      versionAsks++;
+      const payload = features === undefined ? { version: "2.0.0" } : { version: "2.0.0", features };
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), text: async () => JSON.stringify(payload), json: async () => payload };
+    }
+    const b = JSON.parse(init.body);
+    bodies.push(b);
+    if (rejectHint && "lang_hint" in b) return { ok: false, status: 422, headers: new Headers({ "content-type": "application/json" }), text: async () => '{"detail":"extra fields not permitted"}', json: async () => ({ detail: "extra fields not permitted" }) };
+    return { ok: true, status: 200, headers: new Headers({ "content-type": "audio/mpeg", "x-corvin-lang": String(b.lang) }), arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+  };
+  return { fetchImpl, bodies, versionAsks: () => versionAsks };
+}
+const GERMAN = "Hallo! Wie kann ich dir heute helfen? Ich habe die Datei geändert und die Tests laufen jetzt wieder durch.";
+
+test("speech: a console WITH lang auto reads the answer's language itself; the IDE language is only the hint", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const k = ttsConsole({ features: ["voice.tts.lang_auto"] });
+  const c = new CorvinClient({ fetchImpl: k.fetchImpl });
+  c.cookie = "x";
+  c.csrf = "y";
+  const r = await c.tts(GERMAN, undefined, undefined, undefined, "en");
+  assert.deepEqual(k.bodies[0], { text: GERMAN, lang: "auto", lang_hint: "en" });
+  assert.equal(r.lang, "auto");
+  await c.tts(GERMAN, "auto", undefined, undefined, "not a language!");         // a malformed hint never reaches the console
+  assert.deepEqual(k.bodies[1], { text: GERMAN, lang: "auto" });
+  assert.equal(k.versionAsks(), 1, "the console is asked once, not per answer");
+  await c.tts(GERMAN, "en", undefined, undefined, "fr");                           // an explicit language is sent as it is, with no hint
+  assert.deepEqual(k.bodies[2], { text: GERMAN, lang: "en" });
+});
+
+test("speech: an OLDER console (no feature list) is told the answer's language as a plain code - a German answer is not read in the IDE's English", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const k = ttsConsole({});                                                       // GET /version answers {"version":"2.0.0"} only
+  const c = new CorvinClient({ fetchImpl: k.fetchImpl });
+  c.cookie = "x";
+  c.csrf = "y";
+  await c.tts(GERMAN, "auto", undefined, undefined, "en");
+  assert.deepEqual(k.bodies[0], { text: GERMAN, lang: "de" }, "the text decides, the IDE language ('en') does not");
+  await c.tts("OK 👍 42", "auto", undefined, undefined, "pt-BR");                  // a text that names no language: the IDE language
+  assert.deepEqual(k.bodies[1], { text: "OK 👍 42", lang: "pt" });
+  await c.tts("OK 👍 42", "auto");                                                  // and with no hint at all: English
+  assert.equal(k.bodies[2].lang, "en");
+  for (const b of k.bodies) assert.ok(!("lang_hint" in b), "an old console is never sent a field it does not know");
+});
+
+test("speech: a console that rejects lang_hint (422) is remembered as old and gets the detected language", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const k = ttsConsole({ features: ["voice.tts.lang_auto"], rejectHint: true });    // claims the feature but rejects the field: be safe anyway
+  const c = new CorvinClient({ fetchImpl: k.fetchImpl });
+  c.cookie = "x";
+  c.csrf = "y";
+  await c.tts(GERMAN, "auto", undefined, undefined, "en");
+  assert.deepEqual(k.bodies.slice(-1)[0], { text: GERMAN, lang: "de" });
+  await c.tts(GERMAN, "auto", undefined, undefined, "en");
+  assert.equal(k.bodies.slice(-1)[0].lang, "de");
+  assert.equal(k.bodies.filter((b) => "lang_hint" in b).length, 1, "tried once, then remembered");
+});
+
+test("speech: a console that cannot be asked counts as having no features, and the answer is still spoken in its own language", async () => {
   const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
   const bodies = [];
-  let rejectHint = false;
   const c = new CorvinClient({
     fetchImpl: async (url, init) => {
-      const b = JSON.parse(init.body);
-      bodies.push(b);
-      if (rejectHint && "lang_hint" in b) return { ok: false, status: 422, headers: new Headers({ "content-type": "application/json" }), text: async () => '{"detail":"extra fields not permitted"}', json: async () => ({ detail: "extra fields not permitted" }) };
-      return { ok: true, status: 200, headers: new Headers({ "content-type": "audio/mpeg", "x-corvin-lang": "de" }), arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+      if (String(url).endsWith("/v1/console/version")) throw new Error("connection reset");
+      bodies.push(JSON.parse(init.body));
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "audio/mpeg" }), arrayBuffer: async () => new Uint8Array([1]).buffer };
     },
   });
   c.cookie = "x";
   c.csrf = "y";
-  const r = await c.tts("Hallo Welt", undefined, undefined, undefined, "en");
-  assert.deepEqual(bodies[0], { text: "Hallo Welt", lang: "auto", lang_hint: "en" });
-  assert.equal(r.lang, "de");                                       // what the console actually spoke
-  await c.tts("Hallo Welt", "en", undefined, undefined, "fr");      // an explicit language carries no hint
-  assert.deepEqual(bodies[1], { text: "Hallo Welt", lang: "en" });
-  await c.tts("Hallo", "auto", undefined, undefined, "not a language!");   // a malformed hint never reaches the console
-  assert.deepEqual(bodies[2], { text: "Hallo", lang: "auto" });
-  rejectHint = true;                                                // an older console: 422 on the unknown field
-  await c.tts("Hallo", "auto", undefined, undefined, "pt-BR");
-  assert.deepEqual(bodies.slice(-1)[0], { text: "Hallo", lang: "pt-BR" }, "falls back to the IDE language, as before");
-  await c.tts("Nochmal", "auto", undefined, undefined, "pt-BR");
-  assert.equal(bodies.slice(-1)[0].lang, "pt-BR", "and remembers it: no rejected request per turn");
+  await c.tts(GERMAN, "auto", undefined, undefined, "en");
+  assert.equal(bodies[0].lang, "de");
+});
+
+// ---- which project a folder belongs to ------------------------------------------------------------------------------------------------
+function projectsConsole(paths) {
+  const projects = paths.map((p, i) => ({ id: `p${i}`, path: p }));
+  return { fetchImpl: async () => ({ ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), text: async () => JSON.stringify({ projects }), json: async () => ({ projects }) }) };
+}
+
+test("projectAt: the folder itself, however it is spelled (trailing separator), and the folder INSIDE a project", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const c = new CorvinClient({ fetchImpl: projectsConsole(["/home/u/projects/t", "/home/u/projects/t/packages/api", "/home/u/other"]).fetchImpl });
+  c.cookie = "x"; c.csrf = "y";
+  assert.equal((await c.projectAt("/home/u/projects/t"))?.id, "p0");
+  assert.equal((await c.projectAt("/home/u/projects/t/"))?.id, "p0", "a trailing separator is not another folder");
+  assert.equal((await c.projectAt("/home/u/projects/t/src"))?.id, "p0", "a subfolder of the project is in the project");
+  assert.equal((await c.projectAt("/home/u/projects/t/packages/api/lib"))?.id, "p1", "the deepest registered folder wins");
+  assert.equal(await c.projectAt("/home/u/projects/tt"), null, "a sibling whose name only starts the same is NOT inside");
+  assert.equal(await c.projectAt("/home/u/elsewhere"), null);
+  assert.equal(await c.projectAt(""), null);
+});
+
+test("projectAt: on Windows the drive letter's case and the separators do not make another folder; on Linux case matters", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const win = new CorvinClient({ fetchImpl: projectsConsole(["C:\\Users\\Ann\\projects\\t"]).fetchImpl });
+  win.cookie = "x"; win.csrf = "y";
+  assert.equal((await win.projectAt("c:/users/ann/projects/t/", (p) => p, { platform: "win32" }))?.id, "p0");
+  assert.equal((await win.projectAt("c:\\Users\\Ann\\projects\\t\\src", (p) => p, { platform: "win32" }))?.id, "p0");
+  const lin = new CorvinClient({ fetchImpl: projectsConsole(["/home/u/T"]).fetchImpl });
+  lin.cookie = "x"; lin.csrf = "y";
+  assert.equal(await lin.projectAt("/home/u/t", (p) => p, { platform: "linux" }), null, "two folders that differ in case are two folders on Linux");
+});
+
+test("an error answer keeps the project id and same_folder of an id_taken, checked, and passes nothing else on", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const answer = (detail) => new CorvinClient({
+    fetchImpl: async () => ({ ok: false, status: 409, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ detail }), text: async () => JSON.stringify({ detail }) }),
+  });
+  const ask = async (detail) => { const c = answer(detail); c.cookie = "x"; c.csrf = "y"; try { await c._request("POST", "/v1/console/projects/adopt", { location: "/x" }); } catch (e) { return e; } };
+  const ok = await ask({ message: "this folder is already the project 't' in the list", reason_class: "id_taken", project_id: "t", same_folder: true, secret: "no" });
+  assert.deepEqual(ok.detail, { message: "this folder is already the project 't' in the list", reason_class: "id_taken", project_id: "t", same_folder: true });
+  const other = await ask({ message: "another folder", reason_class: "id_taken", project_id: "t", same_folder: false });
+  assert.equal(other.detail.same_folder, false);
+  const bad = await ask({ message: "x", reason_class: "id_taken", project_id: "../../etc/passwd", same_folder: "yes" });
+  assert.deepEqual(bad.detail, { message: "x", reason_class: "id_taken" }, "an id that is not a project id and a non-boolean are dropped");
 });

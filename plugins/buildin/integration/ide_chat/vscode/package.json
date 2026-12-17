@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -66,7 +66,13 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
+      "restrictedConfigurations": [
+        "corvinos.consoleUrl",
+        "corvinos.install.directory",
+        "corvinos.install.auto",
+        "corvinos.autoInstall"
+      ],
+      "description": "In Restricted Mode CorvinOS still sets itself up: it starts the installed CorvinOS and installs it from github.com/CorvinLabs/CorvinOS, because nothing of that comes from the open folder (the settings that decide it cannot be set by a folder). The one exception: when the code that would run lies INSIDE a folder you opened, nothing runs until you trust it. Otherwise only your selected text is sent along with a question; file names are not. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
     },
     "virtualWorkspaces": true
   },
@@ -261,6 +267,12 @@
         "command": "corvinos.askAboutLine",
         "title": "Ask Corvin about this line, with the knowledge bound to it",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "title": "Decisions, concepts and tasks for this file",
+        "category": "CorvinOS",
+        "icon": "$(book)"
       }
     ],
     "menus": {
@@ -291,6 +303,11 @@
           "command": "corvinos.attachResources",
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
+        },
+        {
+          "command": "corvinos.entryPoints",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "corvinos@2"
         }
       ],
       "editor/title/context": [
@@ -313,6 +330,13 @@
           "command": "corvinos.openKbEntry",
           "when": "false"
         }
+      ],
+      "editor/title": [
+        {
+          "command": "corvinos.entryPoints",
+          "when": "corvinos.hasAnchors && resourceScheme == file",
+          "group": "navigation@9"
+        }
       ]
     },
     "keybindings": [
@@ -331,6 +355,12 @@
         "command": "corvinos.openChat",
         "key": "ctrl+alt+k",
         "mac": "cmd+alt+k"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus"
       }
     ],
     "configuration": {
@@ -374,6 +404,12 @@
           "default": true,
           "scope": "machine",
           "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in Restricted Mode or a remote window. Turn off to install only after a confirmation."
+        },
+        "corvinos.voice.autoplay": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Play the voice summary by itself as soon as an answer is finished. Off: the summary is still made and added to the chat as an audio message you can play later (the speaker button in the chat still switches the summary off completely)."
         },
         "corvinos.autoInstall": {
           "type": "boolean",
@@ -435,6 +471,22 @@
           "default": true,
           "scope": "application",
           "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
+        },
+        "corvinos.kbStatusBar": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "scope": "window",
+          "enumDescriptions": [
+            "Show it while a decision, concept or task names the active file",
+            "Always show it, also with 0",
+            "Never show it"
+          ],
+          "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
         }
       }
     }

@@ -47,7 +47,7 @@ writeFileSync(join(bin, "git"), `#!/bin/sh
 echo "$*" >> ${JSON.stringify(join(sb, "git.log"))}
 case "$1" in
   --version) echo "git version 2.0-stand-in"; exit 0 ;;
-  ls-remote) exit 0 ;;
+  ls-remote) if [ -f ${JSON.stringify(join(sb, "fail-ls-once"))} ]; then rm -f ${JSON.stringify(join(sb, "fail-ls-once"))}; exit 2; fi; exit 0 ;;
   clone) d=""; for a in "$@"; do d="$a"; done
     mkdir -p "$d/.git" && : > "$d/pyproject.toml" && : > "$d/.corvin_repo"
     cp ${JSON.stringify(join(sb, "install.sh"))} "$d/install.sh"; exit 0 ;;
@@ -89,6 +89,9 @@ function endStandIns() {
 const calls = { terminals: [], info: [], warnings: [], errors: [], progress: [], commands: [] };
 let settings = {};
 let trusted = true;
+let folders = [];                                   // the folders the person opened: [{ uri: { scheme: "file", fsPath } }]
+const openFolder = (fsPath) => ({ uri: { scheme: "file", fsPath } });
+const trustCallbacks = [];
 const anything = new Proxy(function () {}, {
   get: (_t, k) => (k === "then" ? undefined : k === "dispose" ? () => {} : anything),
   apply: () => anything,
@@ -104,7 +107,8 @@ const vscodeStub = new Proxy({
   workspace: new Proxy({
     getConfiguration: () => ({ get: (k) => settings[k], inspect: (k) => ({ globalValue: settings[k] }), update: async () => {} }),
     get isTrusted() { return trusted; },
-    workspaceFolders: [],
+    onDidGrantWorkspaceTrust: (cb) => { trustCallbacks.push(cb); return { dispose() { const i = trustCallbacks.indexOf(cb); if (i >= 0) trustCallbacks.splice(i, 1); } }; },
+    get workspaceFolders() { return folders; },
   }, { get: (t, k) => (k in t ? t[k] : anything) }),
   window: new Proxy({
     createTerminal(o) {
@@ -167,6 +171,9 @@ function reset(dir) {
   calls.terminals = []; calls.info = []; calls.warnings = []; calls.errors = []; calls.progress = []; calls.commands = [];
   rmSync(join(sb, "install.args"), { force: true });
   rmSync(join(sb, "git.log"), { force: true });
+  rmSync(join(sb, "fail-ls-once"), { force: true });
+  trustCallbacks.length = 0;
+  folders = [];
   rmSync(join(process.env.HOME, ".local"), { recursive: true, force: true });
   if (dir) rmSync(dir, { recursive: true, force: true });
   setup.writeAutoState(setup.autoStateDir(), null);
@@ -310,19 +317,83 @@ test("a failed attempt: recorded, the next activation within the hour waits (car
   } finally { run.stop(); endStandIns(); }
 });
 
-test("an untrusted workspace: nothing runs unasked; the card says why", { skip, timeout: 30000 }, async () => {
+test("an untrusted workspace, CorvinOS installed but its console not running: the console is started by itself - no Retry (the reported case)", { skip, timeout: 40000 }, async () => {
+  const port = await freePort();
+  reset();
+  mkdirSync(join(process.env.HOME, ".local", "bin"), { recursive: true });
+  writeFileSync(join(process.env.HOME, ".local", "bin", "corvinos-serve"), serveScript);
+  chmodSync(join(process.env.HOME, ".local", "bin", "corvinos-serve"), 0o755);
+  trusted = false;
+  folders = [openFolder(join(sb, "some-project"))];                              // an unrelated folder, opened and not trusted
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "never-created") };
+  const { ctl, stop } = activateOnce();
+  try {
+    await until(() => readdirSync(pids).some((n) => n.startsWith("console-")), 10000, "corvinos-serve started in an untrusted workspace");
+    assert.equal(readFileSync(join(pids, readdirSync(pids).find((n) => n.startsWith("console-"))), "utf8"), `--no-browser --port ${port}`);
+    await until(async () => !ctl._autoBusy, 20000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200);
+    await until(async () => (ctl.inits || 0) >= 1, 10000, "the chat connects (the next poll of the wait)");
+    assert.deepEqual(calls.terminals, []);
+    assert.equal(vscodeStub.workspace.isTrusted, false, "the trust was not touched: the workspace is still untrusted");
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("an untrusted workspace, nothing installed: CorvinOS installs itself in the visible terminal and the console comes up - no Retry", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "untrusted-install", "CorvinOS");
+  reset(dir);
+  trusted = false;
+  folders = [openFolder(join(sb, "some-project"))];
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  const { ctl, stop } = activateOnce();
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the installer's terminal");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200);
+    assert.deepEqual(calls.errors, []);
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("an untrusted workspace that CONTAINS the install folder: nothing runs (that code could be the workspace's); the card names the path", { skip, timeout: 30000 }, async () => {
   const port = await freePort();
   reset();
   trusted = false;
-  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "untrusted") };
+  const opened = join(sb, "opened-home");
+  folders = [openFolder(opened)];
+  const dir = join(opened, "CorvinOS");                                         // the installer would run from INSIDE the opened folder
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
   const { ctl, stop } = activateOnce();
   try {
     await tick(4500);
     await until(async () => !ctl._autoBusy, 5000, "the check");
     assert.deepEqual(calls.terminals, []);
     assert.match(ctl._autoHint.hint, /not trusted/);
-    assert.ok(!existsSync(join(sb, "untrusted")));
-  } finally { stop(); trusted = true; }
+    assert.ok(ctl._autoHint.hint.includes(dir), "it says which path is the problem");
+    assert.ok(!existsSync(dir));
+  } finally { trusted = true; stop(); }
+});
+
+test("an untrusted workspace that CONTAINS corvinos-serve (a development install inside the opened folder): it is not started", { skip, timeout: 30000 }, async () => {
+  const port = await freePort();
+  reset();
+  trusted = false;
+  const opened = join(sb, "opened-dev");
+  mkdirSync(join(opened, "bin"), { recursive: true });
+  writeFileSync(join(opened, "bin", "corvinos-serve"), serveScript);
+  chmodSync(join(opened, "bin", "corvinos-serve"), 0o755);
+  const realPath = process.env.PATH;
+  process.env.PATH = `${join(opened, "bin")}${delimiter}${realPath}`;            // found on PATH, but it lives in the opened folder
+  folders = [openFolder(opened)];
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": join(sb, "never-created-2") };
+  const { ctl, stop } = activateOnce();
+  try {
+    await tick(4500);
+    await until(async () => !ctl._autoBusy, 5000, "the check");
+    assert.equal(readdirSync(pids).filter((n) => n.startsWith("console-")).length, 0, "nothing was started from the opened folder");
+    assert.deepEqual(calls.terminals, []);
+    assert.match(ctl._autoHint.hint, /not trusted/);
+  } finally { process.env.PATH = realPath; trusted = true; stop(); endStandIns(); }
 });
 
 test("the per-user folder cannot be written: nothing runs on its own (no lock, no guarantee of one run); Retry runs anyway", { skip, timeout: 60000 }, async () => {
@@ -346,4 +417,69 @@ test("the per-user folder cannot be written: nothing runs on its own (no lock, n
     await until(async () => run.ctl.setupBusy === null && !run.ctl._autoBusy, 30000, "the run's end");
     assert.ok(existsSync(join(dir, ".corvin_repo")));
   } finally { run.stop(); endStandIns(); process.env.XDG_STATE_HOME = old; }
+});
+
+test("the folder that holds the install folder is not trusted at start; the person trusts it a moment later - the setup then runs BY ITSELF, no Retry", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const opened = join(sb, "trust-home");
+  const dir = join(opened, "CorvinOS");
+  reset(dir);
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = false;
+  folders = [openFolder(opened)];
+  const { ctl, stop } = activateOnce();
+  try {
+    await tick(4500);                                                           // the automatic check has run: untrusted and overlapping, so nothing
+    await until(async () => !ctl._autoBusy, 5000, "the first check");
+    assert.deepEqual(calls.terminals, [], "nothing runs from a folder that is not trusted");
+    assert.match(ctl.setup.hint, /not trusted/);
+    assert.equal(trustCallbacks.length >= 1, true, "the extension listens for the trust being granted");
+    trusted = true;                                                             // "Yes, I trust the authors"
+    for (const cb of [...trustCallbacks]) cb();
+    await until(() => calls.terminals.length === 1, 10000, "the installer starts without any button");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200, "the console is up");
+    assert.ok(ctl.inits >= 1, "the chat connected");
+    assert.deepEqual(calls.errors, []);
+  } finally { trusted = true; stop(); endStandIns(); }
+});
+
+test("a first attempt that fails for a moment is retried by the window itself - the person does not wait an hour or press Retry", { skip, timeout: 90000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "retry", "CorvinOS");
+  reset(dir);
+  writeFileSync(join(sb, "fail-ls-once"), "");                                  // GitHub is "not reachable" for the first attempt only
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = true;
+  const { ctl, stop } = activateOnce();
+  ctl.autoRetryDelays = [800];                                                  // 1 minute in production
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the first attempt");
+    await until(() => calls.terminals.length === 2, 30000, "the window's own retry (the hourly backoff does not bind it)");
+    await until(async () => ctl.setupBusy === null && !ctl._autoBusy, 30000, "the run's end");
+    assert.equal((await fetch(`http://127.0.0.1:${port}/console/`)).status, 200, "the console came up on the retry");
+    assert.deepEqual(setup.readAutoState(setup.autoStateDir()), {}, "a success clears the record");
+    assert.deepEqual(calls.errors, [], "no error notification for a failure that the retry made good");
+  } finally { stop(); endStandIns(); }
+});
+
+test("retries are used up: the last failure is said out loud (a notification), and no further run starts by itself", { skip, timeout: 60000 }, async () => {
+  const port = await freePort();
+  process.env.FAKE_CONSOLE_PORT = String(port);
+  const dir = join(sb, "noretry", "CorvinOS");
+  reset(dir);
+  writeFileSync(join(sb, "fail-ls-once"), "");
+  settings = { consoleUrl: `http://127.0.0.1:${port}`, "install.directory": dir };
+  trusted = true;
+  const { ctl, stop } = activateOnce();
+  ctl.autoRetryDelays = [];                                                     // no retry left
+  try {
+    await until(() => calls.terminals.length === 1, 10000, "the attempt");
+    await until(() => calls.errors.length === 1, 30000, "the notification");
+    assert.match(calls.errors[0], /could not be set up automatically/);
+    await tick(2500);
+    assert.equal(calls.terminals.length, 1, "nothing else started");
+  } finally { stop(); endStandIns(); }
 });

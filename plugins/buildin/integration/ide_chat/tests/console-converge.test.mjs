@@ -177,3 +177,38 @@ test("the host's installer-ended handler hands installed and console-down runs t
   assert.match(ended, /this\.convergeConsole\(/);
   assert.doesNotMatch(ended, /Press Start CorvinOS|refreshSetup\(end\.hint\)/);
 });
+
+// ---- a console older than the extension is said once ------------------------------------------------------------------------------------
+test("a console without the feature list: the extension says once that it is older and what to do; a current console says nothing", { timeout: 30000 }, async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const messages = [];
+  vscodeStub.window.showInformationMessage = async (m) => { messages.push(m); return undefined; };
+  const store = new Map();
+  const mk = () => {
+    const ctl = freshCtl();
+    ctl.context = { globalState: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } }, subscriptions: [] };
+    return ctl;
+  };
+  const consoleWith = async (payload) => {
+    const server = http.createServer((q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(payload)); });
+    await new Promise((res) => server.listen(0, "127.0.0.1", res));
+    const c = new CorvinClient({ baseUrl: `http://127.0.0.1:${server.address().port}` });
+    c.cookie = "x"; c.csrf = "y";
+    return { c, close: () => new Promise((res) => { server.closeAllConnections?.(); server.close(res); }) };
+  };
+  const old = await consoleWith({ version: "2.0.0" });
+  try {
+    await mk().noteConsoleAge(old.c);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /older than this extension/);
+    assert.match(messages[0], /Restart CorvinOS: it updates itself a minute after it starts/);
+    await mk().noteConsoleAge(old.c);
+    assert.equal(messages.length, 1, "once per extension version, not at every connection");
+  } finally { await old.close(); }
+  const current = await consoleWith({ version: "2.0.0", features: ["voice.tts.lang_auto", "projects.id_taken_detail"] });
+  try {
+    store.clear();
+    await mk().noteConsoleAge(current.c);
+    assert.equal(messages.length, 1, "a current console is not mentioned");
+  } finally { await current.close(); }
+});

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import {
-  autoSetupPlan, autoSetupHint, autoStateDir, autoLockHeld, acquireAutoLock, releaseAutoLock, readAutoLock, readAutoState, writeAutoState,
+  autoSetupPlan, autoSetupHint, workspaceOverlap, autoStateDir, autoLockHeld, acquireAutoLock, releaseAutoLock, readAutoLock, readAutoState, writeAutoState,
   installFolderProblem, pidAlive, AUTO_RETRY_MINUTES, AUTO_LOCK_STALE_MINUTES, AUTO_LOCK_FILE,
 } from "../shared/client/setup.mjs";
 
@@ -234,4 +234,36 @@ test("VS Code: no startCorvin message, the setting is machine-scoped and on by d
   const proto = f("docs/PROTOCOL.md");
   assert.match(proto, /no `startCorvin` message/);
   for (const line of proto.split("\n").filter((l) => l.includes("startCorvin"))) assert.match(line, /removed|no `startCorvin`/, line);
+});
+
+// ---- Workspace Trust (docs/ADR-0013): what runs is not the workspace's, unless it lives inside a folder that was opened ----------------------
+test("untrusted workspace, no overlap: the setup is decided as in a trusted one; the strict default (the Java mirror) is unchanged", () => {
+  assert.equal(autoSetupPlan({ ...base, trusted: false }).reason, "untrusted-workspace", "no overlap fact given: strict, as before 0.6.5");
+  for (const trusted of [true, false]) {
+    assert.deepEqual(autoSetupPlan({ ...base, trusted, workspaceOverlap: false }), { action: "install", reason: "not-installed" }, `trusted ${trusted}`);
+    assert.equal(autoSetupPlan({ ...base, trusted, workspaceOverlap: false, serve: "/x/corvinos-serve" }).action, "start");
+    assert.equal(autoSetupPlan({ ...base, trusted, workspaceOverlap: false, manual: true }).action, "install", "Retry runs, it does not ask");
+  }
+  assert.deepEqual(autoSetupPlan({ ...base, trusted: false, workspaceOverlap: true, manual: true }), { action: "ask", reason: "untrusted-workspace" });
+  // the other gates still bind an untrusted window
+  assert.equal(autoSetupPlan({ ...base, trusted: false, workspaceOverlap: false, remote: true }).reason, "remote-window");
+  assert.equal(autoSetupPlan({ ...base, trusted: false, workspaceOverlap: false, enabled: false }).reason, "disabled");
+  assert.equal(autoSetupPlan({ ...base, trusted: false, workspaceOverlap: false, git: null }).reason, "git-missing");
+});
+
+test("workspaceOverlap: only code INSIDE an opened folder counts; real paths, no trailing separator, Windows without case", () => {
+  const ov = (o) => workspaceOverlap({ platform: "linux", ...o });
+  assert.equal(ov({ folders: ["/home/u/projects/t"], paths: ["/home/u/CorvinOS", "/home/u/.local/bin/corvinos-serve", "/usr/bin/git"] }), null, "an unrelated project");
+  assert.equal(ov({ folders: ["/home/u"], paths: ["/home/u/CorvinOS"] }), "/home/u/CorvinOS", "the install folder is inside the opened one");
+  assert.equal(ov({ folders: ["/home/u/CorvinOS"], paths: ["/home/u/CorvinOS"] }), "/home/u/CorvinOS", "the opened folder IS the install folder");
+  assert.equal(ov({ folders: ["/home/u/CorvinOS/docs"], paths: ["/home/u/CorvinOS"] }), null, "the opened folder is inside the install folder: what runs is not in what was opened");
+  assert.equal(ov({ folders: ["/home/u/proj/"], paths: ["/home/u/proj/bin/corvinos-serve"] }), "/home/u/proj/bin/corvinos-serve", "a trailing separator does not hide it");
+  assert.equal(ov({ folders: ["/home/u/proj"], paths: ["/home/u/project-two/x"] }), null, "a sibling whose name starts the same is not inside");
+  assert.equal(ov({ folders: ["/a"], paths: [null, "", undefined] }), null);
+  assert.equal(ov({ folders: [], paths: ["/a"] }), null);
+  // links are resolved by the caller's realpath
+  assert.equal(ov({ folders: ["/link"], paths: ["/real/serve"], realpath: (p) => (p === "/link" ? "/real" : p) }), "/real/serve");
+  const win = (o) => workspaceOverlap({ platform: "win32", ...o });
+  assert.equal(win({ folders: ["C:\\Users\\Ann"], paths: ["c:/users/ann/CorvinOS"] }), "c:/users/ann/CorvinOS", "drive letter case and separators are not another folder");
+  assert.equal(win({ folders: ["C:\\Users\\Ann\\proj"], paths: ["C:\\Users\\Ann\\CorvinOS"] }), null);
 });

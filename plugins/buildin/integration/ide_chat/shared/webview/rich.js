@@ -195,9 +195,11 @@
   }
 
   // The recorded spoken summary of an answer: a small player that loads on click (it is only worth downloading when played).
+  const voiceRows = new Set();      // paths already shown: the console announces one recording more than once (live push, replay, per segment)
   function addVoice(ev) {
     const path = String(ev.path || "");
-    if (!path) return;
+    if (!path || voiceRows.has(path)) return;
+    voiceRows.add(path);
     const row = el("div", "artifact voice");
     const b = el("button", "icon sm");
     b.innerHTML = ui.icon("play");
@@ -219,6 +221,19 @@
       }
     });
     row.append(b);
+    ui.log.append(row);
+    ui.scrollDown();
+  }
+
+  /** A voice summary that was made but is not played by itself: a row with the player, the audio already loaded (blob URL, kept alive). */
+  function addVoiceClip(url) {
+    const row = el("div", "artifact voice");
+    const au = el("audio");
+    au.controls = true;
+    au.src = url;
+    au.preload = "auto";
+    au.setAttribute("aria-label", "Voice summary of the last answer");
+    row.append(au);
     ui.log.append(row);
     ui.scrollDown();
   }
@@ -490,6 +505,7 @@
   window.CorvinRich = {
     artifact: addArtifact,
     voice: addVoice,
+    voiceClip: addVoiceClip,
     bgStatus: onBgStatus,
     splitAttachments,
     chipsFor,

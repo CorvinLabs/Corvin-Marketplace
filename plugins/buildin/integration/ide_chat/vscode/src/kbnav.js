@@ -19,6 +19,8 @@ const Refs = require("../lib/kb-refs.js");
 const Walk = require("../lib/kb-walk.js");             // shared/nav/kb-walk.cjs: the same walk, skip list and .gitignore rules as KbWalk.java
 const A = require("./anchors.js");
 const R = require("./kbresolve.js");
+const P = require("./pathid.js");                  // what "the same file" means on every platform (docs/ADR-0014)
+const E = require("./entrypoints.js");             // the words and groups of the visible entry points
 
 const PID_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
 /** Where kb.py writes each type (sources.yaml of the template); the same table openKbFile used. */
@@ -45,7 +47,7 @@ function commandUri(command, arg) {
 
 const inside = (base, p) => { const r = path.relative(base, p); return !!r && !r.startsWith("..") && !path.isAbsolute(r); };
 const insideOrSame = (base, p) => p === base || inside(base, p);
-function realpath(p) { try { return fs.realpathSync(p); } catch { return p; } }
+function realpath(p) { return P.realpath(p); }      // native on Windows (true casing, 8.3 names expanded, no \\?\ prefix); the input when it does not exist
 
 /**
  * The entity's own Markdown file on this machine, or null. The folder is the knowledge base's `repo_path` from the console, the file
@@ -125,7 +127,8 @@ class KbNav {
     this.anchorStatus = new Map();    // project id -> last HTTP status of GET anchors (200, 304, 404, 0 = not reachable)
     this.lastAnchorsStatus = null;    // the last one of any project (the navigation suite reads it)
     this.repoMap = null;              // [{name, remotes, kb}] from GET ide-nav/repos, or null (not read / not available)
-    this._dirRepo = new Map();        // git root folder -> repo name (or null), cleared when the map changes
+    this._dirRepo = new Map();        // git root folder -> {name, source, verified} (or null), cleared when the map changes
+    this._volume = new Map();         // git root / project folder -> does its volume compare names without case (true / false / null = unknown), probed once
     this._watchers = new Map();       // knowledge-base repo path -> FileSystemWatcher on its kb/graph/*.jsonl
     this._anchorsChanged = new vscode.EventEmitter();
     this.onAnchorsChanged = this._anchorsChanged.event;
@@ -780,7 +783,7 @@ class KbNav {
       const repos = m && Array.isArray(m.repos) ? m.repos.filter((r) => r && typeof r.name === "string" && A.REPO_NAME_RE.test(r.name)).slice(0, 64)
         .map((r) => ({ name: r.name, remotes: Array.isArray(r.remotes) ? r.remotes.filter((x) => typeof x === "string").slice(0, 16) : [],
           kb: typeof r.kb === "string" && PID_RE.test(r.kb) ? r.kb : null })) : [];
-      if (JSON.stringify(repos) !== JSON.stringify(this.repoMap)) { this.repoMap = repos; this._dirRepo.clear(); }
+      if (JSON.stringify(repos) !== JSON.stringify(this.repoMap)) { this.repoMap = repos; this.forgetFolders(); }
     } catch {
       if (this.repoMap === null) this.repoMap = [];
     }
@@ -895,41 +898,41 @@ class KbNav {
   }
 
   /**
-   * The repository name of a checkout folder (ADR-2352 decision 5, T-0601): by its normalised git remote (read from .git/config - a file
-   * read, no process; a worktree's .git file is followed to its common folder), then by folder name, then by the person's remembered pick
-   * (workspaceState), then - for Corvin's own source - the operator knowledge base's anchor repository. null when nothing matches.
+   * The repository name of a checkout folder (ADR-2352 decision 5, T-0601; order and certainty in pathid.chooseRepo, ADR-0014 decision 4): by
+   * its normalised git remotes (read from .git/config - a file read, no process; any remote, a worktree's .git file followed), then the
+   * name the repository commits in `.corvin-repo`, then a remote's last segment, then the folder name (a guess), then the person's remembered
+   * pick (workspaceState), then - for Corvin's own source - the operator knowledge base's anchor repository. null when nothing matches.
    */
   repoOfDir(dir) {
+    const i = this.repoInfo(dir);
+    return i ? i.name : null;
+  }
+
+  /** {name, source, verified} of a checkout folder (see repoOfDir), cached; `verified: false` is the folder-name guess. */
+  repoInfo(dir) {
     if (this._dirRepo.has(dir)) return this._dirRepo.get(dir);
-    const names = this.repoNames();
-    let found = null;
-    const remotes = readRemotes(dir).map((r) => A.normaliseRemote(r.url)).filter(Boolean).map((r) => r.toLowerCase());
-    for (const r of remotes) {
-      const e = names.find((n) => n.remotes.some((x) => (A.normaliseRemote(x) || x).toLowerCase() === r));
-      if (e) { found = e.name; break; }
-    }
-    if (!found) {
-      for (const r of remotes) {
-        const last = r.split("/").pop();
-        const e = names.find((n) => n.name.toLowerCase() === last);
-        if (e) { found = e.name; break; }
-      }
-    }
-    if (!found) {
-      const base = path.basename(dir).toLowerCase();
-      const e = names.find((n) => n.name.toLowerCase() === base);
-      if (e) found = e.name;
-    }
-    if (!found && this.workspaceState) {
-      const picks = this.workspaceState.get("corvinos.nav.folderRepo") || {};
-      if (typeof picks[dir] === "string" && A.REPO_NAME_RE.test(picks[dir])) found = picks[dir];
-    }
-    if (!found && this.isCorvinSource(dir)) {
+    const picks = (this.workspaceState && this.workspaceState.get("corvinos.nav.folderRepo")) || {};
+    let corvinSource = null;
+    if (this.isCorvinSource(dir)) {
       const c = this.anchors.get("corvin");
-      found = c && c.index.anchorRepo ? c.index.anchorRepo : "CorvinOS";
+      corvinSource = c && c.index.anchorRepo ? c.index.anchorRepo : "CorvinOS";
     }
+    const found = P.chooseRepo({ names: this.repoNames(), remotes: readRemotes(dir).map((r) => r.url), marker: P.readMarker(dir),
+      folderName: path.basename(dir), pick: typeof picks[dir] === "string" ? picks[dir] : null, corvinSource });
     this._dirRepo.set(dir, found);
     return found;
+  }
+
+  /** Forget what was learned about folders (the workspace folders changed, the repository map did): identities and volume probes. */
+  forgetFolders() {
+    this._dirRepo.clear();
+    this._volume.clear();
+  }
+
+  /** Does the volume of `base` compare names without case? Probed once per folder (pathid.probeCaseInsensitive); null = unknown (keep exact). */
+  volumeInsensitive(base) {
+    if (!this._volume.has(base)) this._volume.set(base, P.probeCaseInsensitive(base));
+    return this._volume.get(base);
   }
 
   /** The open folder (git root or workspace folder) that is a checkout of repository `name`, as a file path; null when none is open. */
@@ -960,7 +963,7 @@ class KbNav {
     const picks = { ...(this.workspaceState.get("corvinos.nav.folderRepo") || {}) };
     picks[dir] = chosen.label;
     await this.workspaceState.update("corvinos.nav.folderRepo", picks);
-    this._dirRepo.clear();
+    this.forgetFolders();
     this._anchorsChanged.fire();
     return chosen.label;
   }
@@ -988,17 +991,28 @@ class KbNav {
     if (folder && folder.uri.scheme === "file") {
       const root = this.gitRootOf(file, folder.uri.fsPath);
       const name = this.repoOfDir(root);
-      if (name && inside(root, file)) { loc.repo = name; loc.repoRel = path.relative(root, file).split(path.sep).join("/"); }
+      if (name && inside(root, file)) {
+        loc.repo = name;
+        loc.repoRel = path.relative(root, file).split(path.sep).join("/");
+        loc.insensitive = this.volumeInsensitive(root) === true;        // probed per volume, never guessed from the operating system
+      }
     }
     const proj = this.projects.find((p) => p.id === pid);
     if (pid !== "corvin" && proj && typeof proj.path === "string" && proj.path) {
       const home = realpath(proj.path);
-      if (inside(home, file)) loc.homeRel = path.relative(home, file).split(path.sep).join("/");
+      if (inside(home, file)) {
+        loc.homeRel = path.relative(home, file).split(path.sep).join("/");
+        if (loc.insensitive === undefined) loc.insensitive = this.volumeInsensitive(home) === true;
+      }
     }
     const kb = this.kbs.get(pid);
     if (kb && kb.repo && path.isAbsolute(kb.repo)) {
       const r = realpath(kb.repo);
-      if (inside(r, file)) { loc.kbRel = path.relative(r, file).split(path.sep).join("/"); loc.kbRepoName = path.basename(r); }
+      if (inside(r, file)) {
+        loc.kbRel = path.relative(r, file).split(path.sep).join("/");
+        loc.kbRepoName = path.basename(r);
+        if (loc.insensitive === undefined) loc.insensitive = this.volumeInsensitive(r) === true;
+      }
     }
     return loc;
   }
@@ -1090,9 +1104,67 @@ class KbNav {
     return lenses;
   }
 
+  /** The file a command is about: a `{uri: "<string>"}` argument (a lens), a uri string, a Uri (the explorer, the editor title), else the active editor's. */
+  uriOf(arg) {
+    if (arg && typeof arg.uri === "string") return vscode.Uri.parse(arg.uri);
+    if (typeof arg === "string" && arg) return vscode.Uri.parse(arg);
+    if (arg && typeof arg === "object" && typeof arg.scheme === "string" && typeof arg.fsPath === "string") return arg;
+    const ed = vscode.window.activeTextEditor;
+    return ed && ed.document ? ed.document.uri : null;
+  }
+
+  /**
+   * `corvinos.entryPoints` (status-bar item, editor-title button, explorer entry, Ctrl+Alt+D): the decisions, concepts and tasks that name
+   * this file in ONE grouped list, plus the actions that belong to the moment (ADR-0014 decision 1). Opens the picked entity; an action row
+   * runs "the decision behind this line" or asks which repository the folder is.
+   */
+  async entryPoints(arg) {
+    const uri = this.uriOf(arg);
+    if (!uri || uri.scheme !== "file") return null;
+    await this.ready();
+    const found = this.anchorsForFile(uri);
+    const ed = vscode.window.activeTextEditor;
+    const line = !!ed && !!ed.document && ed.document.uri.toString() === uri.toString() && vscode.workspace.isTrusted !== false;
+    let guessed = false;
+    let folderArg = null;
+    const folder = vscode.workspace.getWorkspaceFolder ? vscode.workspace.getWorkspaceFolder(uri) : null;
+    if (folder && folder.uri.scheme === "file") {
+      const info = this.repoInfo(this.gitRootOf(realpath(uri.fsPath), folder.uri.fsPath));
+      guessed = !!info && info.verified === false;
+      folderArg = { folder: folder.uri.toString() };
+    }
+    const model = E.listModel(found, { line, guessed });
+    this.lastEntryPick = { uri: uri.toString(), rows: model.map((r) => (r.kind === "separator" ? { separator: r.label } : { label: r.label, description: r.description, detail: r.detail, action: r.action || null })) };
+    if (!model.length) { this.notify("No decision, concept or task in the open knowledge bases names this file."); return null; }
+    const items = model.map((r) => (r.kind === "separator" ? { label: r.label, kind: vscode.QuickPickItemKind.Separator } : { label: r.label, description: r.description, detail: r.detail, row: r }));
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: "Decisions, concepts and tasks for this file", matchOnDetail: true });
+    if (!chosen || !chosen.row) return null;
+    const row = chosen.row;
+    if (row.kind === "action") {
+      if (row.action === "decisionForLine") return this.decisionForLine();
+      if (row.action === "pickRepo") return this.pickRepoForFolder(folderArg);
+      return null;
+    }
+    await this.openEntity(this.graphEntity(row.pid, row.ent));
+    return row.ent;
+  }
+
+  /** The lightbulb: "the decision behind this line" on a line that carries a knowledge-base id, or on request in a file decisions name. */
+  provideCodeActions(doc, range, ctx) {
+    this.touch();
+    if (!this.enabled || !doc || doc.uri.scheme !== "file" || vscode.workspace.isTrusted === false || !this.scannable(doc)) return [];
+    const idLine = E.lineHasId(doc.lineAt(range.start.line).text);
+    const invoked = !!ctx && !!vscode.CodeActionTriggerKind && ctx.triggerKind === vscode.CodeActionTriggerKind.Invoke;
+    if (!idLine && !(invoked && this.anchorsForFile(doc.uri).length)) return [];
+    const title = "Open the decision behind this line";
+    const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+    action.command = { command: "corvinos.decisionForLine", title };
+    return [action];
+  }
+
   /** `corvinos.adrsForFile`: a pick of the decisions and concepts constraining the file (all knowledge bases, the KB named). */
   async adrsForFile(arg) {
-    const uri = arg && typeof arg.uri === "string" ? vscode.Uri.parse(arg.uri) : vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri;
+    const uri = this.uriOf(arg);
     if (!uri) return null;
     await this.ready();
     const found = this.anchorsForFile(uri);
@@ -1112,7 +1184,7 @@ class KbNav {
 
   /** `corvinos.tasksForFile`: recorded and inferred tasks in two labelled groups, never merged (ADR-2351 decision 8). */
   async tasksForFile(arg) {
-    const uri = arg && typeof arg.uri === "string" ? vscode.Uri.parse(arg.uri) : vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri;
+    const uri = this.uriOf(arg);
     if (!uri) return null;
     await this.ready();
     const found = this.anchorsForFile(uri);
@@ -1158,7 +1230,7 @@ class KbNav {
    * folder itself; a glob is expanded with the console's semantics (fnmatch, `*` crosses `/`) under its literal prefix. Only inside an
    * open workspace folder, never through `..`, at most EXPAND_CAP files looked at.
    */
-  async expandEntry(pid, pattern, token, budget) {
+  async expandEntry(pid, pattern, token, budget, opts = {}) {
     // the text first (kbresolve.safeKbPath): an absolute, UNC, drive or ".." path never reaches the file system
     const safe = R.safeKbPath(String(pattern));
     if (safe.refused) return { base: null, uris: [], missing: false, refused: safe.refused };
@@ -1179,7 +1251,9 @@ class KbNav {
     if (!/[*?[]/.test(rest)) {
       const u = vscode.Uri.joinPath(baseUri, ...rest.split("/").filter(Boolean));
       try { if ((await vscode.workspace.fs.stat(u)).type & vscode.FileType.File && inside(base, realpath(u.fsPath))) return { base, uris: [u] }; } catch { /* missing */ }
-      return { base, uris: [] };
+      // a file that is gone: where did git move it (ADR-0014 decision 6)? only when the caller is a user action that asked for it
+      const moved = opts.moved ? await this.movedFile(base, rest) : null;
+      return moved ? { base, uris: [], moved } : { base, uris: [] };
     }
     const segs = rest.split("/");
     const lit = [];
@@ -1211,6 +1285,22 @@ class KbNav {
     if (w.capped) return { base, uris, stopped: true, reason: `only the first ${EXPAND_CAP} files were looked at`, approx };
     if (w.startSkipped) return { base, uris, stopped: true, reason: `not looked into: ${prefix}`, approx };
     return { base, uris, approx };
+  }
+
+  /** Where git moved `rest` (a repository-relative file that no longer exists) to: {to, uri} when the new name exists inside `base`; else null. */
+  async movedFile(base, rest) {
+    if (vscode.workspace.isTrusted === false) return null;            // a process: only in a trusted window, like blame
+    const git = this.gitBin();
+    if (!git) return null;
+    const to = await P.movedTo(git, base, rest);
+    if (!to) return null;
+    const safe = R.safeKbPath(to);
+    if (safe.refused) return null;
+    const u = vscode.Uri.joinPath(vscode.Uri.file(base), ...safe.rest.split("/"));
+    try {
+      if (!((await vscode.workspace.fs.stat(u)).type & vscode.FileType.File) || !inside(base, realpath(u.fsPath))) return null;
+    } catch { return null; }
+    return { to: safe.rest, uri: u };
   }
 
   // ---- References (T-0602) ----------------------------------------------------------------------------------------------------------
@@ -1556,14 +1646,22 @@ class KbNav {
     const reasons = new Set();
     let done = 0;
     let approx = false;
+    // the person clicked a lens: a missing literal file may be asked of git where it went (docs/ADR-0014 decision 6) - at most five
+    // lookups per click, each one a git process, in a trusted window only
+    const moves = { left: 5 };
+    const movedNote = [];
     const expandAll = async (token) => {
       for (const it of entries) {
         if ((token && token.isCancellationRequested) || budget.exhausted) break;
-        const x = await this.expandEntry(own.pid, it.value, token, budget);
+        const x = await this.expandEntry(own.pid, it.value, token, budget, { moved: moves.left-- > 0 });
         if (x.approx) approx = true;
         if (x.stopped) reasons.add(x.reason || KbNav.STOP_BUDGET);
         else done++;                                   // an entry cut short (budget, file cap) is not done
-        if (!x.uris.length && !x.stopped) missing.push(it.value);
+        if (!x.uris.length && !x.stopped && !x.moved) missing.push(it.value);
+        if (x.moved) {
+          movedNote.push(`${it.value} -> ${x.moved.to}`);
+          options.push({ label: vscode.workspace.asRelativePath(x.moved.uri, true), description: `moved from ${it.value}`, u: x.moved.uri, folder: false });
+        }
         for (const u of x.uris) options.push({ label: vscode.workspace.asRelativePath(u, true), description: x.folder ? "folder" : it.value === vscode.workspace.asRelativePath(u, false) ? "" : it.value, u, folder: !!x.folder });
       }
     };
@@ -1576,7 +1674,7 @@ class KbNav {
     const stopped = done < entries.length || budget.exhausted || reasons.size > 0;
     if (budget.exhausted) reasons.add(KbNav.STOP_BUDGET);
     if (stopped) this.notify(`Stopped after ${done} of ${entries.length} entries${reasons.size ? ` (${[...reasons].join("; ")})` : ""} - the list shows what was found so far.`, "warn");
-    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted, reasons: [...reasons], approx };
+    this.lastKbEntryPick = { field: a.field, items: options.map((o) => o.label), missing, stopped, done, budgetExhausted: budget.exhausted, reasons: [...reasons], approx, moved: movedNote };
     if (!options.length) {
       // a lookup that stopped has already said so; a complete one says what it found - a glob "matched no file", a plain path does not
       // exist here (round 12: never "the path is gone" for a glob)
@@ -1611,7 +1709,7 @@ class KbNav {
       for (const p of a.ent.paths.slice(0, 50)) {
         if (budget.exhausted) { cut.add(KbNav.STOP_BUDGET); break; }
         if (d.token.isCancellationRequested) { cut.add("it took too long"); break; }
-        const x = await this.expandEntry(a.pid, p, d.token, budget);
+        const x = await this.expandEntry(a.pid, p, d.token, budget);       // never a process here: a delivered link starts none (ADR-2353 rule 1)
         if (x.approx) approx = true;
         if (x.stopped) cut.add(x.reason === "cancelled" ? "it took too long" : x.reason || KbNav.STOP_BUDGET);
         if (x.uris.length > 50) cut.add("at most 50 files per entry");

@@ -533,20 +533,48 @@ export function autoStateDir({ platform = process.platform, env = process.env, h
  * Idempotent: a running console, a run in another window and a recent failed attempt end in "none", so no second installer starts.
  */
 export function autoSetupPlan({ enabled = true, manual = false, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
-  folderProblem = "", lockHeld = false, state = {}, now = Date.now(), triedStart = false } = {}) {
+  folderProblem = "", lockHeld = false, state = {}, now = Date.now(), triedStart = false, scheduledRetry = false, workspaceOverlap = true } = {}) {
   if (consoleUp) return { action: "none", reason: "running" };
   if (!enabled) return manual ? { action: "ask", reason: "disabled" } : { action: "none", reason: "disabled" };
-  if (!trusted) return manual ? { action: "ask", reason: "untrusted-workspace" } : { action: "none", reason: "untrusted-workspace" };
+  // Workspace Trust protects against CODE THAT COMES FROM THE WORKSPACE. What runs here (the installed corvinos-serve, the installer of the
+  // CorvinOS checkout) is not the workspace's, unless it lives INSIDE a folder the person opened: then an untrusted folder could have put it
+  // there. `workspaceOverlap` says so; it defaults to true (the old, strict behaviour: the Java mirror never passes it), and the VS Code host
+  // passes false only after it compared the real paths (workspaceOverlap() below). Trusted, nothing here applies.
+  if (!trusted && workspaceOverlap) return manual ? { action: "ask", reason: "untrusted-workspace" } : { action: "none", reason: "untrusted-workspace" };
   if (remote) return manual ? { action: "ask", reason: "remote-window" } : { action: "none", reason: "remote-window" };
   if (lockHeld) return { action: "none", reason: "attempt-in-progress" };
   const attempts = Number(state && state.attempts) || 0;
   const last = Number(state && state.lastAttemptAt) || 0;
   // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
-  if (!manual && !triedStart && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
+  // `scheduledRetry`: the window's own follow-up of a failed attempt (VS Code only: 1 and 5 minutes later, twice at most) - the hour binds the
+  // attempts of a new start, not the retries that run inside the window that just failed
+  if (!manual && !triedStart && !scheduledRetry && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
   if (serve && !triedStart) return { action: "start", reason: "installed-not-running" };
   if (!git) return { action: "blocked", reason: "git-missing" };
   if (folderProblem) return { action: "blocked", reason: "folder-refused" };
   return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
+}
+
+/**
+ * The first of `paths` (what would be executed: the install folder, the corvinos-serve binary, git) that lies INSIDE a folder the person opened,
+ * or null. Inside = the same folder or below it. A folder that is merely BELOW the opened one's parent, or an opened folder that lies inside the
+ * install folder (a person who opened `CorvinOS/docs`), does not count: the code that runs is not in what they opened. Real paths, no trailing
+ * separator, and for a Windows path no regard to case or separator style. Pure; the host reads the facts.
+ */
+export function workspaceOverlap({ folders = [], paths = [], realpath = (p) => p, platform = process.platform } = {}) {
+  const fold = (p) => {
+    let x;
+    try { x = String(realpath(p) ?? ""); } catch { x = String(p ?? ""); }
+    x = x.replace(/[\\/]+$/, "");
+    return platform === "win32" ? x.replace(/\\/g, "/").toLowerCase() : x;
+  };
+  const roots = folders.map(fold).filter(Boolean);
+  for (const p of paths) {
+    if (!p) continue;
+    const f = fold(p);
+    if (f && roots.some((r) => f === r || f.startsWith(r + "/"))) return String(p);
+  }
+  return null;
 }
 
 /**

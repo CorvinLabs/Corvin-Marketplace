@@ -69,6 +69,7 @@
     recording: false,
     transcribing: false,
     voiceOut: true,
+    lastSpeakAt: 0,             // when this view last asked for a spoken summary (its own live "voice" event is then not shown as a row)
     voiceIn: true,
     current: null,
     tools: new Map(),
@@ -146,6 +147,10 @@
     "layout-left": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
     "layout-right": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 5v14"/>',
     chevron: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+    cube: '<path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/>',
+    "plane": '<path d="M4 8l8-3.5L20 8l-8 3.5z"/><path d="M4 12.5l8 3.5 8-3.5M4 16.5l8 3.5 8-3.5" opacity=".6"/>',
+    "folder-open": '<path d="M3.5 18.5l2.2-8a1.5 1.5 0 0 1 1.4-1.1H20l-2.2 8.2a1.5 1.5 0 0 1-1.4 1.1z"/><path d="M3.5 18.5V6.5a2 2 0 0 1 2-2H9l2 2.2h6a2 2 0 0 1 2 2v.7"/>',
+    "list-tree": '<path d="M4 6h4M4 12h4M4 18h4M12 6h8M12 12h8M12 18h8"/>',
     "file-code": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4.5M10.5 12.5l-1.7 1.7 1.7 1.7M13.5 12.5l1.7 1.7-1.7 1.7"/>',
     diff: '<path d="M8.5 4.5v8M4.5 8.5h8"/><path d="M12 17.5h7.5"/>',
     goto: '<path d="M5 12h12M12 6.5l5.5 5.5-5.5 5.5"/>',
@@ -572,6 +577,7 @@
       cur.outer.classList.remove("streaming");
       if (state.asked && state.voiceOut && cur.all.trim()) {
         setSpeaking(true);
+        state.lastSpeakAt = Date.now();
         post({ type: "speak", text: cur.all, id: ++state.speakSeq });
       }
       state.asked = false;                           // one question, one summary: a replay of this turn is silent
@@ -665,6 +671,9 @@
         else line("muted", `File: ${String(ev.name ?? ev.path ?? "artifact")}`);
         break;
       case "voice":
+        // The console pushes a "voice" event for every summary it synthesises, also for the one THIS view asked for and plays itself:
+        // a player row for it would be a second, silent copy of what was just spoken. Recordings of other clients and replays stay.
+        if (state.voiceOut && Date.now() - state.lastSpeakAt < 180000) break;
         if (rich()) rich().voice(ev);
         break;
       case "bg_status":
@@ -1015,6 +1024,7 @@
   });
   micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
   speakBtn.addEventListener("click", () => {
+    if (swallowSpeakClick) { swallowSpeakClick = false; return; }  // this very press started the waiting summary (the capture handler ran first): it is not a switch
     state.voiceOut = !state.voiceOut;
     if (!state.voiceOut) stopSpeaking();
     post({ type: "setVoiceOut", on: state.voiceOut });
@@ -1178,21 +1188,98 @@
   });
 
   // ---- audio -------------------------------------------------------------
-  let player = null;
-  // The voice summary is the signature feature: the button shows while it is being prepared and read.
+  // The voice summary is the signature feature and it must start BY ITSELF. A browser only lets a page make sound once the person has used
+  // that page (a click or a key) and a view that was just created has not been used yet: play() then fails with NotAllowedError. That is
+  // not an error to explain ("click twice"): the summary is kept and starts at the person's next click or key press, whatever it is.
+  let player = null;                 // the element that speaks now
+  let pending = null;                // { el, url } a summary the browser refused to start yet; the next gesture starts it
+  let hintLine = null;               // the one-line note that says so
+  let audioCtx = null;               // unlocked by the first gesture; the way out when an element cannot decode what the console sent
+  let swallowSpeakClick = false;     // the press on the Voice summary button that started a waiting summary: its click must not also switch the voice off
+
   function setSpeaking(on) {
     speakBtn.classList.toggle("speaking", on);
     speakBtn.setAttribute("aria-busy", String(on));
   }
+  function clearHint() {
+    if (hintLine && hintLine.parentNode) hintLine.parentNode.removeChild(hintLine);
+    hintLine = null;
+  }
+  function release(el, url) {
+    if (el) { el.onended = null; el.onerror = null; try { el.pause(); } catch { /* gone */ } }
+    if (url) { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }
+  }
   function stopSpeaking() {
-    if (player) {
-      player.pause();
-      try { URL.revokeObjectURL(player.src); } catch { /* already gone */ }
-      player = null;
-    }
+    const old = player;
+    const waiting = pending;
+    player = null;                    // BEFORE pause(): the pause rejects the element's own play() promise, and that is no failure
+    pending = null;
+    if (old) release(old, old.src);
+    if (waiting && waiting.el !== old) release(waiting.el, waiting.url);
+    clearHint();
     setSpeaking(false);
   }
-  function playAudio(mime, b64, id) {
+  function ensureContext() {
+    if (audioCtx) return audioCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch { audioCtx = null; }
+    return audioCtx;
+  }
+  /** Starts what the browser would not start before, from inside the gesture (the only place it is allowed to). */
+  function startPending() {
+    const w = pending;
+    if (!w || w.el !== player) { pending = null; clearHint(); return; }
+    pending = null;
+    w.el.play().then(clearHint, (e) => fail(w.el, w.url, e));
+  }
+  function unlockAudio(ev) {
+    if (ev && ev.type === "pointerdown") swallowSpeakClick = false;     // a press that never became a click must not eat the next real one
+    const ctx = ensureContext();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    if (pending) {
+      if (ev && ev.type === "pointerdown" && ev.target && ev.target.closest && ev.target.closest("#speak")) swallowSpeakClick = true;
+      startPending();
+    }
+  }
+  for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+
+  function fail(el, url, e) {
+    if (el !== player) return;        // replaced or stopped meanwhile: the old element's interrupted play() is not a failure
+    if (e && e.name === "NotAllowedError") {
+      pending = { el, url };
+      setSpeaking(true);
+      if (!hintLine) hintLine = line("muted", "The voice summary is ready. It starts with your next click or key press.");
+      return;
+    }
+    if (e && e.name === "AbortError") return;
+    // The element could not decode it (NotSupportedError): the audio engine has its own decoders.
+    const name = (e && e.name) || "unknown";
+    decodeFallback(el, url, name);
+  }
+  async function decodeFallback(el, url, name) {
+    const ctx = ensureContext();
+    try {
+      if (!ctx) throw new Error("no audio engine");
+      const data = await (await fetch(url)).arrayBuffer();
+      const buf = await ctx.decodeAudioData(data);
+      if (el !== player) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
+      el.pause = () => { try { src.stop(); } catch { /* ended */ } };      // stopSpeaking() stops this one the same way
+      if (ctx.state === "suspended") await ctx.resume();
+      src.start();
+    } catch (err) {
+      if (el !== player) return;
+      release(el, url);
+      player = null;
+      setSpeaking(false);
+      line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
+    }
+  }
+  function playAudio(mime, b64, id, autoplay) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
     if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
     if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
@@ -1201,12 +1288,19 @@
       const bytes = new Uint8Array(bin.length);
       for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      if (player) { player.pause(); URL.revokeObjectURL(player.src); }
-      player = new Audio(url);
+      if (autoplay === false) {
+        // Automatic playback is off (setting): the summary is still made and stays in the chat as an audio message, to be played later.
+        setSpeaking(false);
+        if (rich() && rich().voiceClip) rich().voiceClip(url);
+        return;
+      }
+      stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
+      const el = new Audio(url);
+      player = el;
       setSpeaking(true);
-      player.addEventListener("ended", () => { URL.revokeObjectURL(url); setSpeaking(false); }, { once: true });
-      player.addEventListener("error", () => setSpeaking(false), { once: true });
-      player.play().catch(() => { setSpeaking(false); line("muted", "Audio could not start. Click the Voice summary button twice to allow playback."); });
+      el.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
+      el.onerror = () => { if (player === el) fail(el, url, { name: "NotSupportedError" }); };
+      el.play().catch((e) => fail(el, url, e));
     } catch {
       line("error", "The audio answer could not be played.");
     }
@@ -1321,8 +1415,12 @@
         }
         break;
       }
+      case "voiceNotice":
+        // the voice that read the summary does not match the answer's language: one muted line with the console's own reason (once per language)
+        if (typeof m.text === "string" && m.text) { const l = line("muted", m.text.slice(0, 600)); l.dataset.voiceNotice = String(m.kind || ""); }
+        break;
       case "audio":
-        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN);
+        playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN, m.autoplay);
         break;
       case "context":
         // Only a real file shows as a chip (its name; a click opens it); with no active file there is nothing to say.

@@ -286,7 +286,9 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 .artifact-img, .artifact-video { max-width: 100%; max-height: 360px; border-radius: 8px; display: block; }
 .artifact audio { width: 100%; border-radius: 999px; }
 .artifact-text { max-height: 240px; overflow: auto; margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
-.artifact.voice { border-style: dashed; }
+/* The recorded voice summary: one slim line (play button, then a slim player), not a card around a full-height media control. */
+.artifact.voice { border-style: dashed; display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 2px 6px; border-radius: 999px; }
+.artifact.voice audio { height: 28px; width: 280px; max-width: calc(100vw - 90px); border-radius: 999px; }
 #activity { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 11px; max-height: 150px; overflow-y: auto; background: var(--surface); }
 #activity[hidden] { display: none; }
 .act-head { color: var(--muted); margin-top: 2px; }
@@ -499,3 +501,17 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 #cost-rows dt { color: var(--muted); }
 #cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 #cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }
+/* foldable groups of the workbench views */
+.wb-fold { display: flex; flex-direction: column; gap: 4px; }
+.wb-fold-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; cursor: pointer; border-radius: 6px; }
+.wb-fold-head:hover { background: var(--surface-2); }
+.wb-fold-chev .svg, .wb-fold-ico .svg { width: 14px; height: 14px; display: block; }
+.wb-fold-chev { transition: transform .12s; }
+.wb-fold.collapsed .wb-fold-chev { transform: rotate(-90deg); }
+.wb-fold.collapsed > :not(.wb-fold-head) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .wb-fold-chev { transition: none; } }
+/* buttons with a symbol first and a short word */
+.icon-text { display: inline-flex; align-items: center; gap: 5px; }
+.icon-text .svg { width: 15px; height: 15px; display: block; }
+@media (max-width: 300px) { .icon-text .bt-label { display: none; } }
+.kb-tools button.on { background: var(--surface-2); }

@@ -143,12 +143,12 @@
       title = "Install CorvinOS";
       text = "Confirm the installation in the dialog.";
     } else if (serve) {
-      title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
+      title = failed ? "CorvinOS did not come up" : autoMode && !precheck && s && s.autoPending === true ? "Starting CorvinOS" : "CorvinOS is not running";
       text = autoMode && !failed && !precheck
         ? "CorvinOS is installed but its console is not running. It is started automatically; the chat connects when it is up."
         : "CorvinOS is installed but its console is not running.";
     } else {
-      title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
+      title = failed ? "CorvinOS could not be installed" : autoMode && !precheck && s && s.autoPending === true ? "Setting up CorvinOS" : "Welcome to CorvinOS";
       text = autoMode
         ? (failed || precheck ? "CorvinOS was not found on this computer." : "CorvinOS was not found on this computer. It is installed automatically; the chat connects when it is ready.")
         : "CorvinOS was not found on this computer. Install it to use the chat.";
@@ -183,7 +183,10 @@
     } else if (offline && !busy) {
       // "install" is the host's setup step (the message installCorvin): it starts an installed CorvinOS, otherwise it installs - by itself
       // with the automatic setup on, after a confirmation with it off. There is no Start button (docs/ADR-0011): Retry starts it.
-      if (autoMode || serve) {
+      if (autoMode && !failed && !precheck && s && s.autoPending === true) {
+        // The host is setting CorvinOS up by itself and has not failed (yet): there is nothing for the person to press, so no button
+        // (a Retry here only invited a click on something that already runs). Retry appears when an attempt has failed.
+      } else if (autoMode || serve) {
         actions.push({ id: "install", label: "Retry", primary: true });
       } else {
         actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });

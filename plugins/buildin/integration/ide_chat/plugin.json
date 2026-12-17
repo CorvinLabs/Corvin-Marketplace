@@ -2,7 +2,7 @@
   "id": "plugin:buildin-integration-ide_chat",
   "type": "plugin",
   "name": "IDE Chat (VS Code and PyCharm)",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "author": "CorvinLabs (Shumway + Claude)",
   "license": "Apache-2.0",
   "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",

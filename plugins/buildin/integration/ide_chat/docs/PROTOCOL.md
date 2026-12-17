@@ -18,6 +18,7 @@
 | `POST /projects/plan`, `POST /projects`, `POST /projects/adopt`, `POST /{id}/repair`, `PUT /{id}/features`, `PUT /{id}/settings` | Set a project up (`settings` with `assistant_access: write` needs `confirm: true`) |
 | `POST /projects/{id}/attach {session_id}` | Connect a chat to the project: the assistant then sees its rules and, with write access, its files |
 | `POST /v1/console/voice/tts {text, lang, lang_hint?, sid}` | The voice summary; `sid` makes the console keep the audio with the chat. The VS Code extension sends `lang: "auto"`: the console reads the language from the ANSWER text (never the IDE, the operator pin or the user's own words), writes the spoken summary in it, picks the voice for it and reports it in `X-Corvin-Lang` / `X-Corvin-Lang-Source`. `lang_hint` (the IDE language) is only the fallback when the answer names no language; then the configured default, then English. A console without `auto` rejects `lang_hint` (422): the client then sends the IDE language as `lang`, as before. A concrete `lang` is the caller's hint only. The JetBrains host still sends the IDE language |
+| `X-Corvin-TTS-Provider/-Voice/-Model/-Last-Resort/-Skipped` (response headers of `voice/tts`) | Which voice spoke and which tiers were passed over and why. The extension compares the voice with the answer's language and explains a wrong-language voice once (`voiceNotice`, ADR-0015). An older console sends none of them: nothing is judged |
 | `POST …/{sid}/attachments` (multipart, repeated field `files`, at most 10 files and 50 MB per file per request) | Upload into the chat's working folder; answers `attachments:[{name,size,mime,path}]` with `path` like `attachments/x.csv`; a duplicate name becomes `x_1.csv`. The console needs a `Content-Length` (no chunked body) |
 | `GET …/{sid}/workdir/<path>` | A file of the chat's working folder (an upload, a generated image) |
 | `GET …/{sid}/tasks?view=summary&limit=N`, `DELETE …/{sid}/tasks/{taskId}` | Background and queued tasks of a chat; cancel one |
@@ -175,6 +176,34 @@ string literals and parsed once in the page). Both hosts validate every field.
   combobox (`aria-controls`, `aria-activedescendant` on `proj-opt-<id>` options); Escape anywhere in the popup and focus leaving it close
   it; an open list is drawn again when the chat's project changes and closed when the chat changes.
 
+
+## What a console can do: GET /v1/console/version (0.6.4, docs/ADR-0012)
+
+`GET /v1/console/version` (no login) answers `{"version": "2.0.0", "features": ["voice.tts.lang_auto", "projects.id_taken_detail"]}`. `features`
+lists what this console can do that a client may rely on; a console that predates a feature does not list it, and one that predates the list
+sends no `features` at all, so an absent name is a "no". Names are append-only. The client asks once per connection (`consoleFeatures()`).
+
+- `voice.tts.lang_auto`: `POST /v1/console/voice/tts` accepts `lang: "auto"` with `lang_hint`. Without it the client decides the language itself
+  (`shared/client/lang-detect.mjs`, the console's own function-word method) and sends a plain code in `lang`; it never sends `lang_hint` to such a
+  console.
+- `projects.id_taken_detail`: a 409 `id_taken` of `POST /v1/console/projects/adopt` carries `project_id` (who holds the id) and `same_folder`
+  (true: it is THIS folder, complete that project; false: another folder holds it, the message names it). Without it the client reads the project
+  list and compares paths (resolved, no trailing separator, case-insensitive for a Windows path).
+
+`projectAt(folder)` in the client returns the project registered at the folder, else the one whose folder contains it (the deepest wins).
+
+## Workspace Trust and the automatic setup (0.6.5, docs/ADR-0013)
+
+The extension declares `capabilities.untrustedWorkspaces.supported: "limited"`. The setup decision (`autoSetupPlan`) takes `trusted` as VS Code reports it
+(`vscode.workspace.isTrusted`) and a second fact, `workspaceOverlap`, which defaults to `true` (strict: an untrusted workspace stops the setup; the Java
+mirror never passes it). The VS Code host passes `false` only after `workspaceOverlap({ folders, paths })` found that none of what would run - the install
+folder, the `corvinos-serve` binary, `git` - lies inside a folder that was opened (real paths; Windows without regard to case or separator style). Then an
+untrusted workspace is decided exactly like a trusted one. Trusting the workspace (`onDidGrantWorkspaceTrust`) runs the decision again.
+
+What a folder can and cannot do to the setup: it cannot set the paths (`corvinos.install.directory`, `corvinos.consoleUrl`, `corvinos.install.auto` are
+machine-scoped and listed in `restrictedConfigurations`) and it cannot change the installer's address (fixed in the extension). It can PUT CODE where the
+setup would run it - that is the one case that waits for trust, and the card names the path. VS Code's own limits of Restricted Mode (tasks, debugging,
+workspace settings) are untouched; the extension never sets trust itself.
 
 ## Automatic setup (0.6.3, docs/ADR-0011)
 

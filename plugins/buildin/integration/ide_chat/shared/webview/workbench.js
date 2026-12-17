@@ -558,7 +558,8 @@
   // The graph on a canvas, laid out in islands like the console's (graph-layout.js): the whole (filtered) graph up to 250 nodes, otherwise the two-hop neighbourhood of the
   // selected entity, or the links among the top search results. Click a node to read it; drag to pan; wheel to zoom.
   const canvas = $("kb-graph");
-  const gview = { nodes: [], edges: [], layout: null, scale: 1, ox: 0, oy: 0, hover: null, needsFit: true, key: null };
+  const gview = { nodes: [], edges: [], layout: null, scale: 1, ox: 0, oy: 0, hover: null, needsFit: true, key: null, mode: "2d", yaw: 0.6, pitch: -0.4 };
+  try { if (localStorage.getItem("corvinos.kbgraph.mode") === "3d") gview.mode = "3d"; } catch { /* unavailable: flat view */ }
   const NODE_CAP = 250;
 
   function pickSubgraph(g) {
@@ -668,6 +669,84 @@
     return `${t}…`;
   }
 
+  // ---- 3D view: the same layout as the flat one, with one depth layer per kind of entry, turned by dragging (perspective, painter's order) ----
+  const PERSP = 900;
+  const LAYER_GAP = 150;
+  function hashUnit(id) { let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
+  /** Screen position and depth factor of every node under the current turn, scale and pan; the world is centred on the middle of the graph. */
+  function project3d() {
+    const pts = gview.nodes;
+    if (!pts.length) return [];
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const kinds = [...new Set(pts.map((p) => p.e.type))].sort();
+    const sx0 = cx * gview.scale + gview.ox, sy0 = cy * gview.scale + gview.oy;
+    const cyaw = Math.cos(gview.yaw), syaw = Math.sin(gview.yaw), cp = Math.cos(gview.pitch), sp = Math.sin(gview.pitch);
+    return pts.map((p) => {
+      const z = (kinds.indexOf(p.e.type) - (kinds.length - 1) / 2) * LAYER_GAP + (hashUnit(p.e.id) - 0.5) * 60;
+      const ax = p.x - cx, ay = p.y - cy;
+      const bx = ax * cyaw + z * syaw, bz = -ax * syaw + z * cyaw;
+      const by = ay * cp - bz * sp, bz2 = ay * sp + bz * cp;
+      const k = PERSP / Math.max(200, PERSP + bz2);
+      return { p, x: sx0 + bx * k * gview.scale, y: sy0 + by * k * gview.scale, k, z: bz2 };
+    });
+  }
+
+  function paint3d(dpr, w, h) {
+    const c = canvas.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const fg = cssVar("--vscode-foreground", "#ccc");
+    const muted = cssVar("--vscode-descriptionForeground", "#888");
+    const bg = getComputedStyle(document.body).backgroundColor || "#1e1e1e";
+    const font = getComputedStyle(document.body).fontFamily || "sans-serif";
+    const proj = project3d();
+    gview.proj = proj;
+    const at = new Map(proj.map((q) => [q.p.e.id, q]));
+    const sel = kbState.selected;
+    const hov = gview.hover ? gview.hover.e.id : null;
+    const near = sel ? new Set([sel, ...((graphCache.get(ctx.pid) || {}).adj?.get(sel) || [])]) : null;
+    c.lineWidth = 1;
+    for (const r of gview.edges) {
+      const a = at.get(r.from_id), b = at.get(r.to_id);
+      if (!a || !b) continue;
+      const lit = (sel && (r.from_id === sel || r.to_id === sel)) || (hov && (r.from_id === hov || r.to_id === hov));
+      c.strokeStyle = lit ? fg : muted;
+      c.globalAlpha = lit ? 0.8 : near ? 0.1 : 0.28;
+      c.lineWidth = lit ? 1.4 : 1;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+    }
+    c.lineWidth = 1;
+    const base = Math.min(9, Math.max(3.2, 2.6 + gview.scale * 4));
+    c.font = `10px ${font}`;
+    for (const q of [...proj].sort((m, n) => n.z - m.z)) {            // the farthest first
+      const { p } = q;
+      if (q.x < -20 || q.y < -20 || q.x > w + 20 || q.y > h + 20) continue;
+      const isSel = p.e.id === sel, isHover = p.e.id === hov;
+      const dim = near && !near.has(p.e.id);
+      c.globalAlpha = (dim ? 0.28 : 1) * Math.min(1, Math.max(0.45, q.k));
+      const k = base * q.k * (isSel ? 1.45 : isHover ? 1.25 : 1);
+      c.fillStyle = statusColor(p.e);
+      c.strokeStyle = bg;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      if (p.e.type === "decision") c.roundRect(q.x - k, q.y - k, 2 * k, 2 * k, Math.max(1.5, k * 0.3));
+      else c.arc(q.x, q.y, k * 0.85, 0, Math.PI * 2);
+      c.fill(); c.stroke();
+      if (isSel) { c.strokeStyle = fg; c.lineWidth = 2; c.stroke(); }
+      c.lineWidth = 1;
+      if (isSel || isHover || (near && near.has(p.e.id)) || (gview.nodes.length <= 40 && q.k > 0.9)) {
+        const text = isHover ? `${p.e.label || ""} ${String(p.e.title || "").slice(0, 48)}`.trim() : (p.e.label || "");
+        const tw = c.measureText(text).width;
+        const right = q.x + k + 4 + tw <= w - 3;
+        c.fillStyle = isSel || isHover ? fg : muted;
+        c.fillText(text, right ? q.x + k + 4 : Math.max(3, q.x - k - 4 - tw), Math.min(h - 3, Math.max(10, q.y + 3.5)));
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
   function paint() {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -675,6 +754,7 @@
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     if (gview.needsFit) fitView();
+    if (gview.mode === "3d") { paint3d(dpr, w, h); return; }
     const c = canvas.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
@@ -763,6 +843,14 @@
     const r = canvas.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
     let best = null, bd = 144;
+    if (gview.mode === "3d") {
+      for (const q of project3d()) {
+        const dx = q.x - x, dy = q.y - y;
+        const d = dx * dx + dy * dy - (q.k > 1 ? 30 : 0);     // a node nearer to the viewer wins a close call
+        if (d < bd) { bd = d; best = q.p; }
+      }
+      return best;
+    }
     for (const p of gview.nodes) {
       const dx = p.x * gview.scale + gview.ox - x, dy = p.y * gview.scale + gview.oy - y;
       const d = dx * dx + dy * dy;
@@ -771,7 +859,7 @@
     return best;
   }
   let drag = null;
-  canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, ox: gview.ox, oy: gview.oy, moved: false }; });
+  canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, ox: gview.ox, oy: gview.oy, yaw: gview.yaw, pitch: gview.pitch, moved: false }; });
   window.addEventListener("mouseup", (ev) => {
     if (!drag) return;
     const d = drag;
@@ -784,7 +872,10 @@
     if (drag) {
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      gview.ox = drag.ox + dx; gview.oy = drag.oy + dy;
+      if (gview.mode === "3d") {
+        gview.yaw = drag.yaw + dx * 0.01;
+        gview.pitch = Math.max(-1.35, Math.min(1.35, drag.pitch + dy * 0.01));
+      } else { gview.ox = drag.ox + dx; gview.oy = drag.oy + dy; }
       paint();
       return;
     }
@@ -801,8 +892,46 @@
   $("kb-zoom-in").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1.3); });
   $("kb-zoom-out").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1 / 1.3); });
   $("kb-fit").addEventListener("click", () => { fitView(); paint(); });
+  const btn3d = $("kb-3d");
+  function sync3dButton() {
+    const on = gview.mode === "3d";
+    btn3d.setAttribute("aria-pressed", String(on));
+    btn3d.classList.toggle("on", on);
+    btn3d.title = on ? "Back to the flat view" : "Show the graph in 3D (drag to turn it); press again for the flat view";
+    btn3d.setAttribute("aria-label", on ? "Flat view" : "3D view");
+    canvas.setAttribute("aria-label", on ? "Knowledge graph in 3D: drag to turn, wheel to zoom, double-click to fit" : "Knowledge graph: drag to move, wheel to zoom, double-click to fit");
+  }
+  btn3d.addEventListener("click", () => {
+    gview.mode = gview.mode === "3d" ? "2d" : "3d";
+    try { localStorage.setItem("corvinos.kbgraph.mode", gview.mode); } catch { /* unavailable: this view only */ }
+    sync3dButton();
+    paint();
+  });
+  sync3dButton();
   // A new size (the side bar was resized, full screen was switched, the tab became visible) fits the picture again.
   new ResizeObserver(() => { if (view === "kb" && graphCache.has(ctx.pid)) { gview.needsFit = true; paint(); } }).observe($("kb-graph-wrap"));
+
+  // ---- foldable groups: every block of a view folds to its title (the choice is remembered), the title carries a symbol ----------
+  const chatUi = window.CorvinChatUi;
+  function foldable(id, key, label, iconName) {
+    const body = $(id);
+    if (!body || !chatUi || body.parentElement.classList.contains("wb-fold")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "wb-fold";
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "wb-fold-head";
+    head.title = `${label}: click to fold or unfold`;
+    head.innerHTML = `<span class="wb-fold-chev">${chatUi.icon("chevron")}</span><span class="wb-fold-ico">${chatUi.icon(iconName)}</span><span class="wb-fold-title"></span>`;
+    head.querySelector(".wb-fold-title").textContent = label;
+    body.parentNode.insertBefore(wrap, body);
+    wrap.append(head, body);
+    chatUi.fold(wrap, `wb.${key}`, head);
+  }
+  foldable("proj-list", "projects", "Projects", "projects");
+  foldable("tasks-list", "tasks", "Tasks", "tasks");
+  foldable("kb-graph-wrap", "kbgraph", "Graph", "graph");
+  foldable("kb-list", "kblist", "Entries", "list");
 
   // ---- reader -----------------------------------------------------------------------------------------------------------------
   let readerDoc = null;
@@ -1101,7 +1230,38 @@
     $("proj-where").textContent = parent ? `${parent}${ctx.sep}${slug(n || "project")}` : "CorvinOS chooses (its projects folder)";
   };
   $("proj-name").addEventListener("input", where);
-  $("proj-pick").addEventListener("click", () => post({ type: "pickParentFolder" }));
+  $("proj-pick").addEventListener("click", () => { pickIntent = "parent"; post({ type: "pickParentFolder" }); });
+  // Open a folder as a project: the folder chooser of the host, then the console registers the folder (POST /projects/adopt); a folder that is
+  // already a project is simply used. Same handshake as "Choose..." above, told apart by the intent set when the button was pressed.
+  let pickIntent = "parent";
+  $("proj-folder").addEventListener("click", () => { pickIntent = "adopt"; post({ type: "pickParentFolder", mode: "adopt" }); });
+  async function adoptFolder(path) {
+    form.hidden = true;
+    $("proj-log").textContent = "";
+    form.hidden = false;
+    const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "project";
+    plogLine(`Registering ${name} as a project...`);
+    try {
+      let proj;
+      try {
+        proj = await api("POST", "/v1/console/projects/adopt", { location: path, title: name.slice(0, 120) });
+      } catch (e) {
+        const d = (e && e.detail) || {};
+        const rc = d.reason_class || "";
+        if ((rc === "id_taken" || rc === "already_registered") && d.same_folder !== false && d.project_id) {
+          proj = { id: d.project_id };
+          plogLine("That folder is already a project; using it.");
+        } else throw e;
+      }
+      await loadProjects().catch(() => {});
+      renderProjects();
+      const pid = proj && (proj.id || proj.project_id);
+      if (pid) post({ type: "attachProjectId", pid });
+      plogLine("Done. The folder is a CorvinOS project and this chat works in it.", "ok");
+    } catch (err) {
+      plogLine(errText(err), "err");
+    }
+  }
   $("proj-cancel").addEventListener("click", () => { form.hidden = true; });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1280,6 +1440,7 @@
         resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true };
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
+      $("proj-folder").hidden = !ctx.caps.pickFolder;
     } else if (m.type === "navEvidence" && PID_RE.test(String(m.project)) && m.items && typeof m.items === "object") {
       // which tasks carry done evidence (T-0604): per uid the chip labels only (file names, a short commit id) - never a path
       const items = {};
@@ -1307,6 +1468,7 @@
       }
       document.body.classList.toggle("fullscreen", !!m.on);
     } else if (m.type === "pickedParentFolder" && typeof m.path === "string" && m.path) {
+      if (pickIntent === "adopt") { pickIntent = "parent"; adoptFolder(m.path); return; }
       parent = m.path.replace(/[\\/]+$/, "");
       where();
     } else if (m.type === "state" && m.sid && m.sid !== lastSid) {

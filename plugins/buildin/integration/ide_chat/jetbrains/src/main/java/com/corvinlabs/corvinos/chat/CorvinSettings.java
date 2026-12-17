@@ -25,6 +25,8 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
         public String lastSid = "";
         // The voice summary is the product's signature: on from the first start.
         public boolean voiceOut = true;
+        /** Play the summary by itself; off: it is still made and added to the chat as an audio message. */
+        public boolean voiceAutoplay = true;
         public boolean includeContext = true;
     }
 

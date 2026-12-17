@@ -158,7 +158,7 @@ public final class ChatPanel implements Disposable {
     private ScheduledFuture<?> uiPoll;
     private volatile boolean transcribing;
     private final SpeakQueue speech = new SpeakQueue(AppExecutorUtil.getAppExecutorService(), this::post,
-            () -> CorvinSettings.get().data().voiceOut);
+            () -> CorvinSettings.get().data().voiceOut, () -> CorvinSettings.get().data().voiceAutoplay);
     private volatile boolean voiceIn = true;
     private volatile JsonObject setup;
     private volatile String setupBusy;

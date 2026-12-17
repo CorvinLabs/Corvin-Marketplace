@@ -421,15 +421,51 @@ async function run() {
   await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
   assert.strictEqual(await pt, null);
   results.lenses = "ok";
+  // ---- the visible entry points (docs/ADR-0014): status-bar item, one grouped list, the lightbulb, the contributed menus ----
+  await closeAll();
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(repoFile));
+  await waitFor(() => nav.kbBar && nav.kbBar.text === "$(book) 3 $(checklist) 2", 10000, "the status-bar item counts the file's decisions, concepts and tasks");
+  assert.strictEqual(nav.kbBar.command, "corvinos.entryPoints");
+  assert.match(nav.kbBar.tooltip, /3 decisions and concepts name this file/);
+  const pe = vscode.commands.executeCommand("corvinos.entryPoints");
+  await waitFor(() => nav.lastEntryPick && nav.lastEntryPick.uri === repoFile.toString(), 10000, "the grouped list of the entry points");
+  assert.deepStrictEqual(nav.lastEntryPick.rows.filter((r) => r.separator).map((r) => r.separator),
+    ["Decisions (2)", "Concepts (1)", "Tasks: the done evidence names this file (1)", "Tasks: inferred from a decision that constrains this file (1)", "Actions"]);
+  const entryLabels = nav.lastEntryPick.rows.filter((r) => r.label && !r.action).map((r) => r.label);
+  assert.deepStrictEqual([entryLabels.slice(0, 2).sort(), entryLabels.slice(2)], [["ADR-0001", "ADR-0002"], ["CONCEPT-0001", FX.corvin.evTaskId, FX.corvin.taskId]], JSON.stringify(entryLabels));
+  assert.ok(nav.lastEntryPick.rows.some((r) => r.action === "decisionForLine"), "the file is open in a trusted window: the decision behind the current line is offered");
+  await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+  await pe;
+  assert.strictEqual(path.basename(activePath() || "").startsWith("ADR-000"), true, "accepting a decision row opens the decision");
+  await closeAll();
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(repoFile));
+  const acts = await vscode.commands.executeCommand("vscode.executeCodeActionProvider", repoFile, new vscode.Range(1, 0, 1, 0));
+  const bulb = acts.find((a) => a.title === "Open the decision behind this line");
+  assert.ok(bulb && bulb.command && bulb.command.command === "corvinos.decisionForLine", `the lightbulb offers the decision behind the line: ${JSON.stringify(acts.map((a) => a.title))}`);
+  const untouchedActs = await vscode.commands.executeCommand("vscode.executeCodeActionProvider", vscode.Uri.file(path.join(FX.repo, "other/untouched.py")), new vscode.Range(0, 0, 0, 0));
+  assert.deepStrictEqual(untouchedActs.filter((a) => a.title === "Open the decision behind this line"), [], "a file no entry names and a line with no id: no lightbulb");
+  const contributes = vscode.extensions.getExtension("corvinos.corvinos-chat").packageJSON.contributes;
+  assert.ok(contributes.menus["editor/title"].some((m) => m.command === "corvinos.entryPoints" && /corvinos\.hasAnchors/.test(m.when)), "the editor-title button");
+  assert.ok(contributes.menus["explorer/context"].some((m) => m.command === "corvinos.entryPoints"), "the explorer entry");
+  assert.ok(contributes.keybindings.some((k) => k.command === "corvinos.entryPoints" && k.key === "ctrl+alt+d"), "the chord");
+  assert.deepStrictEqual(nav.repoInfo(real(FX.repo)), { name: "fixture-code", source: "remote", verified: true }, "the folder is a verified checkout of fixture-code");
+  assert.strictEqual(nav.volumeInsensitive(real(FX.repo)) === true, (() => { try { fs.statSync(path.join(real(FX.repo), "CORE")); return true; } catch { return false; } })(), "the probe agrees with what this volume does");
+  results.entryPoints = "ok";
   // freshness: kb index rewrites a knowledge base's graph inside the workspace -> the watcher refetches (a new ETag: 200)
-  const demoGraph = path.join(FX.demo.path, "docs", "kb", "graph", "entities.jsonl");
-  const kicks = nav.watcherKicks || 0;
-  nav.anchorStatus.delete("demo");
-  const now = new Date();
-  fs.utimesSync(demoGraph, now, now);
-  await waitFor(() => (nav.watcherKicks || 0) > kicks && nav.anchorStatus.get("demo") === 200, 15000, "the watcher on the demo KB's graph to refetch its anchors");
-  console.log("[nav] the demo KB's graph changed on disk: the anchor index was refetched (200, new ETag)");
-  results.watcher = "ok";
+  if (process.env.NAV_E2E_NO_WATCHER === "1") {
+    // the file watchers need inotify capacity: a host whose limit is used up (VS Code logs ENOSPC for fs.watch) cannot run this step
+    results.watcher = "skipped: NAV_E2E_NO_WATCHER=1 (the host has no inotify capacity left)";
+    console.log(`[nav] ${results.watcher}`);
+  } else {
+    const demoGraph = path.join(FX.demo.path, "docs", "kb", "graph", "entities.jsonl");
+    const kicks = nav.watcherKicks || 0;
+    nav.anchorStatus.delete("demo");
+    const now = new Date();
+    fs.utimesSync(demoGraph, now, now);
+    await waitFor(() => (nav.watcherKicks || 0) > kicks && nav.anchorStatus.get("demo") === 200, 15000, "the watcher on the demo KB's graph to refetch its anchors");
+    console.log("[nav] the demo KB's graph changed on disk: the anchor index was refetched (200, new ETag)");
+    results.watcher = "ok";
+  }
 
   // ---- T-0602: References on an id: paths: matches, the evidence files of its tasks, text occurrences ----
   await vscode.window.showTextDocument(doc);
@@ -921,6 +957,13 @@ async function run() {
   await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
   await waitFor(() => activePath() === real(repoFile.fsPath), 10000, "the picked file opened");
   await closeAll();
+  // a link starts no process, so ADR-0009's offer (its paths: names a file git moved) lists nothing for the old place and asks git nothing
+  await sleep(1100);
+  assert.strictEqual(await nav.handleUri(U("ref=ADR-0009")), true);
+  await waitFor(() => nav.lastPathsOffer && nav.lastPathsOffer.id === "ADR-0009", 20000, "the offer of ADR-0009's paths");
+  assert.deepStrictEqual(nav.lastPathsOffer.items, [], "a delivered link names no moved file: that lookup is a process");
+  await closeAll();
+  await closeAll();
   await sleep(1100);
   assert.strictEqual(await nav.handleUri(U("ref=ADR-0001&project=demo")), true);
   assert.strictEqual(activePath(), demoAdr1, "with project=demo: the demo project's entry");
@@ -972,6 +1015,19 @@ async function run() {
   await closeAll();
   assert.strictEqual(snap(), before, "no file of the open folders was written");
   results.uriHandler = "ok";
+  // ... but the person's own click on the paths: lens does ask git where the file went (docs/ADR-0014 decision 6) and opens it at its new place
+  const adr9Doc = await vscode.workspace.openTextDocument(vscode.Uri.file(kbFile(path.join(FX.kb, "decisions"), "ADR-0009-")));
+  await vscode.window.showTextDocument(adr9Doc);
+  const adr9Lenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", adr9Doc.uri, 20)).filter((l) => l.command && l.command.command === "corvinos.openKbEntry");
+  const adr9Line = adr9Doc.getText().split("\n").findIndex((l) => l.replace(/\r$/, "") === "  - lib/legacy_layout.py");
+  const adr9Lens = adr9Lenses.find((l) => l.range.start.line === adr9Line);
+  assert.ok(adr9Lens, `a lens on the moved entry: ${JSON.stringify(adr9Lenses.map((l) => [l.range.start.line, l.command.title]))}`);
+  await vscode.commands.executeCommand("corvinos.openKbEntry", ...adr9Lens.command.arguments);
+  await waitFor(() => activePath() === real(path.join(FX.repo, "lib/layout_v2.py")), 20000, "the moved file opened at its new place");
+  assert.deepStrictEqual(nav.lastKbEntryPick.moved, ["lib/legacy_layout.py -> lib/layout_v2.py"], JSON.stringify(nav.lastKbEntryPick));
+  assert.deepStrictEqual(nav.lastKbEntryPick.missing, [], "the entry is not reported as gone");
+  results.movedFile = "ok";
+
 
   // the OS route: a second start of the Electron binary with --open-url hands the URI to this window (where that works here)
   const bin = process.env.VSCODE_BIN;

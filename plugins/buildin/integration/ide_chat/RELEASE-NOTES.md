@@ -1,6 +1,132 @@
 # Release notes
 
-## 0.6.10 (2026-12-17)
+## 0.6.11 (2026-12-17)
+
+One line of work again. The plugin had grown two lines that did not know each other: the voice / setup / entry-point line (0.6.4 to 0.6.9) and the
+line-anchor / cost-chip line (0.6.4, 0.6.9, 0.6.10). 0.6.11 merges both, so nothing of either is lost; the numbers of the two lines are kept below,
+the second one marked "main line".
+
+- **From the voice / setup line:** one voice summary per answer, foldable menus with symbols, open a folder as a project, the 3D knowledge graph,
+  the setup that starts at once and runs in an untrusted folder, entry points for the decisions of a file (status bar, lightbulb), and the JetBrains
+  remote check through the public product mode.
+- **From the main line:** a lens, a hover and *Ask Corvin about this line* for every anchored line, the code bound to a knowledge entry, and the
+  cost and efficiency chip in the chat header.
+
+## 0.6.9 (2026-12-17)
+
+A German answer is not read with an English accent - and when a voice does not match, the plugin says why.
+
+- **Fixed at the root (console, CorvinOS):** a key whose OpenAI project cannot use `gpt-4o-mini-tts` fell back to `tts-1`, which has no accent control and reads
+  every language but English with an English accent - on any machine with such a key, a fresh Windows install included. The accented model now comes
+  AFTER the native online voice and an offline voice of the language, not before; a pinned model or provider is left alone. The console also fetches the offline
+  voice of the language while the network works, and tells its client which tiers it passed over and why (`X-Corvin-TTS-Skipped`).
+- **The plugin explains a wrong voice.** When the voice that read the summary does not match the answer's language (an offline voice of another language, a
+  voice whose name carries another language, an OpenAI model without accent control), one muted line in the chat names the cause and what to do - once per
+  language and kind, never blocking the audio. An older console sends no voice headers: nothing is judged.
+- Needs the console change to avoid the accent itself; the explanation works with the console you have. Not in this version: the JetBrains notice. Not
+  reproduced on a Windows machine: the chain was reproduced on Linux with stand-ins for the paid and networked tiers.
+  Design: `docs/ADR-0015-a-wrong-language-voice-is-explained-and-the-accented-model-goes-last.md`.
+
+## 0.6.8 (2026-12-17)
+
+See the decisions of a file without looking for them, and the same file on every platform.
+
+- **Visible entry points (VS Code).** A status-bar item counts the decisions, concepts and tasks that name the active file; an editor-title button, an
+  explorer entry and `Ctrl+Alt+D` (`Cmd+Alt+D`) open one grouped list (Decisions, Concepts, Tasks - done evidence and inferred, never merged) with the actions
+  of the moment; the lightbulb offers "Open the decision behind this line" on a line that carries an id, or on request in a file decisions name. They do not
+  depend on CodeLens. The setting `corvinos.kbStatusBar` (`auto`, `always`, `never`).
+- **"The same file" on every platform.** Case is compared by the volume, not by the operating system: a probe decides whether the volume ignores case, so
+  `Core/Foo.py` in an ADR's `paths:` governs `core/foo.py` on the default Windows and macOS volumes and nothing changes on a case-sensitive one. Names are
+  compared in Unicode form C (a decomposed name from macOS matches the composed one). Real paths come from the platform's own resolver (true casing and 8.3
+  names on Windows, no `\\?\` prefix). A repository can name itself with a one-line `.corvin-repo` file (no remote, fork, mirror); a repository identified only
+  by its folder name is marked as a guess and the list offers to choose it.
+- **A moved file is found again.** Clicking a `paths:` or `docs:` lens of a knowledge-base file whose file git moved opens it at its new place ("moved from
+  ..."). Only on your own click: a link from outside starts no process.
+- Not in this version: JetBrains (the status-bar widget and gutter markers), the reader's action bar, `git ls-files` globs, a Windows and macOS CI matrix.
+  Not run on a real Windows or macOS machine; the real-VS-Code navigation suite ran on Linux (its file-watcher step was skipped: the host's inotify limit).
+  Design and the open items: `docs/ADR-0014-visible-navigation-entry-points-and-path-identity.md`.
+
+## 0.6.7 (2026-12-17)
+
+No Retry while CorvinOS is being set up, the voice of the exact locale, and a setting for the automatic start of the voice summary.
+
+- **The setup starts at once, and the card has no button while it runs.** The window no longer waits 3 seconds before it decides (a console that is just
+  coming up is given up to one second, polled every 100 ms, and never waited for longer than it takes to answer). Until the first decision is made the card
+  says "Setting up CorvinOS" / "Starting CorvinOS" and offers nothing to press; Retry appears only after an attempt failed, or when the console stops later
+  and nothing is about to run (VS Code; the JetBrains card keeps its Retry as before).
+- **The edge voice follows the exact locale of the answer** (console, `say.py`): Austrian German is read with the Austrian voice, Canadian French with the
+  Canadian one, British English, Mexican Spanish, Swiss and Belgian variants, Portuguese of Portugal, Hong Kong Chinese and Arabic of Saudi Arabia and the
+  Emirates likewise; 29 more languages (Slovak, Bulgarian, Croatian, Slovenian, Catalan, Persian, Swahili, Tamil, ...) have a voice of their own instead of
+  falling through to another language. Every voice was listed or synthesised by the live Edge service.
+- **Setting `corvinos.voice.autoplay` (VS Code) / "Play the voice summary by itself" (JetBrains), default on.** Off: nothing plays by itself, but the summary is
+  still made and added to the chat as an audio message, ready to play later. The speaker button in the chat still switches the summary off completely.
+- Not run on a real Windows or macOS machine.
+
+## 0.6.6 (2026-12-17)
+
+One voice summary per answer, foldable menus with symbols, a project from any folder, and the knowledge graph in 3D.
+
+- **The voice summary is one player, and it is the one that plays.** The console announces every recording it makes to every open chat, so the summary this
+  view had asked for and was playing itself came back as a second, silent player row (and a recording announced twice was shown twice). A row is now
+  shown once per recording, and none for the summary this view speaks itself; recordings of other clients and replays of an old chat still get their row.
+- **Every block of Projects, Tasks and Knowledge folds** to its title (the project list, the task list, the graph, the entries). The choice is remembered.
+- **Projects: a second button, "Folder".** It opens the folder chooser; CorvinOS registers the chosen folder as a project (knowledge base, tasks, rules; the
+  files stay as they are) and the chat works in it. A folder that is already a project is simply used.
+- **More symbols, less text:** "New" and "Folder" carry a symbol first; below 300 px wide only the symbol shows. Added symbols: cube, folder-open.
+- **Knowledge: the graph in 3D, switchable.** The cube button in the graph's toolbar turns the flat graph into a 3D one (one depth layer per kind of entry,
+  drag to turn it, wheel to zoom); pressing it again returns to the flat view. The choice is remembered.
+- **PyCharm / IntelliJ:** the remote-development check uses the platform's public product mode instead of the internal `AppMode` API the JetBrains
+  Marketplace verifier reports. The Search Everywhere contributor still uses a deprecated API (a warning, not a rejection).
+- Not run on a real Windows or macOS machine. The JetBrains side shows the same view; the "Folder" button needs the host to answer the folder chooser (it does).
+
+## 0.6.5 (2026-12-17)
+
+CorvinOS sets itself up in a folder that is not trusted, too - no Retry.
+
+- **Restricted Mode no longer stops the setup.** On a fresh VS Code the open folder is not trusted, and until now that was enough for the extension to
+  run nothing: CorvinOS stayed "installed but its console is not running" with a Retry button. Workspace Trust protects against code that comes FROM
+  the workspace; what the setup runs (the installed `corvinos-serve`, the installer of the CorvinOS checkout, `git`) does not, and the settings that
+  decide where they are (`corvinos.consoleUrl`, `corvinos.install.directory`, `corvinos.install.auto`) are machine-scoped, so a folder cannot set them
+  (they are also listed under `restrictedConfigurations`). So the console is started, and CorvinOS is installed, by itself, in an untrusted window too.
+- **The one limit, kept on purpose.** When any of that code lies INSIDE a folder you opened (the install folder below it, `corvinos-serve` among its
+  files, a development install), an untrusted folder could have put it there: nothing runs, the card names the path, and trusting the workspace runs the
+  setup at once (no Retry). The extension never marks a workspace trusted and never asks VS Code to. The remaining limits are written down in the
+  extension's Workspace Trust declaration and in the plugin docs (ADR-0013).
+- Everything else of Restricted Mode is unchanged: selected text only, no git history, no project setup in the folder.
+- Not run on a real Windows or macOS machine.
+
+## 0.6.4 (2026-12-17)
+
+The first impression after the install: the voice speaks the language of the answer, starts by itself, the setup does not wait for a button,
+and the player takes less room.
+
+- **The voice speaks the language of the answer, also with an older console.** A German answer was read with the IDE's English voice (an English
+  accent) whenever the console on the computer predated "lang auto" and the extension sent `auto`. The extension now asks the console once what it
+  can do (`GET /v1/console/version` lists `features`). A current console reads the answer's language itself; for an older one the extension decides
+  the language from the answer text (the same function-word method as the console, all 20 languages, code ignored) and sends it as a plain code.
+  A text that names no language (a short "OK") falls back to the IDE language. Danish and Norwegian share their words: the IDE language settles that
+  one pair.
+- **An older console is said out loud, once.** When the console has no feature list, the extension says so (once per version) and what to do: restart
+  CorvinOS, it updates itself a minute after it starts. The newest console also picks a voice and an accent instruction per language; an older one
+  cannot.
+- **The voice summary starts by itself.** A browser lets a page make sound only after the person has used it. When the summary arrives before that,
+  it is kept and starts with the next click or key press (anywhere in the chat, also on the Voice summary button, which does not also switch the voice
+  off). The sentence "Click the Voice summary button twice" is gone. A summary that is replaced by a newer one no longer reports a failure, and a real
+  failure names its reason.
+- **A slim player.** The recorded voice summary is one line (34 px, it was 75 px): the play button, then a slim player.
+- **The setup does not wait for Retry.** On a fresh VS Code the folder is not trusted at the moment the extension starts, so nothing may run; trusting
+  the folder a moment later started nothing until Retry was pressed. Trusting the workspace now runs the setup by itself. A first attempt that fails
+  (network, a slow disk) is retried by the window itself, 1 and 5 minutes later, instead of after an hour; only when those are used up is the failure
+  said in a notification.
+- **A project folder is recognised in more cases.** A folder opened INSIDE a registered project (the deepest registered folder wins) and a Windows
+  path that differs only in case or separators are that project; the "make it a project" banner no longer offers to register them again. When the
+  console is asked to register a folder that is already in the list, it names the project and says whether it is this folder, and the extension
+  completes that project; when ANOTHER folder holds the id, the message names that folder and says what to do. (Needs the newest console for the
+  names; an older one is handled by a path comparison that ignores case and separators on Windows.)
+- Not checked on a real Windows or macOS machine; the JetBrains plugin shares the view fixes (voice start, slim player, project banner) but not the
+  language decision or the setup retries.
+
+## 0.6.10 (2026-12-17, main line: stability)
 
 Stability release on top of 0.6.9's cost chip. The chat itself is unchanged.
 
@@ -8,7 +134,7 @@ Stability release on top of 0.6.9's cost chip. The chat itself is unchanged.
 - Tests: Node suite and the real PyCharm run are green.
 - Limits unchanged: delegated ACS workers and voice-summary calls are not in a chat's cost.
 
-## 0.6.9 (2026-12-17)
+## 0.6.9 (2026-12-17, main line: cost chip)
 
 A small chip in the chat header shows what the chat has cost and how well the prompt cache served it.
 
@@ -18,7 +144,7 @@ A small chip in the chat header shows what the chat has cost and how well the pr
   bound; a figure the console did not give is a dash, never a zero.
 - Needs a CorvinOS console that records the CLI's whole-process cost per answer (Corvin-Knowledge ADR-2324 follow-up); an older console shows no chip.
 
-## 0.6.4 (2026-12-17)
+## 0.6.4 (2026-12-17, main line: line anchors)
 
 Every line of code can lead to the knowledge entries bound to it, and every entry back to its exact lines (Corvin-Knowledge ADR-2355).
 

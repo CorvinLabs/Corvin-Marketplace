@@ -160,6 +160,7 @@
     <div class="kb-tools" role="group" aria-label="Graph view">
       <button id="kb-zoom-in" type="button" class="icon xs" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
       <button id="kb-zoom-out" type="button" class="icon xs" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+      <button id="kb-3d" type="button" class="icon xs" aria-pressed="false" title="Show the graph in 3D (drag to turn it); press again for the flat view" aria-label="3D view"><span data-icon="cube"></span></button>
       <button id="kb-fit" type="button" class="icon xs" title="Fit the whole graph into the view" aria-label="Fit the whole graph"><span data-icon="fit"></span></button>
     </div>
     <div id="kb-graph-note" class="muted"></div>
@@ -169,7 +170,8 @@
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
-    <button id="proj-new" type="button" class="primary">New project from a template</button>
+    <button id="proj-new" type="button" class="primary icon-text" title="New project from a template" aria-label="New project from a template"><span data-icon="folder-plus"></span><span class="bt-label">New</span></button>
+    <button id="proj-folder" type="button" class="icon-text" title="Open a folder as a project: choose a folder, CorvinOS registers it and adds the knowledge base, tasks and rules. Your files stay as they are." aria-label="Open a folder as a project" hidden><span data-icon="folder-open"></span><span class="bt-label">Folder</span></button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
   </div>
   <form id="proj-form" hidden>

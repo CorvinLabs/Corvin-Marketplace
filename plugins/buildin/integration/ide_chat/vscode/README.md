@@ -81,6 +81,9 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   line, or introduced by a commit the entry lists), *Ask Corvin about this line* puts those entries and the core of their decision into the chat
   input, and a knowledge-base file shows *Code: n line ranges in m files* whose pick opens the exact lines (a line an unsaved edit moved is found
   again by its id). Needs a console that serves `code-anchors` and a line index built by Corvin-Knowledge's `scripts/code_anchors.py`.
+- **See it without looking for it.** A status-bar item (`$(book) 3 $(checklist) 2`: decisions and concepts, tasks), an editor-title button, an
+  explorer entry and `Ctrl+Alt+D` (`Cmd+Alt+D`) open one list of what names the file you are in; the lightbulb (`Ctrl+.`) offers "Open the decision
+  behind this line". `corvinos.kbStatusBar` shows or hides the item.
 - **Full screen.** The maximize symbol gives the chat the whole window; press it again to go back.
 - **Always at the newest message.** The chat follows every answer to its end; scroll up to read and it stays put, with a button back down.
 - **Changes as diffs.** Every edit shows with line numbers; click a row to jump to the line, or the diff symbol for VS Code's side-by-side diff. `src/app.py:42` and code names in answers are links too.
