@@ -4,7 +4,7 @@
   kb check   [--json PATH] [--strict]      rule catalogue over every source (errors block; G1-G6 warn)
   kb heal    [--dry-run] [--no-commit]      fix what is DERIVABLE, nothing else
   kb new     TYPE --title T [--epic E-001] [--initiative I-01] [--link rel=target]... [--actor A]
-  kb task    ID TO [--reason R] [--dod TEXT] [--evidence k=v]...   the ONLY task status writer
+  kb task    ID TO [--reason R] [--dod TEXT] [--evidence k=v]... [--retroactive]   the ONLY task status writer
   kb review  open|round|calibrate|fix|close|status   the review loop (G4); the file is the state
   kb orchestrate REF [--reviewer R --reviewer-cmd CMD] [--drafter-cmd CMD]   one resumable step: a review round, or the
                                             next stage of an idea/concept/decision's pipeline
@@ -1236,7 +1236,7 @@ def is_agent(repo: Path, actor: str) -> bool:
     cfg = load_autonomy(repo)
     pats = list(DEFAULT_AGENT_ACTORS) + ["agent", "agent:*", "agent-*", "agent_*"] + \
         [str(x) for x in ((cfg or {}).get("agent_actors") or [])]
-    a = (actor or "").lower()
+    a = (actor or "").strip().lower()
     return any(fnmatch.fnmatchcase(a, pt.lower()) for pt in pats)
 
 
@@ -2633,20 +2633,25 @@ CODE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".sh", ".go", ".rs
 
 
 def _commit_time(rd: Path, sha: str) -> "dt.datetime | None":
-    out = subprocess.run(["git", "-C", str(rd), "show", "-s", "--format=%cI", sha], capture_output=True, text=True)
+    """The EARLIER of author and committer date: a rebase or cherry-pick refreshes the committer date, never the author date."""
+    out = subprocess.run(["git", "-C", str(rd), "show", "-s", "--format=%aI%n%cI", sha], capture_output=True, text=True)
     try:
-        return dt.datetime.fromisoformat(out.stdout.strip()) if out.returncode == 0 else None
+        ts = [dt.datetime.fromisoformat(x.strip()) for x in out.stdout.strip().splitlines()[:2]] if out.returncode == 0 else []
     except ValueError:
         return None
+    return min(ts) if ts else None
 
 
 def evidence_problems(repo: Path, ev: dict, *, started: "dt.datetime | None" = None,
-                      trees: dict | None = None) -> list[tuple[str, str]]:
+                      trees: dict | None = None, not_before: "dt.datetime | None" = None) -> list[tuple[str, str]]:
     """G5 (T-0043): (finding_class, why) for each way the evidence fails to prove the work.
     The call site must be production CODE, the E2E test a test file, the commit on
     origin/main and — when the task's start is known — not older than that start (an
     unrelated old commit proved nothing). exit_code stays self-reported: the KB records the
-    claim, it does not re-run the suite (attribution, ADR-2208 amendment 4)."""
+    claim, it does not re-run the suite (attribution, ADR-2208 amendment 4).
+    ``not_before`` (ADR-2356, retroactive closure only): a task that was never started has no start to
+    compare with, so its evidence may not be older than the task ITSELF - work committed before the
+    task was written is not the task's work."""
     missing = [k for k in EVIDENCE_KEYS if not str(ev.get(k, "")).strip()]
     if missing:
         return [("G5_evidence_invalid", f"done needs evidence {missing} (--evidence key=value)")]
@@ -2674,12 +2679,63 @@ def evidence_problems(repo: Path, ev: dict, *, started: "dt.datetime | None" = N
         out.append(("G5_evidence_invalid", f"e2e_test {e2e} does not exist in {rd.name}"))
     if not commit_on_main(rd, str(ev["commit"])):
         out.append(("G5_commit_not_on_main", f"commit {ev['commit']} is not reachable from {rd.name} origin/main"))
-    elif started is not None:
+    elif started is not None or not_before is not None:
         ct = _commit_time(rd, str(ev["commit"]))
-        if ct is not None and ct < started - dt.timedelta(minutes=5):
+        if ct is not None and started is not None and ct < started - dt.timedelta(minutes=5):
             out.append(("G5_evidence_invalid", f"commit {ev['commit']} ({ct.isoformat()}) predates the task's start "
                         f"({started.isoformat()}) — it cannot be the work"))
+        if not_before is not None and (ct is None or ct < not_before - dt.timedelta(minutes=5)):
+            out.append(("G5_evidence_invalid", f"commit {ev['commit']} ({ct.isoformat() if ct else 'time unknown'}) predates the "
+                        f"task's creation ({not_before.isoformat()}) — work done before the task existed is not its work"))
     return out
+
+
+def _task_created(t: M.Entity) -> "dt.datetime | None":
+    """The task's ``created`` timestamp (timezone-aware; a naive one is read as UTC), or None when it has none / cannot be read."""
+    raw = t.fm.get("created")
+    try:
+        c = raw if isinstance(raw, dt.datetime) else dt.datetime.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
+    return c if c.tzinfo else c.replace(tzinfo=dt.timezone.utc)
+
+
+RETRO_ACTOR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@()-]{1,63}$")
+
+
+def _retro_blockers(repo: Path, t: M.Entity, actor: str) -> str | None:
+    """ADR-2356: why a retroactive closure cannot be trusted for this task, or None. Every witness that the task was never started
+    must be intact: a damaged record fails CLOSED here (the readers elsewhere skip a bad line, which for this question would be open)."""
+    if actor != actor.strip() or not RETRO_ACTOR_RE.match(actor or "") or actor == "kb":
+        return ("it needs a named human actor (--actor or KB_ACTOR: letters, digits and . _ : @ ( ) -, no blanks); "
+                "the default actor `kb` does not say who decided")
+    log = repo / "kb/audit.jsonl"
+    if log.is_symlink() or not log.is_file():
+        return "kb/audit.jsonl is missing or a symlink, so \"never started\" cannot be shown"
+    try:
+        for line in log.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not isinstance(json.loads(line), dict):
+                return "kb/audit.jsonl holds a line that is no record, so \"never started\" cannot be shown"
+    except (OSError, ValueError):
+        return "kb/audit.jsonl cannot be read completely, so \"never started\" cannot be shown"
+    rel = str(t.path.relative_to(repo))
+    g = subprocess.run(["git", "-C", str(repo), "log", "--follow", "-G^status: in_progress", "--format=%h", "--", rel],
+                       capture_output=True, text=True)
+    if g.returncode != 0:
+        return "the task file's git history cannot be read"
+    if g.stdout.strip():
+        return f"the task file's history shows it was set in_progress (commit {g.stdout.split()[0]}): it was started"
+    return None
+
+
+def _task_first_commit_time(repo: Path, t: M.Entity) -> "dt.datetime | None":
+    g = subprocess.run(["git", "-C", str(repo), "log", "--diff-filter=A", "--follow", "--format=%aI", "--", str(t.path.relative_to(repo))],
+                       capture_output=True, text=True)
+    lines = g.stdout.split()
+    try:
+        return dt.datetime.fromisoformat(lines[-1]) if g.returncode == 0 and lines else None
+    except ValueError:
+        return None
 
 
 def _task_started(repo: Path, t: M.Entity) -> "dt.datetime | None":
@@ -2697,7 +2753,7 @@ def _epic_decisions(t: M.Entity, idx: M.Index) -> list[M.Entity]:
 
 
 def task(repo: Path, ref: str, to: str, *, reason: str = "", dod: str = "", via: str = "cli",
-         actor: str = "kb", evidence: dict | None = None, do_commit: bool = True) -> dict:
+         actor: str = "kb", evidence: dict | None = None, do_commit: bool = True, retroactive: bool = False) -> dict:
     if to not in TASK_FSM:
         raise SystemExit(f"refused: {to!r} is not a task status {tuple(TASK_FSM)}")
     with kb_lock(repo):
@@ -2716,7 +2772,37 @@ def task(repo: Path, ref: str, to: str, *, reason: str = "", dod: str = "", via:
             raise SystemExit(f"refused: {t.path.relative_to(repo)} has uncommitted edits — commit or revert them first")
         if to == cur:
             return dict(id=t.id, uid=t.uid, status=cur, changed=False, commit=None)
-        if to not in TASK_FSM[cur]:
+        created = None
+        if retroactive:
+            # ADR-2356: closing work that was delivered before its task was started. A human decision, with a reason, for a code
+            # task that was NEVER started, with evidence that is not older than the task. Nothing else of G5 is waived below.
+            def _no(cls: str, why: str) -> "NoReturn":
+                refuse(repo, cls, f"--retroactive: {why}", entity_id=t.id, entity_uid=t.uid, detail=why, actor=actor,
+                       do_commit=do_commit)
+            if to != "done":
+                _no("E23_transition_refused", "it closes a task as done")
+            if is_agent(repo, actor):
+                _no("A3_human_only", "an agent may not waive the start rule - a human decides that delivered work counts")
+            if "retroactive" in (evidence or {}):
+                _no("G5_evidence_invalid", "`retroactive` is a reserved evidence key; the flag sets it")
+            if not reason.strip():
+                _no("E18_reason_missing", "it needs --reason: what was delivered, when, and why the task was never started")
+            if cur != "open" or _task_started(repo, t) is not None:
+                _no("E23_transition_refused", f"{t.id} was started (now {cur}); a started task is closed the normal way, "
+                    "its start is the truth")
+            if not M.is_code_task(t, idx):
+                _no("E23_transition_refused", f"{t.id} is not a code task: it has no evidence to be retroactive about")
+            why = _retro_blockers(repo, t, actor)
+            if why:
+                _no("E23_transition_refused", why)
+            created = _task_created(t)
+            if created is None:
+                _no("G5_evidence_invalid", f"{t.id} has no readable `created`, so evidence cannot be bounded by it")
+            first = _task_first_commit_time(repo, t)
+            if first is not None and created < first - dt.timedelta(minutes=5):
+                _no("G5_evidence_invalid", f"{t.id}'s `created` ({created.isoformat()}) is earlier than the commit that first added "
+                    f"the file ({first.isoformat()}): the bound would be widened by hand")
+        if to not in TASK_FSM[cur] and not retroactive:
             refuse(repo, "E23_transition_refused", f"{t.id} {cur} -> {to} is not allowed "
                    f"(allowed: {sorted(TASK_FSM[cur]) or 'none — terminal'})", entity_id=t.id, entity_uid=t.uid,
                    detail=f"{cur}->{to}", actor=actor, do_commit=do_commit)
@@ -2762,13 +2848,16 @@ def task(repo: Path, ref: str, to: str, *, reason: str = "", dod: str = "", via:
                 refuse(repo, "E20_done_with_open_deps", f"depends_on not done: {open_deps}", entity_id=t.id,
                        entity_uid=t.uid, detail=",".join(open_deps), actor=actor, do_commit=do_commit)
             if M.is_code_task(t, idx):
-                probs = evidence_problems(repo, ev, started=_task_started(repo, t))
+                probs = evidence_problems(repo, ev, started=_task_started(repo, t), not_before=created)
                 if probs:
                     refuse(repo, probs[0][0], f"{t.id} is a code task (its epic implements a decision) — "
                            + "; ".join(w for _c, w in probs), entity_id=t.id, entity_uid=t.uid,
                            detail=probs[0][1], actor=actor, do_commit=do_commit)
-                text = L.fm_set(text, "done_evidence", json.dumps({k: ev[k] for k in sorted(ev)},
+                stored = {**{k: v for k, v in ev.items() if k != "retroactive"}, **({"retroactive": "true"} if retroactive else {})}
+                text = L.fm_set(text, "done_evidence", json.dumps({k: stored[k] for k in sorted(stored)},
                                                                    ensure_ascii=False), after="status")
+                if retroactive:
+                    text = L.fm_set(text, "retroactive_reason", json.dumps(reason.strip(), ensure_ascii=False), after="done_evidence")
                 # an agent's claim is re-judged after the write; the test is run against the fix only
                 # where the checkout is the KB itself (running a sibling repo's suite is not kb's business)
                 erd = _repo_dir(repo, ev.get("repo"))
@@ -2796,9 +2885,9 @@ def task(repo: Path, ref: str, to: str, *, reason: str = "", dod: str = "", via:
         sha = transaction(repo, {t.path: (text, t.doc)}, keys={t.path: {
                               "status", "blocked_reason", "cancelled_reason", "definition_of_done",
                               "completed_at", "completed_in_commit", "completion_note", "done_evidence",
-                              "suggested"}},
+                              "retroactive_reason", "suggested"}},
                           audits=[dict(op="transition", actor=actor, via=via, uid=t.uid, id=t.id,
-                                **{"from": cur, "to": to}, **trace)],
+                                **{"from": cur, "to": to}, **trace, **({"retroactive": True} if retroactive else {}))],
                           msg=f"kb: {t.id} {cur} -> {to}", do_commit=do_commit)
         _postcondition(repo, actor, do_commit)
         if claim is not None:
@@ -4116,6 +4205,9 @@ def main(argv=None) -> int:
     t.add_argument("--reason", default=""); t.add_argument("--dod", default="")
     t.add_argument("--evidence", action="append", default=[],
                    help="G5 for code tasks: call_site=… e2e_test=… exit_code=0 commit=<sha> [repo=CorvinOS]")
+    t.add_argument("--retroactive", action="store_true",
+                   help="ADR-2356, humans only: close a code task that was NEVER started (open -> done) with evidence newer than the "
+                        "task; needs --reason (what was delivered, and why the task was not started)")
     t.add_argument("--via", default="cli")
     sub.add_parser("export")
     sub.add_parser("queue", help="the human queue (escalated reviews, human-required decisions, incidents)")
@@ -4203,7 +4295,7 @@ def main(argv=None) -> int:
                 r = review_set_status(repo, ns.ref, ns.to, reason=ns.reason, actor=ns.actor, do_commit=dc)
         elif ns.cmd == "task":
             r = task(repo, ns.ref, ns.to, reason=ns.reason, dod=ns.dod, via=ns.via, actor=ns.actor,
-                     evidence=_kv(ns.evidence, "--evidence"), do_commit=dc)
+                     evidence=_kv(ns.evidence, "--evidence"), do_commit=dc, retroactive=ns.retroactive)
         elif ns.cmd == "export":
             r = export(repo)
         elif ns.cmd == "queue":
