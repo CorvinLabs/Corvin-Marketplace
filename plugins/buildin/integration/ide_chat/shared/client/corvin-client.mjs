@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.1";
+export const CLIENT_VERSION = "0.6.2";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 

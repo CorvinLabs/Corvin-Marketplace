@@ -467,6 +467,28 @@ export function setupState(platform = process.platform) {
   };
 }
 
+/**
+ * What happens, without a click, after an installer ended and the console does not answer. The installer starts the console itself, but a
+ * start can fail on a first boot (a slow first run, a start that died with the installer's terminal, a missing web build). The ladder:
+ * wait a moment for the console the installer started -> start it ("start", only when nothing of CorvinOS answers on the port, and only once)
+ * -> run the installer once more in repair mode ("repair", only when the install folder holds the checkout, and only once) -> say so
+ * ("giveUp", with Retry). Pure: the host gathers the facts. `consoleUp` = something of CorvinOS answers (a console without its web
+ * interface is up but not ready: it is never started a second time, only repaired).
+ */
+export function convergePlan({ consoleUp = false, serve = null, started = false, repaired = false, repairPossible = false } = {}) {
+  if (consoleUp && !repairPossible) return { action: "giveUp", reason: "answers-without-web-interface" };
+  if (!consoleUp && serve && !started) return { action: "start", reason: "installed-not-running" };
+  if (repairPossible && !repaired) return { action: "repair", reason: started ? "start-did-not-help" : "no-start-possible" };
+  return { action: "giveUp", reason: repaired ? "repair-did-not-help" : "nothing-left-to-try" };
+}
+
+/** How long the host waits for the console the installer started itself (an exit 0 means it was serving, a first boot can still take a moment). */
+export const CONSOLE_GRACE_SECONDS = 60;
+/** After corvinos-serve was started by the host: a first boot can build the web interface. */
+export const SERVED_WAIT_MINUTES = 4;
+/** Where the host writes what a console it started printed (read back into the hint when the whole ladder failed). */
+export const START_LOG_NAME = "corvinos-console-start.log";
+
 export const AUTO_SETUP_MAX_ATTEMPTS = 3;
 export const AUTO_SETUP_RETRY_HOURS = 6;
 

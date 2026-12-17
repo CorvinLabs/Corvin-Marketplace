@@ -484,7 +484,7 @@ test("VS Code: the API answers, /console/ is 404 and the install folder holds Co
   } finally { stop(ctl); await c.close(); rmSync(d, { recursive: true, force: true }); }
 });
 
-test("VS Code: an install whose console the boot tripwire refused (its log says chain_replaced) names the uninstaller instead of Start", { timeout: 30000, skip: isWin && "POSIX plan" }, async () => {
+test("VS Code: an install whose console the boot tripwire refused (its log says chain_replaced) names the uninstaller instead of starting it again", { timeout: 30000, skip: isWin && "POSIX plan" }, async () => {
   const d = mkdtempSync(join(tmpdir(), "corvin-tripwire-seq-"));
   const target = join(d, "CorvinOS");
   checkout(target);
@@ -496,6 +496,9 @@ test("VS Code: an install whose console the boot tripwire refused (its log says 
     terminals = [];
     warningAnswer = "Install";
     const ctl = freshCtl();
+    // The automatic ladder is driven against a real console in tests/console-converge.test.mjs; here it must not start a real corvinos-serve.
+    ctl.converged = null;
+    ctl.convergeConsole = async (o) => { ctl.converged = o; };
     await ctl.installCorvin();
     assert.equal(terminals.length, 1);
     writeFileSync(logFile, logText);
@@ -512,9 +515,10 @@ test("VS Code: an install whose console the boot tripwire refused (its log says 
     assert.match(refused.setup.hint, new RegExp(`bash "${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/uninstall\\.sh"`));
     assert.doesNotMatch(refused.setup.hint, /Press Start CorvinOS/);
     assert.equal(refused.setup.hintKind, "run");
+    assert.equal(refused.converged, null, "a refused boot is not started again by the ladder: it needs the uninstaller");
     assert.equal(existsSync(logFile), true, "the log is only read");
     const down = await runOnce("the console did not come up at http://127.0.0.1:8765\n");
-    assert.match(down.setup.hint, /Press Start CorvinOS/, "without the tripwire's words it is the plain console-down case");
+    assert.deepEqual(down.converged, { repaired: false, needReady: false, graceSeconds: 0 }, "without the tripwire's words it is the plain console-down case: the ladder starts it");
   } finally {
     if (oldLog === undefined) delete process.env.CORVIN_INSTALL_LOG; else process.env.CORVIN_INSTALL_LOG = oldLog;
     rmSync(d, { recursive: true, force: true });

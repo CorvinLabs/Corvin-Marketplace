@@ -1,6 +1,6 @@
 # ADR-0006 — The first-run journey: one press is one decision, and a ready project says what to do next
 
-**Status:** accepted (2026-12-17) · plugin `integration/ide_chat` 0.6.1 · amends ADR-0003 (Claude Code first, projects) · core side unchanged:
+**Status:** accepted (2026-12-17) · plugin `integration/ide_chat` 0.6.2 · amends ADR-0003 (Claude Code first, projects) · core side unchanged:
 ADR-2265 (every install owns its knowledge base), ADR-2315 (projects), ADR-2318 (the template plugin is a standard plugin)
 
 ## Context

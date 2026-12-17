@@ -1,4 +1,4 @@
-// The "what now" card of a project that is set up (0.6.1): the model without a browser, then the card and the "New project instead"
+// The "what now" card of a project that is set up (0.6.2): the model without a browser, then the card and the "New project instead"
 // link in a real Chromium with a fake host (same harness as webview-onboarding.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
