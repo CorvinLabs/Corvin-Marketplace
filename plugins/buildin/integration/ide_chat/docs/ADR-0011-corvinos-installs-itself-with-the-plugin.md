@@ -49,7 +49,7 @@ for failing runs, a JetBrains trigger, and a card without Start.
   repeats at most hourly.
 - **Never unasked where it should not:** not in a VS Code window in Restricted Mode (`workspace.isTrusted`), not in a remote / dev
   container window (`env.remoteName`), not in an untrusted JetBrains project (`TrustedProjects.isProjectTrusted`) or a remote-development
-  backend (`AppMode.isRemoteDevHost`). There the card says why; Retry takes the confirmed path. The install folder comes only from the
+  backend (`IdeProductMode.isBackend` (0.6.6; before: the internal `AppMode.isRemoteDevHost`, which the Marketplace verifier reports)). There the card says why; Retry takes the confirmed path. The install folder comes only from the
   machine-scoped setting (default `~/CorvinOS`), quoted for the shell; nothing is taken from workspace data.
 - **Opt-out:** `corvinos.install.auto` (machine scope, default on; an explicit `corvinos.autoInstall: false` of 0.5.1-0.6.0 still counts
   while the new one is not set) and the JetBrains setting "Set CorvinOS up by itself". Off: the card offers Install CorvinOS (asks first)

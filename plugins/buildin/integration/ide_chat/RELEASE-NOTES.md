@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.6.10 (2026-12-17)
+
+Stability release on top of 0.6.9's cost chip. The chat itself is unchanged.
+
+- Cost chip: a figure the console did not give stays a dash.
+- Tests: Node suite and the real PyCharm run are green.
+- Limits unchanged: delegated ACS workers and voice-summary calls are not in a chat's cost.
+
 ## 0.6.9 (2026-12-17)
 
 A small chip in the chat header shows what the chat has cost and how well the prompt cache served it.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.10 (2026-12-17)
+
+Hardening and stability on top of the cost chip of 0.6.9. No new feature in the chat itself.
+
+- **Cost chip, honest on the console's side:** the chip reads the console's cost answer as it is; a figure the console did not give stays a dash.
+- Tests: the full Node suite (706 tests) and the real PyCharm run (30 steps, the cost-chip step included) are green on this version.
+- Known limits, unchanged from 0.6.9: delegated ACS worker runs and voice-summary calls are not part of a chat's cost; a chat recorded before the console stored the CLI cost is shown as a lower bound.
+
 ## 0.6.9 (2026-12-17)
 
 A small chip in the chat header shows what the chat has cost and how well the prompt cache served it.
