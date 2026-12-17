@@ -1,6 +1,6 @@
 # ADR-0002 — Installing CorvinOS from the IDE is one confirmed click, never automatic
 
-**Status:** accepted (2026-12-13), amended 2026-12-14 (install review), amended 2026-12-15 (onboarding view), amended 2026-12-16 (update, repair, tripwire) · plugin `integration/ide_chat`
+**Status:** superseded by ADR-0011 (2026-12-17, 0.6.3: CorvinOS installs and starts itself with the plugin; no Start button) · was accepted (2026-12-13), amended 2026-12-14 (install review), amended 2026-12-15 (onboarding view), amended 2026-12-16 (update, repair, tripwire) · plugin `integration/ide_chat`
 
 **Amendment 2026-12-15 (0.5.3):** the setup card is an onboarding view. It shows the steps check, download, install, start the
 console and connect the chat with a live state derived from file facts the host re-reads every 3 s (install directory, `corvinos-serve`,

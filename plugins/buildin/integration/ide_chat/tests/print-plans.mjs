@@ -200,4 +200,35 @@ for (const platform of ["linux", "win32"]) {
   out("run-log/file", { log: readRunLog([{ file: join(logs, "install.log") }], 1_800_000_000_000) });
   out("run-log/missing", { log: readRunLog([{ file: join(logs, "nope.log") }, { dir: join(root, "nodir"), prefix: "a", suffix: "b" }], 0) });
 }
+// 0.6.3, docs/ADR-0011: the automatic setup's decision (every combination of its facts), its card sentences, the per-user folder and
+// the install-folder check it blocks on (the virtual table: Windows and Linux)
+{
+  const { autoSetupPlan, autoSetupHint, autoStateDir, installFolderProblem } = await import("../shared/client/setup.mjs");
+  const NOW = 1_800_000_000_000;
+  const STATES = [["none", {}], ["recent", { attempts: 2, lastAttemptAt: NOW - 59 * 60_000, lastError: "x" }], ["old", { attempts: 2, lastAttemptAt: NOW - 61 * 60_000, lastError: "x" }]];
+  const B = [false, true];
+  for (const enabled of B) for (const manual of B) for (const trusted of B) for (const remote of B) for (const consoleUp of B) for (const serve of B)
+    for (const git of B) for (const folder of ["", "F"]) for (const lockHeld of B) for (const triedStart of B) for (const [sname, state] of STATES) {
+      const bits = [enabled, manual, trusted, remote, consoleUp, serve, git, !!folder, lockHeld, triedStart].map((b) => (b ? 1 : 0)).join("");
+      out(`auto-plan/${bits}/${sname}`, autoSetupPlan({ enabled, manual, trusted, remote, consoleUp, serve: serve ? "/x/corvinos-serve" : null, git: git ? "/usr/bin/git" : null,
+        folderProblem: folder, lockHeld, state, now: NOW, triedStart }));
+    }
+  const REASONS = ["untrusted-workspace", "remote-window", "attempt-in-progress", "no-lock", "backoff", "git-missing", "folder-refused", "running", "disabled", "not-installed"];
+  const ERRS = ["", "x", "Ends with a dot.", "  spaced out!  ", "Two lines\nhere?"];
+  const AGO = [0, 1, 59 * 60_000 + 1, 60 * 60_000, 3 * 60 * 60_000];
+  for (const reason of REASONS) ERRS.forEach((e, i) => AGO.forEach((ago) => {
+    // (Gson drops a null member: "no sentence" is printed as none: true by both)
+    const h = autoSetupHint({ action: "none", reason }, { lastError: e, folderProblem: "The folder F is refused.", now: NOW, lastAttemptAt: NOW - ago });
+    out(`auto-hint/${reason}/${i}/${ago}`, h ? { h } : { none: true });
+  }));
+  const ENVS2 = [{}, { LOCALAPPDATA: "C:\\Users\\a b\\AppData\\Local" }, { XDG_STATE_HOME: "/s" }, { XDG_STATE_HOME: "rel" }, { XDG_STATE_HOME: "" }];
+  for (const platform of ["linux", "darwin", "win32"]) ENVS2.forEach((env, i) => {
+    for (const home of ["/home/a b", "C:\\Users\\a", ""]) out(`auto-dir/${platform}/${i}/${home || "nohome"}`, { dir: autoStateDir({ platform, env, home }) });
+  });
+  for (const [platform, base, sep] of VIRTUAL) {
+    const probe = virtualProbe(base, sep);
+    for (const c of VCASES) out(`auto-folder/${platform}/${c}`, { problem: installFolderProblem({ dir: base + sep + c, platform, port: 8799, probe }) });
+    out(`auto-folder/${platform}/relative`, { problem: installFolderProblem({ dir: "relative", platform, port: 8799, probe }) });
+  }
+}
 console.log(lines.join("\n"));

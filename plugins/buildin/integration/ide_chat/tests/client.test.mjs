@@ -247,3 +247,31 @@ test("apiConditional: a 503 'index not ready yet' carries the console's Retry-Af
   await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=slow"), (e) => e.status === 503 && e.retryAfter === "7");
   await assert.rejects(c.apiConditional("/v1/console/plugins/corvin-knowledge/anchors?project=big"), (e) => e.status === 413 && e.retryAfter === null);
 });
+
+test("speech defaults to lang auto and sends the IDE language only as a hint; an older console that rejects it still gets spoken to", async () => {
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  const bodies = [];
+  let rejectHint = false;
+  const c = new CorvinClient({
+    fetchImpl: async (url, init) => {
+      const b = JSON.parse(init.body);
+      bodies.push(b);
+      if (rejectHint && "lang_hint" in b) return { ok: false, status: 422, headers: new Headers({ "content-type": "application/json" }), text: async () => '{"detail":"extra fields not permitted"}', json: async () => ({ detail: "extra fields not permitted" }) };
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "audio/mpeg", "x-corvin-lang": "de" }), arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+    },
+  });
+  c.cookie = "x";
+  c.csrf = "y";
+  const r = await c.tts("Hallo Welt", undefined, undefined, undefined, "en");
+  assert.deepEqual(bodies[0], { text: "Hallo Welt", lang: "auto", lang_hint: "en" });
+  assert.equal(r.lang, "de");                                       // what the console actually spoke
+  await c.tts("Hallo Welt", "en", undefined, undefined, "fr");      // an explicit language carries no hint
+  assert.deepEqual(bodies[1], { text: "Hallo Welt", lang: "en" });
+  await c.tts("Hallo", "auto", undefined, undefined, "not a language!");   // a malformed hint never reaches the console
+  assert.deepEqual(bodies[2], { text: "Hallo", lang: "auto" });
+  rejectHint = true;                                                // an older console: 422 on the unknown field
+  await c.tts("Hallo", "auto", undefined, undefined, "pt-BR");
+  assert.deepEqual(bodies.slice(-1)[0], { text: "Hallo", lang: "pt-BR" }, "falls back to the IDE language, as before");
+  await c.tts("Nochmal", "auto", undefined, undefined, "pt-BR");
+  assert.equal(bodies.slice(-1)[0].lang, "pt-BR", "and remembers it: no rejected request per turn");
+});

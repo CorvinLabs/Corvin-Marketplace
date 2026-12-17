@@ -1,4 +1,5 @@
 // The VS Code host's file reading (attachments.js) and task watching (tasks.js), against the real file system and a fake console client.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -960,9 +961,9 @@ test("after the chat is connected to the folder's new project, the page gets the
   assert.equal(posts.length, 0, "an attach that changed nothing posts nothing");
 });
 
-// 0.6.2 first-run journey: the person pressed the button, so no second question stands in the way. The press IS the consent; the row
+// 0.6.3 first-run journey: the person pressed the button, so no second question stands in the way. The press IS the consent; the row
 // names what runs (the exact installer command) and what "Allow" allows.
-test("0.6.2: Install Claude Code and Allow edits open no modal dialog; the press starts the installer / sends the console's own confirm", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+test("0.6.3: Install Claude Code and Allow edits open no modal dialog; the press starts the installer / sends the console's own confirm", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
   const h = installHost(t, {}, {});
   h.ctl.watchClaude = () => {};
   const saved = { setTimeout: global.setTimeout, setInterval: global.setInterval, clearInterval: global.clearInterval };

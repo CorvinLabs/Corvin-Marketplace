@@ -319,6 +319,69 @@ public final class PrintPlans {
             o.addProperty("log", CorvinSetup.readRunLog(src, Long.parseLong(c[2])));
             out(c[0], o);
         }
+        // 0.6.3, docs/ADR-0011: the automatic setup (the same cases as tests/print-plans.mjs, in the same order)
+        long now = 1_800_000_000_000L;
+        Object[][] states = {{"none", CorvinSetup.AutoState.NONE}, {"recent", new CorvinSetup.AutoState(2, now - 59 * 60_000L, "x")},
+                {"old", new CorvinSetup.AutoState(2, now - 61 * 60_000L, "x")}};
+        boolean[] bs = {false, true};
+        for (boolean enabled : bs) for (boolean manual : bs) for (boolean trusted : bs) for (boolean remote : bs) for (boolean consoleUp : bs)
+            for (boolean serve : bs) for (boolean git : bs) for (String folder : new String[]{"", "F"}) for (boolean lockHeld : bs)
+                for (boolean triedStart : bs) for (Object[] st : states) {
+                    StringBuilder bits = new StringBuilder();
+                    for (boolean b : new boolean[]{enabled, manual, trusted, remote, consoleUp, serve, git, !folder.isEmpty(), lockHeld, triedStart}) {
+                        bits.append(b ? '1' : '0');
+                    }
+                    CorvinSetup.AutoPlan pl = CorvinSetup.autoSetupPlan(new CorvinSetup.AutoFacts(enabled, manual, trusted, remote, consoleUp, serve, git,
+                            folder, lockHeld, (CorvinSetup.AutoState) st[1], now, triedStart));
+                    JsonObject o = new JsonObject();
+                    o.addProperty("action", pl.action());
+                    o.addProperty("reason", pl.reason());
+                    out("auto-plan/" + bits + "/" + st[0], o);
+                }
+        String[] reasons = {"untrusted-workspace", "remote-window", "attempt-in-progress", "no-lock", "backoff", "git-missing", "folder-refused", "running", "disabled", "not-installed"};
+        String[] errs = {"", "x", "Ends with a dot.", "  spaced out!  ", "Two lines\nhere?"};
+        long[] ago = {0, 1, 59 * 60_000L + 1, 60 * 60_000L, 3 * 60 * 60_000L};
+        for (String reason : reasons) {
+            for (int i = 0; i < errs.length; i++) {
+                for (long a : ago) {
+                    CorvinSetup.AutoHint h = CorvinSetup.autoSetupHint(new CorvinSetup.AutoPlan("none", reason), errs[i], "The folder F is refused.", now, now - a);
+                    JsonObject o = new JsonObject();
+                    if (h == null) {
+                        o.addProperty("none", true);
+                    } else {
+                        JsonObject x = new JsonObject();
+                        x.addProperty("hint", h.hint());
+                        x.addProperty("kind", h.kind());
+                        o.add("h", x);
+                    }
+                    out("auto-hint/" + reason + "/" + i + "/" + a, o);
+                }
+            }
+        }
+        List<java.util.Map<String, String>> envs2 = List.of(java.util.Map.of(), java.util.Map.of("LOCALAPPDATA", "C:\\Users\\a b\\AppData\\Local"),
+                java.util.Map.of("XDG_STATE_HOME", "/s"), java.util.Map.of("XDG_STATE_HOME", "rel"), java.util.Map.of("XDG_STATE_HOME", ""));
+        for (String platform : new String[]{"linux", "darwin", "win32"}) {
+            for (int i = 0; i < envs2.size(); i++) {
+                java.util.Map<String, String> env = envs2.get(i);
+                for (String home : new String[]{"/home/a b", "C:\\Users\\a", ""}) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("dir", CorvinSetup.autoStateDir(platform, env::get, home));
+                    out("auto-dir/" + platform + "/" + i + "/" + (home.isEmpty() ? "nohome" : home), o);
+                }
+            }
+        }
+        for (String[] v : virtual) {
+            boolean win = v[0].equals("win32");
+            CorvinSetup.Probe probe = virtualProbe(v[1], v[2]);
+            for (String c : vcases) {
+                JsonObject o = new JsonObject();
+                o.addProperty("problem", CorvinSetup.installFolderProblem(v[1] + v[2] + c, win, 8799, probe));
+                out("auto-folder/" + v[0] + "/" + c, o);
+            }
+            JsonObject o = new JsonObject();
+            o.addProperty("problem", CorvinSetup.installFolderProblem("relative", win, 8799, probe));
+            out("auto-folder/" + v[0] + "/relative", o);
+        }
         OUT.flush();
     }
 }

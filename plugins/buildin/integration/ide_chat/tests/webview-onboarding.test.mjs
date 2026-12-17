@@ -94,7 +94,7 @@ test("onboarding: a fresh computer, then an automatic install step by step, with
   assert.deepEqual(errors, []);
 });
 
-test("onboarding: a failed install names the failed step and offers Install again, Show the terminal; a console that does not come up offers Repair", { skip }, async (t) => {
+test("onboarding: a failed install names the failed step and offers Install again, Show the terminal; a console that does not come up offers Retry and Repair", { skip }, async (t) => {
   const { page, send, errors, posted } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null, place: "Run window", terminal: "CorvinOS install",
     hint: "The installer stopped with exit code 1. The Run window says why (git, network, proxy, disk); fix that, then press Install again.", progress: { checkout: true } } });
@@ -109,11 +109,14 @@ test("onboarding: a failed install names the failed step and offers Install agai
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true, serve: true } } });
   assert.equal(await page.textContent("#setup-title"), "CorvinOS did not come up");
   assert.equal((await steps(page)).start, "failed");
-  assert.deepEqual(await visibleButtons(page), ["Start CorvinOS", "Repair (run the installer again)", "Retry"]);
+  assert.deepEqual(await visibleButtons(page), ["Retry", "Repair (run the installer again)"]);
   await page.click("#setup-repair");
   assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin", repair: true });
-  await page.click("#setup-start");
-  assert.equal((await posted("startCorvin")).length, 1);
+  // Retry is the setup step: the host starts the installed CorvinOS (there is no Start button and no startCorvin message, ADR-0011)
+  await page.click("#setup-install");
+  assert.deepEqual((await posted("installCorvin")).at(-1), { type: "installCorvin" });
+  assert.equal((await posted("startCorvin")).length, 0);
+  assert.equal(await page.locator("#setup-start").count(), 0);
   assert.deepEqual(errors, []);
 });
 

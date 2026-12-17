@@ -1,12 +1,13 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.2</version>
+  <version>0.6.3</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
     <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. Automatic model routing keeps your model costs down. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
     <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS console running on your computer.</p>
+    <p><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts it, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window you can watch. One attempt at a time, never in an untrusted project; turn it off in Settings | Tools | CorvinOS Chat.</p>
     <p>Website: <a href="https://corvin-labs.com/">corvin-labs.com</a> · Source: <a href="https://github.com/CorvinLabs/CorvinOS">github.com/CorvinLabs/CorvinOS</a></p>
     <ul>
       <li><b>Lower model costs:</b> Automatic model routing answers simple questions with smaller, cheaper models and brings in the strongest one only when a task needs it. <b>Up to 60 % lower model costs</b> in our own measurement, taken on our own installation; your savings depend on your work, and the console's cost view shows your own numbers.</li>
@@ -26,12 +27,18 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.2: a faster first run.</p>
+  <change-notes><![CDATA[<p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
   <ul>
+    <li><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts the installed CorvinOS, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window, without a question (with the Claude Code CLI when it is missing, on Linux and macOS). The chat shows each step and connects when the console is up.</li>
+    <li><b>No Start button:</b> the setup card shows what happens and, after a failure, the reason and <i>Retry</i>, the only setup button.</li>
+    <li><b>One attempt at a time, at most once an hour:</b> a lock shared with other windows and with the VS Code extension prevents a second run; after a failed automatic attempt the next one waits an hour (<i>Retry</i> tries at once).</li>
+    <li><b>Not unasked:</b> never in an untrusted project or a remote-development backend; a folder at the install path that is not a CorvinOS checkout is never touched; without git nothing runs.</li>
+    <li><b>Turn it off</b> in Settings | Tools | CorvinOS Chat, <i>Set CorvinOS up by itself</i>; then the card offers <i>Install CorvinOS</i> (asks first) or <i>Retry</i>. The first automatic run shows a notification that says so.</li>
     <li><b>Console starts by itself after the install (VS Code):</b> the extension waits for the console the installer started, starts CorvinOS itself, repairs once if needed and connects the chat; Retry only after all of that failed.</li>
     <li><b>No second question:</b> Install Claude Code and Allow Corvin to edit files start at once; the row names what runs. Deleting a chat and moving your docs folder still ask.</li>
     <li><b>First steps:</b> a set-up project with an empty chat offers three one-click prompts (explain the project, plan the first tasks, record a decision).</li>
     <li><b>New project instead:</b> next to the one-click conversion; it opens in a new window and leaves your folder alone.</li>
+    <li><b>Voice summary language (VS Code):</b> the voice follows the language of the answer; the IDE language is only the fallback.</li>
   </ul>
   <p>0.6.0: navigation between your code and the knowledge bases.</p>
   <ul>
@@ -130,6 +137,9 @@
                              instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>
     <!-- Navigation between code and the knowledge bases (Corvin-Knowledge ADR-2351, ADR-2352, ADR-2353; tasks T-0608..T-0611) -->
     <notificationGroup id="CorvinOS Navigation" displayType="BALLOON"/>
+    <!-- The automatic setup (plugin docs/ADR-0011): when a project opens and no console runs, the chat is shown and sets CorvinOS up -->
+    <notificationGroup id="CorvinOS Setup" displayType="BALLOON"/>
+    <postStartupActivity implementation="com.corvinlabs.corvinos.chat.CorvinAutoStart"/>
     <psi.referenceContributor language="" implementation="com.corvinlabs.corvinos.chat.KbReferenceContributor"/>
     <annotator language="" implementationClass="com.corvinlabs.corvinos.chat.KbRefAnnotator"/>
     <gotoDeclarationHandler implementation="com.corvinlabs.corvinos.chat.KbGotoDeclarationHandler"/>

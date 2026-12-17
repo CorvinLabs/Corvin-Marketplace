@@ -11,7 +11,7 @@ writes is the company's and must be committed.
 ## Decision
 
 - **Claude Code first.** The chat is a Claude Code session on the person's computer. The view checks `installed` and `loggedIn`
-  (`claude --version`, `claude auth status`) and shows one action per gap: install (Anthropic's installer; since 0.6.2 without a second
+  (`claude --version`, `claude auth status`) and shows one action per gap: install (Anthropic's installer; since 0.6.3 without a second
   question, the row names the command - ADR-0006) and `claude auth login`, re-checked every 5 seconds for 15 minutes. Only the two booleans are read: `claude auth
   status` also prints an e-mail address and an organisation, which never leave the checking function.
 - **Voice summary on by default** (`corvinos.voice.summary`, the **Voice summary** button). Every answer is spoken through the

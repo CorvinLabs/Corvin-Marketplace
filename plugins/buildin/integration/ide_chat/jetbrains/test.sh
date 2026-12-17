@@ -44,6 +44,7 @@ gson="$IDE_HOME/lib/intellij.libraries.gson.jar"
   "$here/src/test/java/com/corvinlabs/corvinos/chat/ClientE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/HttpErrorsE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/RepairFlowE2E.java" \
+  "$here/src/test/java/com/corvinlabs/corvinos/chat/AutoSetupE2E.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintPlans.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintDiff.java" \
   "$here/src/test/java/com/corvinlabs/corvinos/chat/PrintConsoleReady.java"
@@ -173,6 +174,12 @@ $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.HttpErrorsE2E
 # 0.5.5: Repair CorvinOS against a real fake console whose web interface is gone, platform-correct next steps, the tripwire's refusal read
 # from the run's real log file (only explained, never acted on).
 $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.RepairFlowE2E
+# 0.6.3 (docs/ADR-0011): the automatic setup's lock and attempt record shared with the VS Code extension (the real setup.mjs through node)
+if command -v node >/dev/null 2>&1; then
+  $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.AutoSetupE2E "$here/../shared/client/setup.mjs" "$(command -v node)"
+else
+  echo "SKIP automatic setup files shared with Node: node was not found"
+fi
 # the live part: only a console whose PORT is not 8765 (any host form, any path) unless CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 - the shared cases of
 # tests/live-console-cases.json first (the same answers as tests/live-console.cjs)
 LIVE_CONSOLE_CASES="$here/../tests/live-console-cases.json" $JAVA -cp "$tmp:$gson" com.corvinlabs.corvinos.chat.ClientE2E

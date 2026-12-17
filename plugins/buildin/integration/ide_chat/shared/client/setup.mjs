@@ -1,8 +1,12 @@
 // Locating, starting and installing CorvinOS from an IDE. Pure functions plus a
-// few file checks; the hosts run the resulting script in a visible terminal and
-// only after the user confirmed it. Installation follows the official path
-// (README of CorvinOS): clone the public repository, run its installer.
-import { accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+// few file checks; the hosts run the resulting script in a visible terminal. With
+// the setting for the automatic setup on (the default, docs/ADR-0011) the hosts
+// start or install CorvinOS by themselves when no console answers; with it off an
+// installation runs only after the user confirmed it. Installation follows the
+// official path (README of CorvinOS): clone the public repository, run its installer.
+import { accessSync, closeSync, constants as fsConstants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import path, { join, delimiter } from "node:path";
 
@@ -85,7 +89,7 @@ export function startArgs(port = DEFAULT_PORT) {
   return ["--no-browser", "--port", String(port)];
 }
 
-/** What the Start button says when corvinos-serve ends at once. */
+/** What the host says when corvinos-serve ends at once. */
 export function startFailedHint(code, port = DEFAULT_PORT) {
   return `CorvinOS stopped right away (exit code ${code}). Is port ${port} in use?`;
 }
@@ -422,7 +426,7 @@ export function readRunLog(sources, since) {
 
 /**
  * What a host does when the installer ended. `code` null = closed or stopped before it finished. kind: "installed" (keep polling),
- * "consoleDown" (keep polling, recompute the card: Start CorvinOS), "chainRefused" (the boot tripwire refused the audit chain: leftovers of
+ * "consoleDown" (keep polling, recompute the card: Retry starts it), "chainRefused" (the boot tripwire refused the audit chain: leftovers of
  * an earlier installation; unlock the card with the uninstaller hint - the IDE never deletes or runs anything for it), "closed" or "failed"
  * (unlock the card with the hint). `log` is the run's output as far as the host could read it; `target` the install folder.
  */
@@ -437,7 +441,7 @@ export function installEnded({ code, platform = process.platform, place = "termi
       + `- it backs up your data first and asks before it removes anything. Then press Install again. The ${place} names the details.` };
   }
   if (code === consoleDownExit(platform)) {
-    return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). Press Start CorvinOS; the ${place} names the reason.` };
+    return { kind: "consoleDown", waitMinutes: AFTER_INSTALL_WAIT_MINUTES, hint: `CorvinOS is installed, but its console did not come up (exit code ${code}). Press Retry to start it; the ${place} names the reason.` };
   }
   const log2 = win ? ` ${LOG_HINT}` : "";
   return { kind: "failed", waitMinutes: 0, hint: `The installer stopped with exit code ${code}. The ${place} says why (git, network, proxy, disk); fix that, then press ${again} again.${log2}` };
@@ -489,31 +493,195 @@ export const SERVED_WAIT_MINUTES = 4;
 /** Where the host writes what a console it started printed (read back into the hint when the whole ladder failed). */
 export const START_LOG_NAME = "corvinos-console-start.log";
 
-export const AUTO_SETUP_MAX_ATTEMPTS = 3;
-export const AUTO_SETUP_RETRY_HOURS = 6;
+// ---- the automatic setup (docs/ADR-0011) ------------------------------------------------------------------------------------------------
+// When no console answers, the IDE starts CorvinOS (installed) or installs it (not installed) by itself, in the visible terminal / Run window,
+// without a question. The decision is one pure function (autoSetupPlan, mirrored by CorvinSetup.autoSetupPlan; tests/print-plans.mjs and
+// PrintPlans compare them); the facts it decides on are gathered by the host. Two files in a per-user folder (autoStateDir) are shared by every
+// IDE window and by both IDEs on this computer: a lock while a run goes on, and the attempt record that limits automatic runs.
+
+/** After an automatic attempt that did not bring a console up, the next AUTOMATIC one waits at least this long (Retry does not wait). */
+export const AUTO_RETRY_MINUTES = 60;
+/** A lock older than this is stale whoever holds it: longer than any run waits (the install's 45 minutes plus 5 after it ended). */
+export const AUTO_LOCK_STALE_MINUTES = 60;
+export const AUTO_LOCK_FILE = "auto-setup.lock";
+export const AUTO_STATE_FILE = "auto-setup.json";
 
 /**
- * What the extension does on its own when it starts (VS Code has no post-install hook, so the first activation is the earliest moment).
- * Pure: the host gathers the facts, this decides. Idempotent by construction: a running console, a switched-off setting, an untrusted or
- * remote window and a recent failed attempt all end in "none", so a second activation never starts a second install.
- * `state` is what the host stored: { attempts, lastAttemptAt, runningUntil } (cleared once the console answers). `runningUntil` is set
- * while a start or an install runs and is shared by every window (globalState): a second window opened during a 20-minute install starts
- * no second installer in the same folder. It ends by itself if the window that ran it was closed.
+ * The per-user folder of the automatic setup's lock and attempt record (never inside a project, never CorvinOS's own ~/.corvin):
+ * Windows %LOCALAPPDATA%\corvinos-ide, macOS ~/Library/Application Support/corvinos-ide, elsewhere $XDG_STATE_HOME/corvinos-ide
+ * (default ~/.local/state). "" when no home is known. Mirrored by CorvinSetup.autoStateDir.
  */
-export function autoSetupPlan({ enabled = true, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
-  state = {}, now = Date.now(), triedInstall = false } = {}) {
-  if (!enabled) return { action: "none", reason: "disabled" };
+export function autoStateDir({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA || (home ? `${home}\\AppData\\Local` : "");
+    return local ? `${local}\\corvinos-ide` : "";
+  }
+  if (platform === "darwin") return home ? `${home}/Library/Application Support/corvinos-ide` : "";
+  const xdg = env.XDG_STATE_HOME && env.XDG_STATE_HOME.startsWith("/") ? env.XDG_STATE_HOME : home ? `${home}/.local/state` : "";
+  return xdg ? `${xdg}/corvinos-ide` : "";
+}
+
+/**
+ * What the IDE does about CorvinOS when it starts or when Retry is pressed and no console answers. Pure: the host gathers the facts.
+ *  - `enabled` the automatic setup setting; `manual` Retry (or the Install command) was pressed;
+ *  - `trusted` the workspace is trusted, `remote` the window is a remote / dev-container window;
+ *  - `serve`, `git` the paths found (or null); `folderProblem` why the install folder cannot be used ("" when it can);
+ *  - `lockHeld` another window or IDE runs a setup now; `state` the attempt record { attempts, lastAttemptAt, lastError };
+ *  - `triedStart` this run already started CorvinOS and the console did not come up.
+ * action: "none" (reason says why), "start", "install", "blocked" (git missing, the folder refused: said, nothing runs) or "ask" (Retry where
+ * nothing may run unasked: the setting is off, the workspace is not trusted, a remote window - the host's confirmed path, as before 0.6.3).
+ * Idempotent: a running console, a run in another window and a recent failed attempt end in "none", so no second installer starts.
+ */
+export function autoSetupPlan({ enabled = true, manual = false, trusted = true, remote = false, consoleUp = false, serve = null, git = null,
+  folderProblem = "", lockHeld = false, state = {}, now = Date.now(), triedStart = false } = {}) {
   if (consoleUp) return { action: "none", reason: "running" };
-  if (!trusted) return { action: "none", reason: "untrusted-workspace" };
-  if (remote) return { action: "none", reason: "remote-window" };
-  const attempts = Number(state.attempts) || 0;
-  const last = Number(state.lastAttemptAt) || 0;
-  if (attempts >= AUTO_SETUP_MAX_ATTEMPTS && now - last < AUTO_SETUP_RETRY_HOURS * 3_600_000) return { action: "none", reason: "gave-up-for-now" };
-  if (attempts > 0 && now - last < 60_000) return { action: "none", reason: "attempt-in-progress" };
-  if ((Number(state.runningUntil) || 0) > now) return { action: "none", reason: "attempt-in-progress" };
-  if (serve && !triedInstall) return { action: "start", reason: "installed-not-running" };
-  if (git) return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
-  return { action: "blocked", reason: "git-missing" };
+  if (!enabled) return manual ? { action: "ask", reason: "disabled" } : { action: "none", reason: "disabled" };
+  if (!trusted) return manual ? { action: "ask", reason: "untrusted-workspace" } : { action: "none", reason: "untrusted-workspace" };
+  if (remote) return manual ? { action: "ask", reason: "remote-window" } : { action: "none", reason: "remote-window" };
+  if (lockHeld) return { action: "none", reason: "attempt-in-progress" };
+  const attempts = Number(state && state.attempts) || 0;
+  const last = Number(state && state.lastAttemptAt) || 0;
+  // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
+  if (!manual && !triedStart && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
+  if (serve && !triedStart) return { action: "start", reason: "installed-not-running" };
+  if (!git) return { action: "blocked", reason: "git-missing" };
+  if (folderProblem) return { action: "blocked", reason: "folder-refused" };
+  return { action: "install", reason: serve ? "start-did-not-help" : "not-installed" };
+}
+
+/**
+ * The sentence the setup card shows for a plan that runs nothing (and the hint kind: "precheck" = nothing ran, "run" = an attempt failed).
+ * `lastError` is the attempt record's reason, `folderProblem` the install folder's. Mirrored by CorvinSetup.autoSetupHint. null = no sentence.
+ */
+export function autoSetupHint(plan, { lastError = "", folderProblem = "", now = Date.now(), lastAttemptAt = 0 } = {}) {
+  switch (plan && plan.reason) {
+    case "untrusted-workspace":
+      return { hint: "This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace, or press Retry (an installation asks first).", kind: "precheck" };
+    case "remote-window":
+      return { hint: "This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or press Retry (an installation asks first).", kind: "precheck" };
+    case "attempt-in-progress":
+      return { hint: "CorvinOS is being set up from another IDE window. This chat connects by itself when the console is up.", kind: "precheck" };
+    case "no-lock":
+      return { hint: "The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Press Retry to set CorvinOS up now.", kind: "precheck" };
+    case "backoff": {
+      const left = Math.max(1, Math.ceil((AUTO_RETRY_MINUTES * 60_000 - (now - (Number(lastAttemptAt) || 0))) / 60_000));
+      let why = String(lastError || "").trim() || "The console did not come up.";
+      if (!/[.!?]$/.test(why)) why += ".";
+      return { hint: `The automatic setup did not succeed. ${why} It tries again by itself in about ${left} min (at most once an hour); press Retry to try now.`, kind: "run" };
+    }
+    case "git-missing":
+      return { hint: "Installing needs git. Install git first, then press Retry.", kind: "precheck" };
+    case "folder-refused":
+      return { hint: String(folderProblem || ""), kind: "precheck" };
+    default:
+      return null;
+  }
+}
+
+/** True while the process `pid` exists (a process of another user counts: EPERM). */
+export function pidAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try { process.kill(n, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); }
+}
+
+function readJson(file) {
+  try {
+    const st = lstatSync(file);
+    if (!st.isFile() || st.size > 64 * 1024) return null;            // a link or an odd file is never followed or trusted
+    const v = JSON.parse(readFileSync(file, "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+}
+
+/** A lock is held while its holder lives and it is younger than AUTO_LOCK_STALE_MINUTES. An unreadable lock is stale. */
+export function autoLockHeld(info, now = Date.now(), alive = pidAlive) {
+  if (!info || typeof info !== "object") return false;
+  const at = Number(info.startedAt) || 0;
+  if (!at || now - at >= AUTO_LOCK_STALE_MINUTES * 60_000 || at - now > 60_000) return false;
+  return !!alive(info.pid);
+}
+
+/** The lock as it is on disk (null when there is none or it cannot be read). */
+export function readAutoLock(dir) {
+  return dir ? readJson(join(dir, AUTO_LOCK_FILE)) : null;
+}
+
+/**
+ * Takes the lock: the file is created exclusively (O_EXCL), so of two windows (or two IDEs) only one gets it. A stale lock (its holder ended,
+ * or older than AUTO_LOCK_STALE_MINUTES) is moved aside first and taken only when what was moved is the stale one that was read; anything
+ * else is put back. Returns { ok, info } (ok false: `info` is the holder) - never throws.
+ */
+export function acquireAutoLock(dir, { pid = process.pid, host = "vscode", now = Date.now(), alive = pidAlive } = {}) {
+  if (!dir) return { ok: false, info: null };
+  const file = join(dir, AUTO_LOCK_FILE);
+  const info = { pid, host, startedAt: now, token: randomBytes(12).toString("hex") };
+  try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { return { ok: false, info: null }; }
+  for (let round = 0; round < 2; round++) {
+    try {
+      const fd = openSync(file, "wx", 0o600);
+      try { writeSync(fd, JSON.stringify(info)); } finally { closeSync(fd); }
+      return { ok: true, info };
+    } catch (e) {
+      if (!e || e.code !== "EEXIST") return { ok: false, info: null };
+    }
+    const held = readAutoLock(dir);
+    if (autoLockHeld(held, now, alive)) return { ok: false, info: held };
+    if (round > 0) return { ok: false, info: held };
+    // stale: moved aside under a name of its own, then checked - the one moved must be the stale one read (another window may have taken it)
+    const aside = `${file}.${info.token}.stale`;
+    try { renameSync(file, aside); } catch { continue; }
+    const moved = readJson(aside);
+    const same = (moved && held && moved.token === held.token && moved.startedAt === held.startedAt) || (!moved && !held);
+    if (!same) {
+      try { linkSync(aside, file); } catch { /* a newer lock is there already */ }
+      try { unlinkSync(aside); } catch { /* gone */ }
+      return { ok: false, info: moved };
+    }
+    try { unlinkSync(aside); } catch { /* gone */ }
+  }
+  return { ok: false, info: null };
+}
+
+/** Gives the lock back - only the lock this holder took (its token). */
+export function releaseAutoLock(dir, info) {
+  if (!dir || !info) return;
+  const held = readAutoLock(dir);
+  if (held && held.token === info.token) { try { unlinkSync(join(dir, AUTO_LOCK_FILE)); } catch { /* gone */ } }
+}
+
+/** The attempt record: { attempts, lastAttemptAt, lastError } ({} when none). */
+export function readAutoState(dir) {
+  const v = dir ? readJson(join(dir, AUTO_STATE_FILE)) : null;
+  if (!v) return {};
+  return { attempts: Number(v.attempts) || 0, lastAttemptAt: Number(v.lastAttemptAt) || 0, lastError: typeof v.lastError === "string" ? v.lastError.slice(0, 2000) : "" };
+}
+
+/** Writes the attempt record (atomically: a temp file renamed over it); null removes it (the console answered). Never throws. */
+export function writeAutoState(dir, state) {
+  if (!dir) return;
+  const file = join(dir, AUTO_STATE_FILE);
+  try {
+    if (!state) { try { unlinkSync(file); } catch { /* none */ } return; }
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ attempts: Number(state.attempts) || 0, lastAttemptAt: Number(state.lastAttemptAt) || 0,
+      lastError: String(state.lastError || "").slice(0, 2000) }), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch { /* the record is a limit, not a duty: a folder that cannot be written only loses the limit */ }
+}
+
+/**
+ * Why the install folder cannot be used for an installation ("" when it can): the same checks installPlan makes - a folder that exists and
+ * holds no CorvinOS checkout is never touched. Mirrored by the Java host through CorvinSetup.installPlan.
+ */
+export function installFolderProblem({ dir, platform = process.platform, port = DEFAULT_PORT, probe = realProbe } = {}) {
+  try {
+    installPlan({ dir, platform, port, probe });
+    return "";
+  } catch (e) {
+    return e && e.message ? e.message : String(e);
+  }
 }
 
 /**

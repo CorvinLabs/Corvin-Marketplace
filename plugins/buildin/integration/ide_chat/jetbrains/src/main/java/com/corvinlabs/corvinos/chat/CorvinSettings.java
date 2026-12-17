@@ -15,6 +15,11 @@ public final class CorvinSettings implements PersistentStateComponent<CorvinSett
         public boolean voiceAutoSend = true;
         public int voiceMaxSeconds = 120;
         public String installDirectory = "";
+        /**
+         * The automatic setup (docs/ADR-0011): when no console answers, start the installed CorvinOS or install it in the Run window, without
+         * a question. Off: an installation runs only after a confirmation.
+         */
+        public boolean autoInstall = true;
         /** Where the console opens: "ide" (a tool window, the default) or "browser" (the system browser). */
         public String consoleOpenIn = "ide";
         public String lastSid = "";

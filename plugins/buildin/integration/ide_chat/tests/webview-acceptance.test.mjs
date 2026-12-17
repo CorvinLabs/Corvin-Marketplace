@@ -84,12 +84,14 @@ for (const [w, h] of [[440, 560], [440, 760], [300, 640]]) {
   });
 }
 
-test("5: offline with a long history, the setup card shows Start and Retry whole", { skip }, async (t) => {
+test("5: offline with a long history, the setup card shows its setup button (Retry) whole", { skip }, async (t) => {
   const o = await open(t, {}, { width: 440, height: 600 });
   await o.send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }] });
   await longHistory(o.page, 400);
   await o.send({ type: "state", conn: "offline", sid: "s1", sessions: [{ sid: "s1", title: "A" }], setup: { canStart: true, hint: "Run corvinos-serve in a terminal." } });
-  for (const sel of ["#setup-start", "#setup-retry"]) {
+  // installed and the automatic setup off: the setup step is labelled Retry (it starts CorvinOS); there is no Start button (ADR-0011)
+  assert.equal(await o.page.locator("#setup-start").count(), 0);
+  for (const sel of ["#setup-install"]) {
     const v = await fullyVisible(o.page, sel);
     assert.ok(v.ok, `${sel}: ${v.why}`);
   }

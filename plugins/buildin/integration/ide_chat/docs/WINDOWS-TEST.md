@@ -54,7 +54,7 @@ part of the CorvinOS install.
 - Both dots are green.
 - Send a short message with Voice on. The answer's spoken summary plays **once**.
 - Close and reopen VS Code: the chat reconnects without installing again (the extension finds the existing install).
-- Set `corvinos.autoInstall` to `false`, remove the install (see below), reload: nothing is installed by itself, and the chat offers an
+- Set `corvinos.install.auto` to `false` (0.6.3; before: `corvinos.autoInstall`), remove the install (see below), reload: nothing is installed by itself, and the chat offers an
   *Install CorvinOS* button instead.
 - No hint anywhere names `scripts/console-deploy.sh`, `journalctl` or another `.sh` script.
 - **The install terminal does not end at once with exit code 1** (fixed in 0.5.5, kept in 0.6.0). Before 0.5.5 VS Code replaced

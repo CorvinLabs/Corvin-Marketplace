@@ -5,7 +5,7 @@
 import WebSocket from "ws";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.2";
+export const CLIENT_VERSION = "0.6.3";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -502,14 +502,24 @@ export class CorvinClient {
    * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
    * the answer is `null` when another client speaks it - nothing was synthesised and this client stays silent.
    */
-  async tts(text, lang = "de", sid, claim) {
+  async tts(text, lang = "auto", sid, claim, hint) {
     const t = String(text ?? "").trim().slice(0, LIMITS.ttsChars);
     if (!t) throw new CorvinError("Nothing to speak");
-    const safeLang = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/.test(lang) ? lang : "de";
+    const BCP47 = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/;
+    const safeLang = BCP47.test(lang) ? lang : "auto";
+    // "auto": the console reads the language from the ANSWER text and speaks in it; `hint` (the IDE language) is only the fallback for a
+    // text that names none. A console that predates "auto" (it rejects the unknown lang_hint field with 422) gets the hint as the language.
+    const auto = safeLang.toLowerCase() === "auto" && !this._autoLangUnsupported;
+    const goodHint = typeof hint === "string" && BCP47.test(hint) ? hint : "";
     // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
     const named = sid && SID_RE.test(sid);
     const claimed = named && !this._claimUnsupported && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId);
-    const body = { text: t, lang: safeLang, ...(named ? { sid } : {}) };
+    const body = {
+      text: t,
+      lang: auto ? "auto" : (safeLang.toLowerCase() === "auto" ? (goodHint || "en") : safeLang),
+      ...(auto && goodHint ? { lang_hint: goodHint } : {}),
+      ...(named ? { sid } : {}),
+    };
     let r;
     let fellBack = false;
     if (claimed) {
@@ -522,7 +532,15 @@ export class CorvinClient {
         fellBack = true;
       }
     }
-    r ??= await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+    if (!r) {
+      try {
+        r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+      } catch (e) {
+        if (!(auto && e?.status === 422)) throw e;
+        this._autoLangUnsupported = true;          // an older console: speak in the IDE language, as before
+        r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: goodHint || "en", ...(named ? { sid } : {}) }, { raw: true, timeoutMs: 90_000 });
+      }
+    }
     if (fellBack) this._claimUnsupported = true;   // only once the plain request worked: the claim fields were the problem
     if (r.status === 204 && r.headers.get("x-corvin-voice-owner") === "other") return null;   // another client speaks this turn
     const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
@@ -534,7 +552,7 @@ export class CorvinClient {
       throw e;
     }
     if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
-    return { mime, data };
+    return { mime, data, lang: r.headers.get("x-corvin-lang") ?? "" };
   }
 
   /** Opens one streaming socket. Reconnecting is ChatConnection's job. */

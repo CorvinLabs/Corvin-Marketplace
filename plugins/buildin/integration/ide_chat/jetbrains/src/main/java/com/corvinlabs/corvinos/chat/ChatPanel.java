@@ -572,6 +572,7 @@ public final class ChatPanel implements Disposable {
         o.add("consoleUi", ui == null ? JsonNull.INSTANCE : ui.toJson());
         if (setupShown() && setup != null) {
             JsonObject s = setup.deepCopy();
+            s.addProperty("autoInstall", d.autoInstall);        // the automatic setup is on: the card shows states and Retry (docs/ADR-0011)
             s.addProperty("busy", setupBusy);
             JsonObject run = setupRun;
             if (run != null) {
@@ -642,6 +643,8 @@ public final class ChatPanel implements Disposable {
             return;
         }
         client = c;
+        autoChecked = true;                 // a console answered: the automatic setup has nothing to do for this panel
+        autoHint = null;
         tasks.reset();
         tasks.start();
         projectInfo = null;
@@ -720,13 +723,16 @@ public final class ChatPanel implements Disposable {
         s.addProperty("canStart", serve != null);
         s.addProperty("canInstall", git != null);
         s.addProperty("place", INSTALL_PLACE);
-        String hint = err == null || "unreachable".equals(err.code)
-                ? (git == null && serve == null ? "Installing needs git. Install git first, then retry." : "")
+        boolean unreachable = err == null || "unreachable".equals(err.code);
+        // what the automatic setup said last (another window installs, the hourly limit, an attempt that failed): kept while nothing answers
+        CorvinSetup.AutoHint auto = unreachable && autoHint != null && !autoHint.hint().isEmpty() ? autoHint : null;
+        String hint = auto != null ? auto.hint() : unreachable
+                ? (git == null && serve == null ? "Installing needs git. Install git first, then press Retry." : "")
                 : err.getMessage();
         s.addProperty("hint", hint);
         // what the hint is about, as in VS Code: "precheck" (nothing ran), "run" (a start or install ended without a console),
         // "connection" (a console answered with an error; errorKind says which)
-        s.addProperty("hintKind", err == null || "unreachable".equals(err.code) ? "precheck" : "connection");
+        s.addProperty("hintKind", auto != null ? auto.kind() : unreachable ? "precheck" : "connection");
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
         s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code, err == null ? 0 : err.status));
@@ -734,6 +740,14 @@ public final class ChatPanel implements Disposable {
         refreshProgress(false);
         postState();
         checkConsoleUi();                   // a console that answers but whose chat API is gone is told apart from one that is not there
+        // The automatic setup (docs/ADR-0011): this panel's first look at the console found none - it starts or installs CorvinOS. Only the
+        // first one: a console that goes away later is said on the card (Retry), not set up again on its own.
+        if (!autoChecked) {
+            autoChecked = true;
+            if (unreachable) {
+                pool("Setting up CorvinOS", () -> autoSetup(false));
+            }
+        }
     }
 
     /**
@@ -1302,14 +1316,13 @@ public final class ChatPanel implements Disposable {
             case "openFolder" -> openFolder(str(m, "path", 1000));
             case "installCorvin" -> {
                 // Repair runs the installer on the install folder in repair mode: only when it holds the CorvinOS download (else a second
-                // copy is cloned)
+                // copy is cloned). Otherwise it is Retry / Install on the setup card: the setup decision, pressed by the person (ADR-0011).
                 if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()) {
                     repairCorvin();
                 } else {
-                    installCorvin(false);
+                    setupNow();
                 }
             }
-            case "startCorvin" -> startCorvin();
             case "showInstaller" -> showInstaller();
             default -> {
             }
@@ -3129,7 +3142,7 @@ public final class ChatPanel implements Disposable {
         return CorvinSetup.portOf(CorvinSettings.get().data().consoleUrl);
     }
 
-    /** Recomputes what the setup card can offer (after an install, corvinos-serve exists: Start CorvinOS). */
+    /** Recomputes what the setup card can offer (after an install, corvinos-serve exists: Retry starts it). */
     private void refreshSetup(String hint) {
         setupField("canStart", findTool("corvinos-serve") != null);
         setupField("canInstall", findTool("git") != null);
@@ -3152,11 +3165,19 @@ public final class ChatPanel implements Disposable {
     }
 
     private void installCorvin(boolean repair) {
+        installCorvin(repair, false);
+    }
+
+    /**
+     * {@code auto}: the automatic setup (docs/ADR-0011) - no question, the plan is the same one the confirmed path runs, with the Claude Code
+     * CLI when it is missing (install.sh --with-claude-code; install.ps1 cannot install it, the card offers it once CorvinOS runs).
+     */
+    private void installCorvin(boolean repair, boolean auto) {
         if (setupBusy != null || !consoleAddressUsable()) {
             return;
         }
         if (findTool("git") == null) {
-            setupHint("Installing needs git. Install git first, then retry.", "precheck");
+            setupHint("Installing needs git. Install git first, then press Retry.", "precheck");
             return;
         }
         boolean claudeMissing = findTool("claude") == null;
@@ -3172,18 +3193,24 @@ public final class ChatPanel implements Disposable {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
-        List<String> options = new ArrayList<>();
-        dialog.buttons().forEach(b -> options.add(b.label()));
-        options.add("Cancel");
-        int[] choice = {-1};
-        ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, dialog.message(),
-                dialog.title(), options.toArray(new String[0]), 0, Messages.getQuestionIcon()), ModalityState.any());
-        if (choice[0] < 0 || choice[0] >= dialog.buttons().size()) {
-            return;
+        boolean withClaudeCode;
+        if (auto) {
+            withClaudeCode = claudeMissing && !win && !repair;
+        } else {
+            List<String> options = new ArrayList<>();
+            dialog.buttons().forEach(b -> options.add(b.label()));
+            options.add("Cancel");
+            int[] choice = {-1};
+            ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, dialog.message(),
+                    dialog.title(), options.toArray(new String[0]), 0, Messages.getQuestionIcon()), ModalityState.any());
+            if (choice[0] < 0 || choice[0] >= dialog.buttons().size()) {
+                return;
+            }
+            withClaudeCode = dialog.buttons().get(choice[0]).withClaudeCode();
         }
         CorvinSetup.Plan plan;
         try {
-            plan = CorvinSetup.installPlan(target, dialog.buttons().get(choice[0]).withClaudeCode(), win, port, CorvinSetup.REAL_PROBE, repair);
+            plan = CorvinSetup.installPlan(target, withClaudeCode, win, port, CorvinSetup.REAL_PROBE, repair);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
@@ -3195,6 +3222,7 @@ public final class ChatPanel implements Disposable {
         setupField("hintKind", "run");
         JsonObject run = runInfo(title, plan.target());
         run.addProperty("repair", repair);
+        run.addProperty("auto", auto);
         setupRun = run;
         long startedAt = run.get("startedAt").getAsLong();
         refreshProgress(false);
@@ -3279,13 +3307,252 @@ public final class ChatPanel implements Disposable {
         }
         setupBusy = "starting";
         setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
-        setupRun = runInfo("", null);
+        JsonObject run = runInfo("", null);
+        run.addProperty("auto", autoRun);
+        setupRun = run;
         postState();
         waitForConsole(CorvinSetup.START_WAIT_MINUTES);
     }
 
+    // ---- the automatic setup (docs/ADR-0011) -------------------------------------------------------------------------------------------
+
+    /** Retry and Install on the setup card: the setup decision, pressed by the person (its own thread: a run waits for minutes). */
+    private void setupNow() {
+        pool("Setting up CorvinOS", () -> autoSetup(true));
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean autoBusy = new java.util.concurrent.atomic.AtomicBoolean();
+    /** This panel looked at the console once (its first offline state starts the automatic setup; a later one does not). */
+    private volatile boolean autoChecked;
+    /** The automatic setup's last sentence for the card (kept for goOffline). */
+    private volatile CorvinSetup.AutoHint autoHint;
+    /** The lock this panel holds while its run goes on (released at the end and on dispose). */
+    private volatile JsonObject autoLock;
+    /** The start of the current run is an automatic one (the onboarding view's title). */
+    private volatile boolean autoRun;
+
+    /** The install folder (the setting, default ~/CorvinOS). */
+    private static String installTarget() {
+        String dir = CorvinSettings.get().data().installDirectory;
+        return dir == null || dir.isBlank() ? CorvinSetup.defaultInstallDir() : dir.trim();
+    }
+
+    /** Whether this project may run anything unasked: a trusted project, not the backend of a remote-development session. */
+    static boolean projectTrusted(Project project) {
+        try {
+            return com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project);
+        } catch (RuntimeException | LinkageError e) {
+            return false;               // the check itself is unavailable: nothing runs unasked
+        }
+    }
+
+    static boolean remoteWindow() {
+        try {
+            return com.intellij.idea.AppMode.isRemoteDevHost();
+        } catch (RuntimeException | LinkageError e) {
+            return true;
+        }
+    }
+
+    /** The decision (CorvinSetup.autoSetupPlan, the same as VS Code's) on this computer's facts. */
+    static CorvinSetup.AutoPlan autoPlan(Project project, boolean manual, boolean triedStart, String stateDir) {
+        int port = CorvinSetup.portOf(CorvinSettings.get().data().consoleUrl);
+        return CorvinSetup.autoSetupPlan(new CorvinSetup.AutoFacts(CorvinSettings.get().data().autoInstall, manual, projectTrusted(project),
+                remoteWindow(), false, findTool("corvinos-serve") != null, findTool("git") != null,
+                CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), port, CorvinSetup.REAL_PROBE),
+                !triedStart && CorvinSetup.autoLockHeld(CorvinSetup.readAutoLock(stateDir), System.currentTimeMillis(), CorvinSetup::pidAlive),
+                CorvinSetup.readAutoState(stateDir), System.currentTimeMillis(), triedStart));
+    }
+
+    /** One run at a time in this panel; the lock file guards the other panels, windows and the VS Code extension. */
+    private void autoSetup(boolean manual) {
+        if (!autoBusy.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            autoSetupRun(manual);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            autoBusy.set(false);
+        }
+    }
+
+    private boolean consoleAnswers(HttpClient http) throws InterruptedException {
+        return !"down".equals(probeConsole(http).state());
+    }
+
+    /** The card's sentence for a plan that runs nothing (CorvinSetup.autoSetupHint). */
+    private void sayAutoPlan(CorvinSetup.AutoPlan plan, CorvinSetup.AutoState state) {
+        String folder = "folder-refused".equals(plan.reason())
+                ? CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), consolePort(), CorvinSetup.REAL_PROBE) + " (Settings | Tools | CorvinOS Chat)"
+                : "";
+        CorvinSetup.AutoHint h = CorvinSetup.autoSetupHint(plan, state.lastError(), folder, System.currentTimeMillis(), state.lastAttemptAt());
+        autoHint = h;
+        if (h != null) {
+            setupHint(h.hint(), h.kind());
+        }
+    }
+
+    private void autoSetupRun(boolean manual) throws InterruptedException {
+        try {
+            CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+        } catch (CorvinClient.CorvinException e) {
+            if (manual) {
+                consoleAddressUsable();     // the card says why
+            }
+            return;
+        }
+        HttpClient http = ConsoleReady.client();
+        String stateDir = CorvinSetup.autoStateDir();
+        if (consoleAnswers(http)) {
+            if (CorvinSetup.readAutoState(stateDir).attempts() > 0) {
+                CorvinSetup.writeAutoState(stateDir, null);       // healthy again: the next failure counts afresh
+            }
+            if (manual && !"connected".equals(connState)) {
+                runSerial(this::init);
+            }
+            return;
+        }
+        if (setupBusy != null) {
+            return;                                               // a start or an install of this panel runs
+        }
+        CorvinSetup.AutoState state = CorvinSetup.readAutoState(stateDir);
+        CorvinSetup.AutoPlan plan = autoPlan(project, manual, false, stateDir);
+        if ("ask".equals(plan.action())) {
+            // Retry where nothing may run unasked: as before 0.6.3 - the installed CorvinOS is started, an installation asks first
+            if (findTool("corvinos-serve") != null) {
+                startCorvin();
+            } else {
+                installCorvin(false, false);
+            }
+            return;
+        }
+        if ("none".equals(plan.action()) || "blocked".equals(plan.action())) {
+            sayAutoPlan(plan, state);
+            if ("blocked".equals(plan.action()) && !manual) {
+                CorvinSetup.AutoHint h = autoHint;
+                // said once an hour at most: the attempt record makes the next automatic start "backoff" (the card keeps the reason)
+                CorvinSetup.writeAutoState(stateDir, new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), h == null ? "" : h.hint()));
+                notifySetup("CorvinOS could not be set up automatically. " + (h == null ? "" : h.hint()), com.intellij.notification.NotificationType.WARNING);
+            }
+            if ("attempt-in-progress".equals(plan.reason())) {
+                waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES);
+            }
+            return;
+        }
+        autoHint = null;
+        CorvinSetup.LockResult lock = CorvinSetup.acquireAutoLock(stateDir, ProcessHandle.current().pid(), "jetbrains", System.currentTimeMillis(),
+                CorvinSetup::pidAlive);
+        if (!lock.ok() && lock.info() != null) {
+            sayAutoPlan(new CorvinSetup.AutoPlan("none", "attempt-in-progress"), state);
+            waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES);
+            return;
+        }
+        // The lock cannot be written at all (no user folder, no rights): nothing runs on its own; a Retry the person pressed runs anyway.
+        if (!lock.ok() && !manual) {
+            sayAutoPlan(new CorvinSetup.AutoPlan("none", "no-lock"), state);
+            return;
+        }
+        autoLock = lock.info();
+        boolean ok = false;
+        try {
+            // counted before it runs: a window closed in the middle still makes the next automatic attempt wait its hour
+            CorvinSetup.AutoState attempt = new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), "The IDE was closed before the setup ended.");
+            CorvinSetup.writeAutoState(stateDir, attempt);
+            if (!manual) {
+                noticeOnce();
+            }
+            for (int round = 0; round < 2 && !ok && !disposed; round++) {
+                if (round > 0) {
+                    plan = autoPlan(project, manual, true, stateDir);
+                    if (!"install".equals(plan.action())) {
+                        sayAutoPlan(plan, state);
+                        break;
+                    }
+                }
+                autoRun = true;
+                try {
+                    if ("start".equals(plan.action())) {
+                        startCorvin();
+                    } else {
+                        installCorvin(false, true);
+                    }
+                } finally {
+                    autoRun = false;
+                }
+                ok = waitForAutoRun(http, plan.action());
+                if (!ok && !"start".equals(plan.action())) {
+                    break;
+                }
+            }
+            JsonObject sNow = setup;
+            String why = sNow != null && sNow.has("hint") && !sNow.get("hint").getAsString().isEmpty() ? sNow.get("hint").getAsString() : "The console did not come up.";
+            CorvinSetup.writeAutoState(stateDir, ok ? null : new CorvinSetup.AutoState(attempt.attempts(), attempt.lastAttemptAt(), why));
+            autoHint = ok ? null : new CorvinSetup.AutoHint(why, "run");
+            if (!ok && !manual && !disposed) {
+                notifySetup("CorvinOS could not be set up automatically. " + why, com.intellij.notification.NotificationType.ERROR);
+            }
+        } finally {
+            CorvinSetup.releaseAutoLock(stateDir, lock.info());
+            autoLock = null;
+        }
+    }
+
+    /** Waits until the start or the installer brought a console up, or ended without one (setupBusy cleared). */
+    private boolean waitForAutoRun(HttpClient http, String action) throws InterruptedException {
+        long until = System.currentTimeMillis() + ("start".equals(action) ? CorvinSetup.START_WAIT_MINUTES
+                : CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES) * 60_000L;
+        while (System.currentTimeMillis() < until && !disposed) {
+            if ("connected".equals(connState) || consoleAnswers(http)) {
+                return true;
+            }
+            if (setupBusy == null) {
+                break;                  // the start or the installer ended without a console
+            }
+            Thread.sleep(2000);
+        }
+        return "connected".equals(connState) || consoleAnswers(http);
+    }
+
+    /** Once per IDE installation: what the automatic setup does and how to turn it off (a balloon, nothing waits for it). */
+    private void noticeOnce() {
+        PropertiesComponent props = PropertiesComponent.getInstance();
+        String key = "corvinos.autoSetupNoticeShown";
+        if (props.getBoolean(key, false)) {
+            return;
+        }
+        props.setValue(key, true);
+        notifySetup("CorvinOS sets itself up: no CorvinOS console runs on this computer, so the plugin starts it, or installs it from"
+                + " github.com/CorvinLabs/CorvinOS in the Run window. To turn this off, clear \"Set CorvinOS up by itself\" in Settings | Tools |"
+                + " CorvinOS Chat.", com.intellij.notification.NotificationType.INFORMATION);
+    }
+
+    private void notifySetup(String text, com.intellij.notification.NotificationType type) {
+        if (project.isDisposed()) {
+            return;
+        }
+        com.intellij.notification.Notification n = com.intellij.notification.NotificationGroupManager.getInstance()
+                .getNotificationGroup(SETUP_NOTIFY_GROUP).createNotification(text, type);
+        n.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Open CorvinOS chat", () -> {
+            ToolWindow tw = project.isDisposed() ? null : ToolWindowManager.getInstance(project).getToolWindow(ChatActions.TOOL_WINDOW_ID);
+            if (tw != null) {
+                tw.activate(null);
+            }
+        }));
+        n.addAction(com.intellij.notification.NotificationAction.createSimple("Settings", () ->
+                com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, CorvinSettingsConfigurable.class)));
+        n.notify(project);
+    }
+
+    static final String SETUP_NOTIFY_GROUP = "CorvinOS Setup";
+
     @Override
     public void dispose() {
+        JsonObject held = autoLock;
+        if (held != null) {
+            CorvinSetup.releaseAutoLock(CorvinSetup.autoStateDir(), held);    // a closed project leaves no lock behind for the others
+        }
         synchronized (connLock) {
             disposed = true;
         }

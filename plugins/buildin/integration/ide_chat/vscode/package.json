@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -133,7 +133,7 @@
       },
       {
         "command": "corvinos.installCorvin",
-        "title": "Install CorvinOS",
+        "title": "Set Up CorvinOS Now",
         "category": "CorvinOS"
       },
       {
@@ -322,7 +322,7 @@
           "default": "",
           "scope": "machine",
           "pattern": "^([a-zA-Z]{2,8})?$",
-          "markdownDescription": "Language for speech input and output, for example `de` or `en`. Empty uses the VS Code display language."
+          "markdownDescription": "Language for speech input, for example `de` or `en`. Empty uses the VS Code display language. The spoken summary of an answer always follows the language of the answer itself; this setting is only its fallback when the answer names no language (for example a very short one)."
         },
         "corvinos.voice.autoSend": {
           "type": "boolean",
@@ -344,17 +344,24 @@
           "scope": "machine",
           "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
         },
+        "corvinos.install.auto": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in Restricted Mode or a remote window. Turn off to install only after a confirmation."
+        },
         "corvinos.autoInstall": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "markdownDescription": "When the extension starts and no CorvinOS console answers on this machine, start CorvinOS, or install and repair it, on its own. Not in Restricted Mode or in a remote window. Turn off to use the **Install CorvinOS** button instead."
+          "markdownDeprecationMessage": "Replaced by `#corvinos.install.auto#`. A value set here still counts while `corvinos.install.auto` is not set.",
+          "markdownDescription": "Replaced by `#corvinos.install.auto#`."
         },
         "corvinos.install.directory": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Where **Install CorvinOS** puts the CorvinOS checkout. Empty uses `CorvinOS` in your home directory."
+          "markdownDescription": "Where CorvinOS is installed (the CorvinOS checkout). Empty uses `CorvinOS` in your home directory. A folder that exists and is not a CorvinOS checkout is never touched."
         },
         "corvinos.voice.summary": {
           "type": "boolean",

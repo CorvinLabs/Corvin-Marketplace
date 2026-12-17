@@ -7,7 +7,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Finding, starting and installing CorvinOS. Mirrors shared/client/setup.mjs. */
+/** Finding, starting and installing CorvinOS, and the automatic setup (docs/ADR-0011). Mirrors shared/client/setup.mjs. */
 public final class CorvinSetup {
     public static final String REPO_URL = "https://github.com/CorvinLabs/CorvinOS.git";
     /** The port install.sh always starts the console on (it has no port option); install.ps1 takes -Port, corvinos-serve --port. */
@@ -520,7 +520,7 @@ public final class CorvinSetup {
                     + uninstallCommand(target, win) + " - it backs up your data first and asks before it removes anything. Then press Install again. The " + place + " names the details.");
         }
         if (code == consoleDownExit(win)) {
-            return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). Press Start CorvinOS; the " + place + " names the reason.");
+            return new Ended("consoleDown", AFTER_INSTALL_WAIT_MINUTES, "CorvinOS is installed, but its console did not come up (exit code " + code + "). Press Retry to start it; the " + place + " names the reason.");
         }
         return new Ended("failed", 0, "The installer stopped with exit code " + code + ". The " + place + " says why (git, network, proxy, disk); fix that, then press " + again + " again."
                 + (win ? " " + LOG_HINT : ""));
@@ -658,5 +658,318 @@ public final class CorvinSetup {
             return "address";
         }
         return "api";
+    }
+
+    // ---- the automatic setup (docs/ADR-0011) ---------------------------------------------------------------------------------------------
+    // Mirrors setup.mjs: one pure decision (autoSetupPlan, compared with Node by PrintPlans / tests/print-plans.mjs), and two files in a
+    // per-user folder shared by every IDE window and by both IDEs on this computer - a lock while a run goes on, the attempt record.
+
+    /** After an automatic attempt that did not bring a console up, the next AUTOMATIC one waits at least this long (Retry does not wait). */
+    public static final int AUTO_RETRY_MINUTES = 60;
+    /** A lock older than this is stale whoever holds it: longer than any run waits. */
+    public static final int AUTO_LOCK_STALE_MINUTES = 60;
+    public static final String AUTO_LOCK_FILE = "auto-setup.lock";
+    public static final String AUTO_STATE_FILE = "auto-setup.json";
+    private static final com.google.gson.Gson AUTO_GSON = new com.google.gson.Gson();
+
+    /** The automatic setup's per-user folder (mirrors autoStateDir in setup.mjs); "" when no home is known. */
+    public static String autoStateDir(String platform, java.util.function.Function<String, String> env, String home) {
+        boolean hasHome = home != null && !home.isEmpty();
+        if ("win32".equals(platform)) {
+            String local = env.apply("LOCALAPPDATA");
+            if (local == null || local.isEmpty()) {
+                local = hasHome ? home + "\\AppData\\Local" : "";
+            }
+            return local.isEmpty() ? "" : local + "\\corvinos-ide";
+        }
+        if ("darwin".equals(platform)) {
+            return hasHome ? home + "/Library/Application Support/corvinos-ide" : "";
+        }
+        String xdg = env.apply("XDG_STATE_HOME");
+        if (xdg == null || !xdg.startsWith("/")) {
+            xdg = hasHome ? home + "/.local/state" : "";
+        }
+        return xdg.isEmpty() ? "" : xdg + "/corvinos-ide";
+    }
+
+    /** This computer's folder of the automatic setup. */
+    public static String autoStateDir() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        String platform = os.contains("win") ? "win32" : os.contains("mac") ? "darwin" : "linux";
+        return autoStateDir(platform, System::getenv, System.getProperty("user.home", ""));
+    }
+
+    /** The attempt record: attempts, lastAttemptAt (ms), lastError. */
+    public record AutoState(int attempts, long lastAttemptAt, String lastError) {
+        public static final AutoState NONE = new AutoState(0, 0, "");
+    }
+
+    /** What to do: action none / start / install / blocked / ask, and why. */
+    public record AutoPlan(String action, String reason) {
+    }
+
+    /** The facts autoSetupPlan decides on (setup.mjs: the same names). */
+    public record AutoFacts(boolean enabled, boolean manual, boolean trusted, boolean remote, boolean consoleUp, boolean serve, boolean git,
+                            String folderProblem, boolean lockHeld, AutoState state, long now, boolean triedStart) {
+    }
+
+    /** Mirrors autoSetupPlan in setup.mjs. */
+    public static AutoPlan autoSetupPlan(AutoFacts f) {
+        if (f.consoleUp()) {
+            return new AutoPlan("none", "running");
+        }
+        if (!f.enabled()) {
+            return new AutoPlan(f.manual() ? "ask" : "none", "disabled");
+        }
+        if (!f.trusted()) {
+            return new AutoPlan(f.manual() ? "ask" : "none", "untrusted-workspace");
+        }
+        if (f.remote()) {
+            return new AutoPlan(f.manual() ? "ask" : "none", "remote-window");
+        }
+        if (f.lockHeld()) {
+            return new AutoPlan("none", "attempt-in-progress");
+        }
+        AutoState st = f.state() == null ? AutoState.NONE : f.state();
+        // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
+        if (!f.manual() && !f.triedStart() && st.attempts() > 0 && f.now() - st.lastAttemptAt() < AUTO_RETRY_MINUTES * 60_000L) {
+            return new AutoPlan("none", "backoff");
+        }
+        if (f.serve() && !f.triedStart()) {
+            return new AutoPlan("start", "installed-not-running");
+        }
+        if (!f.git()) {
+            return new AutoPlan("blocked", "git-missing");
+        }
+        if (f.folderProblem() != null && !f.folderProblem().isEmpty()) {
+            return new AutoPlan("blocked", "folder-refused");
+        }
+        return new AutoPlan("install", f.serve() ? "start-did-not-help" : "not-installed");
+    }
+
+    /** The card's sentence for a plan that runs nothing, and its hint kind (mirrors autoSetupHint); null = no sentence. */
+    public record AutoHint(String hint, String kind) {
+    }
+
+    public static AutoHint autoSetupHint(AutoPlan plan, String lastError, String folderProblem, long now, long lastAttemptAt) {
+        if (plan == null) {
+            return null;
+        }
+        return switch (plan.reason()) {
+            case "untrusted-workspace" -> new AutoHint("This workspace is not trusted, so CorvinOS is not installed or started from it automatically. Trust the workspace, or press Retry (an installation asks first).", "precheck");
+            case "remote-window" -> new AutoHint("This is a remote window, so CorvinOS is not installed or started from it automatically. Open a local window, or press Retry (an installation asks first).", "precheck");
+            case "attempt-in-progress" -> new AutoHint("CorvinOS is being set up from another IDE window. This chat connects by itself when the console is up.", "precheck");
+            case "no-lock" -> new AutoHint("The automatic setup cannot write its lock in your user folder, so it does not run on its own (two windows could start two installers). Press Retry to set CorvinOS up now.", "precheck");
+            case "backoff" -> {
+                long left = Math.max(1, (long) Math.ceil((AUTO_RETRY_MINUTES * 60_000.0 - (now - lastAttemptAt)) / 60_000.0));
+                String why = lastError == null ? "" : lastError.strip();
+                if (why.isEmpty()) {
+                    why = "The console did not come up.";
+                }
+                if (!why.matches("(?s).*[.!?]$")) {
+                    why += ".";
+                }
+                yield new AutoHint("The automatic setup did not succeed. " + why + " It tries again by itself in about " + left
+                        + " min (at most once an hour); press Retry to try now.", "run");
+            }
+            case "git-missing" -> new AutoHint("Installing needs git. Install git first, then press Retry.", "precheck");
+            case "folder-refused" -> new AutoHint(folderProblem == null ? "" : folderProblem, "precheck");
+            default -> null;
+        };
+    }
+
+    /** Why the install folder cannot be used for an installation ("" when it can): installPlan's own checks (mirrors installFolderProblem). */
+    public static String installFolderProblem(String dir, boolean win, int port, Probe probe) {
+        try {
+            installPlan(dir, false, win, port, probe, false);
+            return "";
+        } catch (IllegalArgumentException e) {
+            return e.getMessage() == null ? "" : e.getMessage();
+        }
+    }
+
+    private static com.google.gson.JsonObject readJsonFile(Path file) {
+        try {
+            java.nio.file.attribute.BasicFileAttributes a = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!a.isRegularFile() || a.size() > 64 * 1024) {
+                return null;            // a link or an odd file is never followed or trusted
+            }
+            com.google.gson.JsonElement e = com.google.gson.JsonParser.parseString(Files.readString(file, java.nio.charset.StandardCharsets.UTF_8));
+            return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static long num(com.google.gson.JsonObject o, String k) {
+        try {
+            return o != null && o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsLong() : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    private static String text(com.google.gson.JsonObject o, String k) {
+        return o != null && o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isString() ? o.get(k).getAsString() : "";
+    }
+
+    /** Creates the folder; on POSIX readable by its owner only (rwx------), like the Node host's mode 0700. */
+    private static void mkdirPrivate(Path dir) throws java.io.IOException {
+        if (Files.isDirectory(dir)) {
+            return;
+        }
+        try {
+            Files.createDirectories(dir, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        } catch (UnsupportedOperationException e) {
+            Files.createDirectories(dir);
+        }
+    }
+
+    /** True while the process exists. */
+    public static boolean pidAlive(long pid) {
+        return pid > 0 && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+    }
+
+    /** A lock is held while its holder lives and it is younger than AUTO_LOCK_STALE_MINUTES (mirrors autoLockHeld). */
+    public static boolean autoLockHeld(com.google.gson.JsonObject info, long now, java.util.function.LongPredicate alive) {
+        if (info == null) {
+            return false;
+        }
+        long at = num(info, "startedAt");
+        if (at == 0 || now - at >= AUTO_LOCK_STALE_MINUTES * 60_000L || at - now > 60_000L) {
+            return false;
+        }
+        return alive.test(num(info, "pid"));
+    }
+
+    public static com.google.gson.JsonObject readAutoLock(String dir) {
+        return dir == null || dir.isEmpty() ? null : readJsonFile(Path.of(dir, AUTO_LOCK_FILE));
+    }
+
+    /** The result of acquireAutoLock: ok, and the lock written (ok) or its holder (not ok, may be null). */
+    public record LockResult(boolean ok, com.google.gson.JsonObject info) {
+    }
+
+    /** Takes the lock exclusively (CREATE_NEW); a stale lock is moved aside and taken only when the moved one is the stale one read. */
+    public static LockResult acquireAutoLock(String dir, long pid, String host, long now, java.util.function.LongPredicate alive) {
+        if (dir == null || dir.isEmpty()) {
+            return new LockResult(false, null);
+        }
+        Path file = Path.of(dir, AUTO_LOCK_FILE);
+        com.google.gson.JsonObject info = new com.google.gson.JsonObject();
+        info.addProperty("pid", pid);
+        info.addProperty("host", host);
+        info.addProperty("startedAt", now);
+        byte[] rnd = new byte[12];
+        new java.security.SecureRandom().nextBytes(rnd);
+        StringBuilder token = new StringBuilder();
+        for (byte b : rnd) {
+            token.append(String.format("%02x", b & 0xff));
+        }
+        info.addProperty("token", token.toString());
+        try {
+            mkdirPrivate(Path.of(dir));
+        } catch (java.io.IOException | RuntimeException e) {
+            return new LockResult(false, null);
+        }
+        for (int round = 0; round < 2; round++) {
+            try {
+                try {
+                    Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+                } catch (UnsupportedOperationException e) {
+                    Files.createFile(file);
+                }
+                Files.writeString(file, AUTO_GSON.toJson(info), java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE);
+                return new LockResult(true, info);
+            } catch (java.nio.file.FileAlreadyExistsException e) {
+                // below
+            } catch (java.io.IOException | RuntimeException e) {
+                return new LockResult(false, null);
+            }
+            com.google.gson.JsonObject held = readAutoLock(dir);
+            if (autoLockHeld(held, now, alive) || round > 0) {
+                return new LockResult(false, held);
+            }
+            Path aside = Path.of(dir, AUTO_LOCK_FILE + "." + token + ".stale");
+            try {
+                Files.move(file, aside, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.io.IOException | RuntimeException e) {
+                continue;
+            }
+            com.google.gson.JsonObject moved = readJsonFile(aside);
+            boolean same = moved == null && held == null
+                    || moved != null && held != null && text(moved, "token").equals(text(held, "token")) && num(moved, "startedAt") == num(held, "startedAt");
+            if (!same) {
+                try {
+                    Files.createLink(file, aside);
+                } catch (java.io.IOException | RuntimeException e) {
+                    // a newer lock is there already
+                }
+                try {
+                    Files.deleteIfExists(aside);
+                } catch (java.io.IOException | RuntimeException e) {
+                    // gone
+                }
+                return new LockResult(false, moved);
+            }
+            try {
+                Files.deleteIfExists(aside);
+            } catch (java.io.IOException | RuntimeException e) {
+                // gone
+            }
+        }
+        return new LockResult(false, null);
+    }
+
+    /** Gives the lock back - only the lock this holder took (its token). */
+    public static void releaseAutoLock(String dir, com.google.gson.JsonObject info) {
+        if (dir == null || dir.isEmpty() || info == null) {
+            return;
+        }
+        com.google.gson.JsonObject held = readAutoLock(dir);
+        if (held != null && text(held, "token").equals(text(info, "token"))) {
+            try {
+                Files.deleteIfExists(Path.of(dir, AUTO_LOCK_FILE));
+            } catch (java.io.IOException | RuntimeException e) {
+                // gone
+            }
+        }
+    }
+
+    public static AutoState readAutoState(String dir) {
+        com.google.gson.JsonObject o = dir == null || dir.isEmpty() ? null : readJsonFile(Path.of(dir, AUTO_STATE_FILE));
+        if (o == null) {
+            return AutoState.NONE;
+        }
+        String err = text(o, "lastError");
+        return new AutoState((int) num(o, "attempts"), num(o, "lastAttemptAt"), err.length() > 2000 ? err.substring(0, 2000) : err);
+    }
+
+    /** Writes the attempt record atomically; null removes it. Never throws (a folder that cannot be written only loses the limit). */
+    public static void writeAutoState(String dir, AutoState state) {
+        if (dir == null || dir.isEmpty()) {
+            return;
+        }
+        Path file = Path.of(dir, AUTO_STATE_FILE);
+        try {
+            if (state == null) {
+                Files.deleteIfExists(file);
+                return;
+            }
+            mkdirPrivate(Path.of(dir));
+            com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+            o.addProperty("attempts", state.attempts());
+            o.addProperty("lastAttemptAt", state.lastAttemptAt());
+            String err = state.lastError() == null ? "" : state.lastError();
+            o.addProperty("lastError", err.length() > 2000 ? err.substring(0, 2000) : err);
+            Path tmp = Files.createTempFile(Path.of(dir), AUTO_STATE_FILE + ".", ".tmp");
+            Files.writeString(tmp, AUTO_GSON.toJson(o), java.nio.charset.StandardCharsets.UTF_8);
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.io.IOException | RuntimeException e) {
+            // the record is a limit, not a duty
+        }
     }
 }

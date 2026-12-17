@@ -1,5 +1,6 @@
 // The VS Code console tab while the person edits `corvinos.consoleUrl`: the tab and its proxy always end on the address the setting holds
 // (never on an older one whose health check was slower), half-typed values do not close the tab for good, an invalid value leaves no dead tab.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

@@ -17,7 +17,7 @@
 | `GET /v1/console/projects`, `/projects/templates`, `/projects/{id}`, `/{id}/health` | Is this folder a Corvin project, which templates exist |
 | `POST /projects/plan`, `POST /projects`, `POST /projects/adopt`, `POST /{id}/repair`, `PUT /{id}/features`, `PUT /{id}/settings` | Set a project up (`settings` with `assistant_access: write` needs `confirm: true`) |
 | `POST /projects/{id}/attach {session_id}` | Connect a chat to the project: the assistant then sees its rules and, with write access, its files |
-| `POST /v1/console/voice/tts {text, lang, sid}` | The voice summary; `sid` makes the console keep the audio with the chat |
+| `POST /v1/console/voice/tts {text, lang, lang_hint?, sid}` | The voice summary; `sid` makes the console keep the audio with the chat. The VS Code extension sends `lang: "auto"`: the console reads the language from the ANSWER text (never the IDE, the operator pin or the user's own words), writes the spoken summary in it, picks the voice for it and reports it in `X-Corvin-Lang` / `X-Corvin-Lang-Source`. `lang_hint` (the IDE language) is only the fallback when the answer names no language; then the configured default, then English. A console without `auto` rejects `lang_hint` (422): the client then sends the IDE language as `lang`, as before. A concrete `lang` is the caller's hint only. The JetBrains host still sends the IDE language |
 | `POST …/{sid}/attachments` (multipart, repeated field `files`, at most 10 files and 50 MB per file per request) | Upload into the chat's working folder; answers `attachments:[{name,size,mime,path}]` with `path` like `attachments/x.csv`; a duplicate name becomes `x_1.csv`. The console needs a `Content-Length` (no chunked body) |
 | `GET …/{sid}/workdir/<path>` | A file of the chat's working folder (an upload, a generated image) |
 | `GET …/{sid}/tasks?view=summary&limit=N`, `DELETE …/{sid}/tasks/{taskId}` | Background and queued tasks of a chat; cancel one |
@@ -70,7 +70,7 @@ path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its o
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
-`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col, kbProject?}`, `resolveRef {rid, ref, project?}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin`, `startCorvin`.
+`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col, kbProject?}`, `resolveRef {rid, ref, project?}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin` (0.6.3: the setup step - Retry / Install on the setup card; `startCorvin` was removed, see § Automatic setup).
 
 Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
 
@@ -107,7 +107,7 @@ string literals and parsed once in the page). Both hosts validate every field.
 
 - Host → view `state` carries `consoleUrl` (the console address setting, shown in the connection row) and, while offline or while a run is
   busy (0.5.6: a repair runs while the chat may be connected), or after a repair run while the web interface is still missing, `setup`:
-  `{canStart, canInstall, busy: null|"confirming"|"installing"|"starting", place, hint, hintKind: "precheck"|"run"|"connection",
+  `{canStart, canInstall, autoInstall, busy: null|"confirming"|"installing"|"starting", place, hint, hintKind: "precheck"|"run"|"connection",
   errorKind: "unreachable"|"api"|"address", terminal,
   platform, repair, progress: {checkout, serve, consoleUp}}` (`repair`: the run is / was a Repair CorvinOS run - its view is "Repairing
   CorvinOS", never "ready", and its failure hint is shown with the `consoleUi` verdict) (`errorKind` "api": a console answered but refused or failed the chat's login or
@@ -120,7 +120,8 @@ string literals and parsed once in the page). Both hosts validate every field.
   `CorvinClient.transportCode`, compared by `PrintPlans`; an "api" answer counts as CorvinOS's console only when CorvinOS is known to be
   installed (`corvinos-serve` found; a download alone is not enough), otherwise the steps stay open and Install is offered; Repair is offered, and accepted by the hosts, only when the install
   folder holds the download; Install and Start refuse an unusable address before anything runs and keep `errorKind` "address"), plus
-  `startedAt` (ms), `auto` (VS Code's automatic setup) and `target` (the install directory) while a run is busy. `setup` is always
+  `startedAt` (ms), `auto` (the run is an automatic one) and `target` (the install directory) while a run is busy; `autoInstall` (0.6.3)
+  is the automatic setup setting (`corvinos.install.auto` / the JetBrains setting): with it on, the card shows states and Retry only. `setup` is always
   present in `state` (null unless offline); a view treats a missing `setup` as null unless the console is offline. `hintKind` says what
   the hint is about: "precheck" (nothing ran: git missing, the install folder or the address refused - the welcome stays, no step fails,
   the help says what to fix), "run" (a start or install ended without a console - the step that did not finish fails), "connection" (a
@@ -130,7 +131,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   checked, never assumed: a chat without a valid `session.sid` is `bad_answer`, a whoami without a string `csrf_token` is
   `login_failed`, a non-string `tenant_id` is no tenant (identical in Node and Java; `HttpErrorsE2E` runs the table). When the login works but the chat
   cannot be created or opened, the host goes offline with that kind (Retry); when the console stops (or answers with an error) while a
-  chat is connected, the reconnect's login reports "offline" with its error and the host goes offline with it (Start/Install, or Retry); a view that still gets an `error` while "connecting" after
+  chat is connected, the reconnect's login reports "offline" with its error and the host goes offline with it (Retry - it starts or installs - or Install); a view that still gets an `error` while "connecting" after
   a run ends the Connect step as failed with Retry.
   `progress` is file facts the host re-reads with every health poll (3 s): `checkout` = the installer and `.corvin_repo` are in the install
   directory (`installProgress` in `setup.mjs`, mirrored by `CorvinSetup.checkoutPresent`; `PrintPlans` compares both), `serve` =
@@ -147,7 +148,7 @@ string literals and parsed once in the page). Both hosts validate every field.
   `page_wrong_type`, `page_error`, `page_unreachable` (timeout), or `not_mounted` (`/v1/console/healthz` is not 200 but the gateway's
   `/healthz` is: the console failed to import and was left out of the gateway); `reason` and `next` are the sentences (the real reason and the
   next step), made by the host, never by the view. **down** = nothing answers (or what answers is no console). The check runs at every
-  trigger that used to ask healthz only: the 3-s wait poll after Start/Install, the Open console command, autoSetup's start decision and its
+  trigger that used to ask healthz only: the 3-s wait poll after a start or an install, the Open console command, autoSetup's start decision and its
   wait loop, every chat init (after connecting, and after a failed connect) and, while `ui_unavailable`, every 3 s until it serves (a host
   that finds it served while the chat is offline connects). `onboardingView` then shows "The console answers but its web interface is not
   available" with `reason`, `next`, Retry and (with `repair`) Repair CorvinOS - also while the chat is connected - and never "CorvinOS is ready" or a finished Connect step
@@ -157,7 +158,9 @@ string literals and parsed once in the page). Both hosts validate every field.
   is `role="img"` with the sentence as `aria-label` and `title`. Green (`ok`) = really working (the console's dot needs the chat connected
   AND `consoleUi.state === "ready"`), amber (`warn`) = connecting/reconnecting or answering without its web interface, red (`todo`) =
   offline/deleted/missing, grey (`unknown`) = not known yet (including a connected chat whose web interface was not yet checked).
-- View → host: `installCorvin {repair: true}` (Repair: the installer again in repair mode, `install.sh --repair` / `install.ps1 -Repair`, on
+- View → host: `installCorvin` without `repair` (0.6.3) is the setup step - Retry (or Install CorvinOS with the automatic setup off) on the
+  card: the host runs the decision of § Automatic setup as pressed by the person (it starts the installed CorvinOS, else installs it; with
+  the automatic setup off, or in an untrusted / remote window, an installation asks first). `installCorvin {repair: true}` (Repair: the installer again in repair mode, `install.sh --repair` / `install.ps1 -Repair`, on
   the code that is there after a safe fast-forward; the host asks "Repair CorvinOS on this computer?" and waits until `/console/` serves), `showInstaller` (VS Code shows the "CorvinOS install" terminal, JetBrains activates the Run window).
 - `readiness` items: the `claude` item carries `version` (from `claude --version`), which the connection row shows next to the console's
   address once connected.
@@ -170,6 +173,42 @@ string literals and parsed once in the page). Both hosts validate every field.
   reason (or one that only repeats the state), otherwise the state, and without facts the console's text. The search field is a
   combobox (`aria-controls`, `aria-activedescendant` on `proj-opt-<id>` options); Escape anywhere in the popup and focus leaving it close
   it; an open list is drawn again when the chat's project changes and closed when the chat changes.
+
+
+## Automatic setup (0.6.3, docs/ADR-0011)
+
+CorvinOS installs and starts itself with the plugin. There is no Start button and no `startCorvin` message any more.
+
+- **When.** VS Code: 3 s after the extension activates (`onStartupFinished`). JetBrains: when a project opens (`CorvinAutoStart`, a
+  `postStartupActivity`), which shows the CorvinOS tool window when there is something to do; its chat panel runs the setup on its first
+  offline state. Never later on its own: a console that goes away during the session is said on the card (Retry).
+- **The decision** is one pure function, `autoSetupPlan` in `shared/client/setup.mjs`, mirrored by `CorvinSetup.autoSetupPlan` (every
+  combination of its facts is compared byte for byte by `tests/print-plans.mjs` / `PrintPlans`). In order: a console answers → nothing;
+  setting off → nothing (Retry: `ask`, the confirmed path of 0.6.0); an untrusted workspace or project → nothing (Retry: `ask`); a remote /
+  dev-container window or a remote-development backend → nothing (Retry: `ask`); another window or the other IDE runs a setup (the lock) →
+  nothing, the card says so and polls; an automatic attempt failed less than `AUTO_RETRY_MINUTES` (60) ago → nothing (Retry does not wait);
+  `corvinos-serve` found → start it (`corvinos-serve --no-browser --port <port of the console address>`, detached); git missing → blocked
+  (said); the install folder exists and is no CorvinOS checkout → blocked (said, never touched); else install. A start that does not bring
+  the console up within `START_WAIT_MINUTES` moves on to the installer (same attempt).
+- **Install** is the plan of § Install (`installPlan`, unchanged): `git clone --depth 1` (or the safe fast-forward of an existing checkout)
+  and `sh ./install.sh [--with-claude-code]` / `install.ps1 -NoBrowser -Port <n> [-NoClaudeCode]`, in the visible terminal "CorvinOS
+  install" (VS Code) or the Run window (JetBrains), without a dialog. `--with-claude-code` is added when the Claude Code CLI is missing
+  (Linux/macOS); `install.ps1` cannot install it - the card's readiness check offers it once CorvinOS runs. The folder comes only from the
+  machine-scoped setting (default `~/CorvinOS`), quoted for the shell; nothing is taken from the workspace.
+- **Shared files** in a per-user folder (`autoStateDir`: Windows `%LOCALAPPDATA%\corvinos-ide`, macOS `~/Library/Application Support/
+  corvinos-ide`, elsewhere `$XDG_STATE_HOME/corvinos-ide`, default `~/.local/state/corvinos-ide`; folder mode 0700, files 0600):
+  `auto-setup.lock` `{pid, host: "vscode"|"jetbrains", startedAt, token}` - created exclusively; stale when its process ended or after
+  `AUTO_LOCK_STALE_MINUTES` (60); a stale lock is moved aside and taken only when the moved file is the stale one that was read; given back
+  only by its token. `auto-setup.json` `{attempts, lastAttemptAt, lastError}` - written (atomically) before a run starts (so a window closed
+  mid-run also waits its hour), updated with the reason when it fails, removed when a console answers. Both IDEs read and write the same
+  files (`AutoSetupE2E`).
+- **What the person sees.** Once per installation of the extension / IDE: a non-blocking notification that CorvinOS sets itself up and how
+  to turn it off. While it runs: the onboarding view (steps, clock, where the output is) and, in VS Code, a progress notification. When it
+  fails: the card with the reason and **Retry** (the only setup button), and a notification (automatic runs only). The sentences of a plan
+  that runs nothing come from `autoSetupHint` (mirrored, compared).
+- **Opt-out:** `corvinos.install.auto` (machine scope, default `true`; an explicit `corvinos.autoInstall: false` from before 0.6.3 still
+  counts while the new one is not set) / Settings | Tools | CorvinOS Chat, "Set CorvinOS up by itself". Off: nothing runs on its own; the
+  card offers Install CorvinOS (asks first) or Retry (starts an installed CorvinOS), as in 0.6.0 minus the Start button.
 
 ## Settings area and the chat's project
 

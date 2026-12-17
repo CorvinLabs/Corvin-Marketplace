@@ -27,7 +27,8 @@
    * The onboarding view: null when there is nothing to show (connected and no setup ran in this view).
    * @param {object} a
    * @param {object|null} a.setup    the host's setup facts (state.setup): canStart, canInstall, busy, place, hint, startedAt, auto, terminal,
-   *                                 platform, target, progress { checkout, serve, consoleUp }
+   *                                 platform, target, progress { checkout, serve, consoleUp }, autoInstall (the automatic setup is on:
+   *                                 the host starts or installs CorvinOS by itself, docs/ADR-0011 - the card shows states and Retry only)
    * @param {string} a.conn          connecting | connected | reconnecting | offline | gone
    * @param {number} a.now           ms
    * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
@@ -78,6 +79,9 @@
     // error (errorKind). A host without hintKind (before 0.5.3) only set hints after runs and for git: read as "run".
     const hintKind = str(s && s.hintKind) || "run";
     const precheck = offline && !busy && !!hint && !connErr && hintKind === "precheck";
+    // The automatic setup (docs/ADR-0011, a host from 0.6.3 on): the host starts or installs CorvinOS by itself, so the card shows what happens
+    // and Retry - never a Start button. An older host sends no autoInstall: its cards stay as they were.
+    const autoMode = !!(s && s.autoInstall === true);
     const failed = offline && !busy && !!hint && !connErr && hintKind === "run";
 
     const state = {};
@@ -140,10 +144,14 @@
       text = "Confirm the installation in the dialog.";
     } else if (serve) {
       title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
-      text = "CorvinOS is installed but its console is not running.";
+      text = autoMode && !failed && !precheck
+        ? "CorvinOS is installed but its console is not running. It is started automatically; the chat connects when it is up."
+        : "CorvinOS is installed but its console is not running.";
     } else {
       title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
-      text = "CorvinOS was not found on this computer. Install it to use the chat.";
+      text = autoMode
+        ? (failed || precheck ? "CorvinOS was not found on this computer." : "CorvinOS was not found on this computer. It is installed automatically; the chat connects when it is ready.")
+        : "CorvinOS was not found on this computer. Install it to use the chat.";
     }
     // a failed run: the host's own sentence says what happened and what to press; it replaces the general one instead of repeating it
     if (offline && hint) text = failed && (serve || state.check === "done") ? hint : `${text}\n${hint}`;
@@ -173,13 +181,18 @@
       actions.push({ id: "retry", label: "Retry", primary: true });
       if (foreign) actions.push({ id: "install", label: "Install CorvinOS", disabled: !(s && s.canInstall) });
     } else if (offline && !busy) {
-      // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
-      if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
-      else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
+      // "install" is the host's setup step (the message installCorvin): it starts an installed CorvinOS, otherwise it installs - by itself
+      // with the automatic setup on, after a confirmation with it off. There is no Start button (docs/ADR-0011): Retry starts it.
+      if (autoMode || serve) {
+        actions.push({ id: "install", label: "Retry", primary: true });
+      } else {
+        actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
+        actions.push({ id: "retry", label: "Retry" });
+      }
       // Repair runs the installer on the install folder the host uses: only when that folder holds the download. Someone who installed
-      // CorvinOS elsewhere (corvinos-serve on PATH, nothing in ~/CorvinOS) would otherwise get a second copy cloned.
-      if (canRepair) actions.push({ id: "repair", label: "Repair (run the installer again)" });
-      actions.push({ id: "retry", label: "Retry" });
+      // CorvinOS elsewhere (corvinos-serve on PATH, nothing in ~/CorvinOS) would otherwise get a second copy cloned. With the automatic
+      // setup on, Retry is the only setup button (a Retry that does not start the console runs the installer, which repairs).
+      if (canRepair && !autoMode) actions.push({ id: "repair", label: "Repair (run the installer again)" });
     }
     if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
     if (connected && !repairing) actions.push({ id: "dismiss", label: "Close" });
@@ -194,15 +207,17 @@
     } else if (precheck) {
       help = !(s && s.canInstall) && !serve
         ? "Install git, then press Retry."
-        : serve
-          ? "Fix the setting named above, then press Start CorvinOS."
+        : serve || autoMode
+          ? "Fix what is named above, then press Retry."
           : "Choose another install folder in the settings, then press Install CorvinOS.";
     } else if (failed) {
-      help = canRepair
-        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
-        : serve
-          ? "Start CorvinOS tries the console once more; the reason it stopped is named above."
-          : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
+      help = autoMode
+        ? "Retry runs the setup again now: it starts CorvinOS, or runs the installer, which continues where it stopped and repairs a damaged installation. On its own the setup tries again at most once an hour."
+        : canRepair
+          ? "Retry starts the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
+          : serve
+            ? "Retry starts the console once more; the reason it stopped is named above."
+            : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
     if (openFailed) help = "This is not an installation problem. The message above names the reason; press Retry once it is fixed.";
     return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected && !repairing };

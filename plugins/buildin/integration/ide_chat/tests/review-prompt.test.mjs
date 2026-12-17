@@ -1,5 +1,6 @@
 // The one-time Marketplace rating request (vscode/src/review.js): when a turn counts as successful, that it is asked
 // at most once, that the setting switches it off, and that only VS Code itself is asked.
+import "./sandbox-state.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

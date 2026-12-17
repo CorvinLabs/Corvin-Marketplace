@@ -1,6 +1,7 @@
 // The VS Code host's setup sequence with a real local HTTP server and a stubbed vscode module (the same harness as
 // console-url-change.test.mjs): a Start whose console answers the health check but refuses the chat must not leave the view on
 // "Starting" for good, and Repair never clones a second copy into an install folder that holds no CorvinOS download.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -93,6 +94,13 @@ test("Repair (installCorvin with repair) runs only when the install folder holds
     writeFileSync(join(target, ".corvin_repo"), "");
     await ctl.onMessage({ type: "installCorvin", repair: true });
     assert.equal(installs, 1, "the download is there: Repair runs the installer on it");
+    // the setup step (Retry / Install on the card, docs/ADR-0011): nothing is installed here, so it runs the installer on the checkout -
+    // never held back (a complete checkout: the installer, pyproject.toml, the marker and .git)
+    writeFileSync(join(target, "pyproject.toml"), "");
+    writeFileSync(join(target, process.platform === "win32" ? "install.ps1" : "install.sh"), "");
+    mkdirSync(join(target, ".git"), { recursive: true });
+    vscodeStub.window.withProgress = async (_o, fn) => fn({ report() {} }, { isCancellationRequested: false });
+    vscodeStub.ProgressLocation = { Notification: 15 };
     await ctl.onMessage({ type: "installCorvin" });
     assert.equal(installs, 2, "a plain Install is never held back");
   } finally {
@@ -242,8 +250,8 @@ test("ensureAttached and chooseProject send the project's state and reason with 
   assert.match(M.humanError(info.message, info.project), /no longer exists/);
 });
 
-// review round 9: a connected chat whose console stops reaches the offline view with Start, never "reconnecting" for good
-test("the console stops while a chat is connected: the reconnect's login fails unreachable, the host goes offline and Start is offered", async () => {
+// review round 9: a connected chat whose console stops reaches the offline view with Retry (it starts CorvinOS), never "reconnecting" for good
+test("the console stops while a chat is connected: the reconnect's login fails unreachable, the host goes offline and Retry (the setup step) is offered", async () => {
   const { CorvinClient, ChatConnection } = await import("../shared/client/corvin-client.mjs");
   const net = await import("node:net");
   const { mkdirSync, chmodSync } = await import("node:fs");
@@ -289,7 +297,8 @@ test("the console stops while a chat is connected: the reconnect's login fails u
     assert.equal(st.setup.canStart, true);
     const M = await model();
     const v = M.onboardingView({ setup: st.setup, conn: "offline" });
-    assert.equal(v.actions[0].id, "start", JSON.stringify(v.actions));
+    assert.deepEqual([v.actions[0].id, v.actions[0].label], ["install", "Retry"], JSON.stringify(v.actions));
+    assert.ok(!v.actions.some((a) => a.id === "start"), "no Start button (ADR-0011)");
     assert.equal(v.connectionError, false);
   } finally {
     process.env.PATH = oldPath;
