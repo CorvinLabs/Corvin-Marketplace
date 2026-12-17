@@ -54,7 +54,7 @@
   let busyFix = null;
 
   // The banner above the chat takes over the "set this folder up" step, so the card does not repeat it.
-  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || workspace.corvinSource || (workspace.docsOccupied && workspace.path))));
+  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || (workspace.corvinSource && !workspace.projectId) || (workspace.docsOccupied && workspace.path))));
 
   function renderConvert() {
     if (!conv) return;

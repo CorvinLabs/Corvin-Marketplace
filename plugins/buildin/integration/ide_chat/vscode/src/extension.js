@@ -1665,6 +1665,7 @@ class ChatController {
     let known = true;
     let proj = null;
     let docsOccupied = false;
+    let builtinPending = null;
     if (remote) {
       known = false;
       items.push({ id: "project", label: "Project", state: "warn", detail: "This folder is on a remote machine. Corvin projects live on this computer, so setup is offered for local folders only." });
@@ -1672,18 +1673,28 @@ class ChatController {
       items.push({ id: "project", label: "Project", state: "warn", detail: "No folder is open.", action: { id: "project", label: "New project..." } });
     } else {
       try {
-        proj = await this.client.projectAt(folder.path, (p) => this.realpath(p));
+        // Corvin's own source folder is no project: its knowledge and tasks live in the built-in Corvin project, which this chat gets instead.
+        if (isCorvinSource(folder.path)) {
+          const b = await this.builtinProject();
+          if (b && b.state === "pending") builtinPending = b; else proj = b;
+        } else {
+          proj = await this.client.projectAt(folder.path, (p) => this.realpath(p));
+        }
       } catch (e) {
         // A console that cannot answer is not "this folder is not a project": no setup is offered on a guess.
         known = false;
         items.push({ id: "project", label: "Project", state: "warn", detail: `The project status could not be read: ${e.message}` });
       }
       const { docsState } = await loadSetup();
-      docsOccupied = known && docsState(folder.path) === "occupied" && !(proj && proj.kb);
+      docsOccupied = known && !isCorvinSource(folder.path) && docsState(folder.path) === "occupied" && !(proj && proj.kb);
       if (known && docsOccupied) {
         items.push({ id: "project", label: "Project", state: "warn", detail: DOCS_OCCUPIED, action: { id: "recheck", label: "Check again" } });
+      } else if (known && !proj && isCorvinSource(folder.path)) {
+        items.push({ id: "project", label: "Project", state: "warn", detail: builtinPending && builtinPending.reason ? builtinPending.reason : "The console has no built-in Corvin project, so this chat cannot be connected to Corvin's knowledge and tasks." });
       } else if (known && !proj) {
         items.push({ id: "project", label: "Project", state: "warn", detail: `"${folder.name}" is not a Corvin project yet: no knowledge base, tasks or rules.`, action: { id: "project", label: "Set up project" } });
+      } else if (known && proj.builtin === true) {
+        items.push({ id: "project", label: "Project", state: "ok", detail: `"${proj.title || proj.id}" is attached to this chat: Corvin's own knowledge base and tasks.` });
       } else if (known) {
         const missingKb = !proj.kb;
         const readOnly = proj.assistant_access !== "write";
@@ -1694,6 +1705,12 @@ class ChatController {
     }
     // Not assigned here: only the newest run (refreshReadiness, after its generation checks) may set this.project.
     return { items, known, proj, workspace: { ...(folder ?? { name: "", path: null }), projectId: proj ? proj.id : null, docsOccupied, canConvert: !!folder && known && !proj && !docsOccupied && !remote && !isCorvinSource(folder?.path), corvinSource: !!folder && !remote && isCorvinSource(folder.path) } };
+  }
+
+  /** The console's built-in Corvin project (listed with `builtin: true`), or null when the console has none. */
+  async builtinProject() {
+    const list = await this.client.listProjects();
+    return list.find((p) => p.builtin === true || p.id === "corvin") ?? null;
   }
 
   async refreshReadiness() {

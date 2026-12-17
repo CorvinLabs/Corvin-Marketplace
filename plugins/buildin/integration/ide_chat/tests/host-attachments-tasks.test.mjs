@@ -1029,3 +1029,44 @@ test("voice notice: a voice that matches says nothing, and a failing check never
   assert.equal(ctl2.posts.filter((m) => m.type === "audio").length, 1, "the audio still plays");
   assert.equal(ctl2.posts.filter((m) => m.type === "info").length, 0, "and no error is shown");
 });
+
+// ---- Corvin's own source folder: the chat gets the built-in project by itself (2026-12-18) ---------------------------------------------
+test("Corvin's own source folder: the readiness names the built-in Corvin project as the folder's project and no banner is asked for", async () => {
+  const ext = loadExtension();
+  const d = appWithDocs();                                    // a folder with its own docs/ (the build's)
+  mkdirSync(join(d, "core", "console", "corvin_console"), { recursive: true });
+  mkdirSync(join(d, "corvin_operator"));
+  writeFileSync(join(d, "CLAUDE.md"), "# repo conventions\n");
+  const before = digest(join(d, "docs"));
+  const keep = vscodeStub.workspace.workspaceFolders;
+  vscodeStub.workspace.workspaceFolders = [{ uri: { scheme: "file", fsPath: d }, name: "CorvinOS" }];   // a local folder, whatever an earlier test left in the shared stub
+  const make = (projects) => {
+    const ctl = Object.create(ext.ChatController.prototype);
+    Object.assign(ctl, {
+      workspaceFolder: () => ({ name: "CorvinOS", path: d }), realpath: (p) => p,
+      client: { api: async () => { throw new Error("no voice"); }, listProjects: async () => projects,
+                projectAt: async () => { throw new Error("a source folder is never looked up as a project folder"); } },
+    });
+    return ctl;
+  };
+  const ready = await make([{ id: "app", path: "/x/app" }, { id: "corvin", builtin: true, state: "ok", title: "Corvin", kb: true, path: "/kb" }]).computeReadiness();
+  assert.equal(ready.proj.id, "corvin", "the folder's project is the built-in one: ensureAttached hangs it on the chat");
+  assert.equal(ready.workspace.projectId, "corvin");
+  assert.equal(ready.workspace.docsOccupied, false, "the build's docs/ is not a problem to solve");
+  assert.equal(ready.workspace.canConvert, false);
+  const row = ready.items.find((i) => i.id === "project");
+  assert.equal(row.state, "ok");
+  assert.equal(row.action, undefined, "nothing to click");
+  // the knowledge base is still pending: no project is claimed, and the reason is shown instead of a guess
+  const pending = await make([{ id: "corvin", builtin: true, state: "pending", reason: "Corvin's knowledge base is being created" }]).computeReadiness();
+  assert.equal(pending.proj, null);
+  assert.equal(pending.workspace.projectId, null);
+  assert.match(pending.items.find((i) => i.id === "project").detail, /being created/);
+  // and the console has none at all
+  const none = await make([{ id: "app", path: "/x/app" }]).computeReadiness();
+  assert.equal(none.proj, null);
+  assert.match(none.items.find((i) => i.id === "project").detail, /no built-in Corvin project/);
+  assert.equal(digest(join(d, "docs")), before, "docs/ is untouched");
+  assert.ok(!existsSync(join(d, "project.yaml")), "the source folder was not made a project");
+  vscodeStub.workspace.workspaceFolders = keep;
+});

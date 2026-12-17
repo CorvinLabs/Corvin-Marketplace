@@ -467,3 +467,10 @@ test("the page tells the browser whether the IDE is dark or light, so the audio 
   await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "event", event: { type: "voice", name: "v.mp3", path: "voice/v.mp3", mime: "audio/mpeg", size: 100 } } })));
   assert.equal(await dark.locator(".artifact.voice button").count(), 1);
 });
+
+test("the CorvinOS source folder with the built-in project attached shows no banner and no setup row to click", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "readiness", items: [{ id: "project", label: "Project", state: "ok", detail: "attached" }], workspace: { name: "CorvinOS", path: "/p/CorvinOS", projectId: "corvin", docsOccupied: false, canConvert: false, corvinSource: true } });
+  assert.equal(await page.isHidden("#convert"), true, "the explanation is gone once the project is attached");
+  assert.equal(await page.locator("#onboard .ob-row").count(), 1, "the project row is shown again as a status");
+});

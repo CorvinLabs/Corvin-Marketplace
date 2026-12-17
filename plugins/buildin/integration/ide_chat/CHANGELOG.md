@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Corvin's own source folder gets the Corvin project without a click.** Opening the CorvinOS checkout no longer shows the "This is the CorvinOS source
+  folder itself ..." banner: the chat is connected to the built-in Corvin project (its knowledge and tasks) by itself, and the setup card shows it as
+  ready. The folder is still never made a project and its `docs/` is never moved. If the console has no usable built-in project yet, the card says why
+  and the banner button stays as the fallback. Both IDEs.
+
 ## 0.6.12 (2026-12-17)
 
 Voice with two keys, and no click before Corvin speaks.

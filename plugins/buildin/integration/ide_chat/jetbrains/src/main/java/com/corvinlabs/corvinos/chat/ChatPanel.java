@@ -2226,29 +2226,49 @@ public final class ChatPanel implements Disposable {
         JsonObject proj = null;
         boolean projectKnown = true;
         boolean docsOccupied = false;
+        JsonObject builtinPending = null;
         if (folder == null) {
             items.add(item("project", "Project", "warn", "No folder is open.", "project", "New project..."));
         } else {
+            boolean source = DocsMove.isCorvinSource(java.nio.file.Path.of(folder));
             try {
-                proj = cl.projectAt(folder);
+                // Corvin's own source folder is no project: its knowledge and tasks live in the built-in Corvin project, which this chat gets instead.
+                if (source) {
+                    JsonObject b = builtinProject(cl);
+                    if (b != null && b.has("state") && "pending".equals(b.get("state").getAsString())) {
+                        builtinPending = b;
+                    } else {
+                        proj = b;
+                    }
+                } else {
+                    proj = cl.projectAt(folder);
+                }
             } catch (CorvinClient.CorvinException e) {
                 // A console that cannot answer is not "this folder is not a project": no setup is offered on a guess.
                 projectKnown = false;
                 items.add(item("project", "Project", "warn", "The project status could not be read: " + e.getMessage(), null, null));
             }
-            docsOccupied = projectKnown && "occupied".equals(CorvinSetup.docsState(folder))
+            docsOccupied = projectKnown && !source && "occupied".equals(CorvinSetup.docsState(folder))
                     && !(proj != null && proj.has("kb") && proj.get("kb").isJsonPrimitive() && proj.get("kb").getAsBoolean());
             if (projectKnown && docsOccupied) {
                 items.add(item("project", "Project", "warn", DOCS_OCCUPIED, "recheck", "Check again"));
             } else if (projectKnown) {
-                if (proj == null) {
+                if (proj == null && source) {
+                    String why = builtinPending != null && builtinPending.has("reason") && builtinPending.get("reason").isJsonPrimitive()
+                            ? builtinPending.get("reason").getAsString()
+                            : "The console has no built-in Corvin project, so this chat cannot be connected to Corvin's knowledge and tasks.";
+                    items.add(item("project", "Project", "warn", why, null, null));
+                } else if (proj == null) {
                     items.add(item("project", "Project", "warn", "\"" + folderName + "\" is not a Corvin project yet: no knowledge base, tasks or rules.",
                             "project", "Set up project"));
                 } else {
                     String title = proj.has("title") && proj.get("title").isJsonPrimitive() ? proj.get("title").getAsString() : proj.get("id").getAsString();
                     boolean kb = proj.has("kb") && proj.get("kb").isJsonPrimitive() && proj.get("kb").getAsBoolean();
                     boolean write = proj.has("assistant_access") && "write".equals(proj.get("assistant_access").getAsString());
-                    if (!kb) {
+                    boolean builtin = proj.has("builtin") && proj.get("builtin").isJsonPrimitive() && proj.get("builtin").getAsBoolean();
+                    if (builtin) {
+                        items.add(item("project", "Project", "ok", "\"" + title + "\" is attached to this chat: Corvin's own knowledge base and tasks.", null, null));
+                    } else if (!kb) {
                         items.add(item("project", "Project", "warn", "\"" + title + "\" has no knowledge base yet.", "project", "Complete setup"));
                     } else if (!write) {
                         items.add(item("project", "Project", "warn", "\"" + title + "\" is set up, but Corvin may only read it. Allowing edits lets the assistant create and change files in this folder; the console\u2019s data rules still apply.", "allow_write", "Allow Corvin to edit files"));
@@ -2659,6 +2679,17 @@ public final class ChatPanel implements Disposable {
                     .setItemChosenCallback(c -> pool("Choosing the project", () -> chooseProject(c.pid())))
                     .createPopup().showCenteredInCurrentWindow(project);
         }, ModalityState.any());
+    }
+
+    /** The console's built-in Corvin project (listed with builtin: true), or null when the console has none. */
+    private static JsonObject builtinProject(CorvinClient cl) throws CorvinClient.CorvinException {
+        for (JsonObject p : cl.listProjects()) {
+            boolean builtin = p.has("builtin") && p.get("builtin").isJsonPrimitive() && p.get("builtin").getAsJsonPrimitive().isBoolean() && p.get("builtin").getAsBoolean();
+            if (builtin || "corvin".equals(idOf(p))) {
+                return p;
+            }
+        }
+        return null;
     }
 
     /** The built-in Corvin project (its knowledge and tasks) for this chat, instead of turning the source folder into a project. */
