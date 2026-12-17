@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.8";
+export const CLIENT_VERSION = "0.6.9";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -609,7 +609,12 @@ export class CorvinClient {
       throw e;
     }
     if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
-    return { mime, data, lang: r.headers.get("x-corvin-lang") ?? "" };
+    // What the console says about the voice that spoke it (X-Corvin-TTS-*): voice-check.mjs compares it with the answer's language, so a
+    // wrong-language voice is explained instead of silently heard. An older console sends none of it: the fields are "".
+    const h = (k) => r.headers.get(k) ?? "";
+    return { mime, data, lang: h("x-corvin-lang"),
+      voice: { provider: h("x-corvin-tts-provider"), voice: h("x-corvin-tts-voice"), model: h("x-corvin-tts-model"), lastResort: h("x-corvin-tts-last-resort"),
+        skipped: h("x-corvin-tts-skipped"), langSource: h("x-corvin-lang-source") } };
   }
 
   /** Opens one streaming socket. Reconnecting is ChatConnection's job. */

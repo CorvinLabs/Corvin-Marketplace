@@ -26,6 +26,8 @@ let clientModule;
 let setupModule;
 const loadClient = () => (clientModule ??= import("../lib/corvin-client.mjs"));
 const loadSetup = () => (setupModule ??= import("../lib/setup.mjs"));
+let voiceCheckModule;
+const loadVoiceCheck = () => (voiceCheckModule ??= import("../lib/voice-check.mjs"));
 let readyModule;
 const loadReady = () => (readyModule ??= import("../lib/console-ready.mjs"));
 // Where this host runs the installer: the setup card and the shared install texts name it.
@@ -957,8 +959,10 @@ class ChatController {
         try {
           // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
           const heard = await this.client.tts(job.text, "auto", this.sid, job.turnId ? { turnId: job.turnId, origin: true } : undefined, voiceLang());
-          if (heard) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
-          else failed = true;               // another client speaks it: no audio here, and no complaint either
+          if (heard) {
+            this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
+            await this.noteVoice(heard);
+          } else failed = true;             // another client speaks it: no audio here, and no complaint either
         } catch (e) {
           failed = true;
           this.post({ type: "info", message: `Speech output failed: ${e.message}` });
@@ -973,6 +977,25 @@ class ChatController {
       this._pendingSpeak = null;
       this.speaking = false;
     }
+  }
+
+  /**
+   * A summary read with a voice that does not match the answer's language (an English accent on a German answer) is told ONCE per language and
+   * kind per window, with the console's own reason (docs/ADR-0015): the audio is still played, the person just learns why it sounds wrong and
+   * what to do. Never an error, never a block, never twice.
+   */
+  async noteVoice(heard) {
+    try {
+      const { assess } = await loadVoiceCheck();
+      const a = assess({ lang: heard.lang, voice: heard.voice });
+      if (a.ok) return;
+      const key = `${a.kind}|${a.lang}`;
+      this._voiceNoticed = this._voiceNoticed || new Set();
+      if (this._voiceNoticed.has(key)) return;
+      this._voiceNoticed.add(key);
+      this.lastVoiceNotice = a;                       // the suite reads it
+      this.post({ type: "voiceNotice", kind: a.kind, text: a.text });
+    } catch { /* a notice is never worth a failed summary */ }
   }
 
   /** A modal yes/no in the IDE. A method of its own so that a test inside a real VS Code can answer it (the dialog refuses to open there). */

@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.8</version>
+  <version>0.6.9</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,8 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.8: VS Code only - visible entry points for the decisions of a file, platform-proof file identity, moved files found again. Nothing changes in this IDE.</p>
+  <change-notes><![CDATA[<p>0.6.9: VS Code - a wrong-language voice is explained once; the voice chain no longer puts the accented OpenAI model before the native voice (console). Nothing changes in this IDE.</p>
+  <p>0.6.8: VS Code only - visible entry points for the decisions of a file, platform-proof file identity, moved files found again. Nothing changes in this IDE.</p>
   <p>0.6.7: the setup starts at once with no Retry while it runs (VS Code), a setting to switch off the automatic start of the voice summary (it is still added to the chat), and the Edge voice of the exact locale.</p>
   <p>0.6.6: one voice summary per answer, foldable menus with symbols, open a folder as a project, the knowledge graph in 3D, and no internal platform API.</p>
   <p>0.6.5: CorvinOS sets itself up in a folder that is not trusted, too (VS Code).</p>

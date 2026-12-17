@@ -3360,6 +3360,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         }
         break;
       }
+      case "voiceNotice":
+        // the voice that read the summary does not match the answer's language: one muted line with the console's own reason (once per language)
+        if (typeof m.text === "string" && m.text) { const l = line("muted", m.text.slice(0, 600)); l.dataset.voiceNotice = String(m.kind || ""); }
+        break;
       case "audio":
         playAudio(String(m.mime ?? ""), m.base64, typeof m.id === "number" ? m.id : NaN, m.autoplay);
         break;

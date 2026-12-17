@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.6.9 (2026-12-17)
+
+A German answer is not read with an English accent - and when a voice does not match, the plugin says why.
+
+- **Fixed at the root (console, CorvinOS):** a key whose OpenAI project cannot use `gpt-4o-mini-tts` fell back to `tts-1`, which has no accent control and reads
+  every language but English with an English accent - on any machine with such a key, a fresh Windows install included. The accented model now comes
+  AFTER the native online voice and an offline voice of the language, not before; a pinned model or provider is left alone. The console also fetches the offline
+  voice of the language while the network works, and tells its client which tiers it passed over and why (`X-Corvin-TTS-Skipped`).
+- **The plugin explains a wrong voice.** When the voice that read the summary does not match the answer's language (an offline voice of another language, a
+  voice whose name carries another language, an OpenAI model without accent control), one muted line in the chat names the cause and what to do - once per
+  language and kind, never blocking the audio. An older console sends no voice headers: nothing is judged.
+- Needs the console change to avoid the accent itself; the explanation works with the console you have. Not in this version: the JetBrains notice. Not
+  reproduced on a Windows machine: the chain was reproduced on Linux with stand-ins for the paid and networked tiers.
+  Design: `docs/ADR-0015-a-wrong-language-voice-is-explained-and-the-accented-model-goes-last.md`.
+
 ## 0.6.8 (2026-12-17)
 
 See the decisions of a file without looking for them, and the same file on every platform.

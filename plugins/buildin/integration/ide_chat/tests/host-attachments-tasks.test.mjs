@@ -985,3 +985,46 @@ test("0.6.3: Install Claude Code and Allow edits open no modal dialog; the press
   assert.equal(h.asked.length, 0, "Allow edits asked nothing either");
   assert.deepEqual(calls, [{ method: "PUT", path: "/v1/console/projects/demo/settings", body: { assistant_access: "write", confirm: true } }]);
 });
+
+
+// ---- the wrong-language voice is explained once per language and kind (docs/ADR-0015) --------------------------------------------------
+
+const WRONG = { mime: "audio/mpeg", data: Buffer.from("a"), lang: "de",
+  voice: { provider: "say.py:piper", voice: "en_US-lessac-medium", model: "", lastResort: "piper-other-language", skipped: "edge=TimeoutError;piper=no_model", langSource: "answer_text" } };
+const RIGHT = { mime: "audio/mpeg", data: Buffer.from("a"), lang: "de", voice: { provider: "say.py:edge", voice: "de-DE-KatjaNeural", model: "", lastResort: "", skipped: "", langSource: "answer_text" } };
+
+test("voice notice: a summary read by a voice of the wrong language is played AND explained, once per language and kind", async () => {
+  const ext = loadExtension();
+  let heard = WRONG;
+  const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => heard } });
+  setConfig({});
+  await ctl.speak("Hallo", 1);
+  await ctl.speak("Noch einmal", 2);
+  assert.equal(ctl.posts.filter((m) => m.type === "audio").length, 2, "the audio is played both times");
+  const notices = ctl.posts.filter((m) => m.type === "voiceNotice");
+  assert.equal(notices.length, 1, "the explanation comes once");
+  assert.equal(notices[0].kind, "other_language_voice");
+  assert.match(notices[0].text, /The German answer was read by an offline voice of another language/);
+  assert.match(notices[0].text, /the online voice did not answer in time/);
+  // another language is another fact
+  heard = { ...WRONG, lang: "fr" };
+  await ctl.speak("Bonjour", 3);
+  assert.equal(ctl.posts.filter((m) => m.type === "voiceNotice").length, 2);
+  // a different kind of defect in the same language is told too
+  heard = { ...WRONG, voice: { provider: "say.py:openai", voice: "nova", model: "tts-1", lastResort: "", skipped: "openai=model_unavailable_404" } };
+  await ctl.speak("Nochmal anders", 4);
+  assert.deepEqual(ctl.posts.filter((m) => m.type === "voiceNotice").map((m) => m.kind), ["other_language_voice", "other_language_voice", "accent"]);
+});
+
+test("voice notice: a voice that matches says nothing, and a failing check never costs the summary", async () => {
+  const ext = loadExtension();
+  const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => RIGHT } });
+  setConfig({});
+  await ctl.speak("Hallo", 1);
+  assert.equal(ctl.posts.filter((m) => m.type === "voiceNotice").length, 0);
+  assert.equal(ctl.posts.filter((m) => m.type === "audio").length, 1);
+  const ctl2 = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => ({ ...WRONG, voice: { get provider() { throw new Error("boom"); } } }) } });
+  await ctl2.speak("Hallo", 1);
+  assert.equal(ctl2.posts.filter((m) => m.type === "audio").length, 1, "the audio still plays");
+  assert.equal(ctl2.posts.filter((m) => m.type === "info").length, 0, "and no error is shown");
+});

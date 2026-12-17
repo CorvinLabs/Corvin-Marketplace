@@ -175,3 +175,16 @@ test("automatic playback on (default, and a host that says nothing): the summary
   assert.deepEqual(await v.plays(), ["played"]);
   assert.equal(await v.page.locator(".artifact.voice").count(), 0, "no extra row: it was played");
 });
+
+test("a voice notice shows as one muted line with the console's reason; the summary itself still plays", { skip, timeout: 60000 }, async (t) => {
+  const text = "The German answer was read by an offline voice of another language, because no German voice could be used. Why: the online voice did not answer in time.";
+  const v = await open(t, [[250, STATE], [400, { type: "voiceNotice", kind: "other_language_voice", text }], [450, { type: "audio", mime: "audio/wav", base64: wav(0.4), autoplay: false }]]);
+  await tick(900);
+  const lines = await v.page.locator('.line.muted[data-voice-notice="other_language_voice"]').allTextContents();
+  assert.deepEqual(lines, [text]);
+  assert.equal(await v.page.locator(".artifact.voice audio").count(), 1, "the summary is there too");
+  await v.page.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "voiceNotice", kind: "x", text: "" } })));
+  await v.page.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "voiceNotice", kind: "x", text: 42 } })));
+  assert.equal(await v.page.locator(".line.muted[data-voice-notice]").count(), 1, "an empty or non-text notice adds nothing");
+  assert.deepEqual(v.errors, []);
+});
