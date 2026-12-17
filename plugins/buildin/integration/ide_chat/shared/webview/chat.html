@@ -65,6 +65,7 @@
   <div class="cv-opts">
     <label class="wz-row"><input id="convert-write" type="checkbox" checked> Let Corvin edit files in this project</label>
     <button id="convert-options" type="button" class="link">Options</button>
+    <button id="convert-new" type="button" class="link" title="Create a separate new project instead of converting this folder">New project instead</button>
   </div>
   <div id="convert-log" aria-live="polite"></div>
 </section>
@@ -103,6 +104,11 @@
 <section id="activity" aria-live="polite" hidden></section>
 </div>
 <main id="log" aria-live="polite"></main>
+<section id="starters" aria-label="First steps" hidden>
+  <p class="st-title"></p>
+  <p class="st-text muted"></p>
+  <div class="st-chips"></div>
+</section>
 <button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
 <section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">

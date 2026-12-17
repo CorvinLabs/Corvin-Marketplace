@@ -4,7 +4,7 @@ from setuptools import setup
 # JavaScript (VS Code) and Java (JetBrains) and ship as built packages under dist/.
 setup(
     name="corvin-ide-chat",
-    version="0.6.0",
+    version="0.6.1",
     description="CorvinOS chat for VS Code and JetBrains IDEs",
     license="Apache-2.0",
     py_modules=[],

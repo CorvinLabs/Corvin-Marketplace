@@ -479,3 +479,11 @@ header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 /* the earlier part of a long history, on request */
 button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
 button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+
+/* First steps of a project that is set up and has no conversation yet (onboard.js, startersView) */
+#starters { margin: 8px 12px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#starters[hidden] { display: none; }
+#starters .st-title { margin: 0 0 2px; font-weight: 600; }
+#starters .st-text { margin: 0 0 8px; font-size: 12px; }
+#starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#starters .st-chips button { padding: 5px 12px; border-radius: 999px; }

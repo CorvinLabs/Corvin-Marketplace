@@ -961,3 +961,24 @@ test("after the chat is connected to the folder's new project, the page gets the
   await ctl.ensureAttached();
   assert.equal(posts.length, 0, "an attach that changed nothing posts nothing");
 });
+
+// 0.6.1 first-run journey: the person pressed the button, so no second question stands in the way. The press IS the consent; the row
+// names what runs (the exact installer command) and what "Allow" allows.
+test("0.6.1: Install Claude Code and Allow edits open no modal dialog; the press starts the installer / sends the console's own confirm", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, {}, {});
+  h.ctl.watchClaude = () => {};
+  const saved = { setTimeout: global.setTimeout, setInterval: global.setInterval, clearInterval: global.clearInterval };
+  global.setTimeout = () => 1;                      // the installer's 30-minute timer and exit watcher must not keep the test process alive
+  global.setInterval = () => 1;
+  global.clearInterval = () => {};
+  t.after(() => Object.assign(global, saved));
+  await h.ctl.fix("claude_install");
+  assert.equal(h.asked.length, 0, "no dialog was asked");
+  assert.equal(h.terminals.length, 1, "the installer terminal opened at once");
+  const calls = [];
+  h.ctl.project = { id: "demo", title: "Demo" };
+  h.ctl.client = { api: async (method, path, body) => { calls.push({ method, path, body }); return {}; } };
+  await h.ctl.fix("allow_write");
+  assert.equal(h.asked.length, 0, "Allow edits asked nothing either");
+  assert.deepEqual(calls, [{ method: "PUT", path: "/v1/console/projects/demo/settings", body: { assistant_access: "write", confirm: true } }]);
+});

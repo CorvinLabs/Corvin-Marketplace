@@ -874,7 +874,9 @@ class ChatController {
         const p = str(m.path, 1000);
         if (!path.isAbsolute(p)) return;
         const inRemote = vscode.workspace.workspaceFolders?.some((f) => f.uri.scheme !== "file");
-        await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(p), { forceNewWindow: !!inRemote });
+        // A window that already holds a folder keeps it: the new project opens beside it. An empty window becomes the project.
+        const hasFolder = !!vscode.workspace.workspaceFolders?.length;
+        await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(p), { forceNewWindow: !!inRemote || hasFolder });
         break;
       }
       case "installCorvin":
@@ -1506,7 +1508,7 @@ class ChatController {
     if (st.unknown) {
       items.push({ id: "claude", label: "Claude Code", state: "warn", detail: "did not answer in time, so its state is unknown. Check it in a terminal (claude auth status)." });
     } else if (!st.installed) {
-      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: st.broken ? "does not start. Reinstall it." : "is not installed. The chat runs on it.", action: { id: "claude_install", label: "Install Claude Code" } });
+      items.push({ id: "claude", label: "Claude Code", state: "todo", detail: st.broken ? "does not start. Reinstall it." : `is not installed. The chat runs on it. One click runs Anthropic\u2019s installer in a terminal (${claudeInstallCommand().display}).`, action: { id: "claude_install", label: "Install Claude Code" } });
     } else if (!st.loggedIn) {
       items.push({ id: "claude", label: "Claude Code", state: "todo", detail: "is installed but not signed in.", action: { id: "claude_login", label: "Sign in" } });
     } else {
@@ -1549,7 +1551,7 @@ class ChatController {
         const missingKb = !proj.kb;
         const readOnly = proj.assistant_access !== "write";
         if (missingKb) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" has no knowledge base yet.`, action: { id: "project", label: "Complete setup" } });
-        else if (readOnly) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" is set up, but Corvin may only read it.`, action: { id: "allow_write", label: "Allow edits" } });
+        else if (readOnly) items.push({ id: "project", label: "Project", state: "warn", detail: `"${proj.title || proj.id}" is set up, but Corvin may only read it. Allowing edits lets the assistant create and change files in this folder; the console\u2019s data rules still apply.`, action: { id: "allow_write", label: "Allow Corvin to edit files" } });
         else items.push({ id: "project", label: "Project", state: "ok", detail: `"${proj.title || proj.id}" is set up with a knowledge base and tasks.` });
       }
     }
@@ -1740,11 +1742,7 @@ class ChatController {
       if (this._claudeInstalling) return;               // one installer at a time: a second click while the question or the install is open
       this._claudeInstalling = true;
       const c = claudeInstallCommand();
-      const ok = await vscode.window.showWarningMessage(
-        "Install Claude Code?",
-        { modal: true, detail: `The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in a terminal:\n\n${c.display}` },
-        "Install");
-      if (ok !== "Install") { this._claudeInstalling = false; this.refreshReadiness(); return; }
+      // No second question: the person pressed "Install Claude Code", and the row says what runs (the exact command, in its detail).
       const term = vscode.window.createTerminal({ name: "Claude Code install", shellPath: c.shell, shellArgs: c.args, ...installerWhere() });
       term.show();
       this.watchClaude();
@@ -1775,16 +1773,12 @@ class ChatController {
       term.show();
       this.watchClaude();
     } else if (id === "allow_write" && this.project) {
-      const ok = await vscode.window.showWarningMessage(
-        `Let Corvin edit files in "${this.project.title || this.project.id}"?`,
-        { modal: true, detail: "The assistant can then create and change files in this project folder when you ask it to. The console's data-class rules still apply." },
-        "Allow edits");
-      if (ok === "Allow edits") {
-        try {
-          await this.client.api("PUT", `/v1/console/projects/${this.project.id}/settings`, { assistant_access: "write", confirm: true });
-        } catch (e) {
-          this.post({ type: "error", message: e.message });
-        }
+      // No dialog: pressing "Allow Corvin to edit files" is the explicit choice (the row says what it allows), and the console still needs
+      // its own `confirm: true`, which only this press sends.
+      try {
+        await this.client.api("PUT", `/v1/console/projects/${this.project.id}/settings`, { assistant_access: "write", confirm: true });
+      } catch (e) {
+        this.post({ type: "error", message: e.message });
       }
       this._attachedKey = null;
       await this.refreshReadiness();

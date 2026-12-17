@@ -2180,7 +2180,7 @@ public final class ChatPanel implements Disposable {
         if (st.unknown()) {
             items.add(item("claude", "Claude Code", "warn", "did not answer in time, so its state is unknown. Check it in a terminal (claude auth status).", null, null));
         } else if (!st.installed()) {
-            items.add(item("claude", "Claude Code", "todo", st.broken() ? "does not start. Reinstall it." : "is not installed. The chat runs on it.",
+            items.add(item("claude", "Claude Code", "todo", st.broken() ? "does not start. Reinstall it." : "is not installed. The chat runs on it. One click runs Anthropic\u2019s installer (" + ClaudeCheck.installCommand().display() + ").",
                     "claude_install", "Install Claude Code"));
         } else if (!st.loggedIn()) {
             items.add(item("claude", "Claude Code", "todo", "is installed but not signed in.", "claude_login", "Sign in"));
@@ -2230,7 +2230,7 @@ public final class ChatPanel implements Disposable {
                     if (!kb) {
                         items.add(item("project", "Project", "warn", "\"" + title + "\" has no knowledge base yet.", "project", "Complete setup"));
                     } else if (!write) {
-                        items.add(item("project", "Project", "warn", "\"" + title + "\" is set up, but Corvin may only read it.", "allow_write", "Allow edits"));
+                        items.add(item("project", "Project", "warn", "\"" + title + "\" is set up, but Corvin may only read it. Allowing edits lets the assistant create and change files in this folder; the console\u2019s data rules still apply.", "allow_write", "Allow Corvin to edit files"));
                     } else {
                         items.add(item("project", "Project", "ok", "\"" + title + "\" is set up with a knowledge base and tasks.", null, null));
                     }
@@ -2939,16 +2939,7 @@ public final class ChatPanel implements Disposable {
                 }
                 claudeInstalling = true;
                 ClaudeCheck.Install ci = ClaudeCheck.installCommand();
-                boolean[] ok = {false};
-                ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
-                        "The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in the Run window:\n\n"
-                                + ci.display(), "Install Claude Code", "Install", "Cancel", Messages.getQuestionIcon()) == Messages.YES,
-                        ModalityState.any());
-                if (!ok[0]) {
-                    claudeInstalling = false;
-                    refreshReadiness();
-                    return;
-                }
+                // No second question: the person pressed "Install Claude Code" and the row names the exact installer command.
                 // The listener unlocks the button as soon as the installer ends: a failure says so at once (it used to lock it for 30 min).
                 runVisible("Claude Code install", ci.command(), code -> {
                     claudeInstalling = false;
@@ -2978,11 +2969,8 @@ public final class ChatPanel implements Disposable {
                     return;
                 }
                 String title = p.has("title") && p.get("title").isJsonPrimitive() ? p.get("title").getAsString() : pid;
-                boolean[] ok = {false};
-                ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
-                        "The assistant can then create and change files in this project folder when you ask it to. The console's data-class rules still apply.",
-                        "Let Corvin edit files in \"" + title + "\"?", "Allow Edits", "Cancel", Messages.getWarningIcon()) == Messages.YES,
-                        ModalityState.any());
+                // No dialog: pressing "Allow Corvin to edit files" is the explicit choice; the console still gets its own confirm: true.
+                boolean[] ok = {true};
                 CorvinClient cl = client;
                 if (ok[0] && cl == null) {
                     info("error", "Not connected to CorvinOS. Nothing was changed.");
