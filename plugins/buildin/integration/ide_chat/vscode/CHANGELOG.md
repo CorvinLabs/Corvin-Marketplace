@@ -1,25 +1,42 @@
 # Changelog
 
+## 0.6.22 (2026-12-18)
+
+- **CorvinTV tab: one full-width player on top for every video.** Under the project drop-down (the only thing above it; the "is ready /
+  first steps" card is now hidden in every tab but the chat) sits one 16:9 stage with previous/next, the title and full screen. Your own
+  videos and the CorvinOS channel play in that same stage and are chosen with one switch ("My videos" / "CorvinOS channel", with counts);
+  the list under it marks what is playing. Making a video is folded under the list. Full screen takes the stage (player, title, buttons);
+  where the webview cannot take the screen (VS Code) the editor's own full screen opens and carries the video and its position over.
+  The new controls row is `.tv-controls` (it had collided with the existing `.tv-bar` progress bar).
+- **Fix: every CorvinTV video was silent in the IDE.** The final video carried an AAC track, and VS Code's webview (Electron 43) has no
+  AAC decoder (nor Opus, VP9 or AV1; it decodes H.264 only): the picture played, the narration was never decoded
+  (`webkitAudioDecodedByteCount` 0), although the file measured -23 dB mean. Videos now carry MP3 in the MP4, which that webview and every
+  browser decode (`CORVINTV_AUDIO_CODEC=aac` brings AAC back for a deliverable that needs it). The narration chain itself
+  (openai -> edge -> piper) was never at fault: it spoke in every scene and fails the job rather than shipping a silent video.
+- **Fix: a CorvinOS channel video no longer shows "Error 153" or a black frame in VS Code.** YouTube streams its audio as AAC or Opus,
+  which VS Code's webview cannot decode, so no embed can play there; the tab now asks the webview what it can decode and, where it cannot,
+  opens the video in the browser (with a note) instead of an embed that cannot work. Where the webview can decode it, the embed plays, and
+  its `referrerPolicy` is `strict-origin-when-cross-origin` (with `no-referrer` YouTube refuses the player, also "Error 153"); an
+  "Open on YouTube" link sits beside it.
+- **Test: real end-to-end runs.** `tests/e2e-live-corvintv.test.mjs` renders a video from a fictional task through a running console, plays
+  it unmuted and requires decoded audio, then plays a real channel video over the real network. `tests/e2e-vscode-corvintv.test.mjs` does the
+  same inside real VS Code with this extension loaded (`VSCODE_EXE`, `PLAYWRIGHT_DIR`, `CORVIN_URL`).
+
 ## 0.6.21 (2026-12-18)
 
-- **A decision, concept or task referenced from the code is now rendered, next to the code** (ADR-0017): the line-1 CodeLens, a hover
-  link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by default -
-  title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set `corvinos.decisionView`
-  to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour (also the automatic
-  fallback when no console is connected). The panel starts collapsed and expands itself the moment something is opened into it; like
-  any VS Code view it can be dragged to another side bar, the panel area, or torn off into its own window ("Move View into New
-  Window").
+- **A decision, concept or task referenced from the code is now rendered, next to the code** (plugin ADR-0017): the line-1 CodeLens,
+  a hover link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by
+  default - title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set
+  `corvinos.decisionView` to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour
+  (also the automatic fallback when no console is connected). The panel starts collapsed and expands itself the moment something
+  is opened into it; like any VS Code view it can be dragged to another side bar, the panel area, or torn off into its own window.
 - **Decisions and knowledge links in the editor are visible without hovering.** Every knowledge-entity reference (`ADR-0042`,
   `T-0007`, ...) now carries a 💡 lightbulb before it, and the line-1 / line-level lenses that name the decisions, concepts and
-  tasks bound to a file or line carry one too - the same information that was there before, just visible on sight instead of only
-  on hover or Ctrl+click.
-- **Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix).** A 20-second timeout on
-  the WMI call could read a slow machine (antivirus scanning every new process, a loaded machine) as "failed" and fall back to the
-  very spawn 0.6.17 was written to avoid - raised to 45 seconds. `powershell.exe` (Windows PowerShell 5.1) is not present on every
-  Windows install (PowerShell-7-only machines, by policy or by choice); that previously failed silently (ENOENT) and fell back the
-  same way. `pwsh.exe` is now tried too - `Invoke-CimMethod` ships in both. Not verified against a real Windows run (none was
-  available); `tests/win-start-cmdline.test.mjs` checks the command line itself (quoting of a path with spaces, the common case) is
-  unchanged by this.
+  tasks bound to a file or line carry one too.
+- **Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix).** The WMI call's 20-second
+  timeout is now 45 (a loaded machine or antivirus scanning could read a slow call as "failed"), and `pwsh.exe` is tried when
+  `powershell.exe` is not installed (PowerShell-7-only Windows machines previously failed silently and fell back the same way).
+  Not verified against a real Windows run; `tests/win-start-cmdline.test.mjs` checks the unchanged command-line quoting.
 
 ## 0.6.20 (2026-12-18)
 
@@ -73,7 +90,7 @@
   picks a template (the code-fit `code_tour` is the default), takes a short brief of what the video should be about, and starts the
   job bound to the project the chat currently works in. Progress is polled while the tab is open and stops the moment you leave it.
   Making the video from an editor selection, a commit range or a knowledge-base entry is later work (CONCEPT-0147 D3); this release
-  covers a free-text brief only.
+  covers a free-text brief only. Both IDEs share the same webview, so VS Code and PyCharm get the tab together.
 
 ## 0.6.14 (2026-12-18)
 
@@ -81,6 +98,7 @@
   `./a.md`, `../a.md`, `a.py#L10-L20`, `a.py:42:7`, `a.md#heading`, `C:\p\a.py:9`, `file:///...` and `%20` in a name all land on the right file and place -
   on Windows, macOS and Linux. A path that is not where the assistant said is looked for below the open folders; if several files match, you pick (nothing is
   guessed). Images, PDFs and notebooks open in the IDE's viewer. A missing file, a file outside the open folders and an unknown heading are said, never silent.
+  PyCharm gets the links and opens file and line; range, heading and the pick are VS Code only for now.
 - **CorvinTV in the project cycle, groundwork (CONCEPT-0147).** The webview's host-call allowlist now admits the
   video job API (reading templates, starting a job, polling its progress) and the task views' internal namespace
   was renamed from `window.CorvinTV` to `window.TaskViews`, freeing the name for the video feature. On the
@@ -318,8 +336,7 @@ CorvinOS installs and starts itself with the plugin, the console starts by itsel
 
 ## 0.6.0 (2026-12-16)
 
-Move between your code and the knowledge base in the editor itself: Corvin references are links in every file, line 1 says which decisions,
-concepts and tasks govern the file, and task cards open the code, test and commit of finished work.
+Move between your code and the knowledge base in the editor itself, in VS Code and in JetBrains IDEs (Corvin-Knowledge CONCEPT-0146).
 
 VS Code, phase P1 (ADR-2351, ADR-2353):
 
@@ -358,7 +375,23 @@ VS Code, phase P2/P3 (ADR-2352, needs a CorvinOS console with the anchor index):
 - Ctrl+T also finds a renumbered entry by its former id.
 - The relay allowlist gains two reads (the anchor index and the repo map); the repo map's write stays in the console.
 
-Also:
+JetBrains IDEs (PyCharm, IntelliJ; phase P5, ADR-2351, ADR-2352, ADR-2353):
+
+- **Corvin references are links in PyCharm too**: Ctrl+click / Go to Declaration on an id in a comment or plain text, Quick Documentation
+  (title, status, knowledge base, "also in"), and a Search Everywhere tab "Corvin KB" that finds entries by id, title or former id. The
+  grammar is a Java port of `kb-refs.js`; both read the same 74 cases and must find byte-identical references.
+- **Code Vision on line 1**: the decisions and concepts whose `paths:` name the file and the tasks that touch it (recorded and inferred,
+  labelled); on a knowledge-base file its `paths:` and `docs:` entries. The glob rule is a Java port of the console's, checked against the
+  console's 23 cases and Python's `fnmatch`.
+- **The chat's reader asks the IDE's resolver** (the project's entry first, the other knowledge bases named, a pick between two live entries),
+  and a `paths:` link with `kbProject` opens in that project's folder - as in VS Code.
+- **Evidence chips on task cards**: "code" and "test" open the recorded call site and end-to-end test (no "commit" chip in JetBrains, see the
+  gaps below).
+- **Links into the IDE**: `jetbrains://<product>/corvinos/open?ref=<entry>` opens the entry (navigate only, one link per second; from a
+  browser this needs JetBrains Toolbox).
+- **Ids in commit messages** link to the console's Knowledge reader (*Add Knowledge-Base Issue Links...*).
+
+Both editors:
 
 - **The anchor index tells you when it cannot help.** When the console could not index a knowledge base (every entry skipped, or the build
   exceeded its work budget), served it truncated or refused it as too large, or skipped many entries (at least 10, or a quarter), the editor
@@ -384,12 +417,34 @@ Also:
 - **Every path through untrusted text has a limit.** The frontmatter of a knowledge-base file is read without regular expressions (a long
   blank run in a list item cost seconds per pass), the glob check of one file has a step budget (a knowledge base with a thousand crafted
   patterns now costs milliseconds, and a notice says when the list could not be finished), an over-long path entry is dropped instead of
-  cut, and the chat's Markdown no longer slows down on a repeated "[a](".
+  cut, and the chat's Markdown no longer slows down on a repeated "[a](". A large anchor index stays small in memory: a `paths:` glob is
+  compiled only when a file first needs it, packed (all of a pattern's character classes in one array), and at most 2 000 000 characters of patterns per knowledge base (one notice past that) -
+  an ~8 MiB crafted index used 0.15-0.8 GB and up to 1.4 s when it was read, now at most ~17 MB and 23 ms in either editor.
+- **A lookup that ran out of its budget says so.** "Open one of N", References and PyCharm's list of a glob's files no longer call an entry
+  "gone" or "matches no file" when the lookup stopped before it was finished; an incomplete list is marked as incomplete. A glob entry
+  opened on its own or offered after a link now lists its files in VS Code (it listed none: the lookup ran without a cancellation token,
+  which VS Code's file search rejects). A glob over more than 2 000 files says it looked at only the first 2 000, and the files offered
+  after a link say when the offer is cut (more than 50 entries or files, or a stopped lookup).
+- **The editors look where your code is.** Listing a glob's files, the files offered after a link, PyCharm's Code Vision list and VS
+  Code's References now ask git which files the folder holds (in a trusted window): exactly git's view - your `.gitignore`, global
+  excludes, and tracked files even where a rule ignores them. In a real CorvinOS checkout PyCharm showed "no file found ... incomplete"
+  for every ordinary glob (the 50 000-file cap was spent in worktree copies and caches) and VS Code's References searched a random 5 000
+  of 203 000 files without saying so; now every glob lists what git lists in a few milliseconds and References search the 8 258 files
+  git knows. Without git (Restricted Mode, an untrusted project, no repository) both editors walk the folder, skip only folders that are
+  never source (`node_modules`, `.venv`, caches, `.claude/worktrees`) and say the list may include ignored files. A lookup that stopped
+  says why; only a complete one says "no file matched". Submodules (such as `corvin_decisions`) are searched from their own work trees;
+  git is called so that a repository cannot make it run a program (no fsmonitor, no lazy fetch, no transport), from a git outside the
+  open folders, and is stopped with everything it started after 5 s.
 - **Markdown that cannot stall the chat.** A run of backticks without a closer no longer freezes the chat while an answer streams (4 000
   backticks took 4.7 s per render); code spans follow CommonMark (a run closes only on a run of the same length, and a code span binds
   before emphasis around it).
 - **One set of evidence kinds**: a task card sends `openEvidence {uid, kind}` with `call_site`, `e2e_test` or `commit` only, and both editors
   accept exactly these (tested from the webview, the VS Code host and the JetBrains host).
+
+Not in JetBrains yet (parity gaps, see jetbrains/README.md "Parity"): Find Usages on an id; a knowledge-base file's `commits:` as a diff and
+the "commit" evidence chip; *Open the decision behind this line*; command links (*Ask in chat*) in the documentation popup; refresh on window
+focus or a file watcher (JetBrains refreshes on use after 60 s); a read-only view of a knowledge-base file that is not on this machine; the
+console's *Open in VS Code* link has no JetBrains twin (by decision). The P1-P3 acceptance numbers were measured in VS Code only.
 
 ## 0.5.6 (2026-12-16)
 
@@ -422,28 +477,23 @@ The console is only "ready" when its web interface serves, the connection row is
 
 ## 0.5.3 (2026-12-15)
 
-An onboarding view for the first setup, both connections in sight, and the chat's project chosen in the chat.
-
 - **A clear onboarding view while CorvinOS is set up.** On a new installation the chat shows what happens instead of a one-line card: five steps (check this computer, download, install, start the console, connect the chat) with their live state, the time since the setup started, where the installer's output is (the terminal or Run window, and on Windows the log in `%TEMP%`), and what to do when it fails: *Install CorvinOS* or *Start CorvinOS* again, *Repair (run the installer again)*, *Show the terminal*. VS Code opens the chat for the automatic first installation, so the view is in sight; PyCharm shows the same view for its *Install CorvinOS* button.
 - **Both connections in sight.** Once connected, a row under the header names Claude Code (its version, ready or not) and the Corvin console (its address, connected), instead of a single green "Connected".
 - **Choose the chat's project in the chat.** A project button in the message box row opens a searchable list of the console's projects: the chat's project first and marked, the open folder's next, one click attaches it. A project the console cannot attach yet (for example Corvin's built-in project while its knowledge base is still being created) is listed disabled with the reason, and the Tasks/Knowledge pin and *Use in this chat* follow the same rule. If the console still refuses an attach, the chat says so in a plain sentence instead of the raw error.
 
 ## 0.5.2 (2026-12-15)
 
-The chat follows the side bar that is focused, and the setup on Windows is sturdier. Nothing else changes if you already run 0.5.1.
-
 - **The listing is titled "CorvinOS: The Amplifier for Claude Code", and Repository, Issues and Project Details are the CorvinOS project** ([github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)); Homepage stays [corvin-labs.com](https://corvin-labs.com/). License and Changelog come from the files in the package.
-- **The chat follows the side bar that is focused.** A side bar that was already showing changed no visibility, so focusing it left the chat live in the other one. The chat now takes over on focus.
-- **A sturdier Windows setup** (VS Code and PyCharm): git runs with `core.longpaths=true`, and every setup run keeps a transcript in `%TEMP%\corvinos-setup-<time>.log` that a failed run names.
-- **Automatic setup in VS Code** does not start a second installer into the same folder from a second window while an install is running.
+- **The chat follows you to the side bar you open.** With both side bars showing, focusing the CorvinOS view on the left (or right) now moves the chat there; before, it stayed live in the other one until *Use the chat here* was clicked. The *Open the chat in the left/right side bar* commands do the same.
+- **A sturdier setup on Windows.** git clones and completes the download with long paths allowed, so a checkout in a deep folder (OneDrive, a long user name) no longer stops half-way. Every install run keeps a log in `%TEMP%` (`corvinos-setup-<time>.log`), also one that stops before the installer starts, and a failed run names it.
+- **One automatic setup at a time.** While the automatic setup installs or starts CorvinOS, a second VS Code window does not start another installer into the same folder.
 
 ## 0.5.1 (2026-12-14)
 
-The store page's Resources point at the right places, and CorvinOS sets itself up when the extension starts.
+The store pages' Resources point at the right places, and the PyCharm plugin behaves the same on every system. The chat itself is unchanged from 0.5.0.
 
-- **CorvinOS sets itself up when the extension starts.** VS Code has no hook that runs at install time, so the first start is the earliest moment: three seconds after startup, when no console answers on this machine, the extension starts CorvinOS if it is installed, and otherwise (or when starting did not help) runs the same installer as the **Install CorvinOS** button, which also repairs a damaged checkout. Progress shows as a notification, a failure is reported, nothing is installed twice (a running console, Restricted Mode, a remote window and a recent failed attempt all stop it; it gives up after three attempts for six hours). Claude Code is not installed this way. Turn it off with `corvinos.autoInstall`.
 - **Resources on the store pages point at the right places.** On the VS Code Marketplace *Homepage* is now the CorvinOS website ([corvin-labs.com](https://corvin-labs.com/)) instead of a folder on GitHub; *Repository* and *Issues* stay with this extension's source and tracker; *License* and *Changelog* come from the files in the package. On the JetBrains page the vendor link is the website too.
-- **A file saved from the chat never gets a name Windows rejects** (`CON`, `NUL`, `COM1`, a trailing dot or space); the JetBrains plugin follows the same rule.
+- **Works the same on every system PyCharm runs on.** Voice input records in whatever format Windows, macOS or Linux offers (16 to 48 kHz, mono or stereo) instead of needing 16 kHz mono, and says so when the microphone delivers only silence (macOS: allow the IDE under Privacy & Security > Microphone). Claude Code and git are found in more places (`~/.claude/local`, npm, Bun, Volta, Nix, Linuxbrew, snap, `%APPDATA%\npm`). A file saved from the chat never gets a name Windows rejects (`CON`, `NUL`, `COM1`, a trailing dot). `docs/PLATFORMS.md` says what was checked where.
 
 ## 0.5.0 (2026-12-14)
 
@@ -457,7 +507,7 @@ What the chat does is unchanged from 0.4.0; this release tidies the message box 
 
 ## 0.4.0 (2026-12-14)
 
-0.3.0 was never published; its changes are part of 0.4.0.
+0.3.0 was never published; everything below ships first in 0.4.0.
 
 - **Release hardening.** A full adversarial review before this release. The console tab answers only the IDE (a per-tab secret and `frame-ancestors`:
   another web page can no longer frame a logged-in console). PyCharm's console window never opens an outside address without your click. A second
@@ -472,22 +522,35 @@ What the chat does is unchanged from 0.4.0; this release tidies the message box 
   fsmonitor, proxies, includes) or whose own files the download would overwrite is refused with a sentence, and the download comes from the
   CorvinOS address itself; a CorvinOS folder without `.git` (a ZIP download) is refused before you are asked; on Windows the installer always gets
   your console's port. Forks are not installed from the IDE.
-- **Files stay inside your folders.** A file found by its name, or in a remote folder, is never opened through a link that leads out of the
-  folder; *Sign in* and the installers no longer start in the workspace folder.
-- **Fixes from an acceptance run.** With a long chat history the project banner and the setup card keep their buttons in view (they were
-  squeezed to a few pixels); after *Make it a CorvinOS project* the Tasks and Knowledge tabs show the new project at once, without a refresh; the
-  editor-context switch's tooltip says when the context is off.
+- **Files stay inside your folders.** VS Code never opens a file found by its name, or in a remote folder, through a link that leads out of the
+  folder; *Sign in* and the installers no longer start in the workspace folder. PyCharm's console opens an outside page only after your own click
+  in it, one page per click.
+- **Fixes from an acceptance run in a real PyCharm.** PyCharm: uninstalling, disabling or updating the plugin no longer asks for a restart
+  ("didn't unload fully": the IDE kept the tool window icon's disabled form, and with it the plugin, in a shared cache); the *CorvinOS Console*
+  window has its own icon, and its *Reload* reloads the page (it did nothing while the address was unchanged). Both IDEs: with a long chat history
+  the project banner and the setup card keep their buttons in view (they were squeezed to a few pixels); after *Make it a CorvinOS project* the
+  Tasks and Knowledge tabs show the new project at once, without a refresh; the editor-context switch's tooltip says when the context is off.
 - **Needs VS Code 1.106 or newer** (the chat in the right side bar).
-- **The console follows a changed address.** Editing `corvinos.consoleUrl` no longer closes the console tab for good or leaves it on the old address:
-  the address is applied once you stop typing, and a tab an unusable value had closed opens again. Offline, *Install* and *Start* show on every tab,
-  not only in Chat. The voice button keeps showing a summary that is still being prepared; *Team* reads the team again after a refresh in another view.
-- **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab, logged in, every page of it, in your
-  IDE's colours and theme; `corvinos.console.openIn` = `browser` opens the system browser instead.
-- **Seven views of the tasks.** *List*, *Board*, *Table*, *Timeline*, *Graph*, *Team* and *Activity* in the Tasks tab, all read-only.
-- **A better knowledge graph** laid out in islands like the console's, always fitted to the view, with zoom and *Fit*.
-- **A folder with its own `docs/`** can be set up: *Move docs/ to documentation/* renames it after you confirm (never a delete or an overwrite).
-- **Diffs with a jump into your code**, paths and code names in answers open the file at the line or the symbol search, and a one-click banner makes the open folder a CorvinOS project.
+- **The console follows a changed address.** Editing the console address no longer closes the console for good or leaves it on the old address:
+  VS Code applies the address once you stop typing and reopens a console tab an unusable value had closed; PyCharm's console window follows it as soon
+  as you apply the settings. Offline, *Install* and *Start* show on every tab, not only in Chat. The voice button keeps showing a summary that is still
+  being prepared; *Team* reads the team again after a refresh in another view. PyCharm: *Stop* ends a save at once, the full screen button follows
+  the IDE's own restore, and moving `docs/` refreshes only the moved folders.
+- **The whole console in your IDE.** The *Console* button opens the real CorvinOS console in an editor tab (VS Code) or a tool window (PyCharm): every page of it,
+  logged in, with its real behaviour. VS Code serves it through a small loopback pass-through that keeps the console's session (the console's cookie cannot live in a
+  webview); the setting `corvinos.console.openIn` = `browser` opens the system browser instead. The views you use most stay native next to it.
+  The console wears **your IDE's colours and theme** (dark, light, high contrast, and a theme change while it is open); the chat view follows a live theme change in PyCharm too.
+- **Seven views of the tasks, like the console.** A row of symbols in the Tasks tab switches between **List**, **Board**, **Table**, **Timeline**,
+  **Graph**, **Team** and **Activity**. All read-only: they show, open and link; a task still moves with `kb task` or in the console.
+  The choice is remembered.
 - **Projects follows Chat** in the tab row.
+- **A better knowledge graph.** The graph is laid out like the Corvin console's: linked entries form islands (communities) with the best-connected
+  entry in the middle, loose entries share one dashed island, nothing overlaps and nothing drifts off. Colour is the status (the console's hues),
+  an ADR is a rounded square. The **whole** graph is visible: it fits the view on load, after every resize and with the **Fit** button (or a
+  double click), with padding all round; names and labels are kept inside the view. Zoom with the wheel or the + and - buttons; a status legend sits below.
+- **A folder with its own `docs/` can be set up.** The banner offers **Move docs/ to documentation/**: after you confirm, your folder is renamed
+  (never deleted, never overwritten, a name that exists is never used; the next free one is taken), then the check runs again and the one-click
+  setup follows. Corvin's own source folder is never asked to move its `docs/` (it belongs to the code); there the banner offers the built-in Corvin project instead.
 - **Tasks, knowledge and projects next to the chat.** A tab row under the header switches between *Chat*, *Tasks*, *Knowledge* and *Projects*;
   the chat keeps running meanwhile and a dot on its tab marks a new answer.
 - **Tasks**: the project's board as initiative, epic and task with counts, progress, a text and a status filter. A task opens in the reader;
@@ -508,6 +571,15 @@ What the chat does is unchanged from 0.4.0; this release tidies the message box 
 
 ## 0.2.0
 
+- **Changes as diffs, with a jump into your code.** What the assistant edits shows in the chat as a diff with the file, `+`/`-` counts and the real line
+  numbers. Click a row to open the file at that line, the file name to open it, or the diff symbol to open the IDE's own side-by-side diff
+  (the "before" is rebuilt from the change and the file as it is now; if the file changed since, you are told and the file opens at the change).
+- **Paths and names are links.** `src/app.py:42` in an answer opens the file at line 42; a code name such as `parse_rows` opens the IDE's symbol
+  search. The file chip above the input opens the active file. Opening puts the cursor on the line, so breadcrumbs and outline follow.
+- **One click makes a folder a CorvinOS project.** A banner offers it when the open folder is not one yet (default template, the box *Let Corvin
+  edit files* visible, *Options* for the full assistant). A folder with its own `docs/` is explained instead.
+- **Foldable setup check and background strip**, remembered per view, so the chat can use the whole height.
+- **The console button is back in the header**; the editor-context switch is a symbol (the text *Send editor context* and *no active file* are gone).
 - **Attach files and folders.** *Files* and *Folder* in the chat (or drop them, paste an image, or use **Attach to Chat** in the Explorer menu).
   A folder is flattened like in the console (`src/app.ts` becomes `src__app.ts`); `.git`, `node_modules` and the like are skipped. Up to 200 files,
   50 MB each. The assistant sees them exactly as in the console chat.
@@ -527,6 +599,10 @@ What the chat does is unchanged from 0.4.0; this release tidies the message box 
 - **A steadier install.** Clear messages for a missing or unusable git (including the macOS Xcode prompt) and for GitHub that cannot be reached;
   an interrupted download is completed instead of refused; a failed installer is reported at once (the card no longer waits for the terminal to
   be closed); a failed Claude Code download is no longer reported as a success; Git for Windows and WinGet places are found when the IDE's PATH is short.
+
+## 0.1.1 (JetBrains plugin only)
+
+- The plugin is listed as "CorvinOS" instead of "CorvinOS Chat". The VS Code extension stays at 0.1.0.
 
 ## 0.1.0
 

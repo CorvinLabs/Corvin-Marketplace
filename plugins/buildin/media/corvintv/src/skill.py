@@ -38,6 +38,7 @@ try:
     from .grounding import render_pack, validate_pack
     from . import grounded_storyboard as gsb
     from . import deadline as dl
+    from . import audio_codec
     from . import media_probe
     from . import report as rp
     from . import signals as sg
@@ -61,6 +62,7 @@ except ImportError:  # standalone script use (no package context)
     from grounding import render_pack, validate_pack
     import grounded_storyboard as gsb
     import deadline as dl
+    import audio_codec
     import media_probe
     import report as rp
     import signals as sg
@@ -1389,10 +1391,10 @@ def _apply_web_scene_contract(scenes: List[Dict[str, Any]], strict: bool,
 
 def _video_args() -> List[str]:
     """Encoder settings shared by every scene clip, so the concat demuxer can
-    stream-copy them: 1920x1080, 30 fps, yuv420p, H.264 CRF 18, AAC 160k."""
+    stream-copy them: 1920x1080, 30 fps, yuv420p, H.264 CRF 18, MP3 160k (audio_codec: a webview has no AAC decoder)."""
     return [
         "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p", "-r", "30",
-        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+        *audio_codec.args(160),
     ]
 
 

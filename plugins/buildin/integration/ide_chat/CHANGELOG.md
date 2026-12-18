@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.22 (2026-12-18)
+
+- **CorvinTV tab: one full-width player on top for every video.** Under the project drop-down (the only thing above it; the "is ready /
+  first steps" card is now hidden in every tab but the chat) sits one 16:9 stage with previous/next, the title and full screen. Your own
+  videos and the CorvinOS channel play in that same stage and are chosen with one switch ("My videos" / "CorvinOS channel", with counts);
+  the list under it marks what is playing. Making a video is folded under the list. Full screen takes the stage (player, title, buttons);
+  where the webview cannot take the screen (VS Code) the editor's own full screen opens and carries the video and its position over.
+  The new controls row is `.tv-controls` (it had collided with the existing `.tv-bar` progress bar).
+- **Fix: every CorvinTV video was silent in the IDE.** The final video carried an AAC track, and VS Code's webview (Electron 43) has no
+  AAC decoder (nor Opus, VP9 or AV1; it decodes H.264 only): the picture played, the narration was never decoded
+  (`webkitAudioDecodedByteCount` 0), although the file measured -23 dB mean. Videos now carry MP3 in the MP4, which that webview and every
+  browser decode (`CORVINTV_AUDIO_CODEC=aac` brings AAC back for a deliverable that needs it). The narration chain itself
+  (openai -> edge -> piper) was never at fault: it spoke in every scene and fails the job rather than shipping a silent video.
+- **Fix: a CorvinOS channel video no longer shows "Error 153" or a black frame in VS Code.** YouTube streams its audio as AAC or Opus,
+  which VS Code's webview cannot decode, so no embed can play there; the tab now asks the webview what it can decode and, where it cannot,
+  opens the video in the browser (with a note) instead of an embed that cannot work. Where the webview can decode it, the embed plays, and
+  its `referrerPolicy` is `strict-origin-when-cross-origin` (with `no-referrer` YouTube refuses the player, also "Error 153"); an
+  "Open on YouTube" link sits beside it.
+- **Test: real end-to-end runs.** `tests/e2e-live-corvintv.test.mjs` renders a video from a fictional task through a running console, plays
+  it unmuted and requires decoded audio, then plays a real channel video over the real network. `tests/e2e-vscode-corvintv.test.mjs` does the
+  same inside real VS Code with this extension loaded (`VSCODE_EXE`, `PLAYWRIGHT_DIR`, `CORVIN_URL`).
+
 ## 0.6.21 (2026-12-18)
 
 - **A decision, concept or task referenced from the code is now rendered, next to the code** (plugin ADR-0017): the line-1 CodeLens,

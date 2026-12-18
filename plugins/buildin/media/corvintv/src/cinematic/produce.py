@@ -24,11 +24,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
+    from .. import audio_codec as ac
     from .. import deadline as dl
     from .. import report as rp
     from ..models import Scene, Storyboard, VideoOutput
     from ..storage import get_storage
 except ImportError:  # standalone script use
+    import audio_codec as ac
     import deadline as dl
     import report as rp
     from models import Scene, Storyboard, VideoOutput
@@ -297,8 +299,7 @@ async def produce_cinematic(job_id: str, task: str, config: Dict[str, Any]) -> D
             await asyncio.to_thread(lambda: dl.run_process(
                 ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(sdir / f"%06d.{fmt}"),
                  "-i", str(work / f"audio-{lg}.wav"), "-t", f"{total_s}", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-                 "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k",
-                 "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(dest)],
+                 "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", *ac.args(192), "-movflags", "+faststart", str(dest)],
                 deadline_s=ENCODE_DEADLINE_S, budget=budget, check=True, what=f"encode {lg}"))
             outputs[lg] = dest
         video_path = outputs[langs[0]]

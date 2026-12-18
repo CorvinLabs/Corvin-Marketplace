@@ -700,6 +700,7 @@ class ChatController {
       case "ready":
         this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav, navChips: !!this.nav } });
         this.post({ type: "fullscreen", on: !!this._full });
+        if (this._tv) { this.post({ type: "tvRestore", ...this._tv, expanded: !!this._full }); this._tv = null; }   // the video the person took into/out of full screen
         await this.init();
         break;
       case "wbContext":
@@ -708,6 +709,15 @@ class ChatController {
       case "fullscreen":
         await this.toggleFullscreen();
         break;
+      case "tvFullscreen": {
+        // CorvinTV's player asked for full screen, which this webview cannot give itself: the chat goes through the host's full screen, and the
+        // video (which one, which second) is handed to the webview that comes up there, so it goes on where it was.
+        const st = m.stage && typeof m.stage === "object" ? m.stage : null;
+        const id = st ? str(st.id, 64) : "";
+        this._tv = st && (st.src === "mine" || st.src === "yt") && /^[A-Za-z0-9_-]{6,20}$/.test(id) ? { src: st.src, id, t: Number.isFinite(st.t) ? Math.max(0, Math.min(Math.floor(st.t), 86400)) : 0 } : null;
+        await this.toggleFullscreen();
+        break;
+      }
       case "revealPath": {
         const uri = await this.resolveFolderOrFile(str(m.path, 1000));
         if (uri) await vscode.commands.executeCommand("revealInExplorer", uri);

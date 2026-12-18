@@ -375,7 +375,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
-body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #starters, body[data-view]:not([data-view="chat"]) #to-bottom,
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
 body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
@@ -437,18 +437,12 @@ body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #proj-form .wz-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
 #proj-log .err { color: var(--error); }
 #proj-log .ok { color: var(--add); }
-#video-form { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+#video-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 #video-form .wz-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
 #video-log .err { color: var(--error); }
 #video-log .ok { color: var(--add); }
-#video-player { margin-top: 8px; }
-#video-player video { max-width: 100%; border-radius: 8px; display: block; }
-#video-player .muted { margin: 4px 0 0; }
 .wb-tv-heading { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .wb-tv-autoplay { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; }
-#video-mine-player, #video-yt-player { margin-top: 8px; }
-#video-mine-player video { max-width: 100%; border-radius: 8px; display: block; }
-#video-yt-player iframe { width: 100%; height: 260px; border: 0; border-radius: 8px; display: block; }
 #reader .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; min-width: 0; }
 #reader .set-actions { display: inline-flex; gap: 2px; }
 #reader .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
@@ -527,3 +521,29 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 .icon-text .svg { width: 15px; height: 15px; display: block; }
 @media (max-width: 300px) { .icon-text .bt-label { display: none; } }
 .kb-tools button.on { background: var(--surface-2); }
+
+/* CorvinTV: ONE player on top, full width, for every video (a finished job, My videos, the CorvinOS channel) */
+.tv-stage { flex: none; position: sticky; top: -8px; z-index: 5; margin: -8px -10px 6px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.tv-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 70vh; background: #000; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.tv-screen video, .tv-screen iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+.tv-ph { color: #b4b8c0; font-size: 12px; text-align: center; padding: 12px 18px; margin: 0; }
+.tv-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; text-align: center; color: #e6e8ec; }
+.tv-card .tv-card-title { font-size: 14px; font-weight: 600; }
+.tv-card p { margin: 0; font-size: 12px; color: #b4b8c0; max-width: 46ch; }
+.tv-controls { display: flex; align-items: center; gap: 2px; padding: 3px 8px; }
+.tv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 0 6px; }
+.tv-controls button:disabled { opacity: .35; }
+.tv-stage:fullscreen { display: flex; flex-direction: column; margin: 0; max-height: none; background: #000; }
+.tv-stage:fullscreen .tv-screen { flex: 1; aspect-ratio: auto; max-height: none; }
+.tv-stage.tv-expanded { position: fixed; inset: 0; margin: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.tv-stage.tv-expanded .tv-screen { flex: 1; aspect-ratio: auto; max-height: none; }
+.tv-switch { flex: none; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 2px 0 4px; }
+.tv-switch button { flex: 1; background: transparent; color: var(--muted); border: 0; padding: 6px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.tv-switch button + button { border-left: 1px solid var(--border); }
+.tv-switch button[aria-selected="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+.tv-count { color: var(--muted); font-weight: 400; margin-left: 2px; }
+.tv-note { margin: 2px 0 4px; font-size: 11px; }
+#tv-list-mine[hidden], #tv-list-yt[hidden] { display: none; }
+.wb-list .wb-row.playing .wb-title::before { content: "\25B6  "; color: var(--accent); font-size: 10px; }
+.tv-make { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px 8px; }
+.tv-make > summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 4px 0; }

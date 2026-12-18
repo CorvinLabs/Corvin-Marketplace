@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.22 (2026-12-18)
+
+- CorvinTV: one full-width player on top of the tab for every video, a switch between "My videos" and the CorvinOS channel (with
+  counts and previous/next), full screen that carries the video over; only the project drop-down sits above it.
+- Fix: CorvinTV videos were silent in the IDE (the webview has no AAC decoder); videos now carry MP3 in the MP4.
+- Fix: a channel video no longer shows "Error 153"; where the webview cannot decode YouTube's audio (VS Code), the tab offers
+  "Watch in the browser" instead of a player that cannot work.
+- Verified in real VS Code 1.151 and against a live console; the JetBrains build was not rebuilt or run for this version.
+
 ## 0.6.21 (2026-12-18)
 
 - A decision, concept or task referenced from the code now renders next to the code (ADR-0017): a dockable Decision panel by

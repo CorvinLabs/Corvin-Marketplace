@@ -1313,15 +1313,14 @@
   let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
   let videoJobId = null;
   let videoPollTimer = null;
-  let videoBlobUrl = null;                              // the current job's playable copy; revoked when a new job starts
   let videoMediaSeq = 0;
   const videoMediaWaiting = new Map();
-  function vlogLine(text, cls) { const d = el("div", `line ${cls || ""}`, text); $("video-log").appendChild(d); }
-  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
-  function clearVideoPlayer() {
-    if (videoBlobUrl) { URL.revokeObjectURL(videoBlobUrl); videoBlobUrl = null; }
-    $("video-player").textContent = "";
+  function vlogLine(text, cls) {
+    const d = el("div", `line ${cls || ""}`, text);
+    $("video-log").appendChild(d);
+    if (cls === "err") $("tv-make").open = true;           // the form's own box is folded away: an error must not stay unseen inside it
   }
+  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
   /** The finished job's own file (host relay, CSP media-src blob:): {mime, data} as a base64 round trip, never a direct URL. */
   function fetchVideoBlob(jobId) {
     return new Promise((resolve, reject) => {
@@ -1332,7 +1331,7 @@
     });
   }
   /** base64 bytes -> a `<video controls>` whose `src` is a locally-built blob: URL (never the console's own download URL -
-   * the webview has no connect-src at all, see chat.html's CSP). Shared by the just-finished player and the My Videos one. */
+   * the webview has no connect-src at all, see chat.html's CSP). */
   function buildVideoEl(mime, b64) {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
@@ -1344,26 +1343,131 @@
     v.src = url;
     return { v, url };
   }
-  async function renderVideoPlayer(jobId) {
-    try {
-      const { mime, b64 } = await fetchVideoBlob(jobId);
-      if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
-      const { v, url } = buildVideoEl(mime, b64);
-      videoBlobUrl = url;
-      const box = $("video-player");
-      box.textContent = "";
-      box.appendChild(v);
-    } catch (e) {
-      // the text status line (set by the caller) already says it is done; a playback failure is additional, not a replacement
-      $("video-player").appendChild(el("p", "muted", `The video could not be loaded here: ${errText(e)}`));
+
+  // ---- THE player: one full-width stage on top of the tab for every video (a just-finished job, My videos, the CorvinOS channel). ----
+  // `stageCur` is what is on it ({src: "mine" | "yt", id}); the lists, the title bar and the previous/next buttons all follow it.
+  let stageBlobUrl = null;
+  let stageCur = null;
+  let stageSeq = 0;                                       // a later choice wins over a slower earlier one
+  let sourceShown = "mine";
+  let myVideos = null;
+  let youtubeVideos = null;
+  function stageClear() {
+    stageSeq++;
+    if (stageBlobUrl) { URL.revokeObjectURL(stageBlobUrl); stageBlobUrl = null; }
+    $("tv-screen").textContent = "";
+  }
+  function stageList(src) { return (src === "yt" ? youtubeVideos : myVideos) || []; }
+  function stageUpdate(title) {
+    $("tv-title").textContent = title || "Nothing playing";
+    const list = stageCur ? stageList(stageCur.src) : [];
+    const many = list.length > 1;
+    $("tv-prev").disabled = !many;
+    $("tv-next").disabled = !many;
+    $("tv-open").hidden = !(stageCur && stageCur.src === "yt");
+    renderMyVideos();
+    renderYoutubeList();
+  }
+  function stageStep(delta) {
+    if (!stageCur) return;
+    const list = stageList(stageCur.src);
+    if (list.length < 2) return;
+    const i = list.findIndex((x) => x.id === stageCur.id);
+    const next = list[(i + delta + list.length) % list.length];   // wraps: a playlist to leave running, not a one-shot
+    if (next) (stageCur.src === "yt" ? playYoutubeVideo(next.id) : playMyVideo(next.id));
+  }
+  /** What a new webview needs to carry on: the video and the place in it. */
+  function stageSnapshot() {
+    const v = $("tv-screen").querySelector("video");
+    return stageCur ? { src: stageCur.src, id: stageCur.id, t: v && Number.isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0 } : null;
+  }
+  const hostFullscreen = () => document.body.classList.contains("fullscreen");
+  async function stageFullscreen() {
+    const st = $("tv-stage");
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+    if (st.classList.contains("tv-expanded") && !hostFullscreen()) { st.classList.remove("tv-expanded"); syncFullButton(); return; }
+    if (hostFullscreen()) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }       // leave the host's full screen
+    try { await st.requestFullscreen(); }
+    catch {
+      // This webview may not take the whole screen (VS Code's: the Fullscreen API is refused). Where the host has its own full screen
+      // (the chat moves to a maximized editor tab), use that and carry the video over; elsewhere the stage fills the panel.
+      if (ctx.caps && ctx.caps.fullscreen) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }
+      st.classList.add("tv-expanded");
+    }
+    syncFullButton();
+  }
+  function syncFullButton() {
+    const on = !!document.fullscreenElement || $("tv-stage").classList.contains("tv-expanded") || hostFullscreen();
+    const b = $("tv-full");
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.innerHTML = ui.icon(on ? "minimize" : "maximize");     // static markup from chat.js's own table
+    b.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
+    b.title = on ? "Leave full screen" : "Full screen";
+  }
+  let pendingSeek = 0;
+  /** The host brought the chat to another place (its full screen): show the same video at the same second, in the same tab. */
+  async function restoreStage(m) {
+    if (!m || (m.src !== "mine" && m.src !== "yt") || typeof m.id !== "string") return;
+    show("video");
+    showSource(m.src);
+    pendingSeek = Number.isFinite(m.t) && m.t > 0 ? m.t : 0;
+    if (m.expanded) $("tv-stage").classList.add("tv-expanded");
+    syncFullButton();
+    if (m.src === "mine") { await loadMyVideos(false); await playMyVideo(m.id); }
+    else { await loadYoutubeChannel(false); playYoutubeVideo(m.id); }
+  }
+  $("tv-full").addEventListener("click", () => { stageFullscreen(); });
+  document.addEventListener("fullscreenchange", syncFullButton);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("tv-stage").classList.contains("tv-expanded")) { $("tv-stage").classList.remove("tv-expanded"); syncFullButton(); }
+  });
+  $("tv-prev").addEventListener("click", () => stageStep(-1));
+  $("tv-next").addEventListener("click", () => stageStep(1));
+  $("tv-open").addEventListener("click", () => { if (stageCur && stageCur.src === "yt") post({ type: "openLink", url: `https://www.youtube.com/watch?v=${encodeURIComponent(stageCur.id)}` }); });
+  function showSource(src) {
+    sourceShown = src === "yt" ? "yt" : "mine";
+    for (const [k, tab, list] of [["mine", "tv-src-mine", "tv-list-mine"], ["yt", "tv-src-yt", "tv-list-yt"]]) {
+      $(tab).setAttribute("aria-selected", k === sourceShown ? "true" : "false");
+      $(list).hidden = k !== sourceShown;
     }
   }
+  $("tv-src-mine").addEventListener("click", () => showSource("mine"));
+  $("tv-src-yt").addEventListener("click", () => showSource("yt"));
+  function stageVideo(mime, b64, title, cur, autoplay) {
+    if (stageBlobUrl) URL.revokeObjectURL(stageBlobUrl);
+    const { v, url } = buildVideoEl(mime, b64);
+    stageBlobUrl = url;
+    v.autoplay = autoplay !== false;
+    if (pendingSeek > 0) { const at = pendingSeek; pendingSeek = 0; v.addEventListener("loadedmetadata", () => { try { v.currentTime = at; } catch { /* a stream that cannot seek */ } }, { once: true }); }
+    v.addEventListener("ended", () => {
+      if (cur.src !== "mine" || !$("video-mine-autoplay").checked) return;
+      stageStep(1);
+    });
+    const screen = $("tv-screen");
+    screen.textContent = "";
+    screen.appendChild(v);
+    stageCur = cur;
+    stageUpdate(title);
+  }
+  function stageNote(title, lines, cur, actionText, action) {
+    stageClear();
+    const card = el("div", "tv-card");
+    card.appendChild(el("div", "tv-card-title", title));
+    for (const t of lines) card.appendChild(el("p", "", t));
+    if (action) { const b = el("button", "primary", actionText); b.type = "button"; b.addEventListener("click", action); card.appendChild(b); }
+    $("tv-screen").appendChild(card);
+    stageCur = cur;
+    stageUpdate(title);
+  }
 
-  // ---- "My videos" (agent-wait-time viewing): the tenant's own finished CorvinTV jobs, replayed through the same blob
-  // relay as a just-finished job, with an optional autoplay chain so a person can start it once and leave it running. ----
-  let myVideos = null;
-  let myVideoBlobUrl = null;
-  let myVideoPlaying = null;
+  /** A just-finished job goes straight onto the stage (and into the list of my videos). */
+  async function renderVideoPlayer(jobId) {
+    showSource("mine");
+    await playMyVideo(jobId, true);
+    loadMyVideos(true);
+  }
+
+  // ---- "My videos": the tenant's own finished CorvinTV jobs, replayed through the same blob relay as a just-finished job. ----
   async function loadMyVideos(force) {
     if (myVideos && !force) { renderMyVideos(); return; }
     const box = $("video-mine-list");
@@ -1371,56 +1475,55 @@
       const d = await api("GET", "/v1/console/video/jobs?limit=20");
       myVideos = (d.jobs || []).filter((j) => j && j.status === "complete" && typeof j.id === "string");
       renderMyVideos();
+      if (stageCur) stageUpdate($("tv-title").textContent);
     } catch (e) {
       box.textContent = "";
       box.appendChild(el("p", "muted wb-err", errText(e)));
     }
   }
+  function videoRow(item, src, title, mini) {
+    const row = el("div", "wb-row");
+    row.tabIndex = 0;
+    const on = !!stageCur && stageCur.src === src && stageCur.id === item.id;
+    row.classList.toggle("sel", on);
+    row.classList.toggle("playing", on);
+    if (on) row.setAttribute("aria-current", "true");
+    row.appendChild(el("span", "wb-title", title));
+    if (mini) row.appendChild(el("span", "wb-mini", mini));
+    const play = () => (src === "yt" ? playYoutubeVideo(item.id) : playMyVideo(item.id));
+    row.addEventListener("click", play);
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+    return row;
+  }
   function renderMyVideos() {
     const box = $("video-mine-list");
     box.textContent = "";
-    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet - make one above.")); return; }
+    $("tv-count-mine").textContent = myVideos ? `(${myVideos.length})` : "";
+    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet. Open \"Make a video\" below.")); return; }
     for (const j of myVideos) {
-      const row = el("div", "wb-row");
-      row.tabIndex = 0;
-      row.classList.toggle("sel", j.id === myVideoPlaying);
-      row.appendChild(el("span", "wb-title", j.task || j.id));
       const created = Date.parse(j.created_at || "");
-      if (Number.isFinite(created)) row.appendChild(el("span", "wb-mini", new Date(created).toLocaleDateString()));
-      const play = () => playMyVideo(j.id);
-      row.addEventListener("click", play);
-      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
-      box.appendChild(row);
+      box.appendChild(videoRow(j, "mine", j.task || j.id, Number.isFinite(created) ? new Date(created).toLocaleDateString() : ""));
     }
   }
-  async function playMyVideo(jobId) {
-    myVideoPlaying = jobId;
-    renderMyVideos();                                     // highlights the playing row
-    const box = $("video-mine-player");
+  function myVideoTitle(jobId) { const j = (myVideos || []).find((x) => x.id === jobId); return (j && j.task) || jobId; }
+  async function playMyVideo(jobId, fromJob) {
+    const mine = ++stageSeq;
+    stageCur = { src: "mine", id: jobId };
+    stageUpdate(myVideoTitle(jobId));                     // the row and the title answer at once; the file follows
     try {
       const { mime, b64 } = await fetchVideoBlob(jobId);
-      if (myVideoBlobUrl) URL.revokeObjectURL(myVideoBlobUrl);
-      const { v, url } = buildVideoEl(mime, b64);
-      myVideoBlobUrl = url;
-      v.autoplay = true;
-      v.addEventListener("ended", () => {
-        if (!$("video-mine-autoplay").checked || !myVideos || !myVideos.length) return;
-        const i = myVideos.findIndex((j) => j.id === jobId);
-        const next = myVideos[(i + 1) % myVideos.length];  // wraps: a playlist to leave running, not a one-shot
-        if (next) playMyVideo(next.id);
-      });
-      box.textContent = "";
-      box.appendChild(v);
+      if (mine !== stageSeq) return;                      // another video was chosen meanwhile
+      stageVideo(mime, b64, myVideoTitle(jobId), { src: "mine", id: jobId }, true);
+      stageSeq = mine;
     } catch (e) {
-      box.textContent = "";
-      box.appendChild(el("p", "muted", `The video could not be loaded here: ${errText(e)}`));
+      if (mine !== stageSeq) return;
+      stageNote("This video could not be loaded", [errText(e)], { src: "mine", id: jobId });
     }
   }
 
   // ---- CorvinOS channel (YouTube): the host fetches the playlist feed (real network access, never the webview - see
   // chat.html's CSP) and relays {id, title, published} rows; only a click on one embeds youtube-nocookie.com, never all
   // of them at once. The ONE external network contact this webview makes, and only after that explicit click. ----
-  let youtubeVideos = null;
   let youtubeSeq = 0;
   const youtubeWaiting = new Map();
   function fetchYoutubePlaylist() {
@@ -1445,35 +1548,56 @@
   function renderYoutubeList() {
     const box = $("video-yt-list");
     box.textContent = "";
+    $("tv-count-yt").textContent = youtubeVideos ? `(${youtubeVideos.length})` : "";
     if (!youtubeVideos || !youtubeVideos.length) { box.appendChild(el("p", "muted wb-empty", "The channel list is not available right now.")); return; }
-    for (const yv of youtubeVideos) {
-      const row = el("div", "wb-row");
-      row.tabIndex = 0;
-      row.appendChild(el("span", "wb-title", yv.title || yv.id));
-      const play = () => playYoutubeVideo(yv.id);
-      row.addEventListener("click", play);
-      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
-      box.appendChild(row);
-    }
+    for (const yv of youtubeVideos) box.appendChild(videoRow(yv, "yt", yv.title || yv.id, ""));
   }
   const YT_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;                 // never build an embed URL from an unvalidated id
+  // YouTube streams its audio as AAC (mp4a) or Opus and its video as H.264, VP9 or AV1. A webview's Chromium is not always built with
+  // those decoders: VS Code 1.151's Electron decodes H.264 only (no AAC, no Opus, no VP9, no AV1), where the embed shows "Error 153"
+  // or a black frame and never plays. So the embed is made only where the webview can decode YouTube's audio; anywhere else the stage
+  // says so and offers the video in the person's browser, which can. The check is the browser's own answer, not a list of hosts.
+  function canPlayYoutubeInline() {
+    try {
+      const ms = typeof MediaSource !== "undefined" && MediaSource.isTypeSupported;
+      if (!ms) return false;
+      const audio = MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"') || MediaSource.isTypeSupported('audio/webm; codecs="opus"');
+      const video = MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"') || MediaSource.isTypeSupported('video/webm; codecs="vp9"');
+      return audio && video;
+    } catch { return false; }
+  }
   function playYoutubeVideo(videoId) {
     if (!YT_ID_RE.test(videoId)) return;
-    const box = $("video-yt-player");
-    box.textContent = "";
+    const yv = (youtubeVideos || []).find((x) => x.id === videoId);
+    const title = (yv && yv.title) || videoId;
+    const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    const cur = { src: "yt", id: videoId };
+    if (!canPlayYoutubeInline()) {
+      stageNote(title, ["This editor's built-in player cannot decode YouTube's audio.", "The video plays in your browser."], cur, "Watch in the browser", () => post({ type: "openLink", url: watch }));
+      return;
+    }
+    stageClear();
     const f = document.createElement("iframe");
     f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?rel=0`;
     f.title = "YouTube video player";
-    f.referrerPolicy = "no-referrer";
-    f.allow = "encrypted-media; picture-in-picture";
-    box.appendChild(f);
+    // YouTube refuses a frame that sends no referrer at all (error 153); the origin alone is what its own embed code sends
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.allowFullscreen = true;
+    $("tv-screen").appendChild(f);
+    stageCur = cur;
+    stageUpdate(title);
   }
-  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the My Videos player, and drop the YouTube
-   * iframe outright (no postMessage control over an arbitrary embed - removing it is the only sure way to silence it). */
+  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the video, drop a YouTube iframe outright (there is no
+   * postMessage control over an arbitrary embed - removing it is the only sure way to silence it). What was chosen stays highlighted. */
   function pauseVideoPlayers() {
-    const mine = $("video-mine-player").querySelector("video");
-    if (mine) mine.pause();
-    $("video-yt-player").textContent = "";
+    const v = $("tv-screen").querySelector("video");
+    if (v) v.pause();
+    const f = $("tv-screen").querySelector("iframe");
+    if (f) { f.remove(); $("tv-screen").appendChild(el("p", "tv-ph", "Paused. Pick the video again to continue.")); }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    $("tv-stage").classList.remove("tv-expanded");
+    syncFullButton();
   }
   async function loadVideoTemplates(force) {
     if (videoTemplates && !force) { renderVideoTemplates(); return; }
@@ -1547,7 +1671,7 @@
     run.disabled = true;
     $("video-log").textContent = "";
     $("video-status").textContent = "";
-    clearVideoPlayer();
+    $("tv-make").open = true;                          // the player on top keeps playing while the new video is made
     try {
       const body = { task, video_template: $("video-template").value || undefined };
       if (ctx.pid) body.project_id = ctx.pid;
@@ -1748,7 +1872,10 @@
       const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
         project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
       done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
+    } else if (m.type === "tvRestore") {
+      restoreStage(m);
     } else if (m.type === "fullscreen") {
+      queueMicrotask(syncFullButton);
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));
         fsBtn.innerHTML = ui.icon(m.on ? "minimize" : "maximize");

@@ -88,12 +88,12 @@ async def test_a_tour_of_a_real_page_becomes_two_videos_and_a_page_to_put_online
     job, out, log = await run_job(base, tmp_path, "job_w1", website_langs=["en", "de"], tour=t)
     meta = get_storage(base).get_video_output("job_w1").metadata
 
-    # 1) the videos: 1920x1080 H.264 + AAC, as long as the timeline says, both languages the same length
+    # 1) the videos: 1920x1080 H.264 + the configured audio codec (MP3 by default), as long as the timeline says, both languages the same length
     tl = json.loads((out / "website" / "timeline.json").read_text(encoding="utf-8"))
     for name in ("output.mp4", "output.de.mp4"):
         info = probe(out / name, "stream=codec_name,width,height:format=duration")
         kinds = {s["codec_name"] for s in info["streams"]}
-        assert {"h264", "aac"} <= kinds and any(s.get("width") == 1920 and s.get("height") == 1080 for s in info["streams"])
+        assert {"h264", "mp3"} <= kinds and any(s.get("width") == 1920 and s.get("height") == 1080 for s in info["streams"])
         assert abs(float(info["format"]["duration"]) - tl["total_s"]) < 0.25, name
     assert meta["language_sync_diff_ms"] < 150 and meta["languages"] == ["en", "de"] and meta["mode"] == "website"
 
