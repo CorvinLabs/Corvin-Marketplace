@@ -1307,8 +1307,44 @@
   let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
   let videoJobId = null;
   let videoPollTimer = null;
+  let videoBlobUrl = null;                              // the current job's playable copy; revoked when a new job starts
+  let videoMediaSeq = 0;
+  const videoMediaWaiting = new Map();
   function vlogLine(text, cls) { const d = el("div", `line ${cls || ""}`, text); $("video-log").appendChild(d); }
   function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
+  function clearVideoPlayer() {
+    if (videoBlobUrl) { URL.revokeObjectURL(videoBlobUrl); videoBlobUrl = null; }
+    $("video-player").textContent = "";
+  }
+  /** The finished job's own file (host relay, CSP media-src blob:): {mime, data} as a base64 round trip, never a direct URL. */
+  function fetchVideoBlob(jobId) {
+    return new Promise((resolve, reject) => {
+      const id = `vm${++videoMediaSeq}`;
+      const timer = setTimeout(() => { if (videoMediaWaiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 120000);
+      videoMediaWaiting.set(id, { resolve, reject, timer });
+      post({ type: "videoMedia", id, jobId });
+    });
+  }
+  async function renderVideoPlayer(jobId) {
+    try {
+      const { mime, b64 } = await fetchVideoBlob(jobId);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime || "video/mp4" });
+      if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
+      videoBlobUrl = URL.createObjectURL(blob);
+      const box = $("video-player");
+      box.textContent = "";
+      const v = el("video");
+      v.controls = true;
+      v.src = videoBlobUrl;
+      box.appendChild(v);
+    } catch (e) {
+      // the text status line (set by the caller) already says it is done; a playback failure is additional, not a replacement
+      $("video-player").appendChild(el("p", "muted", `The video could not be loaded here: ${errText(e)}`));
+    }
+  }
   async function loadVideoTemplates(force) {
     if (videoTemplates && !force) { renderVideoTemplates(); return; }
     try {
@@ -1353,6 +1389,7 @@
         if (d.status === "complete") {
           $("video-status").textContent = "Done.";
           vlogLine(ctx.pid ? "Done. Find it in the project's Videos tab." : "Done. Open the console to download it.", "ok");
+          renderVideoPlayer(jobId);
           return;
         }
         if (d.status === "error") { $("video-status").textContent = ""; vlogLine("The video could not be made. Open the console for details.", "err"); return; }
@@ -1373,6 +1410,7 @@
     run.disabled = true;
     $("video-log").textContent = "";
     $("video-status").textContent = "";
+    clearVideoPlayer();
     try {
       const body = { task, video_template: $("video-template").value || undefined };
       if (ctx.pid) body.project_id = ctx.pid;
@@ -1526,6 +1564,12 @@
       if (!p) return;
       pending.delete(m.id);
       if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
+    } else if (m.type === "videoResult" && typeof m.id === "string" && m.id.startsWith("vm")) {
+      const w = videoMediaWaiting.get(m.id);
+      if (!w) return;
+      videoMediaWaiting.delete(m.id);
+      clearTimeout(w.timer);
+      if (m.ok) w.resolve({ mime: m.mime, b64: m.b64 }); else w.reject(new Error(String(m.error || "The video could not be loaded.")));
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;

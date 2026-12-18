@@ -908,6 +908,9 @@ class ChatController {
       case "saveMedia":
         await this.saveMedia(str(m.path, 512), str(m.name, 200));
         break;
+      case "videoMedia":
+        await this.fetchVideoMedia(str(m.id, 20), str(m.jobId, 20));
+        break;
       case "cancelTask": {
         const sid = str(m.sid, 128);
         if (!this.client || !this.sessions.some((x) => x.sid === sid)) return;
@@ -940,6 +943,12 @@ class ChatController {
         break;
       case "api": {
         const id = str(m.id, 20);
+        if (!this.client) {
+          // the webview's own relay reaches every view (Tasks/Knowledge/Projects/CorvinTV) before a connection exists; the
+          // same wording as the recorder/upload guards below, not a raw "Cannot read properties of null" leaking through.
+          this.post({ type: "apiResult", id, ok: false, error: { message: "CorvinOS is not connected" } });
+          break;
+        }
         try {
           const data = await this.client.api(str(m.method, 8), str(m.path, 300), m.body && typeof m.body === "object" ? m.body : undefined);
           this.post({ type: "apiResult", id, ok: true, data });
@@ -2721,6 +2730,17 @@ class ChatController {
       this.post({ type: "mediaResult", id, ok: true, mime, b64: Buffer.from(data).toString("base64") });
     } catch (e) {
       this.post({ type: "mediaResult", id, ok: false, error: e.message });
+    }
+  }
+
+  async fetchVideoMedia(id, jobId) {
+    // CorvinTV (CONCEPT-0147 D1): the finished job's own file, fetched once per job and played inline (media-src blob: in chat.html).
+    if (!id || !this.client) return this.post({ type: "videoResult", id, ok: false, error: "CorvinOS is not connected" });
+    try {
+      const { mime, data } = await this.client.videoFile(jobId);
+      this.post({ type: "videoResult", id, ok: true, mime, b64: Buffer.from(data).toString("base64") });
+    } catch (e) {
+      this.post({ type: "videoResult", id, ok: false, error: e.message });
     }
   }
 
