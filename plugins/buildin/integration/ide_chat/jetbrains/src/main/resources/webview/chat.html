@@ -445,6 +445,10 @@ body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #proj-form .wz-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
 #proj-log .err { color: var(--error); }
 #proj-log .ok { color: var(--add); }
+#video-form { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+#video-form .wz-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
+#video-log .err { color: var(--error); }
+#video-log .ok { color: var(--add); }
 #reader .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; min-width: 0; }
 #reader .set-actions { display: inline-flex; gap: 2px; }
 #reader .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
@@ -806,6 +810,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
   <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
+  <button type="button" role="tab" id="tab-video" data-view="video" aria-selected="false" aria-controls="view-video" aria-label="CorvinTV" title="CorvinTV: a short narrated video made from your code"><span data-icon="video"></span><span class="tab-label">CorvinTV</span></button>
 </nav>
 <section id="cost-pop" role="dialog" aria-label="Cost and efficiency of this chat" hidden>
   <dl id="cost-rows"></dl>
@@ -946,6 +951,20 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   </div>
   <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
+</section>
+<section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
+  <div class="wb-bar">
+    <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
+  </div>
+  <form id="video-form">
+    <label class="wz-row">Template <select id="video-template" aria-label="Template"></select></label>
+    <p id="video-desc" class="muted"></p>
+    <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
+    <div class="setup-row"><button id="video-start" type="submit" class="primary">Make the video</button></div>
+  </form>
+  <p id="video-status" class="muted" aria-live="polite"></p>
+  <div id="video-log" aria-live="polite"></div>
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
@@ -2336,6 +2355,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     "arrow-down": '<path d="M12 5v14M5.5 12.5L12 19l6.5-6.5"/>',
     back: '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>',
     projects: '<rect x="4" y="4.5" width="7" height="7" rx="1.5"/><rect x="13" y="4.5" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
+    video: '<rect x="4" y="6.5" width="12" height="11" rx="1.5"/><path d="M16 10.5l4-2.3v7.6l-4-2.3z"/>',
   };
   function icon(name) {
     return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
@@ -6675,7 +6695,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   }
 
   // ---- views ------------------------------------------------------------------------------------------------------------------
-  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects") };
+  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects"), video: $("view-video") };
   const reader = $("reader");
   const tabs = [...document.querySelectorAll("#tabs [data-view]")];
   const chatDot = document.querySelector('#tabs [data-view="chat"] .tab-dot');
@@ -6694,6 +6714,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
+    if (next !== "video") stopVideoPoll();            // a hidden CorvinTV tab must not keep polling a job unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
@@ -6777,10 +6798,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
       else if (v === "projects") renderProjects();
+      else if (v === "video") await loadVideoTemplates(force);
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
-      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : v === "video" ? $("video-log") : $("tasks-list");
       if (v === "tasks" && taskView !== "list") {
         disposeTaskView();
         $("tasks-list").hidden = true;
@@ -7859,6 +7881,94 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       post({ type: "openFolder", path: made.path || plan.location });
     } catch (err) {
       plogLine(errText(err), "err");
+    } finally {
+      run.disabled = false;
+    }
+  });
+
+  // ---- CorvinTV (CONCEPT-0147 D1): a short narrated video made from your code -----------------------------------------------
+  // A minimal first pass: template pick, a free-text brief (no editor-selection/commit/kb-entry source picker yet - D3 names
+  // those as later work) and the project the chat currently works in (D2; a job without one is produced in the tenant's own
+  // folder only). The host's allowlist (corvin-client.mjs) is the real gate; this view only shapes the one request it is
+  // allowed to make. Errors (including "no Claude login" - D4) surface as the host's own message, same pattern as proj-form.
+  let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
+  let videoJobId = null;
+  let videoPollTimer = null;
+  function vlogLine(text, cls) { const d = el("div", `line ${cls || ""}`, text); $("video-log").appendChild(d); }
+  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
+  async function loadVideoTemplates(force) {
+    if (videoTemplates && !force) { renderVideoTemplates(); return; }
+    try {
+      const d = await api("GET", "/v1/console/video/templates");
+      videoTemplates = (d.templates || []).filter((t) => t && t.available !== false);
+      renderVideoTemplates();
+      if (!videoTemplates.length) { $("video-log").textContent = ""; vlogLine("No video template is available on this build.", "err"); }
+    } catch (e) {
+      $("video-log").textContent = "";
+      vlogLine(errText(e), "err");
+    }
+  }
+  function renderVideoTemplates() {
+    const sel = $("video-template");
+    sel.textContent = "";
+    for (const t of (videoTemplates || [])) {
+      const name = (t.name && (t.name.en || Object.values(t.name)[0])) || t.id;
+      const o = el("option", "", name);
+      o.value = t.id;
+      sel.appendChild(o);
+    }
+    const preferred = (videoTemplates || []).find((t) => t.id === "code_tour") || (videoTemplates || [])[0];
+    if (preferred) sel.value = preferred.id;
+    sel.dispatchEvent(new Event("change"));
+  }
+  $("video-template").addEventListener("change", () => {
+    const t = (videoTemplates || []).find((x) => x.id === $("video-template").value);
+    if (!t) { $("video-desc").textContent = ""; return; }
+    const dur = t.duration || {};
+    const summary = (t.summary && (t.summary.en || Object.values(t.summary)[0])) || "";
+    $("video-desc").textContent = `${dur.min_s ? `${dur.min_s}-${dur.max_s}s. ` : ""}${summary}`.trim();
+  });
+  function pollVideoJob(jobId) {
+    stopVideoPoll();
+    const tick = async () => {
+      if (view !== "video" || videoJobId !== jobId) return;        // the person left the tab, or started another job
+      try {
+        const d = await api("GET", `/v1/console/video/jobs/${jobId}/progress`);
+        if (view !== "video" || videoJobId !== jobId) return;      // the view moved on while the read was in flight
+        const pct = Number.isFinite(d.encoding_progress) ? d.encoding_progress : 0;
+        const step = d.current_step ? ` - ${d.current_step}` : "";
+        if (d.status === "complete") {
+          $("video-status").textContent = "Done.";
+          vlogLine(ctx.pid ? "Done. Find it in the project's Videos tab." : "Done. Open the console to download it.", "ok");
+          return;
+        }
+        if (d.status === "error") { $("video-status").textContent = ""; vlogLine("The video could not be made. Open the console for details.", "err"); return; }
+        if (d.status === "cancelled") { $("video-status").textContent = "Cancelled."; return; }
+        $("video-status").textContent = `Working... ${pct}%${step}`;
+        videoPollTimer = setTimeout(tick, 2500);
+      } catch (e) {
+        vlogLine(errText(e), "err");
+      }
+    };
+    tick();
+  }
+  $("video-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const task = $("video-task").value.trim();
+    if (!task) { $("video-log").textContent = ""; vlogLine("Describe what the video should be about.", "err"); return; }
+    const run = $("video-start");
+    run.disabled = true;
+    $("video-log").textContent = "";
+    $("video-status").textContent = "";
+    try {
+      const body = { task, video_template: $("video-template").value || undefined };
+      if (ctx.pid) body.project_id = ctx.pid;
+      const job = await api("POST", "/v1/console/video/jobs", body);
+      videoJobId = job.id;
+      vlogLine("Started.");
+      pollVideoJob(job.id);
+    } catch (e) {
+      vlogLine(errText(e), "err");
     } finally {
       run.disabled = false;
     }
