@@ -23,7 +23,7 @@ const TEMPLATES = [
   { id: "standard", name: { en: "Standard" }, summary: { en: "The default recipe." }, duration: { min_s: 45, target_s: 90, max_s: 240 }, available: true },
 ];
 
-async function open(t, { jobId = "job_abcdef12" } = {}) {
+async function open(t, { jobId = "job_abcdef12", errorMessage = null } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
@@ -55,7 +55,9 @@ async function open(t, { jobId = "job_abcdef12" } = {}) {
         progressCalls += 1;
         data = progressCalls < 2
           ? { job_id: jobId, status: "running", encoding_progress: 40, current_step: "rendering" }
-          : { job_id: jobId, status: "complete", encoding_progress: 100 };
+          : errorMessage
+            ? { job_id: jobId, status: "error", encoding_progress: 0, error_message: errorMessage }
+            : { job_id: jobId, status: "complete", encoding_progress: 100 };
       }
       await send({ type: "apiResult", id: m.id, ok: true, data });
     }
@@ -147,6 +149,27 @@ test("a second job replaces the player and revokes the previous blob: URL (no le
   await v.page.locator("#video-player video").waitFor({ state: "detached", timeout: 2000 });
   const revoked = await v.page.evaluate((url) => fetch(url).then(() => false, () => true), firstSrc);
   assert.equal(revoked, true, "the previous job's blob: URL no longer resolves (revoked, not leaked)");
+});
+
+test("a failed job shows the real reason from the console, not a generic dead end", { skip, timeout: 20000 }, async (t) => {
+  // Reported from a real run (Windows, no playwright package installed on that host's Python): the job ended
+  // `status: "error"` and the tab printed only "The video could not be made. Open the console for details." -
+  // even though the console's own JobDetailResponse already carried the real `error_message`
+  // (CorvinOS commit: "/progress names the real error instead of pointing at the console"). The fix reads
+  // that field through the SAME lightweight poll the tab already makes, no new endpoint.
+  const msg = "Chromium (the web slide renderer) cannot start: the playwright package is not installed in this " +
+    "Python; fix: /x/python -m pip install playwright; to accept plain Pillow slides instead set CORVINTV_ALLOW_PILLOW=1";
+  const v = await open(t, { errorMessage: msg });
+  await v.page.click("#tab-video");
+  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
+  await v.page.fill("#video-task", "a tour of the code");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("playwright", { exact: false }).waitFor({ timeout: 8000 });
+  const log = await v.page.textContent("#video-log");
+  assert.ok(log.includes(msg), "the real console reason reaches the tab verbatim, fix command included");
+  assert.ok(!log.includes("Open the console for details"), "the old generic dead-end text is not also shown");
+  assert.equal(await v.page.textContent("#video-status"), "", "no stale 'Working...' status survives the failure");
+  assert.deepEqual(v.errors, []);
 });
 
 test("leaving the tab stops the progress poll (no request after the tab is left)", { skip, timeout: 20000 }, async (t) => {

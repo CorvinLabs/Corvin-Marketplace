@@ -1392,7 +1392,14 @@
           renderVideoPlayer(jobId);
           return;
         }
-        if (d.status === "error") { $("video-status").textContent = ""; vlogLine("The video could not be made. Open the console for details.", "err"); return; }
+        if (d.status === "error") {
+          $("video-status").textContent = "";
+          // the real reason (e.g. "Chromium cannot start: the playwright package is not installed...; fix: ...")
+          // already lives on the job (JobDetailResponse.error_message); a console pre-dating this field, or a
+          // job that failed before any reason was recorded, still falls back to the old generic line
+          vlogLine(d.error_message || "The video could not be made. Open the console for details.", "err");
+          return;
+        }
         if (d.status === "cancelled") { $("video-status").textContent = "Cancelled."; return; }
         $("video-status").textContent = `Working... ${pct}%${step}`;
         videoPollTimer = setTimeout(tick, 2500);
