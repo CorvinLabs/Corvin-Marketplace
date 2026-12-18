@@ -81,13 +81,14 @@ test("the blocks of Projects, Tasks and Knowledge fold to their titles and the c
   await v.page.click("#tab-projects");
   const head = v.page.locator("#view-projects .wb-fold-head");
   assert.equal(await head.count(), 1);
-  assert.equal(await v.page.locator("#proj-list").isVisible(), true);
+  await v.page.locator("#proj-list").waitFor({ state: "visible", timeout: 8000 });     // the list appears when the console's answer has rendered it
   await head.click();
   assert.equal(await v.page.locator("#proj-list").isVisible(), false, "folded");
   assert.equal(await v.page.locator("#view-projects .wb-fold").getAttribute("class"), "wb-fold collapsed");
   assert.equal(await head.getAttribute("aria-expanded"), "false");
   assert.equal(await v.page.evaluate(() => localStorage.getItem("corvinos.fold.wb.projects")), "1");
   await head.click();
+  await v.page.locator("#proj-list").waitFor({ state: "visible", timeout: 8000 });
   assert.equal(await v.page.locator("#proj-list").isVisible(), true, "unfolded again");
   await v.page.click("#tab-kb");
   assert.equal(await v.page.locator("#view-kb .wb-fold-head").count(), 2, "graph and entries");
