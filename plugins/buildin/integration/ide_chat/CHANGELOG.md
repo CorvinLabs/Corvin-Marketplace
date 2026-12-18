@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.17 (2026-12-18)
+
+- **Fix: on Windows, the console the IDE starts no longer dies when the IDE window closes.** The started process was a child of
+  the IDE's own Windows job object and was torn down with it, leaving an empty start log and a console that never came up ("the
+  automatic setup did not succeed; the IDE was closed before the setup ended"). The start now goes through WMI
+  (`Win32_Process.Create`), which belongs to no job of ours; a failed WMI start falls back to the previous plain detached spawn.
+  Reported from a real Windows test run where CorvinTV could not reach the console at all as a result.
+
 ## 0.6.16 (2026-12-18)
 
 - **CorvinTV plays the finished video inline.** The tab linked out to "open the console" to see a finished job; now it fetches the

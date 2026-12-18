@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.17 (2026-12-18)
+
+- Fix: on Windows, the console the IDE starts no longer dies when the IDE window closes (it shared the IDE's job object and was
+  torn down with it); the start now goes through WMI, falling back to the previous start if that fails.
+
 ## 0.6.16 (2026-12-18)
 
 - CorvinTV now plays the finished video right in the tab - no need to open the console.
