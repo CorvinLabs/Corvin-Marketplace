@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.18 (2026-12-18)
+
+- Fix: CorvinTV read the wrong field from the job-start response, so a started job always froze right after "Started." -
+  verified fixed against a real rendered video (real storyboard, narration, encoding).
+
 ## 0.6.17 (2026-12-18)
 
 - Fix: on Windows, the console the IDE starts no longer dies when the IDE window closes (it shared the IDE's job object and was

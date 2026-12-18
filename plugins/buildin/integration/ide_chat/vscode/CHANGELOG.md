@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.18 (2026-12-18)
+
+- **Fix: CorvinTV read the wrong field from the job-start response.** `POST /v1/console/video/jobs` returns `job_id`, never `id`.
+  The webview read `job.id` (undefined), so the progress poll went to a literal `.../jobs/undefined/progress`, which the
+  client's own route allowlist refused outright ("Not allowed") - every job froze right after "Started.". The existing E2E
+  test had its own fake host answer the job-start POST with `{ id: ... }` instead of `{ job_id: ... }`, so it validated the
+  webview against its own wrong assumption rather than the real contract; the fixture is now correct and reproduces the bug
+  against unfixed code. Verified against a real rendered job through the actual HTTP flow a browser would use: real
+  Claude-CLI storyboard, real TTS narration, real ffmpeg encode - 1920x1080 H.264 + AAC, ~51s, within the `code_tour`
+  template's 20-120s range.
+
 ## 0.6.17 (2026-12-18)
 
 - **Fix: on Windows, the console the IDE starts no longer dies when the IDE window closes.** The started process was a child of
