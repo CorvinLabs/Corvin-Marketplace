@@ -3508,6 +3508,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
     }
   }
+  // A computer whose audio output hangs gives no error: play() succeeds and the position stays at the start. Say so, never stay silent.
+  const STALL_MS = 4000;
+  function checkAudible(el) {
+    if (el !== player || el === (pending && pending.el) || el.paused || el.ended || el.currentTime >= 0.25) return;
+    setSpeaking(false);
+    line("error", "The voice summary makes no sound: the audio output of this computer is not playing. Choose another output device or restart the computer's audio service.");
+  }
   function playAudio(mime, b64, id, autoplay) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
     if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
@@ -3531,6 +3538,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       el.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
       el.onerror = () => { if (player === el) fail(el, url, { name: "NotSupportedError" }); };
       el.play().catch((e) => fail(el, url, e));
+      setTimeout(() => checkAudible(el), STALL_MS);
     } catch {
       line("error", "The audio answer could not be played.");
     }
