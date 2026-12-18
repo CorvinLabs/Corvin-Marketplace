@@ -1224,7 +1224,9 @@
     const a = e.target.closest && e.target.closest("a.md-link");
     if (a) {
       e.preventDefault();
-      post({ type: "openLink", url: a.dataset.url });
+      if (a.dataset.kbid) { if (window.CorvinWorkbench) window.CorvinWorkbench.openId(a.dataset.kbid); return; }
+      const msg = window.CorvinMarkdown.linkMessage(a);
+      if (msg) post(msg);
     }
   });
 

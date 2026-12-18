@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A click on a linked document in the chat opens it in the editor.** `[parser](src/app/parser.py#L42)` was shown as plain text; now it is a link, and
+  `./a.md`, `../a.md`, `a.py#L10-L20`, `a.py:42:7`, `a.md#heading`, `C:\p\a.py:9`, `file:///...` and `%20` in a name all land on the right file and place -
+  on Windows, macOS and Linux. A path that is not where the assistant said is looked for below the open folders; if several files match, you pick (nothing is
+  guessed). Images, PDFs and notebooks open in the IDE's viewer. A missing file, a file outside the open folders and an unknown heading are said, never silent.
+  PyCharm gets the links and opens file and line; range, heading and the pick are VS Code only for now.
+
 ## 0.6.13 (2026-12-17)
 
 - Speech input turns green by itself: the extension records with the ffmpeg the running CorvinOS names, wherever it is installed, also while recording; it keeps checking and says whether the microphone or ffmpeg is missing. Needs a current CorvinOS.

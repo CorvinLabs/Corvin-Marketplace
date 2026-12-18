@@ -5,6 +5,62 @@
 
   const SAFE_LINK = /^(https?:|mailto:)/i;
 
+  // ---- links to local documents ---------------------------------------------------------------------------------------------------
+  // `[parser](src/app/parser.py#L42)` is what an assistant writes most. Such a target is a place in the IDE, never a web address: it is
+  // turned into the host's `openAt` data (path, line, column, end line, heading anchor) and opened by the host, which alone decides what
+  // is inside an open folder. Every platform form is read the same way: `C:\p\a.py:9`, `file:///C:/p/a.py#L3`, `file:///home/u/a%20b.py`,
+  // `vscode://file/home/u/a.py:5:2`, `./a.md`, `../a.md#heading`. Any other scheme (javascript:, data:, ...) is not a place: it stays text.
+  const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  const WIN_DRIVE = /^[A-Za-z]:[\\/]/;
+  const decode = (t) => { try { return decodeURIComponent(t); } catch (e) { return t; } };
+
+  /** {path, line?, col?, endLine?, anchor?} for a target that names a file or folder, else null. Pure: no DOM, no I/O. */
+  function localTarget(url) {
+    if (typeof url !== "string" || !url || url.length > 2000 || /[\u0000-\u001f\u007f]/.test(url)) return null;
+    let rest = url;
+    if (WIN_DRIVE.test(rest)) { /* a Windows drive path: no scheme */ }
+    else if (/^file:/i.test(rest)) rest = rest.replace(/^file:(?:\/\/(?:localhost)?)?/i, "");     // file:///C:/x -> /C:/x ; file:///home/u -> /home/u
+    else if (/^vscode(?:-insiders)?:\/\/file(?=\/)/i.test(rest)) rest = rest.replace(/^vscode(?:-insiders)?:\/\/file/i, "");
+    else if (SCHEME.test(rest)) return null;
+    const out = {};
+    const h = rest.indexOf("#");
+    let frag = "";
+    if (h >= 0) { frag = rest.slice(h + 1); rest = rest.slice(0, h); }
+    const q = rest.indexOf("?");
+    if (q >= 0) rest = rest.slice(0, q);                                // ?plain=1 and the like are not part of a file name
+    rest = decode(rest);
+    if (/^\/[A-Za-z]:[\\/]/.test(rest)) rest = rest.slice(1);          // /C:/x (from file:///C:/x) -> C:/x
+    const sfx = /^(.*?[^:\\/]):(\d{1,7})(?::(\d{1,5}))?$/.exec(rest);
+    if (sfx) { rest = sfx[1]; out.line = Number(sfx[2]); if (sfx[3]) out.col = Number(sfx[3]); }
+    while (/^\.[\\/]/.test(rest)) rest = rest.slice(2);                // ./a/b -> a/b
+    if (!rest || rest === ".") return null;                              // a bare "#heading" names no document
+    out.path = rest;
+    if (frag) {
+      const lr = /^L(\d{1,7})(?:C(\d{1,5}))?(?:-L?(\d{1,7})(?:C(\d{1,5}))?)?$/i.exec(frag);
+      if (lr) {
+        out.line = Number(lr[1]);
+        if (lr[2]) out.col = Number(lr[2]);
+        if (lr[3] && Number(lr[3]) >= out.line) out.endLine = Number(lr[3]);
+      } else out.anchor = decode(frag).slice(0, 200);
+    }
+    return out;
+  }
+
+  /** The host message a clicked `a.md-link` stands for, or null: openAt / revealPath (a folder) / the knowledge reader id / openLink. */
+  function linkMessage(a) {
+    const d = a && a.dataset;
+    if (!d) return null;
+    if (d.path) {
+      if (/[\\/]$/.test(d.path)) return { type: "revealPath", path: d.path.replace(/[\\/]+$/, "") };
+      const m = { type: "openAt", path: d.path, line: Number(d.line) || 1 };
+      if (d.col) m.col = Number(d.col);
+      if (d.endLine) m.endLine = Number(d.endLine);
+      if (d.anchor) m.anchor = d.anchor;
+      return m;
+    }
+    return d.url ? { type: "openLink", url: d.url } : null;
+  }
+
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -118,10 +174,16 @@
         parent.appendChild(i);
       } else if (m[5] !== undefined) {
         const url = sourceOf(m[6], map);
-        if (SAFE_LINK.test(url)) {
+        const kb = root.CorvinKbRefs && !SAFE_LINK.test(url) ? root.CorvinKbRefs.parseRef(url) : null;
+        const local = !SAFE_LINK.test(url) && !(kb && root.CorvinKbRefs.isEntity(kb)) ? localTarget(url) : null;
+        if (SAFE_LINK.test(url) || (kb && root.CorvinKbRefs.isEntity(kb)) || local) {
           const a = el("a", "md-link", sourceOf(m[5], map));
           a.setAttribute("href", "#");
-          a.dataset.url = url;
+          if (SAFE_LINK.test(url)) a.dataset.url = url;                  // (attribute order is pinned by the golden output in tests/markdown.test.mjs)
+          else if (local) {
+            a.dataset.path = local.path;
+            for (const k of ["line", "col", "endLine", "anchor"]) if (local[k] !== undefined) a.dataset[k] = String(local[k]);
+          } else a.dataset.kbid = kb.kind === "qualified" ? `corvin://kb/${kb.project}/${kb.ref}` : kb.kind === "uid" ? `kb:${kb.value}` : kb.value;
           a.title = url;
           parent.appendChild(a);
         } else {
@@ -261,5 +323,5 @@
     return frag;
   }
 
-  root.CorvinMarkdown = { render };
+  root.CorvinMarkdown = { render, localTarget, linkMessage };
 })(typeof window !== "undefined" ? window : globalThis);

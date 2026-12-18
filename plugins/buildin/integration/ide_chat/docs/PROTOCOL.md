@@ -72,7 +72,7 @@ path, projectId, docsOccupied}}` (`docsOccupied: true` when the folder has its o
 View → host: `ready`, `send {text, includeContext}`, `cancel`, `btw {text}`, `newChat`,
 `switchChat {sid}`, `deleteChat {sid}`, `refreshChats`, `recordStart`, `recordStop`,
 `setVoiceOut {on}`, `setContext {on}`, `speak {text}`, `copy {text}`, `insert {text}`,
-`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col, kbProject?}`, `resolveRef {rid, ref, project?}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin` (0.6.3: the setup step - Retry / Install on the setup card; `startCorvin` was removed, see § Automatic setup).
+`openLink {url}`, `moveDocs`, `attachBuiltin`, `openAt {path, line, col, kbProject?, endLine?, anchor?}`, `resolveRef {rid, ref, project?}`, `openDiff {path, diff, truncated, line}`, `gotoSymbol {name}`, `openConsole`, `retry`, `installCorvin` (0.6.3: the setup step - Retry / Install on the setup card; `startCorvin` was removed, see § Automatic setup).
 
 Attachments, media and tasks (the view in `shared/webview` sends and expects these; both hosts implement them):
 
@@ -295,6 +295,19 @@ CorvinOS installs and starts itself with the plugin. There is no Start button an
 | view -> host | `{type:"pickParentFolder"}` / host -> view `{type:"pickedParentFolder", path}` | The parent folder of a new project; the view sends `location = <parent><sep><slug>` to `projects/plan` |
 | view -> host | `{type:"attachProjectId", pid}` | Use a listed project in this chat (the host checks it is registered) |
 | host -> view | `{type:"showView", view:"tasks"\|"kb"\|"projects"\|"newProject"}` | From the commands `CorvinOS: Show the project's tasks` etc. |
+
+**Links to documents (Markdown `[text](target)` in an answer or in the reader).** The view reads the target (`CorvinMarkdown.localTarget`, pure) and a click posts
+`openAt {path, line, col?, endLine?, anchor?}` (a folder: `revealPath {path}`; a knowledge id or `corvin://kb/...`: the reader). Read the same on Windows, macOS and
+Linux: `src/a.py`, `./a.md`, `../a.md`, `a.py#L42`, `a.py#L10-L20`, `a.py#L5C3`, `a.py:42:7`, `a.md#heading`, `C:\p\a.py:9`, `file:///C:/p/a.py#L3`,
+`file:///home/u/a%20b.py`, `vscode://file/...:5:2`; `http(s)`/`mailto` stay `openLink`; any other scheme (`javascript:`, `data:`) and a bare `#heading` stay text.
+The VS Code host (`vscode/src/extension.js` `openAt`/`resolveFile`/`findByName`, `vscode/src/doclink.js`) resolves: a relative path below every open folder (`.`/`..`
+collapsed lexically; a leading `../` points out of the folder the assistant worked in and is dropped, never followed above an open folder), then as a SUFFIX below the
+open folders (`docs/a.md` finds `pkg/docs/a.md`). Several files match: a click asks which one (a quick pick with the folder, never a guess); cancelled = nothing opens and
+it is said. `endLine` selects the lines; `anchor` is a heading (GitHub slug, `-1`/`-2` for repeated headings, a heading inside a code fence is none, explicit
+`<a name>`/`id`) - an unknown section opens the file at the top and says so. Images, PDFs, notebooks and media open in the IDE's viewer (`vscode.open`), not the text
+editor. A missing file or one outside the open folders is always said (`info`). JetBrains: the same view parses the links, its host opens path and line; range, heading
+anchor and the pick between several matches are VS Code only. Proof: `tests/link-jump.test.mjs` (click in Chromium -> `onMessage` -> editor model),
+`tests/doclink.test.mjs`, and in a real VS Code `vscode/test/links-e2e.sh`.
 
 **Bare file names.** The console shortens the `file_path` of `Read`/`Edit`/`Write` cards to the file name (`_sanitize_tool_input`). `openAt` and `openDiff`
 therefore may carry `limits.py`; a host looks it up in the open folders (see ADR-0006 decision 10). For `openDiff` the hunks decide between files of the same name.

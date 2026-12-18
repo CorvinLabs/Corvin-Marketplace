@@ -17,7 +17,7 @@ function run(cmd, argv, opts) {
 // The chat suite (suite.js) creates a chat in the console the extension talks to - without CORVIN_URL that is the extension's default,
 // the operator's own console on 8765. It runs only against a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1
 // (tests/live-console.cjs; review 2026-12-16 round 8). The navigation suite creates no chat; nav-e2e.sh starts its own console.
-if (process.env.CORVIN_E2E_SUITE !== "nav") {
+if (process.env.CORVIN_E2E_SUITE !== "nav" && process.env.CORVIN_E2E_SUITE !== "links") {
   const target = require(path.join(__dirname, "..", "..", "tests", "live-console.cjs")).liveConsoleTarget();
   if (!target.base) { console.error(`[run] ${target.refused || target.skip}`); process.exit(target.refused ? 2 : 0); }
 }
@@ -26,11 +26,14 @@ const bin = process.env.VSCODE_BIN || "code";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
 // CORVIN_URL points the extension at another console (its machine-scoped setting is written into the throw-away profile);
 // CORVIN_E2E_FOLDER opens a folder as the workspace, which the project flow of the suite works on.
-if (process.env.CORVIN_URL) {
+// The links suite needs no console: whatever CORVIN_URL says (it may name the operator's live console), the extension is pointed at a port where
+// nothing listens, so activating it can never touch a real console.
+const consoleUrl = process.env.CORVIN_E2E_SUITE === "links" ? "http://127.0.0.1:8796" : process.env.CORVIN_URL;
+if (consoleUrl) {
   fs.mkdirSync(path.join(tmp, "user", "User"), { recursive: true });
   // NAV_TRUST_CASE=1 (navigation suite): a window in Restricted Mode - workspace trust stays on, no startup prompt
   const trustCase = process.env.NAV_TRUST_CASE === "1" ? { "security.workspace.trust.enabled": true, "security.workspace.trust.startupPrompt": "never" } : {};
-  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": process.env.CORVIN_URL, ...trustCase }));
+  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": consoleUrl, ...trustCase }));
 }
 // VSIX=<path to the packaged .vsix>: install THAT package into the throw-away extensions folder and test it, instead of the source
 // folder. What a person gets from the store is the package, so a file missing from it (a view that never resolves) shows only here.
@@ -56,7 +59,8 @@ const args = [
   // extension under test is the INSTALLED package from the extensions folder.
   "--extensionDevelopmentPath", vsix ? standIn : path.join(__dirname, ".."),
   // CORVIN_E2E_SUITE=nav: the navigation suite (nav-suite.js, started by nav-e2e.sh against a sandbox console; it creates no chat)
-  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : "suite.js"),
+  // CORVIN_E2E_SUITE=links: links-suite.js (a click on a linked document opens the file; needs no console, see links-e2e.sh)
+  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
   ...(vsix ? [] : ["--disable-extensions"]),

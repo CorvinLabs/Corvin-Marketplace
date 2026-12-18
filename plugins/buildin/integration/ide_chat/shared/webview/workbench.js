@@ -1086,7 +1086,14 @@
     const kb = t.closest(".kb-ref");
     if (kb && kb.dataset.kbid) { openId(kb.dataset.kbid); return; }
     const a = t.closest("a.md-link");
-    if (a) { e.preventDefault(); post({ type: "openLink", url: a.dataset.url }); }
+    if (a) {
+      e.preventDefault();
+      if (a.dataset.kbid) { openId(a.dataset.kbid); return; }
+      const msg = window.CorvinMarkdown.linkMessage(a);
+      // a file link inside a knowledge document is looked up in that project's folder first (the host falls back to the open folders)
+      if (msg && msg.type === "openAt" && readerDoc && readerDoc.pid) msg.kbProject = readerDoc.pid;
+      if (msg) post(msg);
+    }
   });
 
   // ---- the host's resolver (ADR-2351 decision 9): the same order and the same "never guess" pick as a Ctrl+click in the editor ----

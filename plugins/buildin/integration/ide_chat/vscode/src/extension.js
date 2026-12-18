@@ -22,6 +22,7 @@ const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./rev
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
 const Entry = require("./entrypoints");
+const DocLink = require("./doclink");
 const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
@@ -819,7 +820,8 @@ class ChatController {
         break;
       case "openAt": {
         const kbp = str(m.kbProject, 28);
-        await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col), /^[a-z0-9][a-z0-9-]{0,27}$/.test(kbp) ? kbp : undefined);
+        await this.openAt(str(m.path, 1000), Number(m.line), Number(m.col), /^[a-z0-9][a-z0-9-]{0,27}$/.test(kbp) ? kbp : undefined,
+          { endLine: Number(m.endLine), anchor: str(m.anchor, 200) });
         break;
       }
       case "resolveRef": {
@@ -1391,9 +1393,11 @@ class ChatController {
         const u = f.uri.scheme === "file" ? vscode.Uri.file(p) : f.uri.with({ path: toUriPath(p) });
         if (await this.insideFolder(f, u)) candidates.push(u);
       } else {
-        const parts = p.replace(/\\/g, "/").split("/");
+        // "./a", "a/../b" and a leading "../" (out of the folder the assistant worked in, which the editor cannot know) are read lexically;
+        // what is left is looked for below every open folder, and insideFolder still decides after following links
+        const parts = DocLink.relativeParts(p).parts;
         for (const rel of [parts, parts[0] === f.name ? parts.slice(1) : null]) {      // a multi-root relative path starts with the folder's name
-          if (!rel || rel.includes("..")) continue;
+          if (!rel || !rel.length) continue;
           const u = vscode.Uri.joinPath(f.uri, ...rel);
           if (await this.insideFolder(f, u)) candidates.push(u); else leaves = true;
         }
@@ -1406,9 +1410,13 @@ class ChatController {
       } catch { /* try the next folder */ }
     }
     // The console shortens the file of a tool card to its NAME (its own privacy rule), so `limits.py` may live in any sub folder.
-    if (!absolute && !/[\\/]/.test(p) && !quiet) {
-      const found = await this.findByName(p, hint);
+    // A path that is not where the assistant said (it worked in a sub folder, or the open folder is a parent) is looked for as a SUFFIX below
+    // the open folders: `docs/a.md` finds `pkg/docs/a.md`. Several hits: a click asks which one, nothing is guessed.
+    if (!absolute && !quiet) {
+      const tail = DocLink.relativeParts(p).parts.join("/");
+      const found = tail ? await this.findByName(tail, hint) : null;
       if (found) return found;
+      if (found === false) return null;                      // the person was asked and picked nothing: already said
     }
     if (!quiet) this.post({ type: "info", message: (absolute || leaves) && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
     return null;
@@ -1442,7 +1450,7 @@ class ChatController {
    * the person is told. Returns null when nothing matches.
    */
   async findByName(name, hint) {
-    if (!/^[\w.@+ -]{1,200}$/.test(name)) return null;
+    if (!/^[^*?{}\[\]!\\\u0000-\u001f]{1,300}$/.test(name) || name.split("/").includes("..")) return null;
     let hits = [];
     try {
       // the folders the knowledge-base navigation never walks (ONE list for both hosts: shared/nav/walk-skip.json)
@@ -1470,6 +1478,13 @@ class ChatController {
       if (fits.length) hits = fits;
     }
     if (hits.length === 1) return hits[0];
+    if (hint && hint.pick) {
+      // a click on a link: the person decides, with the folder each file lies in (a guess would open the wrong document silently)
+      const items = hits.map((u) => ({ label: path.basename(u.path), description: vscode.workspace.asRelativePath(u, true), uri: u }));
+      const sel = await vscode.window.showQuickPick(items, { placeHolder: `${hits.length} files match ${name}: which one should open?`, matchOnDescription: true });
+      if (!sel) { this.post({ type: "info", message: `${name} was not opened: ${hits.length} files match it and none was picked.` }); return false; }
+      return sel.uri;
+    }
     const dated = [];
     for (const u of hits) {
       try { dated.push({ u, t: (await vscode.workspace.fs.stat(u)).mtime }); } catch { /* gone meanwhile */ }
@@ -1520,7 +1535,7 @@ class ChatController {
     return proj && typeof proj.path === "string" && path.isAbsolute(proj.path) ? [vscode.Uri.file(proj.path)] : undefined;
   }
 
-  async openAt(p, line, col, kbProject) {
+  async openAt(p, line, col, kbProject, extra) {
     let uri = null;
     if (typeof p === "string" && p.startsWith("repo:")) {
       // repo:<Repo>/<path>: only in the folder mapped to that repository, never in any other open folder
@@ -1540,17 +1555,32 @@ class ChatController {
         ? `The project "${kbProject}" is not registered here; ${p} was resolved in the open folders.`
         : `${p} is not in the folder of "${kbProject}" here; it was resolved in the open folders.` });
     }
-    uri = uri || await this.resolveFile(p);
+    uri = uri || await this.resolveFile(p, { pick: true });
     if (!uri) return;
+    if (DocLink.opensInViewer(uri.path)) {
+      // an image, a PDF, a notebook: the IDE's own viewer, not the text editor (which refuses a binary file)
+      try { await vscode.commands.executeCommand("vscode.open", uri, { preview: true, viewColumn: this.editorColumn() }); }
+      catch (e) { this.post({ type: "info", message: `${p} could not be opened: ${e.message}` }); }
+      return;
+    }
     try {
       const doc = await vscode.workspace.openTextDocument(uri);
       const ed = await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
-      const l = Math.min(Math.max((Number.isFinite(line) ? Math.trunc(line) : 1) - 1, 0), Math.max(doc.lineCount - 1, 0));
+      const clampLine = (n) => Math.min(Math.max((Number.isFinite(n) ? Math.trunc(n) : 1) - 1, 0), Math.max(doc.lineCount - 1, 0));
+      let l = clampLine(line);
+      const anchor = extra && typeof extra.anchor === "string" ? extra.anchor : "";
+      if (anchor && !(Number.isFinite(line) && line > 1)) {
+        // "doc.md#some-heading": the line of that heading; not found = the top, and the person is told (never a silent miss)
+        const at = DocLink.anchorLine(doc.getText(), anchor);
+        if (at) l = clampLine(at);
+        else this.post({ type: "info", message: `${vscode.workspace.asRelativePath(uri, false)} was opened, but it has no section "${anchor}".` });
+      }
       const c = Math.min(Math.max((Number.isFinite(col) ? Math.trunc(col) : 1) - 1, 0), doc.lineAt(l).text.length);
       const pos = new vscode.Position(l, c);
-      // A real selection (not only a scroll): the IDE's breadcrumbs, outline and "go back" follow the cursor.
-      ed.selection = new vscode.Selection(pos, pos);
-      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      // A real selection (not only a scroll): the IDE's breadcrumbs, outline and "go back" follow the cursor. A range (#L10-L20) selects its lines.
+      const endLine = extra && Number.isFinite(extra.endLine) && extra.endLine > l + 1 ? clampLine(extra.endLine) : -1;
+      ed.selection = endLine > l ? new vscode.Selection(new vscode.Position(l, 0), new vscode.Position(endLine, doc.lineAt(endLine).text.length)) : new vscode.Selection(pos, pos);
+      ed.revealRange(new vscode.Range(pos, endLine > l ? new vscode.Position(endLine, 0) : pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     } catch (e) {
       this.post({ type: "info", message: `${p} could not be opened: ${e.message}` });
     }

@@ -247,7 +247,7 @@ test("projects: switch, open, and create one from a template in a chosen folder"
   await page.waitForSelector("#proj-log .ok");
   const plan = (await posted()).find((m) => m.type === "api" && m.path === "/v1/console/projects/plan");
   assert.deepEqual(plan.body, { template: "software-development", title: "Shop Ä Backend", assistant_access: "write", location: "/home/u/work/shop-a-backend" });
-  assert.deepEqual((await posted()).at(-1), { type: "openFolder", path: "/home/u/work/shop" });
+  assert.deepEqual((await posted()).filter((m) => m.type === "openFolder").at(-1), { type: "openFolder", path: "/home/u/work/shop" });   // by type: the cost chip's refresh may come last
   assert.deepEqual(errors, []);
 });
 

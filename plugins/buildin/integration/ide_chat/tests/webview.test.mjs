@@ -74,7 +74,8 @@ test("model output cannot inject markup or script", { skip }, async (t) => {
   const links = await page.locator("a.md-link").evaluateAll((as) => as.map((a) => [a.getAttribute("href"), a.dataset.url]));
   assert.deepEqual(links, [["#", "https://example.com"]]);
   await page.click("a.md-link");
-  assert.deepEqual((await posted()).at(-1), { type: "openLink", url: "https://example.com" });
+  // the last openLink, not the last message: the cost chip asks the host for its figures 300 ms after "done" and may land between click and check
+  assert.deepEqual((await posted()).filter((m) => m.type === "openLink").at(-1), { type: "openLink", url: "https://example.com" });
   assert.match(await page.textContent("#log"), /javascript:alert\(3\)/);
 });
 
