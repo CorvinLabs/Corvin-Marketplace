@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.16 (2026-12-18)
+
+- **CorvinTV plays the finished video inline.** The tab linked out to "open the console" to see a finished job; now it fetches the
+  file through the host (the same relay pattern a chat attachment uses) and plays it in a `<video controls>` element right in the
+  tab, no console needed. Starting a new job replaces the player and releases the previous file's memory.
+- **Fix: a console that has not come up yet no longer leaks a raw JavaScript error.** Every tab's relay to the console answered
+  `Cannot read properties of null (reading 'api')` when the console was offline, instead of the plain "CorvinOS is not connected"
+  used everywhere else in the chat. Reported from a real Windows run where the automatic setup had not finished yet.
+
 ## 0.6.15 (2026-12-18)
 
 - **CorvinTV, the fifth tab (CONCEPT-0147 D1).** The groundwork from 0.6.14 is now reachable from the chat: a tab right of Knowledge

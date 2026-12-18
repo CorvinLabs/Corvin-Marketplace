@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.16 (2026-12-18)
+
+- CorvinTV now plays the finished video right in the tab - no need to open the console.
+- Fix: a console that has not started yet no longer shows a raw JavaScript error; every tab now says "CorvinOS is not connected".
+
 ## 0.6.15 (2026-12-18)
 
 - CorvinTV, the fifth tab: pick a template, describe what the video should be about, and it is made in the project you are working in.

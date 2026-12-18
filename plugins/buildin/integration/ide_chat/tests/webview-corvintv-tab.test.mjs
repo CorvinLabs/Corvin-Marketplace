@@ -57,11 +57,28 @@ async function open(t, { jobId = "job_abcdef12" } = {}) {
       await send({ type: "apiResult", id: m.id, ok: true, data });
     }
   };
-  const pump = setInterval(() => answer().catch(() => {}), 50);
+  // the host's answer to the inline-playback relay (videoMedia -> videoResult): a tiny real byte string, never the console's
+  // own download URL (the webview has no connect-src at all - see chat.html's CSP), base64 the same way extension.js does it
+  const FAKE_VIDEO_B64 = Buffer.from("not really an mp4, just enough bytes to prove the blob round trip").toString("base64");
+  let videoMediaRequests = 0;
+  const answerVideo = async () => {
+    for (const m of await posted()) {
+      if (m.type !== "videoMedia" || m.__done) continue;
+      const done = await page.evaluate((id) => { const x = window.__posted.find((p) => p.id === id && p.type === "videoMedia"); if (!x || x.__done) return true; x.__done = true; return false; }, m.id);
+      if (done) continue;
+      videoMediaRequests += 1;
+      await send({ type: "videoResult", id: m.id, ok: true, mime: "video/mp4", b64: FAKE_VIDEO_B64 });
+    }
+  };
+  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); }, 50);
   t.after(() => clearInterval(pump));
   await send({ type: "caps", caps: { fullscreen: true } });
   await send(STATE);
-  return { page, send, posted, errors, lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body) };
+  return {
+    page, send, posted, errors,
+    lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body),
+    videoMediaRequests: () => videoMediaRequests,
+  };
 }
 
 test("CorvinTV is the fifth tab, right of Knowledge, and its view mounts with the real template list", { skip, timeout: 20000 }, async (t) => {
@@ -95,6 +112,38 @@ test("starting a job carries the chat's current project, and the view polls the 
   await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
   assert.equal(await v.page.textContent("#video-status"), "Done.");
   assert.deepEqual(v.errors, []);
+});
+
+test("a finished job plays inline: a <video> with a blob: src appears in #video-player, through the real host relay", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
+  await v.page.fill("#video-task", "a 30-second tour of the login flow");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
+  await v.page.locator("#video-player video").waitFor({ state: "attached", timeout: 8000 });
+  const src = await v.page.getAttribute("#video-player video", "src");
+  assert.match(src, /^blob:/, "the player's src is a locally-built blob: URL (chat.html's CSP: media-src blob:), never the console's own download URL");
+  assert.equal(await v.page.getAttribute("#video-player video", "controls"), "", "the <video> has playback controls");
+  assert.equal(v.videoMediaRequests(), 1, "the file was fetched through the host's videoMedia relay, not inlined some other way");
+  assert.deepEqual(v.errors, []);
+});
+
+test("a second job replaces the player and revokes the previous blob: URL (no leak)", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
+  await v.page.fill("#video-task", "first video");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
+  await v.page.locator("#video-player video").waitFor({ state: "attached", timeout: 8000 });
+  const firstSrc = await v.page.getAttribute("#video-player video", "src");
+  await v.page.fill("#video-task", "second video");
+  await v.page.click("#video-start");
+  // starting a new job clears the player immediately, before the new one is even done
+  await v.page.locator("#video-player video").waitFor({ state: "detached", timeout: 2000 });
+  const revoked = await v.page.evaluate((url) => fetch(url).then(() => false, () => true), firstSrc);
+  assert.equal(revoked, true, "the previous job's blob: URL no longer resolves (revoked, not leaked)");
 });
 
 test("leaving the tab stops the progress poll (no request after the tab is left)", { skip, timeout: 20000 }, async (t) => {
