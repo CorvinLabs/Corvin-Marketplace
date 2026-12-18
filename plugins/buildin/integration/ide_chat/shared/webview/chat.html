@@ -26,6 +26,7 @@
   <button type="button" role="tab" id="tab-projects" data-view="projects" aria-selected="false" aria-controls="view-projects" aria-label="Projects" title="Projects: switch, open, create one from a template"><span data-icon="projects"></span><span class="tab-label">Projects</span></button>
   <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-selected="false" aria-controls="view-tasks" aria-label="Tasks" title="The project's tasks: initiatives, epics and tasks with their state"><span data-icon="tasks"></span><span class="tab-label">Tasks</span><span class="tab-count" id="tab-tasks-count"></span></button>
   <button type="button" role="tab" id="tab-kb" data-view="kb" aria-selected="false" aria-controls="view-kb" aria-label="Knowledge" title="Knowledge: decisions (ADRs), concepts and plans, as a list and a graph"><span data-icon="graph"></span><span class="tab-label">Knowledge</span></button>
+  <button type="button" role="tab" id="tab-video" data-view="video" aria-selected="false" aria-controls="view-video" aria-label="CorvinTV" title="CorvinTV: a short narrated video made from your code"><span data-icon="video"></span><span class="tab-label">CorvinTV</span></button>
 </nav>
 <section id="cost-pop" role="dialog" aria-label="Cost and efficiency of this chat" hidden>
   <dl id="cost-rows"></dl>
@@ -166,6 +167,20 @@
   </div>
   <div id="kb-legend" class="kb-legend" aria-label="Status colours"></div>
   <div id="kb-list" class="wb-list"></div>
+</section>
+<section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
+  <div class="wb-bar">
+    <select class="wb-project" aria-label="Project"></select>
+    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
+  </div>
+  <form id="video-form">
+    <label class="wz-row">Template <select id="video-template" aria-label="Template"></select></label>
+    <p id="video-desc" class="muted"></p>
+    <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
+    <div class="setup-row"><button id="video-start" type="submit" class="primary">Make the video</button></div>
+  </form>
+  <p id="video-status" class="muted" aria-live="polite"></p>
+  <div id="video-log" aria-live="polite"></div>
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
