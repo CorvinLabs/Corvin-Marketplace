@@ -55,7 +55,7 @@ async function open(t) {
 
 test("Projects comes right after Chat in the tab row", { skip }, async (t) => {
   const { page } = await open(t);
-  assert.deepEqual(await page.$$eval("#tabs [data-view]", (n) => n.map((x) => x.dataset.view)), ["chat", "projects", "tasks", "kb"]);
+  assert.deepEqual(await page.$$eval("#tabs [data-view]", (n) => n.map((x) => x.dataset.view)), ["chat", "projects", "tasks", "kb", "video"]);
 });
 
 test("the switcher offers List, Board, Table, Timeline, Graph, Team and Activity as symbols with a tooltip; List is the default and unchanged", { skip }, async (t) => {
@@ -70,11 +70,11 @@ test("the switcher offers List, Board, Table, Timeline, Graph, Team and Activity
   assert.deepEqual(errors, []);
 });
 
-test("a view is drawn through CorvinTV with the project's items and the filter; the choice is remembered; the list comes back", { skip }, async (t) => {
+test("a view is drawn through TaskViews with the project's items and the filter; the choice is remembered; the list comes back", { skip }, async (t) => {
   const { page, errors } = await open(t);
   await page.evaluate(() => {
     window.__draws = [];
-    window.CorvinTV.register("board", (host, env) => {
+    window.TaskViews.register("board", (host, env) => {
       window.__draws.push({ n: env.items.length, pid: env.pid, q: env.q, status: env.status, vis: env.items.filter(env.visible).map((i) => i.id), has: ["open", "ask", "api", "refresh", "shortId", "uidOf", "byId", "now", "projectTitle"].filter((k) => k in env) });
       host.appendChild(Object.assign(document.createElement("div"), { id: "probe", textContent: `${env.items.length} items` }));
       return { dispose() { window.__disposed = (window.__disposed || 0) + 1; } };
@@ -103,7 +103,7 @@ test("a view is drawn through CorvinTV with the project's items and the filter; 
 
 test("a view that throws or is missing says so and the switcher keeps working", { skip }, async (t) => {
   const { page } = await open(t);
-  await page.evaluate(() => { window.CorvinTV.register("table", () => { throw new Error("boom"); }); window.CorvinTV.views.delete("timeline"); });
+  await page.evaluate(() => { window.TaskViews.register("table", () => { throw new Error("boom"); }); window.TaskViews.views.delete("timeline"); });
   await page.click('#tasks-views [data-tv="table"]');
   assert.match(await page.textContent("#tasks-host"), /The table view failed: boom/);
   await page.click('#tasks-views [data-tv="timeline"]');

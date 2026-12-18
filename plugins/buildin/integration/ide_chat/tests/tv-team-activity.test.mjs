@@ -109,8 +109,8 @@ async function open(t, { width = 520, fix = {}, projects = true } = {}) {
       if (key in fx) val = fx[key];
       else if (base === "/v1/console/task-tracking/kb/week") {
         const week = (/week=([^&]+)/.exec(m.path) || [])[1];
-        const cur = window.CorvinTV.team.isoWeek(new Date());
-        const s = window.CorvinTV.team.isoWeekStart(week);
+        const cur = window.TaskViews.team.isoWeek(new Date());
+        const s = window.TaskViews.team.isoWeekStart(week);
         val = fx["GET " + base] || (s ? { week, start: s.toISOString(), end: new Date(s.getTime() + 6 * 86400000 + 86399000).toISOString(), people: week === cur ? fx.WEEK.people : [] } : { __err: "bad week" });
       } else val = fx[`${m.method} ${base}`];
       if (isAct) { window.__ctl.inflight++; window.__ctl.maxInflight = Math.max(window.__ctl.maxInflight, window.__ctl.inflight); }
@@ -196,7 +196,7 @@ test("Team: the week view shows who worked on what, steps back, and never goes i
   const o = await open(t);
   await view(o.page, "team");
   await o.page.waitForSelector(".tvm-person");
-  const cur = await o.page.evaluate(() => window.CorvinTV.team.isoWeek(new Date()));
+  const cur = await o.page.evaluate(() => window.TaskViews.team.isoWeek(new Date()));
   assert.equal(await o.page.textContent("#tvm-week-label"), cur);
   assert.ok(await o.page.isDisabled('[aria-label="Next week"]'), "the current week has no next");
   const persons = await o.page.$$eval(".tvm-person", (n) => n.map((x) => x.textContent));
@@ -204,7 +204,7 @@ test("Team: the week view shows who worked on what, steps back, and never goes i
   assert.match(persons[0], /octocat.*1 in progress · 2 finished/s);
   assert.match(persons[0], /T-0001.*Password reset mail.*\(finished\)/s);
   assert.match(persons[1], /former member/);
-  const prev = await o.page.evaluate((c) => window.CorvinTV.team.shiftWeek(c, -1), cur);
+  const prev = await o.page.evaluate((c) => window.TaskViews.team.shiftWeek(c, -1), cur);
   await o.page.click('[aria-label="Previous week"]');
   await o.page.waitForSelector(".tvm-weekempty");
   assert.equal(await o.page.textContent("#tvm-week-label"), prev);
@@ -220,7 +220,7 @@ test("Team: the week view shows who worked on what, steps back, and never goes i
   await o.page.click('[aria-label="Next week"]', { force: true }).catch(() => {});
   await o.page.waitForTimeout(80);
   assert.equal((await o.apiPaths()).length, before, "a disabled next asks for nothing");
-  assert.equal(await o.page.evaluate((c) => window.CorvinTV.team.shiftWeek(c, 1) > c, cur), true, "the helper itself would go on; the view refuses");
+  assert.equal(await o.page.evaluate((c) => window.TaskViews.team.shiftWeek(c, 1) > c, cur), true, "the helper itself would go on; the view refuses");
   assert.deepEqual(o.errors, []);
   await assertReadOnly(o);
 });
@@ -341,7 +341,7 @@ test("Activity: a running run counts live from its start; the others show the me
 
 test("Activity: it polls while open, stops when the list comes back, and never overlaps requests", { skip }, async (t) => {
   const o = await open(t);
-  await o.page.evaluate(() => { window.CorvinTV.activityPollMs = 60; window.__ctl.activityDelay = 150; });
+  await o.page.evaluate(() => { window.TaskViews.activityPollMs = 60; window.__ctl.activityDelay = 150; });
   const count = () => o.page.evaluate(() => window.__posted.filter((m) => m.type === "api" && m.path.startsWith("/v1/console/initiatives/tasks")).length);
   await view(o.page, "activity");
   await o.page.waitForFunction(() => window.__posted.filter((m) => m.type === "api" && m.path.startsWith("/v1/console/initiatives/tasks")).length >= 4, null, { timeout: 5000 });
@@ -364,7 +364,7 @@ test("Activity: it polls while open, stops when the list comes back, and never o
 
 test("Activity: a hidden page asks for nothing and reads again when it is shown", { skip }, async (t) => {
   const o = await open(t);
-  await o.page.evaluate(() => { window.CorvinTV.activityPollMs = 60; });
+  await o.page.evaluate(() => { window.TaskViews.activityPollMs = 60; });
   const count = () => o.page.evaluate(() => window.__posted.filter((m) => m.type === "api" && m.path.startsWith("/v1/console/initiatives/tasks")).length);
   await view(o.page, "activity");
   await o.page.waitForFunction(() => window.__posted.filter((m) => m.type === "api" && m.path.startsWith("/v1/console/initiatives/tasks")).length >= 2);
@@ -392,7 +392,7 @@ test("Activity: only the first 50 of each list are drawn, the rest is counted; a
   const more = await o.page.$$eval(".tva-more", (n) => n.map((x) => x.textContent));
   assert.deepEqual(more, ["+10 more in the console", "+180 more in the console"]);
   // the console stops answering: the data stays, the failure is named
-  await o.page.evaluate(() => { window.__fix["GET /v1/console/initiatives/tasks"] = { __err: "console restarting" }; window.CorvinTV.activityPollMs = 50; });
+  await o.page.evaluate(() => { window.__fix["GET /v1/console/initiatives/tasks"] = { __err: "console restarting" }; window.TaskViews.activityPollMs = 50; });
   await o.page.waitForSelector(".tva-err", { timeout: 15000 });
   assert.match(await o.page.textContent(".tva-err"), /last refresh failed: console restarting/);
   assert.equal(await o.page.locator(".tva-run").count() > 0, true);
@@ -434,7 +434,7 @@ for (const width of [360, 520]) {
 
 test("screenshots, dark and light, 420 px", { skip }, async (t) => {
   const o = await open(t, { width: 420 });
-  await o.page.evaluate(() => { window.CorvinTV.activityPollMs = 600000; });
+  await o.page.evaluate(() => { window.TaskViews.activityPollMs = 600000; });
   await view(o.page, "team");
   await o.page.waitForSelector(".tvm-person");
   await shoot(o.page, "team", "dark");

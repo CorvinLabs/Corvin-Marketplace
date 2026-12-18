@@ -248,7 +248,7 @@ for (const [w, h] of [[260, 500], [260, 700], [400, 600]]) {
 // ---- 4: task views are disposed when the Tasks tab is left -------------------------------------------------------------------
 test("4: the Activity view stops polling when the person goes to the chat, and draws again on return", { skip }, async (t) => {
   const { page } = await boot(t, base({ "GET /v1/console/initiatives/tasks?finished_limit=100": { totals: {}, active: [], finished: [] } }));
-  await page.evaluate(() => { window.CorvinTV.activityPollMs = 50; });
+  await page.evaluate(() => { window.TaskViews.activityPollMs = 50; });
   await page.click('#tabs [data-view="tasks"]');
   await page.waitForSelector("#tasks-list .wb-row");
   await page.click('#tasks-views [data-tv="activity"]');
@@ -450,20 +450,20 @@ test("13: the tabs move with the arrow keys, Home and End, with one tab stop and
   const { page } = await boot(t, base({}));
   const tabs = () => page.$$eval("#tabs [role=tab]", (n) => n.map((b) => ({ v: b.dataset.view, ti: b.getAttribute("tabindex"), sel: b.getAttribute("aria-selected"), ctl: b.getAttribute("aria-controls"), ctlOk: !!document.getElementById(b.getAttribute("aria-controls") || "-") })));
   let s = await tabs();
-  assert.deepEqual(s.map((x) => x.ti), ["0", "-1", "-1", "-1"]);
+  assert.deepEqual(s.map((x) => x.ti), ["0", "-1", "-1", "-1", "-1"]);
   for (const x of s) assert.ok(x.ctlOk, `${x.v} controls ${x.ctl}`);
   await page.focus('#tabs [data-view="chat"]');
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "projects");
   assert.equal(await page.isVisible("#view-projects"), true);
   s = await tabs();
-  assert.deepEqual(s.map((x) => x.ti), ["-1", "0", "-1", "-1"]);
+  assert.deepEqual(s.map((x) => x.ti), ["-1", "0", "-1", "-1", "-1"]);
   await page.keyboard.press("End");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "kb");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "video");
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "chat", "wraps around");
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "kb");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "video");
   await page.keyboard.press("Home");
   assert.equal(await page.evaluate(() => document.body.dataset.view), "chat");
 });

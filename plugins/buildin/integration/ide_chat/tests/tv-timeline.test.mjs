@@ -23,7 +23,7 @@ const TV = (() => {
   box.window = box;
   const stub = { createElement: () => ({}) };
   new Function("window", "document", readFileSync(join(root, "shared/webview/tv-0-common.js"), "utf8") + "\n" + readFileSync(join(root, "shared/webview/tv-timeline.js"), "utf8"))(box, stub);
-  return box.CorvinTV;
+  return box.TaskViews;
 })();
 const M = TV.timelineModel;
 

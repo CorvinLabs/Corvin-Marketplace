@@ -141,7 +141,7 @@ async function settle(page) { await sleep(120); await page.evaluate(() => new Pr
 function loadModel() {
   const holder = {};
   for (const f of ["tv-0-common.js", "tv-graph.js"]) new Function("window", readFileSync(join(root, "shared/webview", f), "utf8"))(holder);
-  return holder.CorvinTV.graphModel;
+  return holder.TaskViews.graphModel;
 }
 const G = loadModel();
 
