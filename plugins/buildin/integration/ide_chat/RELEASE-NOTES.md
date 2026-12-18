@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.19 (2026-12-18)
+
+- A failed CorvinTV job now shows the console's real reason (e.g. a missing playwright package and its exact fix
+  command) right in the tab, instead of a dead-end "open the console for details".
+
 ## 0.6.18 (2026-12-18)
 
 - Fix: CorvinTV read the wrong field from the job-start response, so a started job always froze right after "Started." -

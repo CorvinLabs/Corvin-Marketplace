@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.19 (2026-12-18)
+
+- **A failed CorvinTV job now shows the real reason, not a dead end.** A failure such as "Chromium cannot start:
+  the playwright package is not installed in this Python; fix: ... pip install playwright" only ever reached the
+  tab as "The video could not be made. Open the console for details." - even though the console's job-detail
+  response already carried the exact reason and a copy-paste fix command. The lightweight progress poll the tab
+  actually uses never read it; it now does, and shows it verbatim. Reported from a real Windows run.
+
 ## 0.6.18 (2026-12-18)
 
 - **Fix: CorvinTV read the wrong field from the job-start response.** `POST /v1/console/video/jobs` returns `job_id`, never `id`.
