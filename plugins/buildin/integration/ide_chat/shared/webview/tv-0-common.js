@@ -1,7 +1,7 @@
 // The task views of the IDE chat (plugin ADR-0007): Board, Table, Timeline, Graph, Team and Activity next to the existing List. This file is the
-// registry and the mappings they share; each view is its own file (tv-<name>.js) that calls CorvinTV.register(name, draw).
+// registry and the mappings they share; each view is its own file (tv-<name>.js) that calls TaskViews.register(name, draw).
 //
-//   CorvinTV.register("board", (host, env) => { ...draw into host...; return { dispose() {} }; });
+//   TaskViews.register("board", (host, env) => { ...draw into host...; return { dispose() {} }; });
 //
 // env (given by workbench.js, rebuilt on every draw):
 //   items      every item of the project, as the console returns them (kind, status, title, parent_id, priority, deadline, start_at,
@@ -121,7 +121,7 @@
   }
   const empty = (text) => el("p", "tv-empty muted", text);
 
-  root.CorvinTV = {
+  root.TaskViews = {
     register, views,
     COLORS, STATUS_ORDER, BOARD_COLUMNS, STATUS_META, PRIORITY_META, KIND_META,
     statusMeta, priorityMeta, kindMeta, displayProgress,

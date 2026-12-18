@@ -2,7 +2,7 @@
 // (`kb task ...`), so a card only opens (env.open) and there is no drag and drop. Ported from the console's BoardView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el } = TV;
 
   function approvalText(state) {

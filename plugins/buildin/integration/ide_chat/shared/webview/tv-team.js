@@ -3,7 +3,7 @@
 // adding, verifying or assigning a member stays with the console and `kb`. Everything from the server is data and goes in via textContent.
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el, formatUtc } = TV;
   const FORMER = "former member";
   const WEEK_RE = /^(\d{4})-W(\d{2})$/;

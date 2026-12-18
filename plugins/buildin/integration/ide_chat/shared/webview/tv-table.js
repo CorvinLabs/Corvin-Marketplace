@@ -2,7 +2,7 @@
 // Ported from the console's TableView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el } = TV;
   const COLS = [
     ["title", "Title"], ["kind", "Kind"], ["status", "Status"], ["priority", "Priority"],

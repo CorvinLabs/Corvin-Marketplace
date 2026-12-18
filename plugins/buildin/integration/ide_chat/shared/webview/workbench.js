@@ -243,7 +243,7 @@
   const navEvidence = new Map();
   let taskFilter = "";
   let taskStatus = "";
-  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
+  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through TaskViews.
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
@@ -270,7 +270,7 @@
     if (taskView === "list") { host.hidden = true; list.hidden = false; renderTasks(items); return; }
     list.hidden = true;
     host.hidden = false;
-    const draw = window.CorvinTV && window.CorvinTV.views.get(taskView);
+    const draw = window.TaskViews && window.TaskViews.views.get(taskView);
     if (!draw) { host.appendChild(el("div", "wb-err", `The ${taskView} view is not available in this build.`)); return; }
     renderTaskSummary(items);                                   // the counts stay above every view
     const q = taskFilter.toLowerCase();

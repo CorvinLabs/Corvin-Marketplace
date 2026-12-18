@@ -2,10 +2,10 @@
 // graph-view.tsx / graph-layout.ts (ADR-2060): the initiative on top, every level of its breakdown below, same-type leaf parts grouped in
 // labelled frames, dependencies drawn across, prerequisites from outside the initiative in a column on the left. Read-only: it shows and opens.
 //
-// window.CorvinTV.graphModel is the pure part (no DOM): choices, scope, layout, state counts, fit. The drawing is SVG with our own pan and zoom.
+// window.TaskViews.graphModel is the pure part (no DOM): choices, scope, layout, state counts, fit. The drawing is SVG with our own pan and zoom.
 (function (root) {
   "use strict";
-  const TV = root.CorvinTV;
+  const TV = root.TaskViews;
   if (!TV) return;
 
   // ---- the model --------------------------------------------------------------------------------------------------------------------

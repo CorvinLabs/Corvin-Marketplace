@@ -1,9 +1,9 @@
 // The timeline view of the task switcher (plugin ADR-0007): the console's TimelineView (tasks/views.tsx, encodings.ts buildTimeline / itemSpan /
 // timeTicks) as plain DOM. Read-only: a click or Enter on a row or a bar reads the item (env.open); nothing is written.
-// The model (rows in tree order, one shared domain, positions 0..1, ticks) has no DOM and is exported as CorvinTV.timelineModel so it can be tested.
+// The model (rows in tree order, one shared domain, positions 0..1, ticks) has no DOM and is exported as TaskViews.timelineModel so it can be tested.
 (function (root) {
   "use strict";
-  const TV = root.CorvinTV;
+  const TV = root.TaskViews;
   const DAY = 86400000;
 
   // ---- model ------------------------------------------------------------------------------------------------------------------

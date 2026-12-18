@@ -1,4 +1,4 @@
-/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from CorvinTV.COLORS via --st. ---- */
+/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from TaskViews.COLORS via --st. ---- */
 .tv-g { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
 .tv-g-bar { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
 .tv-g-select { flex: 1 1 140px; min-width: 0; max-width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font: inherit; text-overflow: ellipsis; }
