@@ -2464,8 +2464,21 @@ class ChatController {
    * Returns false when it could not be started at all; `this._serveExit` is set when the process ends with a code.
    */
   spawnServeLogged(serve, port, startArgs, logPath) {
-    const { spawn } = require("child_process");
+    const { spawn, spawnSync } = require("child_process");
     this._serveExit = null;
+    // Windows: a child of the IDE lives in the IDE's job object and dies with it ("the IDE was closed before the setup ended"), which left an
+    // empty log and no console. A process made through WMI belongs to no job of ours, so it survives the window. Exit codes are not observable
+    // that way (the wait then ends at its deadline); a failed WMI start falls through to the plain spawn below.
+    if (process.platform === "win32") {
+      try {
+        const q = (v) => `"${String(v).replace(/"/g, "")}"`;
+        const cmdline = `cmd.exe /d /c "${q(serve)} ${startArgs(port).map(q).join(" ")} > ${q(logPath)} 2>&1"`;
+        const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+          "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
+        { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 20000 });
+        if (r.status === 0) return true;
+      } catch { /* fall through to the plain spawn */ }
+    }
     let fd = "ignore";
     try { fd = fs.openSync(logPath, "w"); } catch { /* no log: the start still runs */ }
     try {
