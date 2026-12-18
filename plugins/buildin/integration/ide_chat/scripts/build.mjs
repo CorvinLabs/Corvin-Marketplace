@@ -23,6 +23,8 @@ const parts = {
   WORKBENCH_JS: read("shared/webview/workbench.js"),
   // the cost-and-efficiency chip model (console /efficiency, ADR-2324): pure, shared by both IDEs
   COST_CHIP_JS: read("shared/webview/cost-chip.js"),
+  // the Decision panel (plugin ADR-0017): one dockable view, independent of the chat
+  DECISION_JS: read("shared/webview/decision.js"),
 };
 for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);
@@ -48,6 +50,13 @@ if (left.length) throw new Error(`Unfilled placeholders: ${left.join(", ")}`);
 
 write("vscode/media/chat.html", html);
 write("jetbrains/src/main/resources/webview/chat.html", html);
+
+// The Decision panel (plugin ADR-0017): its own small bundle, assembled from the same shared parts - VS Code only for now.
+let decisionHtml = read("shared/webview/decision-view.html");
+for (const [k, v] of Object.entries(parts)) decisionHtml = decisionHtml.split(`{{${k}}}`).join(v);
+const decisionLeft = [...decisionHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
+if (decisionLeft.length) throw new Error(`decision-view.html: unfilled placeholders: ${decisionLeft.join(", ")}`);
+write("vscode/media/decision.html", decisionHtml);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/lang-detect.mjs", "vscode/lib/lang-detect.mjs");

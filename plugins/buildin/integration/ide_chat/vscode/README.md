@@ -26,7 +26,8 @@ with the official installer in a terminal you can watch (one attempt at a time; 
 - **Context engineering.** The assistant gets the right context per request instead of everything: your active file, the selection,
   open editors and your project's knowledge.
 - **Code and knowledge, linked.** Decision, concept and task ids in any file are links with a hover; line 1 of a file names the decisions
-  and tasks that govern it; Find All References on an id; task cards open the code, test and commit of finished work.
+  and tasks that govern it; Find All References on an id; task cards open the code, test and commit of finished work. Opening one
+  renders it as Markdown next to your code - in a dockable Decision panel by default, or in the chat (`corvinos.decisionView`).
 - **Changes as diffs.** Every edit shows with line numbers; one click opens VS Code's side-by-side diff.
 - **The whole console in your IDE.** The real CorvinOS console as an editor tab, in your theme.
 

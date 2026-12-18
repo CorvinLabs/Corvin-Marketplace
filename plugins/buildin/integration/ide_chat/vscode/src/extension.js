@@ -21,6 +21,7 @@ const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
+const { DecisionViewProvider } = require("./decisionView");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const KbRefs = require("../lib/kb-refs.js");
@@ -84,6 +85,13 @@ function uriPathInside(folderPath, p) {
 const byActivity = (list) => [...list].sort((a, b) => (b.last_active_at ?? 0) - (a.last_active_at ?? 0));
 
 function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
+
+/** Where a decision, concept or task referenced from code is shown (plugin ADR-0017): the dockable panel (default), the chat's own
+ *  reader, or the raw file as before. Anything unrecognised falls back to "panel" rather than silently landing on "file". */
+function decisionTarget() {
+  const t = cfg().get("decisionView");
+  return t === "chat" || t === "file" ? t : "panel";
+}
 
 /**
  * The automatic setup (docs/ADR-0011): `corvinos.install.auto`, default on. An explicit `corvinos.autoInstall: false` (the setting before
@@ -2848,6 +2856,36 @@ function activate(context) {
     provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
   }));
   const ctl = new ChatController(context);
+  const decisionView = new DecisionViewProvider(context);
+  ctl.decisionView = decisionView;
+  /**
+   * `openEntity`'s first attempt (plugin ADR-0017): the entity rendered as Markdown in the Decision panel or the chat's reader,
+   * never the raw file. False when that cannot be done (setting is "file", no console connection, or the fetch failed) - the
+   * caller (KbNav.openEntity) then falls back to opening the file exactly as before, so a console that is offline changes nothing.
+   */
+  ctl.openEntityRendered = async function openEntityRendered(ent) {
+    const target = decisionTarget();
+    if (target === "file" || !this.client || this.connState !== "connected") return false;
+    const key = ent && typeof (ent.id || ent.key) === "string" ? (ent.id || ent.key) : null;
+    const pid = ent && typeof ent.project === "string" ? ent.project : null;
+    if (!key || !pid) return false;
+    let doc;
+    try { doc = await this.client.api("GET", `/v1/console/plugins/corvin-knowledge/doc/${encodeURIComponent(key)}?project=${encodeURIComponent(pid)}`); }
+    catch { return false; }
+    if (!doc || typeof doc !== "object" || typeof doc.markdown !== "string") return false;
+    const d = doc.entity && typeof doc.entity === "object" ? doc.entity : {};
+    const fm = doc.frontmatter && typeof doc.frontmatter === "object" ? doc.frontmatter : {};
+    const rawPaths = fm.paths || fm.path;
+    const pathsArr = Array.isArray(rawPaths) ? rawPaths : typeof rawPaths === "string" ? [rawPaths] : [];
+    const filePath = pathsArr.find((p) => typeof p === "string" && p && p.length < 400 && !/[\\/]$/.test(p)) || null;
+    if (target === "chat") {
+      await this.showChat();
+      this.post({ type: "openDoc", key, pid });
+    } else {
+      await this.decisionView.show({ entity: { id: d.label || key, title: d.title || fm.title || d.label || key, status: d.status || fm.status, project: pid }, markdown: doc.markdown, filePath });
+    }
+    return true;
+  };
   // A command from the palette that needs the console: when none answers, it says so (it used to do nothing after 15 s of waiting).
   const ready = async () => {
     if (await ctl.whenReady()) return true;
@@ -2860,6 +2898,9 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The same chat in the secondary (right) side bar; a VS Code without that container simply never creates the view.
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
+    // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
+    vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => vscode.commands.executeCommand("corvinos.decision.focus")),
     vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
     vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),
     vscode.commands.registerCommand("corvinos.openChatRight", () => ctl.showChat("right")),
@@ -2973,6 +3014,8 @@ function registerNavigation(context, ctl) {
   };
   const nav = new KbNav({ makeClient, ctl, isCorvinSource, globalState: context.globalState, workspaceState: context.workspaceState });
   ctl.nav = nav;
+  decisionView.ctl = ctl;
+  decisionView.nav = nav;
   // line-level anchors (ADR-2355): lenses and hovers on code lines, the code locations of a knowledge-base entry
   const lines = new LineAnchors(nav);
   ctl.lineAnchors = lines;

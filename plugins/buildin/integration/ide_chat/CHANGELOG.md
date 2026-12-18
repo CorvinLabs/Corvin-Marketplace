@@ -38,6 +38,11 @@
 
 ## 0.6.14 (2026-12-18)
 
+- **A decision, concept or task referenced from the code is now rendered, next to the code** (plugin ADR-0017): the line-1 CodeLens,
+  a hover link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by
+  default - title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set
+  `corvinos.decisionView` to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour
+  (also the automatic fallback when no console is connected).
 - **A click on a linked document in the chat opens it in the editor.** `[parser](src/app/parser.py#L42)` was shown as plain text; now it is a link, and
   `./a.md`, `../a.md`, `a.py#L10-L20`, `a.py:42:7`, `a.md#heading`, `C:\p\a.py:9`, `file:///...` and `%20` in a name all land on the right file and place -
   on Windows, macOS and Linux. A path that is not where the assistant said is looked for below the open folders; if several files match, you pick (nothing is

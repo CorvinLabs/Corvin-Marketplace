@@ -43,6 +43,7 @@ an hour. Turn it off with `corvinos.install.auto` (VS Code) or *Set CorvinOS up 
 | Line level (ADR-2355): a lens above each anchored line range, a hover that says how the line is bound (declared, named on the line, introduced by a commit the entry lists), *Knowledge bound to this line*, *Ask Corvin about this line*, and from a knowledge-base file *Code: n line ranges* that opens the exact lines | yes | Code Vision above each range and on a knowledge-base file; no per-line hover, no *Ask Corvin about this line* |
 | Find All References on an id | yes | not yet |
 | A knowledge-base file's `commits:` entries open as one multi-file diff | yes | not yet |
+| Opening a decision, concept or task from the code renders it as Markdown next to the code, not the raw file (ADR-0017): a dockable Decision panel by default, or the chat's reader (`corvinos.decisionView`) | yes | no (opens the file, as before) |
 | Task cards show evidence chips (code, test, commit) that open where the work lives | yes | yes for code and test (no commit chip) |
 | A notice when the anchor index cannot be built or skips many files (the reasons counted) | yes | yes |
 | Open the decision behind this line (git blame of the line -> the ids its commit names, and the decisions whose `commits:` list it; trusted windows only) | yes | not yet |

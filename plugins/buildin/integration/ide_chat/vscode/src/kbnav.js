@@ -381,7 +381,13 @@ class KbNav {
     return chosen ? chosen.h : null;
   }
 
+  /**
+   * Opens a decision, concept or task: rendered as Markdown (the Decision panel or the chat's reader - plugin ADR-0017), the raw
+   * file otherwise. The rendered path needs no local file (the console serves the content), so it is tried first and also
+   * succeeds for an entity whose file is not on this machine; only the file-based fallback below needs one.
+   */
   async openEntity(ent) {
+    if (await this.ctl.openEntityRendered(ent)) return true;
     const uri = this.fileOf(ent);
     if (!uri) {
       this.notify(`${ent.id} (${ent.title}) is in the knowledge base of "${ent.project}", but its file is not on this machine or not inside the registered folder.`);

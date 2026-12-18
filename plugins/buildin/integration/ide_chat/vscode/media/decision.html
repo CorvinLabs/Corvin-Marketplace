@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CorvinOS Decision</title>
+<style nonce="{{NONCE}}">/*
+ * The chat view. Structure and spacing follow the console's chat (rows with an avatar and a role line, rounded message cards, cards
+ * for tool calls, a rounded composer); COLOURS come only from the host IDE's theme. VS Code supplies --vscode-* variables; the
+ * JetBrains host writes the same names from its own theme (JBUI / UIManager). Surfaces and the accent are derived from those
+ * with color-mix(), so a light, a dark or a high-contrast theme needs no rule of its own.
+ */
+:root {
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1f22));
+  --fg: var(--vscode-foreground, #dfe1e5);
+  --muted: var(--vscode-descriptionForeground, #9da0a8);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, #393b40));
+  --input-bg: var(--vscode-input-background, #2b2d30);
+  --input-fg: var(--vscode-input-foreground, #dfe1e5);
+  --btn-bg: var(--vscode-button-background, var(--vscode-focusBorder, #3574f0));
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --btn2-bg: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--fg) 12%, var(--bg)));
+  --btn2-fg: var(--vscode-button-secondaryForeground, var(--fg));
+  --code-bg: var(--vscode-textCodeBlock-background, color-mix(in srgb, var(--fg) 8%, var(--bg)));
+  --link: var(--vscode-textLink-foreground, #548af7);
+  --error: var(--vscode-errorForeground, #f75464);
+  --add: var(--vscode-gitDecoration-addedResourceForeground, #5fb865);
+  --del: var(--vscode-gitDecoration-deletedResourceForeground, #f75464);
+  --font: var(--vscode-font-family, system-ui, sans-serif);
+  --mono: var(--vscode-editor-font-family, "JetBrains Mono", monospace);
+  --size: var(--vscode-font-size, 13px);
+  /* derived: the IDE's own action colour is the accent; surfaces are tints of its text colour over its background */
+  --accent: var(--btn-bg);
+  --accent-fg: var(--btn-fg);
+  --surface: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  --surface-2: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --accent-line: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  --error-soft: color-mix(in srgb, var(--error) 11%, var(--bg));
+  --error-line: color-mix(in srgb, var(--error) 38%, var(--bg));
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: var(--size)/1.55 var(--font); display: flex; flex-direction: column; }
+button { font: inherit; border: 1px solid transparent; border-radius: 8px; padding: 3px 10px; cursor: pointer; background: var(--btn2-bg); color: var(--btn2-fg); transition: background .12s, opacity .12s; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--btn2-bg) 82%, var(--fg)); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-fg); }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: var(--surface-2) transparent; }
+
+/* ---- header ---- */
+header { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+header select { flex: 1 1 100%; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font: inherit; }
+header button { background: transparent; color: var(--muted); padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+header button:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+#speak.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
+#speak.speaking { animation: pulse 1.2s infinite; }
+#status { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: middle; }
+#status[data-conn="connected"]::before { background: var(--add); }
+#status[data-conn="offline"]::before, #status[data-conn="gone"]::before { background: var(--error); }
+
+/* ---- settings: every management action lives here, not as a button of its own in the main area ---- */
+header button.on { background: var(--accent-soft); color: var(--fg); }
+#settings { margin: 8px 12px; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+#settings[hidden] { display: none; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 0; }
+.set-row[hidden] { display: none; }
+.set-row + .set-row { border-top: 1px solid var(--border); }
+.set-label { width: 88px; flex: none; color: var(--muted); font-size: 12px; }
+.set-value { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.set-actions button, .seg button { border-color: var(--border); background: transparent; padding: 2px 10px; }
+.set-actions button[hidden] { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button.on { background: var(--accent); color: var(--accent-fg); }
+
+/* ---- the conversation ---- */
+#log { flex: 1; overflow-y: auto; padding: 14px 12px 6px; }
+.msg { display: flex; gap: 10px; margin: 0 0 16px; }
+.msg.user { justify-content: flex-end; }
+.msg .col { min-width: 0; max-width: 88%; display: flex; flex-direction: column; align-items: flex-start; }
+.msg.user .col { align-items: flex-end; }
+.msg .av { flex: none; width: 26px; height: 26px; margin-top: 18px; border-radius: 8px; background: var(--accent-soft); border: 1px solid var(--accent-line); position: relative; }
+.msg .av::before { content: ""; position: absolute; inset: 4px; background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='12 12 96 96'><path fill='none' stroke='black' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' d='M28 40 L56 60 L28 80'/><rect x='66' y='72' width='30' height='9' rx='2'/><circle cx='80' cy='50' r='10'/></svg>") center / contain no-repeat;
+          mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='12 12 96 96'><path fill='none' stroke='black' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' d='M28 40 L56 60 L28 80'/><rect x='66' y='72' width='30' height='9' rx='2'/><circle cx='80' cy='50' r='10'/></svg>") center / contain no-repeat; }
+.meta { display: flex; gap: 6px; align-items: baseline; margin: 0 4px 3px; font-size: 11px; color: var(--muted); }
+.meta .role { font-weight: 600; color: color-mix(in srgb, var(--fg) 85%, var(--bg)); }
+.meta .time { font-variant-numeric: tabular-nums; }
+.msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); }
+.msg .body + .body, .msg .tool + .body, .msg .body + .tool, .msg .tool + .tool, .msg .artifact + .body { margin-top: 6px; }
+.msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; }
+.msg.assistant .body:empty { display: none; }
+.msg.assistant .body > :first-child { margin-top: 0; }
+.msg.assistant .body > :last-child { margin-bottom: 0; }
+.msg .col[data-interrupted]::after { content: "interrupted"; margin: 3px 4px 0; font-size: 11px; color: var(--muted); }
+/* the answer is being written: three dots until the first words, then a block cursor at the end of the text */
+.msg.streaming .body:empty { display: block; min-width: 56px; min-height: 30px; }
+.msg.streaming .body:empty::before { content: ""; display: block; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--muted);
+  box-shadow: 12px 0 0 var(--muted), 24px 0 0 var(--muted); animation: dots 1.1s infinite ease-in-out; }
+.msg.streaming .body:last-child:not(:empty)::after, .msg.streaming .body:last-child:not(:empty) > :last-child::after { content: ""; display: inline-block; width: 6px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--accent); animation: pulse 1s infinite; }
+.msg.streaming .body:last-child:not(:empty) > :last-child::after { display: none; }
+@keyframes dots { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes pulse { 50% { opacity: .5; } }
+
+/* ---- markdown ---- */
+.md-h { margin: 12px 0 4px; font-size: 1.05em; }
+p { margin: 0 0 8px; }
+ul, ol { margin: 0 0 8px; padding-left: 20px; }
+li.md-nested { margin-left: 16px; }
+blockquote { margin: 0 0 8px; padding: 2px 10px; border-left: 3px solid var(--accent-line); color: var(--muted); }
+code.md-code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 5px; font-size: .94em; }
+.md-pre { position: relative; margin: 0 0 8px; }
+.md-pre pre, .tool pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 9px 10px; border-radius: 10px; overflow-x: auto; font: 12px/1.5 var(--mono); }
+.code-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .1s; }
+.md-pre:hover .code-actions, .md-pre:focus-within .code-actions { opacity: 1; }
+.code-actions button { font-size: 11px; padding: 1px 8px; background: var(--surface-2); }
+a.md-link { color: var(--link); }
+
+/* ---- tool calls ---- */
+.tool { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 4px 10px; font-size: 12px; background: var(--surface); }
+.tool summary { cursor: pointer; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; list-style: none; padding: 1px 0; }
+.tool summary::-webkit-details-marker { display: none; }
+.tool summary::before { content: "\25B8"; display: inline-block; width: 1.1em; color: var(--accent); transition: transform .12s; }
+.tool[open] summary::before { transform: rotate(90deg); }
+.tool[open] summary { color: var(--fg); }
+.tool pre { margin: 6px 0 4px; }
+.tool-file { margin: 4px 0 2px; }
+.tool.has-diff > pre, .tool.has-diff > .tool-file { display: none; }
+
+/* ---- a change as a diff: file, +/- counts, rows with file line numbers; a row (or the file) jumps into the IDE's editor ---- */
+.diffv { margin: 6px 0 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+.diff-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--surface-2); font-size: 11.5px; }
+.diff-head .file-ref { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-stats { font-family: var(--mono); flex: none; }
+.diff-stats .add, .dl.add .sg { color: var(--add); }
+.diff-stats .del, .dl.del .sg { color: var(--del); }
+.diff-body { max-height: 340px; overflow: auto; font: 12px/1.5 var(--mono); }
+.dl { display: flex; white-space: pre; min-width: max-content; }
+.dl .ln { flex: none; width: 4.2em; padding: 0 6px; text-align: right; color: var(--muted); user-select: none; }
+.dl .sg { flex: none; width: 1.4em; text-align: center; user-select: none; }
+.dl .tx { padding-right: 10px; }
+.dl.add { background: color-mix(in srgb, var(--add) 14%, transparent); }
+.dl.del { background: color-mix(in srgb, var(--del) 14%, transparent); }
+.dl.hunk { color: var(--muted); padding: 1px 8px; background: var(--surface); }
+.dl.go { cursor: pointer; }
+.dl.go:hover { outline: 1px solid var(--accent-line); outline-offset: -1px; }
+
+/* paths and names in the text are links into the editor */
+button.file-ref { border: 0; background: transparent; color: var(--link); padding: 0; font: 12px var(--mono); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; border-radius: 3px; }
+button.file-ref:hover { text-decoration-style: solid; background: var(--accent-soft); }
+.msg .body button.file-ref { font-size: .94em; }
+code.sym-ref { cursor: pointer; }
+code.sym-ref:hover { text-decoration: underline dotted; text-underline-offset: 2px; background: var(--accent-soft); }
+
+/* ---- status lines: centred and small, like the console's system messages ---- */
+.line { margin: 0 0 10px; font-size: 11.5px; white-space: pre-wrap; text-align: center; }
+.line.muted { color: var(--muted); }
+.line.hint { padding: 18px 12px; font-size: 12.5px; }
+.line.error { color: var(--error); background: var(--error-soft); border: 1px solid var(--error-line); border-radius: 8px; padding: 6px 10px; text-align: left; }
+
+/* ---- composer ---- */
+.ctx { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 11px; color: var(--muted); }
+#ctx-toggle { border-color: var(--border); background: transparent; opacity: .6; }
+#ctx-toggle.on { opacity: 1; color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.ctx-chip { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
+.ctx-chip:hover { color: var(--fg); border-color: var(--accent-line); }
+.ctx-chip[hidden] { display: none; }
+.ctx-actions { display: inline-flex; flex: none; align-items: stretch; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.ctx .ctx-actions button.icon { width: 28px; height: 24px; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0; }
+.ctx .ctx-actions button.icon + button.icon { border-left: 1px solid var(--border); }
+.ctx-actions button.icon:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+.ctx-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; align-items: flex-end; }
+textarea { flex: 1; resize: none; min-height: 38px; max-height: 200px; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font: inherit; line-height: 1.45; }
+textarea:focus { border-color: var(--accent-line); }
+footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
+#mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
+#slash { position: absolute; left: 12px; right: 12px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.28); z-index: 5; padding: 4px; }
+#slash[hidden] { display: none; }
+.slash-item { display: flex; gap: 8px; padding: 4px 8px; cursor: pointer; align-items: baseline; border-radius: 6px; }
+.slash-item.sel, .slash-item:hover { background: var(--surface-2); }
+.slash-item code { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.slash-item .args { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.slash-item .desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- setup, project assistant ---- */
+#setup, #onboard { margin: 10px 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); }
+#setup { border: 1px solid var(--accent-line); }
+#onboard { border: 1px solid var(--border); }
+#setup[hidden], #onboard[hidden], #wizard[hidden] { display: none; }
+#setup p { margin: 0 0 8px; white-space: pre-wrap; }
+#setup .setup-row { margin-bottom: 2px; }
+.setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* onboarding: the steps of a first setup, each with its own mark; theme colours only */
+#setup.failed { border-color: var(--error-line); }
+#setup.done { border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.su-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.su-head strong { flex: 1; min-width: 0; font-size: 13.5px; }
+.su-elapsed { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.su-elapsed[hidden] { display: none; }
+.su-steps { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.su-step { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+.su-step .su-label { flex: none; }
+.su-step .su-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .85; }
+.su-step .su-state { margin-left: auto; flex: none; font-size: 11px; }
+.su-mark { flex: none; position: relative; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.su-step.done { color: var(--fg); }
+.su-step.done .su-mark { background: var(--add); border-color: var(--add); }
+.su-step.active { color: var(--fg); font-weight: 600; }
+.su-step.active .su-mark { border-color: var(--accent); border-top-color: transparent; animation: su-spin 1s linear infinite; }
+.su-step.active .su-state { color: var(--accent); font-weight: 400; }
+.su-step.failed { color: var(--error); }
+.su-step.failed .su-mark { background: var(--error); border-color: var(--error); }
+@keyframes su-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .su-step.active .su-mark { animation: none; border-top-color: var(--accent); } }
+#setup p.su-note { margin: 0 0 6px; font-size: 11.5px; }
+#setup .setup-row + .su-steps { margin-top: 10px; }
+#setup p.su-note[hidden] { display: none; }
+#setup .setup-row button[hidden] { display: none; }
+/* the connection dots: Claude Code and the Corvin console, one tiny dot each (the words are the tooltip and the accessible name) */
+#conn-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 2px; }
+#conn-bar[hidden] { display: none; }
+#conn-bar + #status { margin-left: 0; }
+.cb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.cb-dot.ok { background: var(--add); }
+.cb-dot.warn { background: var(--accent); }
+.cb-dot.todo { background: var(--error); }
+.cb-dot.unknown { background: var(--muted); opacity: .6; }
+/* the project picker in the composer row */
+.proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
+.proj-chip .svg { width: 12px; height: 12px; flex: none; }
+.proj-chip .pc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chip.set { color: var(--fg); border-color: var(--accent-line); }
+#proj-pop { margin: 4px 12px 0; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); box-shadow: 0 -4px 14px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 4px; max-height: 300px; }
+#proj-pop[hidden] { display: none; }
+#proj-pop-filter { background: var(--bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12px; }
+#proj-pop-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.pp-item { display: flex; flex-direction: column; align-items: stretch; text-align: left; width: 100%; background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; }
+.pp-item:hover:not(:disabled):not([aria-disabled="true"]), .pp-item.sel { background: var(--surface-2); }
+.pp-item[aria-selected="true"] { background: var(--accent-soft); }
+.pp-item:disabled, .pp-item[aria-disabled="true"] { opacity: 1; cursor: default; color: var(--muted); }
+.pp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pp-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tag { flex: none; font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.pp-item[aria-selected="true"] .pp-tag.cur { background: var(--accent); color: var(--accent-fg); }
+.pp-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-why { font-size: 10.5px; color: var(--muted); white-space: normal; }
+.pp-foot { display: flex; gap: 10px; padding: 2px 4px 0; }
+.pp-foot button.link { margin-left: 0; font-size: 11px; }
+.pp-empty { padding: 6px 8px; font-size: 12px; }
+.ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.ob-row .ob-text { flex: 1; min-width: 0; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.ob-row.ok .ob-dot { background: var(--add); }
+.ob-row.warn .ob-dot { background: var(--accent); }
+.ob-row.todo .ob-dot { background: var(--error); }
+#wizard { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+#wizard p { margin: 0 0 6px; }
+#wizard .muted { color: var(--muted); font-size: 12px; }
+.wz-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+#wizard-name { width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font: inherit; margin-bottom: 6px; }
+#wizard-template { flex: 1; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; font: inherit; }
+#wizard-log { margin-top: 6px; font-size: 12px; white-space: pre-wrap; }
+#wizard-log .ok { color: var(--add); }
+#wizard-log .err { color: var(--error); }
+
+/* ---- attachments, media, activity ---- */
+#attach-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; align-items: center; font-size: 11px; }
+#attach-bar[hidden] { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 1px 4px 1px 9px; font-size: 11px; }
+.chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.chip-size { color: var(--muted); }
+.chip-x { padding: 0 6px; line-height: 1.3; background: transparent; }
+.chip-err { color: var(--error); }
+.muted { color: var(--muted); }
+body.dragging::after { content: "Drop files or a folder to attach them"; position: fixed; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--fg); font-size: 14px; pointer-events: none; z-index: 20; }
+.artifact { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; background: var(--surface); }
+.artifact-head { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.artifact-size { color: var(--muted); }
+.badge { background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 0 7px; font-size: 10px; }
+.artifact-body { margin-top: 6px; }
+.artifact-img, .artifact-video { max-width: 100%; max-height: 360px; border-radius: 8px; display: block; }
+.artifact audio { width: 100%; border-radius: 999px; }
+.artifact-text { max-height: 240px; overflow: auto; margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+/* The recorded voice summary: one slim line (play button, then a slim player), not a card around a full-height media control. */
+.artifact.voice { border-style: dashed; display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 2px 6px; border-radius: 999px; }
+.artifact.voice audio { height: 28px; width: 280px; max-width: calc(100vw - 90px); border-radius: 999px; }
+#activity { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 11px; max-height: 150px; overflow-y: auto; background: var(--surface); }
+#activity[hidden] { display: none; }
+.act-head { color: var(--muted); margin-top: 2px; }
+.act-row { display: flex; gap: 6px; align-items: center; padding: 1px 0; }
+.act-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.act-row.running .act-dot { background: var(--accent); animation: pulse 1.2s infinite; }
+.act-row.failed .act-dot { background: var(--error); }
+.act-row.done .act-dot { background: var(--add); }
+.act-kind { color: var(--muted); font-family: var(--mono); flex: none; }
+.act-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-age { color: var(--muted); flex: none; }
+.act-cancel { font-size: 10px; padding: 0 8px; }
+
+/* the chat is open in another place: this surface is read-only until the person brings it here */
+#moved { display: flex; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; }
+#moved[hidden] { display: none; }
+#moved span { flex: 1; }
+body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, body.moved #activity { opacity: .35; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- icon buttons: a symbol, a tooltip and an aria-label instead of a word ---- */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+button.icon.sm { width: 24px; height: 24px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.xs { width: 18px; height: 18px; }
+button.icon.xs .svg { width: 11px; height: 11px; }
+button.icon.round { width: 38px; height: 38px; padding: 0; }
+button.icon.round .svg { width: 18px; height: 18px; }
+footer button.icon.round { padding: 0; }
+.chip-x.icon { width: 16px; height: 16px; background: transparent; }
+.seg button.icon { width: 32px; height: 26px; border-radius: 0; }
+.set-actions button.icon { border: 1px solid var(--border); background: transparent; }
+.set-actions button.icon[hidden] { display: none; }
+header button.icon { width: 30px; height: 30px; }
+#speak.icon:not(.on) { opacity: .7; }
+
+/* ---- foldable cards ---- */
+button.fold { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 11.5px; text-align: left; }
+button.fold:hover { color: var(--fg); }
+.fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-chev { flex: none; display: inline-flex; transition: transform .12s; }
+.fold-chev .svg { width: 14px; height: 14px; }
+.collapsed .fold-chev { transform: rotate(-90deg); }
+.fold-dots { display: inline-flex; gap: 3px; }
+#onboard > .fold { margin-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) { padding-top: 6px; padding-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) > .fold { margin-bottom: 0; }
+#onboard.collapsed:not(.wiz-open) > :not(.fold), #activity.collapsed > :not(.fold) { display: none; }
+.ob-dot.ok { background: var(--add); }
+.ob-dot.warn { background: var(--accent); }
+.ob-dot.todo { background: var(--error); }
+
+/* ---- one-click project banner ---- */
+#convert { margin: 10px 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#convert[hidden] { display: none; }
+#convert .cv-main { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#convert .cv-text { flex: 1 1 200px; min-width: 0; }
+#convert.docs { border-color: var(--error-line); background: var(--error-soft); }
+#convert .cv-opts { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+#convert .cv-opts .wz-row { margin: 0; }
+#convert .cv-opts[hidden] { display: none; }
+button.link { background: transparent; border: 0; color: var(--link); padding: 0; margin-left: auto; text-decoration: underline; }
+#convert-log { margin-top: 6px; font-size: 12px; }
+#convert-log .err { color: var(--error); }
+#convert-log .ok { color: var(--add); }
+
+/* ---- workbench: tabs, tasks, knowledge, projects, reader (plugin ADR-0006) ---- */
+#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+#tabs button { position: relative; display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 4px 9px 5px; font-size: 12px; white-space: nowrap; }
+#tabs button:hover:not(:disabled) { background: var(--surface); color: var(--fg); }
+#tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+#tabs .svg { width: 14px; height: 14px; }
+#tabs .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+#tabs .tab-dot[hidden] { display: none; }
+#tabs .tab-count:empty { display: none; }
+#tabs .tab-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--fg); }
+/* narrow: symbols only (workbench.js measures whether the labels fit); every tab keeps its name as aria-label and tooltip */
+@media (max-width: 300px) { #tabs .tab-label { display: none; } }
+#tabs.compact .tab-label { display: none; }
+#tabs.compact button { padding-left: 10px; padding-right: 10px; }
+/* the chat's own parts only show in the Chat view */
+body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
+body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
+body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
+/* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
+body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
+#to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
+#to-bottom[hidden] { display: none; }
+#to-bottom .svg { width: 16px; height: 16px; }
+.wb-view { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.wb-view[hidden] { display: none; }
+.wb-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.wb-bar select, .wb-bar input, #proj-form input[type="text"], #proj-form select { flex: 1 1 140px; min-width: 0; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; }
+.wb-bar .icon, button.icon.sm { background: transparent; color: var(--muted); padding: 2px 6px; }
+.wb-bar .wb-pin.on, .wb-bar .wb-pin.on:disabled { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); opacity: 1; cursor: default; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+.wb-bar .seg button, .wb-chips .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.wb-bar .seg button.on, .wb-chips .chip.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
+.wb-bar .seg { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.wb-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.wb-summary { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11.5px; }
+.wb-progress { flex: 1 1 100%; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.wb-progress span { display: block; height: 100%; background: var(--add); }
+.wb-list { display: flex; flex-direction: column; gap: 1px; }
+.wb-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.wb-row:hover, .wb-row.sel { background: var(--surface-2); }
+.wb-row .wb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-row.k-initiative .wb-title { font-weight: 600; }
+.wb-row.k-epic .wb-title { font-weight: 500; }
+.wb-id { flex: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.wb-mini { flex: none; font-size: 10.5px; color: var(--muted); }
+.wb-acts { flex: none; display: none; gap: 2px; }
+.wb-row:hover .wb-acts, .wb-row:focus-within .wb-acts { display: inline-flex; }
+.wb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.wb-notice { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
+#reader-body > .wb-notice { margin-bottom: 6px; }
+.wb-group > summary { list-style: none; }
+.wb-group > summary::-webkit-details-marker { display: none; }
+.wb-group > summary .wb-row::before { content: "▸"; color: var(--muted); font-size: 10px; width: 8px; }
+.wb-group[open] > summary .wb-row::before { content: "▾"; }
+.pill { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.pill.st-in_progress, .pill.st-accepted { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); color: var(--fg); }
+.pill.st-blocked, .pill.st-rejected { background: var(--error-soft); color: var(--error); }
+.pill.st-done, .pill.st-complete, .pill.st-addressed { background: color-mix(in srgb, var(--add) 20%, var(--bg)); color: var(--fg); }
+.pill.st-superseded, .pill.st-cancelled, .pill.st-frozen { text-decoration: line-through; }
+.wb-empty { padding: 10px 6px; }
+.wb-err { color: var(--error); padding: 8px 6px; }
+#kb-graph-wrap { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+#kb-graph-wrap[hidden] { display: none; }
+#kb-graph { display: block; width: 100%; height: clamp(260px, 44vh, 440px); cursor: grab; }
+body.fullscreen #kb-graph { height: min(55vh, 640px); }
+#kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
+.wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.wb-card + .wb-card { margin-top: 4px; }
+.wb-card-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.wb-card-path { font-size: 11px; overflow-wrap: anywhere; }
+.wb-card-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.wb-card-acts button { font-size: 11.5px; padding: 1px 9px; }
+#proj-form { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+#proj-form[hidden] { display: none; }
+#proj-form .wz-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+#proj-log .err { color: var(--error); }
+#proj-log .ok { color: var(--add); }
+#reader .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; min-width: 0; }
+#reader .set-actions { display: inline-flex; gap: 2px; }
+#reader .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
+.rd-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11.5px; }
+.rd-box { border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; margin-top: 6px; }
+.rd-h { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rd-box .file-ref { background: transparent; color: var(--link); padding: 0; font-family: var(--mono); font-size: 12px; text-align: left; }
+.rd-rel { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; padding: 2px 4px; text-align: left; }
+.rd-rel:hover { background: var(--surface-2); }
+.rd-rel .wb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-rel-kind { flex: none; font-size: 10.5px; color: var(--muted); min-width: 64px; }
+.rd-md { margin-top: 8px; }
+button.kb-ref { background: transparent; border: 0; padding: 0; color: var(--link); font: inherit; font-family: var(--mono); font-size: .92em; cursor: pointer; text-decoration: underline dotted; border-radius: 0; }
+button.kb-ref:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+body.fullscreen #log { padding-left: max(12px, calc((100% - 980px) / 2)); padding-right: max(12px, calc((100% - 980px) / 2)); }
+body.fullscreen footer, body.fullscreen .ctx { padding-left: max(12px, calc((100% - 980px) / 2)); padding-right: max(12px, calc((100% - 980px) / 2)); }
+/* a hidden button stays hidden, whatever display its look gives it (the full-screen button in a host without the capability) */
+button[hidden] { display: none !important; }
+button.icon.sm { width: 24px; height: 24px; }
+
+/* ---- knowledge graph: view tools and the status legend ---- */
+.kb-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.kb-tools button { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; }
+.kb-tools button:hover { background: var(--surface-2); }
+.kb-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 2px 0; font-size: 10.5px; color: var(--muted); }
+.kb-legend:empty { display: none; }
+.kb-key { display: inline-flex; align-items: center; gap: 4px; }
+.kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* ---- layout: the bars and the composer never shrink; the hint cards share one area that scrolls on its own, so they cannot squeeze the
+   tab row or the conversation (a narrow, short side bar with every card open left 5 px for the tabs). The conversation takes the space
+   that is left (flex-basis 0): with an auto basis a long history counted its whole height as its share, and the shrink taken from the
+   cards in proportion cut them to a few pixels, their main buttons (Make it a CorvinOS project, Start, Retry) out of sight. The cards
+   now keep their own height up to the cap and give way only when the window is too short for both. ---- */
+header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
+#cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
+#cards:not(:has(> section:not([hidden]))) { display: none; }
+/* offline the chat cannot be used anyway: the onboarding view may take most of the height so its steps and buttons show whole */
+#cards:has(> #setup:not([hidden])) { max-height: 75vh; }
+#log { flex: 1 1 0; min-height: 120px; }
+.wb-view, #reader { min-height: 0; }
+/* the earlier part of a long history, on request */
+button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
+button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+
+/* First steps of a project that is set up and has no conversation yet (onboard.js, startersView) */
+#starters { margin: 8px 12px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#starters[hidden] { display: none; }
+#starters .st-title { margin: 0 0 2px; font-weight: 600; }
+#starters .st-text { margin: 0 0 8px; font-size: 12px; }
+#starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#starters .st-chips button { padding: 5px 12px; border-radius: 999px; }
+
+/* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
+.cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.cost-chip[hidden] { display: none; }
+.cost-chip:hover, .cost-chip[aria-expanded="true"] { color: inherit; }
+.cost-chip[data-level="partial"]::after { content: " +"; }
+#cost-pop { margin: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, var(--muted)); border-radius: 6px; font-size: 12px; }
+#cost-pop[hidden] { display: none; }
+#cost-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 0; }
+#cost-rows dt { color: var(--muted); }
+#cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }
+/* foldable groups of the workbench views */
+.wb-fold { display: flex; flex-direction: column; gap: 4px; }
+.wb-fold-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; cursor: pointer; border-radius: 6px; }
+.wb-fold-head:hover { background: var(--surface-2); }
+.wb-fold-chev .svg, .wb-fold-ico .svg { width: 14px; height: 14px; display: block; }
+.wb-fold-chev { transition: transform .12s; }
+.wb-fold.collapsed .wb-fold-chev { transform: rotate(-90deg); }
+.wb-fold.collapsed > :not(.wb-fold-head) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .wb-fold-chev { transition: none; } }
+/* buttons with a symbol first and a short word */
+.icon-text { display: inline-flex; align-items: center; gap: 5px; }
+.icon-text .svg { width: 15px; height: 15px; display: block; }
+@media (max-width: 300px) { .icon-text .bt-label { display: none; } }
+.kb-tools button.on { background: var(--surface-2); }
+
+body { padding: 10px 12px; }
+#d-empty { opacity: .7; padding: 20px 2px; font-size: 12.5px; }
+#d-root .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
+#d-root .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+/* .rd-box sets display: flex unconditionally (chat.css only ever omits it, never hides it); this view toggles it instead. */
+#d-file-box[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="d-empty">Click a decision, concept or task referenced in the code (the CodeLens on line 1, a hover link, or "Decisions and concepts that constrain this file") to show it here, rendered, next to the code.</div>
+<div id="d-root" hidden>
+  <div class="rd-meta" id="d-meta"></div>
+  <h2 class="rd-title" id="d-title"></h2>
+  <div class="md rd-md" id="d-body"></div>
+  <div class="rd-box" id="d-file-box" hidden>
+    <div class="rd-h">In the code</div>
+    <button type="button" class="file-ref" id="d-file-btn"></button>
+  </div>
+</div>
+<script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
+// sets textContent, never innerHTML, so model output cannot inject markup.
+(function (root) {
+  "use strict";
+
+  const SAFE_LINK = /^(https?:|mailto:)/i;
+
+  // ---- links to local documents ---------------------------------------------------------------------------------------------------
+  // `[parser](src/app/parser.py#L42)` is what an assistant writes most. Such a target is a place in the IDE, never a web address: it is
+  // turned into the host's `openAt` data (path, line, column, end line, heading anchor) and opened by the host, which alone decides what
+  // is inside an open folder. Every platform form is read the same way: `C:\p\a.py:9`, `file:///C:/p/a.py#L3`, `file:///home/u/a%20b.py`,
+  // `vscode://file/home/u/a.py:5:2`, `./a.md`, `../a.md#heading`. Any other scheme (javascript:, data:, ...) is not a place: it stays text.
+  const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  const WIN_DRIVE = /^[A-Za-z]:[\\/]/;
+  const decode = (t) => { try { return decodeURIComponent(t); } catch (e) { return t; } };
+
+  /** {path, line?, col?, endLine?, anchor?} for a target that names a file or folder, else null. Pure: no DOM, no I/O. */
+  function localTarget(url) {
+    if (typeof url !== "string" || !url || url.length > 2000 || /[\u0000-\u001f\u007f]/.test(url)) return null;
+    let rest = url;
+    if (WIN_DRIVE.test(rest)) { /* a Windows drive path: no scheme */ }
+    else if (/^file:/i.test(rest)) rest = rest.replace(/^file:(?:\/\/(?:localhost)?)?/i, "");     // file:///C:/x -> /C:/x ; file:///home/u -> /home/u
+    else if (/^vscode(?:-insiders)?:\/\/file(?=\/)/i.test(rest)) rest = rest.replace(/^vscode(?:-insiders)?:\/\/file/i, "");
+    else if (SCHEME.test(rest)) return null;
+    const out = {};
+    const h = rest.indexOf("#");
+    let frag = "";
+    if (h >= 0) { frag = rest.slice(h + 1); rest = rest.slice(0, h); }
+    const q = rest.indexOf("?");
+    if (q >= 0) rest = rest.slice(0, q);                                // ?plain=1 and the like are not part of a file name
+    rest = decode(rest);
+    if (/^\/[A-Za-z]:[\\/]/.test(rest)) rest = rest.slice(1);          // /C:/x (from file:///C:/x) -> C:/x
+    const sfx = /^(.*?[^:\\/]):(\d{1,7})(?::(\d{1,5}))?$/.exec(rest);
+    if (sfx) { rest = sfx[1]; out.line = Number(sfx[2]); if (sfx[3]) out.col = Number(sfx[3]); }
+    while (/^\.[\\/]/.test(rest)) rest = rest.slice(2);                // ./a/b -> a/b
+    if (!rest || rest === ".") return null;                              // a bare "#heading" names no document
+    out.path = rest;
+    if (frag) {
+      const lr = /^L(\d{1,7})(?:C(\d{1,5}))?(?:-L?(\d{1,7})(?:C(\d{1,5}))?)?$/i.exec(frag);
+      if (lr) {
+        out.line = Number(lr[1]);
+        if (lr[2]) out.col = Number(lr[2]);
+        if (lr[3] && Number(lr[3]) >= out.line) out.endLine = Number(lr[3]);
+      } else out.anchor = decode(frag).slice(0, 200);
+    }
+    return out;
+  }
+
+  /** The host message a clicked `a.md-link` stands for, or null: openAt / revealPath (a folder) / the knowledge reader id / openLink. */
+  function linkMessage(a) {
+    const d = a && a.dataset;
+    if (!d) return null;
+    if (d.path) {
+      if (/[\\/]$/.test(d.path)) return { type: "revealPath", path: d.path.replace(/[\\/]+$/, "") };
+      const m = { type: "openAt", path: d.path, line: Number(d.line) || 1 };
+      if (d.col) m.col = Number(d.col);
+      if (d.endLine) m.endLine = Number(d.endLine);
+      if (d.anchor) m.anchor = d.anchor;
+      return m;
+    }
+    return d.url ? { type: "openLink", url: d.url } : null;
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Inline: `code`, **bold**, *em* / _em_, [text](url). Unmatched markers stay text.
+  // Code spans are found first, by hand, in one pass (CommonMark: a backtick run is closed by the next run of EXACTLY the same length; a
+  // run without one stays literal; nothing inside a span is anything else). The regex this replaces - (`+)([\s\S]*?[^`])\1(?!`) - was
+  // cubic on a backtick run without a closer ("See x" + 4 000 backticks: 4.7 s per render; review 2026-12-16 round 7).
+  function codeSpans(text) {
+    const runs = [];                                   // [start, length] of every maximal backtick run
+    for (let i = 0; i < text.length;) {
+      if (text.charCodeAt(i) !== 96) { i++; continue; }
+      let j = i;
+      while (j < text.length && text.charCodeAt(j) === 96) j++;
+      runs.push([i, j - i]);
+      i = j;
+    }
+    const byLen = new Map();                           // run length -> indices of runs of that length, in order
+    runs.forEach(([, n], k) => { if (!byLen.has(n)) byLen.set(n, []); byLen.get(n).push(k); });
+    const cursor = new Map();                          // run length -> position in byLen (only moves forward)
+    const spans = [];                                  // [start, end, contentStart, contentEnd]
+    for (let k = 0; k < runs.length; k++) {
+      const [st, n] = runs[k];
+      const list = byLen.get(n);
+      let c = cursor.get(n) || 0;
+      while (c < list.length && list[c] <= k) c++;
+      cursor.set(n, c);
+      if (c >= list.length) continue;                  // no closer: the run is literal text
+      const close = list[c];
+      const [cst] = runs[close];
+      spans.push([st, cst + n, st + n, cst]);
+      k = close;                                       // runs inside the span are content
+    }
+    return spans;
+  }
+
+  function codeText(t) {
+    // one leading and one trailing blank are dropped when both are there (the old rule: /^ (.*) $/, a single line)
+    return t.length >= 2 && t[0] === " " && t[t.length - 1] === " " && !t.includes("\n") ? t.slice(1, -1) : t;
+  }
+
+  // Each code span is replaced by ONE placeholder character (a private-use code point the text does not contain) before the emphasis and
+  // link pattern runs, so **bold `code`** still works and nothing inside a span is read as a marker; text nodes turn placeholders back
+  // into <code> (a link's label and an unsafe link's text get the span's source back, as before).
+  function inline(text, parent, spans) {
+    if (!spans) {
+      const found = codeSpans(text);
+      if (!found.length) { inlineRest(text, parent, null); return; }
+      const used = new Set();
+      for (const ch of text) { const c = ch.codePointAt(0); if (c >= 0xe000 && c <= 0xf8ff) used.add(c); }
+      const map = new Map();
+      let next = 0xe000;
+      let sub = "";
+      let last = 0;
+      for (const [st, end, cs, ce] of found) {
+        while (next <= 0xf8ff && used.has(next)) next++;
+        if (next > 0xf8ff) break;                      // more spans than free placeholders: the rest stays text (never reached in practice)
+        const ph = String.fromCharCode(next++);
+        map.set(ph, { code: codeText(text.slice(cs, ce)), src: text.slice(st, end) });
+        sub += text.slice(last, st) + ph;
+        last = end;
+      }
+      sub += text.slice(last);
+      inlineRest(sub, parent, map);
+      return;
+    }
+    inlineRest(text, parent, spans);
+  }
+
+  /** Text with placeholders: plain text nodes and the <code> of each span. */
+  function textWithSpans(t, parent, map) {
+    if (!map) { parent.appendChild(document.createTextNode(t)); return; }
+    let last = 0;
+    for (let i = 0; i < t.length; i++) {
+      const sp = map.get(t[i]);
+      if (!sp) continue;
+      if (i > last) parent.appendChild(document.createTextNode(t.slice(last, i)));
+      parent.appendChild(el("code", "md-code", sp.code));
+      last = i + 1;
+    }
+    if (last < t.length) parent.appendChild(document.createTextNode(t.slice(last)));
+  }
+
+  /** The source text of a stretch with placeholders (a link's label, an unsafe link shown as text). */
+  function sourceOf(t, map) {
+    if (!map) return t;
+    let out = "";
+    for (const ch of t) { const sp = map.get(ch); out += sp ? sp.src : ch; }
+    return out;
+  }
+
+  // **bold**, *em* / _em_, [text](url) on text whose code spans are placeholders. Each branch's body is a class without its own closer
+  // (a lazy scan that stops at the next marker), the link's label and target are matched atomically ((?=(x))\N) and a target ends at the
+  // next "](": linear (review 2026-12-16 rounds 6-7; tests/markdown.test.mjs measures every shape in Chromium).
+  function inlineRest(text, parent, map) {
+    const re = /\*\*(?=\S)([^*\n]*?\S)\*\*|__(?=\S)([^_\n]*?\S)__|\*(?=\S)([^*\n]*?\S)\*(?!\w)|(?<![\w])_(?=\S)([^_\n]*?\S)_(?![\w])|\[(?=([^\]\n]{1,500}))\5\]\((?=((?:(?!\]\()[^)\s]){1,2000}))\6\)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) textWithSpans(text.slice(last, m.index), parent, map);
+      if (m[1] !== undefined || m[2] !== undefined) {
+        const b = el("strong");
+        inline(m[1] ?? m[2], b, map);
+        parent.appendChild(b);
+      } else if (m[3] !== undefined || m[4] !== undefined) {
+        const i = el("em");
+        inline(m[3] ?? m[4], i, map);
+        parent.appendChild(i);
+      } else if (m[5] !== undefined) {
+        const url = sourceOf(m[6], map);
+        const kb = root.CorvinKbRefs && !SAFE_LINK.test(url) ? root.CorvinKbRefs.parseRef(url) : null;
+        const local = !SAFE_LINK.test(url) && !(kb && root.CorvinKbRefs.isEntity(kb)) ? localTarget(url) : null;
+        if (SAFE_LINK.test(url) || (kb && root.CorvinKbRefs.isEntity(kb)) || local) {
+          const a = el("a", "md-link", sourceOf(m[5], map));
+          a.setAttribute("href", "#");
+          if (SAFE_LINK.test(url)) a.dataset.url = url;                  // (attribute order is pinned by the golden output in tests/markdown.test.mjs)
+          else if (local) {
+            a.dataset.path = local.path;
+            for (const k of ["line", "col", "endLine", "anchor"]) if (local[k] !== undefined) a.dataset[k] = String(local[k]);
+          } else a.dataset.kbid = kb.kind === "qualified" ? `corvin://kb/${kb.project}/${kb.ref}` : kb.kind === "uid" ? `kb:${kb.value}` : kb.value;
+          a.title = url;
+          parent.appendChild(a);
+        } else {
+          parent.appendChild(document.createTextNode(sourceOf(m[0], map)));
+        }
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) textWithSpans(text.slice(last), parent, map);
+  }
+
+  /** A heading's text without its closing "#" sequence (CommonMark), by hand: /\s+#+\s*$/ backtracked on a long blank run. */
+  function headingText(t) {
+    let e = t.length;
+    while (e > 0 && /\s/.test(t[e - 1])) e--;
+    let h = e;
+    while (h > 0 && t[h - 1] === "#") h--;
+    if (h === e || h === 0 || !/\s/.test(t[h - 1])) return t;     // no closing run, or not after a blank: the "#" are text
+    let b = h;
+    while (b > 0 && /\s/.test(t[b - 1])) b--;
+    return t.slice(0, b);
+  }
+
+  const MAX_QUOTE_DEPTH = 8;
+
+  function render(src, depth = 0) {
+    const frag = document.createDocumentFragment();
+    const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
+    let i = 0;
+    let para = [];
+    let list = null;
+    let nextNonBlank = -1;
+
+    const flushPara = () => {
+      if (!para.length) return;
+      const p = el("p");
+      para.forEach((ln, k) => {
+        if (k) p.appendChild(el("br"));
+        inline(ln, p);
+      });
+      frag.appendChild(p);
+      para = [];
+    };
+    const flushList = () => { list = null; };
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
+        flushPara(); flushList();
+        const marker = fence[1];
+        const body = [];
+        i++;
+        while (i < lines.length) {
+          const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(lines[i]);
+          if (close && close[1][0] === marker[0] && close[1].length >= marker.length) break;
+          body.push(lines[i]);
+          i++;
+        }
+        i++;
+        const wrap = el("div", "md-pre");
+        const lang = /^\s*([\w+#.-]+)/.exec(fence[2]);
+        if (lang) wrap.dataset.lang = lang[1];
+        const pre = el("pre");
+        pre.appendChild(el("code", "", body.join("\n")));
+        wrap.appendChild(pre);
+        frag.appendChild(wrap);
+        continue;
+      }
+      const h = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (h) {
+        flushPara(); flushList();
+        const n = el(`h${Math.min(6, h[1].length + 2)}`, "md-h");
+        inline(headingText(h[2]), n);
+        frag.appendChild(n);
+        i++;
+        continue;
+      }
+      if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+        flushPara(); flushList();
+        frag.appendChild(el("hr"));
+        i++;
+        continue;
+      }
+      const q = /^\s{0,3}>\s?(.*)$/.exec(line);
+      if (q) {
+        flushPara(); flushList();
+        const quote = [];
+        while (i < lines.length) {
+          const qm = /^\s{0,3}>\s?(.*)$/.exec(lines[i]);
+          if (!qm) break;
+          quote.push(qm[1]);
+          i++;
+        }
+        const bq = el("blockquote");
+        // Deeper levels are shown as text, so nesting cannot exhaust the stack.
+        if (depth >= MAX_QUOTE_DEPTH) bq.appendChild(el("p", "", quote.join("\n")));
+        else bq.appendChild(render(quote.join("\n"), depth + 1));
+        frag.appendChild(bq);
+        continue;
+      }
+      const li = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/.exec(line);
+      if (li) {
+        flushPara();
+        const ordered = /\d/.test(li[2]);
+        if (!list || list.ordered !== ordered) {
+          list = { ordered, node: el(ordered ? "ol" : "ul") };
+          if (ordered) {
+            const start = parseInt(li[2], 10);
+            if (start !== 1) list.node.setAttribute("start", String(start));
+          }
+          frag.appendChild(list.node);
+        }
+        const item = el("li");
+        if (li[1].length >= 2) item.className = "md-nested";
+        inline(li[3], item);
+        list.node.appendChild(item);
+        i++;
+        continue;
+      }
+      if (!line.trim()) {
+        flushPara();
+        // A blank line ends a list unless the next non-blank line continues it (a loose list). The next non-blank line is found once
+        // per run of blank lines (scanning ahead from each one was quadratic in a long run of empty lines).
+        if (nextNonBlank <= i) { nextNonBlank = i + 1; while (nextNonBlank < lines.length && !lines[nextNonBlank].trim()) nextNonBlank++; }
+        const k = nextNonBlank;
+        const next = k < lines.length ? /^(\s*)([-*+]|\d{1,9}[.)])\s+/.exec(lines[k]) : null;
+        if (!list || !next || /\d/.test(next[2]) !== list.ordered) flushList();
+        i++;
+        continue;
+      }
+      flushList();
+      para.push(line);
+      i++;
+    }
+    flushPara();
+    return frag;
+  }
+
+  root.CorvinMarkdown = { render, localTarget, linkMessage };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The reference grammar of plugin-wide navigation (Corvin-Knowledge ADR-2351): which text names a knowledge entity, a file, a symbol or
+// a commit. ONE implementation for the webview (inlined into chat.html by scripts/build.mjs) and the VS Code host (copied to
+// vscode/lib/kb-refs.js and loaded with require). Pure functions, no I/O and no DOM; tests/kb-refs-cases.json pins every form, and the
+// JetBrains port reads the same cases. A reference is only ever derived from the text it matched: a Markdown link target or any other
+// URL is masked and never becomes a reference (ADR-2353 rule 4).
+(function (root) {
+  "use strict";
+
+  const ULID = "[0-9A-HJKMNP-TV-Z]{26}";
+  const ULID_RE = new RegExp(`^${ULID}$`);
+  const ID_SRC = "(?:ADR|CONCEPT|IDEA|PLAN|REVIEW|NOTE)-\\d{3,5}|[TE]-\\d{3,5}|I-\\d{2,3}";
+  const ID_RE = new RegExp(`^(?:${ID_SRC})$`);
+  const PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,27}$/;
+  const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+  /** The entity type an id prefix names (the directory kb.py writes it to). */
+  const TYPE_OF = { ADR: "decision", CONCEPT: "concept", IDEA: "idea", PLAN: "plan", REVIEW: "review", NOTE: "note", T: "task", E: "epic", I: "initiative" };
+  /** Bare T-/E-/I- ids collide with part numbers and error codes: callers link them only when a knowledge base knows them. */
+  const NEEDS_KNOWN = new Set(["T", "E", "I"]);
+
+  // a path segment, a file name with an extension, and the two line-suffix forms (:line[:col] and #Lnn[-Lmm])
+  const SEG = "[\\w.@~+-]+";
+  const FILE = `(?:[A-Za-z]:[\\\\/])?(?:${SEG}[\\\\/])*${SEG}\\.[A-Za-z][A-Za-z0-9]{0,7}`;
+  const SUFFIX = "(?:#L(\\d{1,7})(?:-L(\\d{1,7}))?|:(\\d{1,7})(?::(\\d{1,5}))?)";
+
+  // Masks: text inside them is never a reference. A URL (only a well-formed corvin://kb/ reference escapes it) and a Markdown link
+  // target "](...)".
+  const URL_RE = /\b[A-Za-z][A-Za-z0-9+.-]{1,31}:\/\/[^\s<>"'`]+/g;
+  const MD_TARGET_RE = /\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/g;
+
+  // One entry per form; `prio` decides between two matches that start at the same offset (lower wins). `needle`: a form is not run
+  // at all on text that lacks it; `notAfter`: the character before a match must not be one of these (checked by hand where a
+  // look-behind at every offset would cost more than the form itself - the 5 ms per 1 000 lines budget).
+  const FORMS = [
+    { kind: "qualified", prio: 0, needle: "corvin://kb/", re: new RegExp(`corvin://kb/([a-z0-9][a-z0-9-]{0,27})/(${ULID}|(?:${ID_SRC}))(?![\\w-])`, "g") },
+    { kind: "uid", prio: 1, needle: "kb:", notAfter: /[\w-]/, re: new RegExp(`kb:(${ULID})(?:@(${ID_SRC}))?(?![\\w-])`, "g") },
+    { kind: "repoPath", prio: 2, needle: "repo:", notAfter: /[\w/.:-]/, re: new RegExp(`repo:([A-Za-z0-9][A-Za-z0-9._-]{0,99})/((?:${SEG}/)*(?:${SEG})?)${SUFFIX}?`, "g") },
+    // the submodule form is computed by submodules() (the same matches as this pattern with its (?:[\w.-]+/)* prefix, in linear time):
+    // as a regex it was tried from every "/" of a long a/a/a/... run - n^2 (review 2026-12-16 round 3)
+    { kind: "submodule", prio: 3, needle: "corvin_decisions/", re: /corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/g },
+    // path and symbol: the start guard excludes EVERY path-segment character (\w . @ ~ + -) and the separators, so a run of them is
+    // tried once from its start, not from each of its characters (a run of n "@" cost n^2 when "@ ~ +" were left out)
+    { kind: "symbol", prio: 4, needle: "::", re: new RegExp(`(?<![\\w./:\\\\@~+-])(${FILE})::([A-Za-z_][\\w]*(?:(?:::|\\.)[A-Za-z_][\\w]*)*)`, "g") },
+    { kind: "path", prio: 5, needle: ".", re: new RegExp(`(?<![\\w./:\\\\@~+-])(${FILE})${SUFFIX}?(?![\\w/])`, "g") },
+    { kind: "commit", prio: 6, needle: "commit:", notAfter: /[\w-]/, re: /commit:([0-9a-f]{7,40})(?![\w-])/g },
+    { kind: "sha", prio: 7, re: /(?<![\w-])([0-9a-f]{7,40})(?![\w-])/g },
+    { kind: "id", prio: 8, needle: "-", re: new RegExp(`(?<![\\w-])(${ID_SRC})(?![\\w-])`, "g") },
+  ];
+
+  const SYMBOL_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
+  /** An inline-code name that is worth a symbol search: snake_case, qualified, a call, camelCase or PascalCase (the chat's old rule). */
+  function looksLikeSymbol(t) {
+    if (typeof t !== "string" || t.length < 3 || t.length > 80 || !SYMBOL_RE.test(t)) return false;
+    return /[_.]|\(\)$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(t);
+  }
+
+  /** An entity id as the engine stores it (kb_lib.norm_id): ADR- with 3-4 digits is zero-padded to four; a uid is returned unchanged. */
+  function normalise(id) {
+    if (typeof id !== "string") return null;
+    const s = id.trim();
+    if (ULID_RE.test(s)) return s;
+    const adr = /^adr-(\d{3,4})$/i.exec(s);
+    if (adr) return `ADR-${adr[1].padStart(4, "0")}`;
+    return ID_RE.test(s) ? s : null;
+  }
+
+  /** corvin://kb/<project>/<id-or-uid> -> {project, ref}, or null. */
+  function parseQualified(s) {
+    const m = /^corvin:\/\/kb\/([^/]+)\/([^/]+)$/.exec(typeof s === "string" ? s.trim() : "");
+    if (!m || !PROJECT_RE.test(m[1])) return null;
+    const ref = normalise(m[2]);
+    return ref ? { project: m[1], ref } : null;
+  }
+
+  const hasDotDot = (p) => p.split(/[\\/]/).includes("..");
+
+  const SUB_NEEDLE = "corvin_decisions/decisions/";
+  const SUB_CORE = /corvin_decisions\/decisions\/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/])/y;
+  const SUB_SEG = /[\w.-]/;
+  const SUB_WORD = /[\w-]/;
+  /**
+   * The submodule references of `s`: [[start, end, adr]] - EXACTLY what the pattern
+   * (?<![\w-])(?:[\w.-]+/)*corvin_decisions/decisions/(ADR-\d{3,5})(?:-[\w.-]*)?\.md(?![\w/]) finds with a global search (leftmost start,
+   * the greedy folder prefix reaching the farthest core of its chain), computed in linear time: as a regex the prefix was tried from every
+   * position of a long chain (n^2; ".", "-" and "-/" between occurrences: seconds). A chain is a maximal stretch of [\w.-] and "/" without
+   * "//"; a core right after a "/" (or at the chain's start) is reached from every earlier start of the chain, a core inside a segment only
+   * from itself. The JetBrains port (KbRefs.submodules) is the same walk; tests/kb-refs-cases.json and the fuzz in jetbrains/test.sh pin it.
+   */
+  function submodules(s) {
+    const out = [];
+    const cores = new Map();
+    for (let k = s.indexOf(SUB_NEEDLE); k >= 0; k = s.indexOf(SUB_NEEDLE, k + 1)) {
+      SUB_CORE.lastIndex = k;
+      const m = SUB_CORE.exec(s);
+      if (m) cores.set(k, [k + m[0].length, m[1]]);
+    }
+    if (!cores.size) return out;
+    const n = s.length;
+    let from = 0;
+    let i = 0;
+    while (i < n) {
+      if (!(SUB_SEG.test(s[i]) || s[i] === "/")) { i++; continue; }
+      const cs = i;
+      let ce = i + 1;
+      while (ce < n && (SUB_SEG.test(s[ce]) || (s[ce] === "/" && s[ce - 1] !== "/"))) ce++;
+      let lastChain = -1;
+      for (let p = cs; p < ce; p++) if (cores.has(p) && (p === cs || s[p - 1] === "/")) lastChain = p;
+      for (let p = Math.max(from, cs); p < ce; p++) {
+        if (s[p] === "/") continue;
+        if (p > 0 && SUB_WORD.test(s[p - 1])) continue;             // the look-behind (?<![\w-])
+        const k = lastChain >= p ? lastChain : cores.has(p) ? p : -1;  // greedy: the farthest core the chain reaches
+        if (k < 0) continue;
+        const [end, adr] = cores.get(k);
+        out.push([p, end, adr]);
+        from = end;
+        p = end - 1;
+        if (lastChain < from) lastChain = -1;
+      }
+      i = ce;
+    }
+    return out;
+  }
+
+  function build(form, m, opts) {
+    const start = m.index;
+    const text = m[0];
+    const end = start + text.length;
+    const num = (v) => (v === undefined ? undefined : Number(v));
+    switch (form.kind) {
+      case "qualified": {
+        const ref = normalise(m[2]);
+        return ref && { start, end, kind: "qualified", value: ref, project: m[1], ref };
+      }
+      case "uid":
+        return { start, end, kind: "uid", value: m[1], ...(m[2] ? { id: normalise(m[2]) } : {}) };
+      case "repoPath": {
+        let p = m[2];
+        let e = end;
+        const suffixed = m[3] !== undefined || m[5] !== undefined;
+        if (!suffixed) { const t = p.replace(/[.]+$/, ""); e -= p.length - t.length; p = t; }   // a sentence's full stop is not part of it
+        if (!p || hasDotDot(p) || !REPO_RE.test(m[1])) return null;
+        return { start, end: e, kind: "repoPath", value: `repo:${m[1]}/${p}`, repo: m[1], path: p,
+          ...(m[3] !== undefined ? { line: num(m[3]), ...(m[4] !== undefined ? { lineEnd: num(m[4]) } : {}) } : {}),
+          ...(m[5] !== undefined ? { line: num(m[5]), ...(m[6] !== undefined ? { col: num(m[6]) } : {}) } : {}) };
+      }
+      case "submodule":
+        return { start, end, kind: "submodule", value: normalise(m[1]), path: text };
+      case "symbol":
+        if (hasDotDot(m[1])) return null;
+        return { start, end, kind: "symbol", value: `${m[1]}::${m[2]}`, path: m[1], name: m[2] };
+      case "path": {
+        const p = m[1];
+        const suffixed = m[2] !== undefined || m[4] !== undefined;
+        if (!/[\\/]/.test(p) && !suffixed) return null;            // "v1.2" or "e.g": a dot alone is not a file
+        if (hasDotDot(p)) return null;                              // never a link target outside the folder (ADR-2351)
+        return { start, end, kind: "path", value: p, path: p,
+          ...(m[2] !== undefined ? { line: num(m[2]), ...(m[3] !== undefined ? { lineEnd: num(m[3]) } : {}) } : {}),
+          ...(m[4] !== undefined ? { line: num(m[4]), ...(m[5] !== undefined ? { col: num(m[5]) } : {}) } : {}) };
+      }
+      case "commit":
+        return { start, end, kind: "commit", value: m[1] };
+      case "sha":
+        // a bare SHA is a commit only where the text IS a list of commits: `commits:`, done_evidence.commit, a commit message
+        return opts.commits && /\d/.test(m[1]) && /[a-f]/.test(m[1]) ? { start, end, kind: "commit", value: m[1] } : null;
+      case "id": {
+        const v = normalise(m[1]);
+        return v && { start, end, kind: "id", value: v, prefix: v.split("-")[0] };
+      }
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Every reference in `text`, in order and without overlaps: [{start, end, kind, value, ...}] with kind one of id, qualified, uid,
+   * path, repoPath, submodule, symbol, commit. `opts.context`: "inline-code" also takes a whole-text name such as `Parser.run` as a
+   * symbol; "commits" (a commits: list, done_evidence.commit or a commit message) also takes a bare 7-40 hex SHA as a commit.
+   */
+  function scan(text, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const commits = o.context === "commits" || o.commits === true;
+    const s = typeof text === "string" ? text : "";
+    if (!s) return [];
+    const masks = [];
+    URL_RE.lastIndex = 0;
+    for (let m; (m = URL_RE.exec(s)) !== null;) masks.push([m.index, m.index + m[0].length]);
+    MD_TARGET_RE.lastIndex = 0;
+    for (let m; (m = MD_TARGET_RE.exec(s)) !== null;) masks.push([m.index + 2, m.index + m[0].length - 1]);
+    // merged into disjoint, sorted spans, so one binary search answers "does [a, b) touch a mask"
+    masks.sort((a, b) => a[0] - b[0]);
+    const spans = [];
+    for (const m of masks) {
+      const top = spans[spans.length - 1];
+      if (top && m[0] <= top[1]) top[1] = Math.max(top[1], m[1]); else spans.push([m[0], m[1]]);
+    }
+    const masked = (a, b) => {
+      let lo = 0, hi = spans.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid][0] < b) lo = mid + 1; else hi = mid; }
+      return lo > 0 && spans[lo - 1][1] > a;
+    };
+    const found = [];
+    for (const form of FORMS) {
+      if (form.kind === "sha" && !commits) continue;
+      if (form.needle && !s.includes(form.needle)) continue;
+      form.re.lastIndex = 0;
+      if (form.kind === "submodule") {
+        for (const [st, end, adr] of submodules(s)) {
+          const r = { start: st, end, kind: "submodule", value: normalise(adr), path: s.slice(st, end) };
+          if (!masked(r.start, r.end)) found.push({ r, prio: form.prio });
+        }
+        continue;
+      }
+      for (let m; (m = form.re.exec(s)) !== null;) {
+        if (m[0] === "") { form.re.lastIndex++; continue; }
+        if (form.notAfter && m.index > 0 && form.notAfter.test(s[m.index - 1])) continue;
+        const r = build(form, m, { commits });
+        // a well-formed corvin://kb/ reference is the one URL that IS a reference; every other URL (a malformed one too) is masked
+        if (r && (r.kind === "qualified" || !masked(r.start, r.end))) found.push({ r, prio: form.prio });
+      }
+    }
+    found.sort((a, b) => a.r.start - b.r.start || a.prio - b.prio || b.r.end - a.r.end);
+    const out = [];
+    let last = 0;
+    for (const { r } of found) {
+      if (r.start < last) continue;
+      out.push(r);
+      last = r.end;
+    }
+    if (o.context === "inline-code" && looksLikeSymbol(s.trim()) && !out.some((r) => r.start === 0 && r.end === s.length)) {
+      const name = s.trim().replace(/\(\)$/, "");
+      return [{ start: 0, end: s.length, kind: "symbol", value: name, name }];
+    }
+    return out;
+  }
+
+  /** The single reference that IS the whole string (surrounding blanks allowed), or null: how a message or a URI names one target. */
+  function parseRef(s, opts) {
+    if (typeof s !== "string") return null;
+    const t = s.trim();
+    if (!t || t.length > 2048) return null;
+    const refs = scan(t, opts);
+    return refs.length === 1 && refs[0].start === 0 && refs[0].end === t.length ? refs[0] : null;
+  }
+
+  /** True for the kinds that name a knowledge entity (and resolve through a knowledge base, not the file system). */
+  function isEntity(r) {
+    return !!r && (r.kind === "id" || r.kind === "qualified" || r.kind === "uid" || r.kind === "submodule");
+  }
+
+  /** The id prefix of an entity reference's id ("ADR", "T", ...), or "" for a uid. */
+  function prefixOf(id) {
+    const m = /^([A-Z]+)-/.exec(String(id || ""));
+    return m ? m[1] : "";
+  }
+
+  root.CorvinKbRefs = { scan, parseRef, normalise, parseQualified, isEntity, looksLikeSymbol, prefixOf, TYPE_OF, NEEDS_KNOWN, ULID_RE, PROJECT_RE, REPO_RE };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.CorvinKbRefs;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The CorvinOS Decision panel (plugin ADR-0017): a dockable view that shows one decision, concept or task rendered as Markdown,
+// next to the code, independently of the chat. The host pushes `{type: "show", entity, markdown, filePath}` whenever a code-bound
+// reference is opened (CodeLens, hover link, Ctrl+click); this file only renders it and relays clicks back to the host. It never
+// fetches anything itself and never sets innerHTML — same rule as markdown.js: only textContent, so model/document text cannot
+// inject markup.
+(function () {
+  "use strict";
+  const vscodeApi = acquireVsCodeApi();
+  const post = (m) => vscodeApi.postMessage(m);
+  const $ = (id) => document.getElementById(id);
+  const empty = $("d-empty");
+  const root = $("d-root");
+  const titleEl = $("d-title");
+  const metaEl = $("d-meta");
+  const bodyEl = $("d-body");
+  const fileBox = $("d-file-box");
+  const fileBtn = $("d-file-btn");
+
+  // Same guard as chat.js's renderMarkdownInto: a renderer failure, or a document too long to be worth parsing, never loses the text.
+  const MAX_MARKDOWN_CHARS = 200000;
+  function renderMarkdownInto(node, text) {
+    const s = String(text ?? "");
+    if (s.length > MAX_MARKDOWN_CHARS || !window.CorvinMarkdown) { node.textContent = s; return; }
+    try {
+      const frag = window.CorvinMarkdown.render(s);
+      node.textContent = "";
+      node.appendChild(frag);
+    } catch {
+      node.textContent = s;
+    }
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function show(msg) {
+    const ent = msg.entity && typeof msg.entity === "object" ? msg.entity : {};
+    empty.hidden = true;
+    root.hidden = false;
+    titleEl.textContent = String(ent.title || ent.id || "");
+    metaEl.textContent = "";
+    if (ent.id) metaEl.appendChild(el("span", `pill${ent.status ? ` st-${ent.status}` : ""}`, ent.status ? `${ent.id} · ${ent.status}` : ent.id));
+    if (ent.project) metaEl.appendChild(el("span", "muted", ent.project));
+    renderMarkdownInto(bodyEl, msg.markdown);
+    if (typeof msg.filePath === "string" && msg.filePath) {
+      fileBox.hidden = false;
+      fileBtn.textContent = msg.filePath;
+      fileBtn.onclick = () => post({ type: "openAt", path: msg.filePath, line: 1 });
+    } else {
+      fileBox.hidden = true;
+      fileBtn.onclick = null;
+    }
+  }
+
+  // Links inside the rendered body: a file reference opens in the editor, a knowledge-entity reference (ADR-0042, T-0007, ...)
+  // is resolved and re-shown here by the host - same click shape as the chat's reader (workbench.js), scoped to this one body.
+  bodyEl.addEventListener("click", (e) => {
+    const t = e.target.closest ? e.target : e.target.parentElement;
+    const a = t && t.closest ? t.closest("a.md-link") : null;
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.kbid) { post({ type: "openRef", ref: a.dataset.kbid }); return; }
+    const msg = window.CorvinMarkdown ? window.CorvinMarkdown.linkMessage(a) : null;
+    if (msg) post(msg);
+  });
+
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (m && typeof m === "object" && m.type === "show") show(m);
+  });
+
+  post({ type: "ready" });
+})();
+</script>
+</body>
+</html>

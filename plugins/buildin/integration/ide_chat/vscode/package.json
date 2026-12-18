@@ -100,6 +100,12 @@
           "id": "corvinos.chat",
           "name": "Chat",
           "icon": "media/activity.svg"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.decision",
+          "name": "Decision",
+          "icon": "media/activity.svg"
         }
       ],
       "corvinosRight": [
@@ -155,6 +161,11 @@
       {
         "command": "corvinos.openChat",
         "title": "Open the chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.showDecisionPanel",
+        "title": "Show the Decision panel",
         "category": "CorvinOS"
       },
       {
@@ -445,6 +456,22 @@
             "An editor tab beside the current one"
           ],
           "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
+        },
+        "corvinos.decisionView": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "chat",
+            "file"
+          ],
+          "default": "panel",
+          "scope": "machine",
+          "enumDescriptions": [
+            "The dockable Decision panel, next to the code (drag it to any side bar or the panel area yourself)",
+            "The chat's own reader (the Knowledge tab's \"open\" view)",
+            "The raw Markdown file in an editor tab, as before"
+          ],
+          "markdownDescription": "Where a decision, concept or task referenced from code opens (the line-1 CodeLens, a hover link, Ctrl+click, \"Decisions and concepts that constrain this file\"): rendered as Markdown in the Decision panel or the chat, or as a plain file. Falls back to the file when no console is connected."
         },
         "corvinos.statusBar": {
           "type": "boolean",
