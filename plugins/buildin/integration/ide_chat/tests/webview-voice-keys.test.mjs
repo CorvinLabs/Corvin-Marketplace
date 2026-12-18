@@ -77,3 +77,32 @@ test("a blocked autoplay is handed to the host, which plays it without a click",
   assert.equal(await page.getAttribute("#speak", "aria-busy"), "false");
   assert.deepEqual(await types(), ["playBlocked"]);
 });
+
+// play() resolves and the element says "playing", but the computer's audio output never advances (measured 2026-12-18 on Windows):
+// no sound and no error. The view must say so instead of staying silent.
+const stalled = (position) => `HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+  Object.defineProperty(HTMLMediaElement.prototype, "paused", { get: () => false });
+  Object.defineProperty(HTMLMediaElement.prototype, "currentTime", { get: () => ${position}, set() {} });`;
+
+// one second of silence as a valid WAV: a broken dummy would end in the decode error path instead
+function wav() {
+  const b = Buffer.alloc(44 + 16000);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + 16000, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(16000, 40);
+  return b.toString("base64");
+}
+
+test("a playback that never advances is reported, not silent", { skip }, async (t) => {
+  const { page, send, errors } = await open(t, stalled(0.03));
+  await send({ type: "audio", mime: "audio/wav", base64: wav(), id: 0, autoplay: true });
+  await page.locator("text=makes no sound").waitFor({ timeout: 8000 });
+  assert.equal(await page.getAttribute("#speak", "aria-busy"), "false");
+  assert.deepEqual(errors, []);
+});
+
+test("a playback that advances is not reported", { skip }, async (t) => {
+  const { page, send } = await open(t, stalled(2.5));
+  await send({ type: "audio", mime: "audio/wav", base64: wav(), id: 0, autoplay: true });
+  await page.waitForTimeout(5000);
+  assert.equal(await page.locator("text=makes no sound").count(), 0);
+});
