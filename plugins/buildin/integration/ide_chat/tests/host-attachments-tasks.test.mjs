@@ -486,6 +486,8 @@ function activateHarness(ext) {
     createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); if (!h.bar) h.bar = b; return b; },   // h.bar = the chat's own item (created first)
     onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
     registerUriHandler: (handler) => { h.uriHandler = handler; return disp(); }, onDidChangeWindowState: disp,
+    visibleTextEditors: [],   // the lightbulb decorations (kbnav.js::decorateEditor) iterate this on sync() and on an anchor-index change
+    createTextEditorDecorationType: () => ({ dispose() {} }),
   });
   // the editor navigation (kbnav.js): which providers activate() registers
   vscodeStub.languages = {
@@ -504,6 +506,7 @@ function activateHarness(ext) {
   Object.assign(vscodeStub.workspace, {
     registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp, onDidGrantWorkspaceTrust: disp,
     onDidChangeConfiguration: (fn) => { h.config.push(fn); return disp(); },
+    onDidChangeTextDocument: disp,
   });
   vscodeStub.StatusBarAlignment = { Right: 2 };
   vscodeStub.ConfigurationTarget = { Global: 1 };

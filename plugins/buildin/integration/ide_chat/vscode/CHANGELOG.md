@@ -13,6 +13,13 @@
   `T-0007`, ...) now carries a 💡 lightbulb before it, and the line-1 / line-level lenses that name the decisions, concepts and
   tasks bound to a file or line carry one too - the same information that was there before, just visible on sight instead of only
   on hover or Ctrl+click.
+- **Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix).** A 20-second timeout on
+  the WMI call could read a slow machine (antivirus scanning every new process, a loaded machine) as "failed" and fall back to the
+  very spawn 0.6.17 was written to avoid - raised to 45 seconds. `powershell.exe` (Windows PowerShell 5.1) is not present on every
+  Windows install (PowerShell-7-only machines, by policy or by choice); that previously failed silently (ENOENT) and fell back the
+  same way. `pwsh.exe` is now tried too - `Invoke-CimMethod` ships in both. Not verified against a real Windows run (none was
+  available); `tests/win-start-cmdline.test.mjs` checks the command line itself (quoting of a path with spaces, the common case) is
+  unchanged by this.
 
 ## 0.6.18 (2026-12-18)
 

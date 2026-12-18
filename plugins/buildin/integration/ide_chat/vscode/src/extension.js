@@ -86,6 +86,17 @@ const byActivity = (list) => [...list].sort((a, b) => (b.last_active_at ?? 0) - 
 
 function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
 
+/**
+ * The `cmd.exe /d /c "..."` command line `Win32_Process.Create` runs to start `serve args... > logPath 2>&1` (Windows only). Every
+ * token is wrapped in its own quotes and the whole thing in one more pair; cmd.exe's own `/C` quoting rule only strips a SINGLE
+ * outer pair when the tail holds more than two quote characters (ours always does), which is exactly what makes a quoted path with
+ * spaces in it (a common case: `C:\Users\<first last>\...`) survive intact. Pure and exported for tests - no real cmd.exe can run here.
+ */
+function winStartCmdline(serve, args, logPath) {
+  const q = (v) => `"${String(v).replace(/"/g, "")}"`;
+  return `cmd.exe /d /c "${q(serve)} ${args.map(q).join(" ")} > ${q(logPath)} 2>&1"`;
+}
+
 /** Where a decision, concept or task referenced from code is shown (plugin ADR-0017): the dockable panel (default), the chat's own
  *  reader, or the raw file as before. Anything unrecognised falls back to "panel" rather than silently landing on "file". */
 function decisionTarget() {
@@ -2477,15 +2488,20 @@ class ChatController {
     // Windows: a child of the IDE lives in the IDE's job object and dies with it ("the IDE was closed before the setup ended"), which left an
     // empty log and no console. A process made through WMI belongs to no job of ours, so it survives the window. Exit codes are not observable
     // that way (the wait then ends at its deadline); a failed WMI start falls through to the plain spawn below.
+    // Two robustness gaps closed here (no real Windows machine could confirm which one hit, so both are): a 20s timeout could read a slow
+    // WMI call (an AV scanning every new process, a loaded machine) as "failed" and fall back to the vulnerable path for no real reason;
+    // `powershell.exe` (Windows PowerShell 5.1) does not exist on every Windows install - some are PowerShell 7 (`pwsh.exe`) only, by policy
+    // or by choice, and ENOENT on a missing binary silently fell through exactly like a genuine WMI failure. `Invoke-CimMethod` ships in both.
     if (process.platform === "win32") {
-      try {
-        const q = (v) => `"${String(v).replace(/"/g, "")}"`;
-        const cmdline = `cmd.exe /d /c "${q(serve)} ${startArgs(port).map(q).join(" ")} > ${q(logPath)} 2>&1"`;
-        const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-          "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
-        { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 20000 });
-        if (r.status === 0) return true;
-      } catch { /* fall through to the plain spawn */ }
+      const cmdline = winStartCmdline(serve, startArgs(port), logPath);
+      for (const shell of ["powershell.exe", "pwsh.exe"]) {
+        try {
+          const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command",
+            "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
+          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 45000 });
+          if (r.status === 0) return true;
+        } catch { /* this shell is not installed, or the call itself failed: try the next one, then the plain spawn */ }
+      }
     }
     let fd = "ignore";
     try { fd = fs.openSync(logPath, "w"); } catch { /* no log: the start still runs */ }
@@ -3120,4 +3136,4 @@ function registerNavigation(context, ctl) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, ChatController, toUriPath, uriPathInside };
+module.exports = { activate, deactivate, ChatController, toUriPath, uriPathInside, winStartCmdline };

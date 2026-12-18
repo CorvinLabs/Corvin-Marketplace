@@ -6,6 +6,8 @@
   default, or the chat's own reader (`corvinos.decisionView`), instead of the raw file. The panel starts collapsed, expands itself
   on first use, and can be dragged or torn off into its own window.
 - Knowledge-entity references and lenses in the editor now carry a 💡 lightbulb, visible without hovering.
+- Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix) - a longer WMI timeout and a
+  `pwsh.exe` fallback when `powershell.exe` is missing. Not verified against a real Windows run.
 
 ## 0.6.18 (2026-12-18)
 
