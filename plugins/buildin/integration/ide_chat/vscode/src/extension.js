@@ -21,6 +21,7 @@ const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
+const { DecisionViewProvider } = require("./decisionView");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const KbRefs = require("../lib/kb-refs.js");
@@ -85,6 +86,24 @@ function uriPathInside(folderPath, p) {
 const byActivity = (list) => [...list].sort((a, b) => (b.last_active_at ?? 0) - (a.last_active_at ?? 0));
 
 function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
+
+/**
+ * The `cmd.exe /d /c "..."` command line `Win32_Process.Create` runs to start `serve args... > logPath 2>&1` (Windows only). Every
+ * token is wrapped in its own quotes and the whole thing in one more pair; cmd.exe's own `/C` quoting rule only strips a SINGLE
+ * outer pair when the tail holds more than two quote characters (ours always does), which is exactly what makes a quoted path with
+ * spaces in it (a common case: `C:\Users\<first last>\...`) survive intact. Pure and exported for tests - no real cmd.exe can run here.
+ */
+function winStartCmdline(serve, args, logPath) {
+  const q = (v) => `"${String(v).replace(/"/g, "")}"`;
+  return `cmd.exe /d /c "${q(serve)} ${args.map(q).join(" ")} > ${q(logPath)} 2>&1"`;
+}
+
+/** Where a decision, concept or task referenced from code is shown (plugin ADR-0017): the dockable panel (default), the chat's own
+ *  reader, or the raw file as before. Anything unrecognised falls back to "panel" rather than silently landing on "file". */
+function decisionTarget() {
+  const t = cfg().get("decisionView");
+  return t === "chat" || t === "file" ? t : "panel";
+}
 
 /**
  * The automatic setup (docs/ADR-0011): `corvinos.install.auto`, default on. An explicit `corvinos.autoInstall: false` (the setting before
@@ -2473,15 +2492,20 @@ class ChatController {
     // Windows: a child of the IDE lives in the IDE's job object and dies with it ("the IDE was closed before the setup ended"), which left an
     // empty log and no console. A process made through WMI belongs to no job of ours, so it survives the window. Exit codes are not observable
     // that way (the wait then ends at its deadline); a failed WMI start falls through to the plain spawn below.
+    // Two robustness gaps closed here (no real Windows machine could confirm which one hit, so both are): a 20s timeout could read a slow
+    // WMI call (an AV scanning every new process, a loaded machine) as "failed" and fall back to the vulnerable path for no real reason;
+    // `powershell.exe` (Windows PowerShell 5.1) does not exist on every Windows install - some are PowerShell 7 (`pwsh.exe`) only, by policy
+    // or by choice, and ENOENT on a missing binary silently fell through exactly like a genuine WMI failure. `Invoke-CimMethod` ships in both.
     if (process.platform === "win32") {
-      try {
-        const q = (v) => `"${String(v).replace(/"/g, "")}"`;
-        const cmdline = `cmd.exe /d /c "${q(serve)} ${startArgs(port).map(q).join(" ")} > ${q(logPath)} 2>&1"`;
-        const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-          "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
-        { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 20000 });
-        if (r.status === 0) return true;
-      } catch { /* fall through to the plain spawn */ }
+      const cmdline = winStartCmdline(serve, startArgs(port), logPath);
+      for (const shell of ["powershell.exe", "pwsh.exe"]) {
+        try {
+          const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command",
+            "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
+          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 45000 });
+          if (r.status === 0) return true;
+        } catch { /* this shell is not installed, or the call itself failed: try the next one, then the plain spawn */ }
+      }
     }
     let fd = "ignore";
     try { fd = fs.openSync(logPath, "w"); } catch { /* no log: the start still runs */ }
@@ -2862,6 +2886,36 @@ function activate(context) {
     provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
   }));
   const ctl = new ChatController(context);
+  const decisionView = new DecisionViewProvider(context);
+  ctl.decisionView = decisionView;
+  /**
+   * `openEntity`'s first attempt (plugin ADR-0017): the entity rendered as Markdown in the Decision panel or the chat's reader,
+   * never the raw file. False when that cannot be done (setting is "file", no console connection, or the fetch failed) - the
+   * caller (KbNav.openEntity) then falls back to opening the file exactly as before, so a console that is offline changes nothing.
+   */
+  ctl.openEntityRendered = async function openEntityRendered(ent) {
+    const target = decisionTarget();
+    if (target === "file" || !this.client || this.connState !== "connected") return false;
+    const key = ent && typeof (ent.id || ent.key) === "string" ? (ent.id || ent.key) : null;
+    const pid = ent && typeof ent.project === "string" ? ent.project : null;
+    if (!key || !pid) return false;
+    let doc;
+    try { doc = await this.client.api("GET", `/v1/console/plugins/corvin-knowledge/doc/${encodeURIComponent(key)}?project=${encodeURIComponent(pid)}`); }
+    catch { return false; }
+    if (!doc || typeof doc !== "object" || typeof doc.markdown !== "string") return false;
+    const d = doc.entity && typeof doc.entity === "object" ? doc.entity : {};
+    const fm = doc.frontmatter && typeof doc.frontmatter === "object" ? doc.frontmatter : {};
+    const rawPaths = fm.paths || fm.path;
+    const pathsArr = Array.isArray(rawPaths) ? rawPaths : typeof rawPaths === "string" ? [rawPaths] : [];
+    const filePath = pathsArr.find((p) => typeof p === "string" && p && p.length < 400 && !/[\\/]$/.test(p)) || null;
+    if (target === "chat") {
+      await this.showChat();
+      this.post({ type: "openDoc", key, pid });
+    } else {
+      await this.decisionView.show({ entity: { id: d.label || key, title: d.title || fm.title || d.label || key, status: d.status || fm.status, project: pid }, markdown: doc.markdown, filePath });
+    }
+    return true;
+  };
   // A command from the palette that needs the console: when none answers, it says so (it used to do nothing after 15 s of waiting).
   const ready = async () => {
     if (await ctl.whenReady()) return true;
@@ -2874,6 +2928,9 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The same chat in the secondary (right) side bar; a VS Code without that container simply never creates the view.
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
+    // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
+    vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => vscode.commands.executeCommand("corvinos.decision.focus")),
     vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
     vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),
     vscode.commands.registerCommand("corvinos.openChatRight", () => ctl.showChat("right")),
@@ -2987,13 +3044,15 @@ function registerNavigation(context, ctl) {
   };
   const nav = new KbNav({ makeClient, ctl, isCorvinSource, globalState: context.globalState, workspaceState: context.workspaceState });
   ctl.nav = nav;
+  ctl.decisionView.ctl = ctl;
+  ctl.decisionView.nav = nav;
   // line-level anchors (ADR-2355): lenses and hovers on code lines, the code locations of a knowledge-base entry
   const lines = new LineAnchors(nav);
   ctl.lineAnchors = lines;
   // a changed anchor index: the task board's chips follow (only for the project the board asked about)
   context.subscriptions.push(nav.onAnchorsChanged(() => lines.invalidate()), lines, nav.onAnchorsChanged(() => {
     if (ctl._navEvidencePid) ctl.post({ type: "navEvidence", project: ctl._navEvidencePid, items: nav.evidenceChips(ctl._navEvidencePid) });
-  }), { dispose: () => nav.dispose() });
+  }), nav.onAnchorsChanged(() => { for (const ed of vscode.window.visibleTextEditors) nav.decorateEditor(ed); }), { dispose: () => nav.dispose() });
   const selector = [{ scheme: "file" }, { scheme: "untitled" }, { scheme: "git" }];
   let providers = [];
   const sync = () => {
@@ -3014,10 +3073,15 @@ function registerNavigation(context, ctl) {
         // the lightbulb entry point (ADR-0014 decision 1): "the decision behind this line" where a line carries an id, or on request in a file decisions name
         vscode.languages.registerCodeActionsProvider({ scheme: "file" }, { provideCodeActions: (doc, range, ctx) => nav.provideCodeActions(doc, range, ctx) },
           { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+        // visible lightbulbs on every knowledge-entity reference (plugin ADR-0017 follow-up): the link used to be hover/Ctrl+click only
+        vscode.window.onDidChangeActiveTextEditor((e) => nav.decorateEditor(e)),
+        vscode.workspace.onDidChangeTextDocument((e) => { const ed = vscode.window.visibleTextEditors.find((x) => x.document === e.document); if (ed) nav.decorateEditor(ed); }),
       ];
+      for (const ed of vscode.window.visibleTextEditors) nav.decorateEditor(ed);
     } else if (!on && providers.length) {
       for (const d of providers) d.dispose();
       providers = [];
+      for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(nav.linkDecoration, []);
     }
   };
   sync();
@@ -3086,4 +3150,4 @@ function registerNavigation(context, ctl) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, ChatController, toUriPath, uriPathInside };
+module.exports = { activate, deactivate, ChatController, toUriPath, uriPathInside, winStartCmdline };

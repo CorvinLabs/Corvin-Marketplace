@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.21 (2026-12-18)
+
+- **A decision, concept or task referenced from the code is now rendered, next to the code** (plugin ADR-0017): the line-1 CodeLens,
+  a hover link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by
+  default - title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set
+  `corvinos.decisionView` to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour
+  (also the automatic fallback when no console is connected). The panel starts collapsed and expands itself the moment something
+  is opened into it; like any VS Code view it can be dragged to another side bar, the panel area, or torn off into its own window.
+- **Decisions and knowledge links in the editor are visible without hovering.** Every knowledge-entity reference (`ADR-0042`,
+  `T-0007`, ...) now carries a 💡 lightbulb before it, and the line-1 / line-level lenses that name the decisions, concepts and
+  tasks bound to a file or line carry one too.
+- **Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix).** The WMI call's 20-second
+  timeout is now 45 (a loaded machine or antivirus scanning could read a slow call as "failed"), and `pwsh.exe` is tried when
+  `powershell.exe` is not installed (PowerShell-7-only Windows machines previously failed silently and fell back the same way).
+  Not verified against a real Windows run; `tests/win-start-cmdline.test.mjs` checks the unchanged command-line quoting.
+
 ## 0.6.20 (2026-12-18)
 
 - **Something to watch while an agent works.** The CorvinTV tab now has a "My videos" library (your own finished

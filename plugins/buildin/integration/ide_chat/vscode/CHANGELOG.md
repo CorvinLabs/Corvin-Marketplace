@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.21 (2026-12-18)
+
+- **A decision, concept or task referenced from the code is now rendered, next to the code** (ADR-0017): the line-1 CodeLens, a hover
+  link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by default -
+  title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set `corvinos.decisionView`
+  to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour (also the automatic
+  fallback when no console is connected). The panel starts collapsed and expands itself the moment something is opened into it; like
+  any VS Code view it can be dragged to another side bar, the panel area, or torn off into its own window ("Move View into New
+  Window").
+- **Decisions and knowledge links in the editor are visible without hovering.** Every knowledge-entity reference (`ADR-0042`,
+  `T-0007`, ...) now carries a 💡 lightbulb before it, and the line-1 / line-level lenses that name the decisions, concepts and
+  tasks bound to a file or line carry one too - the same information that was there before, just visible on sight instead of only
+  on hover or Ctrl+click.
+- **Fix: two more ways the Windows console-start could fall back to the IDE-tied spawn (0.6.17's own fix).** A 20-second timeout on
+  the WMI call could read a slow machine (antivirus scanning every new process, a loaded machine) as "failed" and fall back to the
+  very spawn 0.6.17 was written to avoid - raised to 45 seconds. `powershell.exe` (Windows PowerShell 5.1) is not present on every
+  Windows install (PowerShell-7-only machines, by policy or by choice); that previously failed silently (ENOENT) and fell back the
+  same way. `pwsh.exe` is now tried too - `Invoke-CimMethod` ships in both. Not verified against a real Windows run (none was
+  available); `tests/win-start-cmdline.test.mjs` checks the command line itself (quoting of a path with spaces, the common case) is
+  unchanged by this.
+
 ## 0.6.20 (2026-12-18)
 
 - **Something to watch while an agent works.** The CorvinTV tab now has a "My videos" library (your own finished

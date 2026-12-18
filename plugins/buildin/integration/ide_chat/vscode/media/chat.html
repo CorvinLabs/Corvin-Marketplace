@@ -8305,7 +8305,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       chip.disabled = m.conn !== "connected";
       if (chip.disabled) closePop();
     }
-    if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
+    if (m.type === "openDoc" && KEY_RE.test(String(m.key)) && PID_RE.test(String(m.pid))) {
+      // a decision/concept/task opened from the editor (plugin ADR-0017, corvinos.decisionView: "chat"): the same reader a
+      // knowledge-entity link inside the chat opens, pushed here instead of fetched on a click
+      openDoc(m.key, m.pid);
+    } else if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
