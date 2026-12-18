@@ -28,8 +28,9 @@ for (const [k, v] of Object.entries(parts)) {
   if (/<\/(script|style)/i.test(v)) throw new Error(`${k} must not contain a closing script/style tag`);
   if (v.includes("{{")) throw new Error(`${k} must not contain a template placeholder`);
 }
-// The task views (Board, Table, Timeline, Graph, Team, Activity) are one file each: tv-<name>.js registers itself with CorvinTV (tv-0-common.js
-// comes first) and tv-<name>.css holds its styles. Each is its own <script>, so a mistake in one view cannot stop another from loading.
+// The task views (Board, Table, Timeline, Graph, Team, Activity) are one file each: tv-<name>.js registers itself with TaskViews (tv-0-common.js
+// comes first) and tv-<name>.css holds its styles. Each is its own <script>, so a mistake in one view cannot stop another from loading. (The
+// "tv-" prefix predates CONCEPT-0147's CorvinTV video tab; that tab is a separate feature, wired directly in workbench.js, not through this glob.)
 const tvFiles = readdirSync(join(root, "shared/webview")).filter((f) => /^tv-.+\.(js|css)$/.test(f)).sort();
 const tvJs = tvFiles.filter((f) => f.endsWith(".js"));
 const tvCss = tvFiles.filter((f) => f.endsWith(".css"));
