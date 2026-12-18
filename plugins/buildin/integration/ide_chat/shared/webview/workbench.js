@@ -108,7 +108,7 @@
   }
 
   // ---- views ------------------------------------------------------------------------------------------------------------------
-  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects") };
+  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects"), video: $("view-video") };
   const reader = $("reader");
   const tabs = [...document.querySelectorAll("#tabs [data-view]")];
   const chatDot = document.querySelector('#tabs [data-view="chat"] .tab-dot');
@@ -127,6 +127,7 @@
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
+    if (next !== "video") stopVideoPoll();            // a hidden CorvinTV tab must not keep polling a job unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
@@ -210,10 +211,11 @@
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
       else if (v === "projects") renderProjects();
+      else if (v === "video") await loadVideoTemplates(force);
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
-      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : v === "video" ? $("video-log") : $("tasks-list");
       if (v === "tasks" && taskView !== "list") {
         disposeTaskView();
         $("tasks-list").hidden = true;
@@ -1292,6 +1294,94 @@
       post({ type: "openFolder", path: made.path || plan.location });
     } catch (err) {
       plogLine(errText(err), "err");
+    } finally {
+      run.disabled = false;
+    }
+  });
+
+  // ---- CorvinTV (CONCEPT-0147 D1): a short narrated video made from your code -----------------------------------------------
+  // A minimal first pass: template pick, a free-text brief (no editor-selection/commit/kb-entry source picker yet - D3 names
+  // those as later work) and the project the chat currently works in (D2; a job without one is produced in the tenant's own
+  // folder only). The host's allowlist (corvin-client.mjs) is the real gate; this view only shapes the one request it is
+  // allowed to make. Errors (including "no Claude login" - D4) surface as the host's own message, same pattern as proj-form.
+  let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
+  let videoJobId = null;
+  let videoPollTimer = null;
+  function vlogLine(text, cls) { const d = el("div", `line ${cls || ""}`, text); $("video-log").appendChild(d); }
+  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
+  async function loadVideoTemplates(force) {
+    if (videoTemplates && !force) { renderVideoTemplates(); return; }
+    try {
+      const d = await api("GET", "/v1/console/video/templates");
+      videoTemplates = (d.templates || []).filter((t) => t && t.available !== false);
+      renderVideoTemplates();
+      if (!videoTemplates.length) { $("video-log").textContent = ""; vlogLine("No video template is available on this build.", "err"); }
+    } catch (e) {
+      $("video-log").textContent = "";
+      vlogLine(errText(e), "err");
+    }
+  }
+  function renderVideoTemplates() {
+    const sel = $("video-template");
+    sel.textContent = "";
+    for (const t of (videoTemplates || [])) {
+      const name = (t.name && (t.name.en || Object.values(t.name)[0])) || t.id;
+      const o = el("option", "", name);
+      o.value = t.id;
+      sel.appendChild(o);
+    }
+    const preferred = (videoTemplates || []).find((t) => t.id === "code_tour") || (videoTemplates || [])[0];
+    if (preferred) sel.value = preferred.id;
+    sel.dispatchEvent(new Event("change"));
+  }
+  $("video-template").addEventListener("change", () => {
+    const t = (videoTemplates || []).find((x) => x.id === $("video-template").value);
+    if (!t) { $("video-desc").textContent = ""; return; }
+    const dur = t.duration || {};
+    const summary = (t.summary && (t.summary.en || Object.values(t.summary)[0])) || "";
+    $("video-desc").textContent = `${dur.min_s ? `${dur.min_s}-${dur.max_s}s. ` : ""}${summary}`.trim();
+  });
+  function pollVideoJob(jobId) {
+    stopVideoPoll();
+    const tick = async () => {
+      if (view !== "video" || videoJobId !== jobId) return;        // the person left the tab, or started another job
+      try {
+        const d = await api("GET", `/v1/console/video/jobs/${jobId}/progress`);
+        if (view !== "video" || videoJobId !== jobId) return;      // the view moved on while the read was in flight
+        const pct = Number.isFinite(d.encoding_progress) ? d.encoding_progress : 0;
+        const step = d.current_step ? ` - ${d.current_step}` : "";
+        if (d.status === "complete") {
+          $("video-status").textContent = "Done.";
+          vlogLine(ctx.pid ? "Done. Find it in the project's Videos tab." : "Done. Open the console to download it.", "ok");
+          return;
+        }
+        if (d.status === "error") { $("video-status").textContent = ""; vlogLine("The video could not be made. Open the console for details.", "err"); return; }
+        if (d.status === "cancelled") { $("video-status").textContent = "Cancelled."; return; }
+        $("video-status").textContent = `Working... ${pct}%${step}`;
+        videoPollTimer = setTimeout(tick, 2500);
+      } catch (e) {
+        vlogLine(errText(e), "err");
+      }
+    };
+    tick();
+  }
+  $("video-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const task = $("video-task").value.trim();
+    if (!task) { $("video-log").textContent = ""; vlogLine("Describe what the video should be about.", "err"); return; }
+    const run = $("video-start");
+    run.disabled = true;
+    $("video-log").textContent = "";
+    $("video-status").textContent = "";
+    try {
+      const body = { task, video_template: $("video-template").value || undefined };
+      if (ctx.pid) body.project_id = ctx.pid;
+      const job = await api("POST", "/v1/console/video/jobs", body);
+      videoJobId = job.id;
+      vlogLine("Started.");
+      pollVideoJob(job.id);
+    } catch (e) {
+      vlogLine(errText(e), "err");
     } finally {
       run.disabled = false;
     }
