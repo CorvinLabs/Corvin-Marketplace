@@ -1415,9 +1415,9 @@
       const body = { task, video_template: $("video-template").value || undefined };
       if (ctx.pid) body.project_id = ctx.pid;
       const job = await api("POST", "/v1/console/video/jobs", body);
-      videoJobId = job.id;
+      videoJobId = job.job_id;
       vlogLine("Started.");
-      pollVideoJob(job.id);
+      pollVideoJob(job.job_id);
     } catch (e) {
       vlogLine(errText(e), "err");
     } finally {

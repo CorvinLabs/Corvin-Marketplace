@@ -47,7 +47,10 @@ async function open(t, { jobId = "job_abcdef12" } = {}) {
       let data = {};
       if (m.method === "GET" && m.path === "/v1/console/projects") data = { projects: [{ id: "demo", title: "Demo", path: "/p/demo", state: "ready" }] };
       else if (m.method === "GET" && m.path === "/v1/console/video/templates") data = { templates: TEMPLATES };
-      else if (m.method === "POST" && m.path === "/v1/console/video/jobs") data = { id: jobId, task: m.body.task, status: "running", percent: 0, created_at: "2026-12-18T00:00:00Z" };
+      // field names must mirror the real route's response (video_producer_api.py's POST /jobs returns `job_id`, never `id` -
+      // a prior version of this mock used `id` here, which let workbench.js read `job.id` (undefined) go undetected: the
+      // progress poll then hit `/v1/console/video/jobs/undefined/progress` against a real console, reported from a real run)
+      else if (m.method === "POST" && m.path === "/v1/console/video/jobs") data = { job_id: jobId, status: "pending", created_at: "2026-12-18T00:00:00Z" };
       else if (m.method === "GET" && m.path === `/v1/console/video/jobs/${jobId}/progress`) {
         progressCalls += 1;
         data = progressCalls < 2
