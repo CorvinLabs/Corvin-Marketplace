@@ -6,7 +6,13 @@
   link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by default -
   title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set `corvinos.decisionView`
   to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour (also the automatic
-  fallback when no console is connected).
+  fallback when no console is connected). The panel starts collapsed and expands itself the moment something is opened into it; like
+  any VS Code view it can be dragged to another side bar, the panel area, or torn off into its own window ("Move View into New
+  Window").
+- **Decisions and knowledge links in the editor are visible without hovering.** Every knowledge-entity reference (`ADR-0042`,
+  `T-0007`, ...) now carries a 💡 lightbulb before it, and the line-1 / line-level lenses that name the decisions, concepts and
+  tasks bound to a file or line carry one too - the same information that was there before, just visible on sight instead of only
+  on hover or Ctrl+click.
 
 ## 0.6.18 (2026-12-18)
 

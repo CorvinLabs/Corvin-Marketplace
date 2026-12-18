@@ -889,10 +889,32 @@ class KbNav {
     }
   }
 
+  /** A small lightbulb before every Corvin knowledge-entity reference (ADR-NNNN, T-NNNN, ...) in the editor, so the link is visible
+   *  on sight instead of only on hover/Ctrl+click (plugin ADR-0017 follow-up). Plain file paths are not decorated. */
+  get linkDecoration() {
+    return (this._linkDecoration ??= vscode.window.createTextEditorDecorationType({ before: { contentText: "💡", margin: "0 4px 0 0" } }));
+  }
+
+  /** Recomputes the lightbulb decorations of one visible editor; a no-op outside a Corvin-scannable document. */
+  decorateEditor(editor) {
+    if (!editor || !this.scannable(editor.document)) { if (editor) editor.setDecorations(this.linkDecoration, []); return; }
+    const doc = editor.document;
+    const text = doc.getText();
+    if (text.length > 2_000_000) return;    // same budget as provideDocumentLinks' own scan
+    const ranges = [];
+    for (const r of Refs.scan(text)) {
+      if (!this.linkable(r) || !Refs.isEntity(r)) continue;
+      const pos = doc.positionAt(r.start);
+      ranges.push(new vscode.Range(pos, pos));
+    }
+    editor.setDecorations(this.linkDecoration, ranges);
+  }
+
   dispose() {
     for (const w of this._watchers.values()) w.dispose();
     this._watchers.clear();
     if (this._anchorsRetry) for (const st of this._anchorsRetry.values()) clearTimeout(st.timer);
+    if (this._linkDecoration) this._linkDecoration.dispose();
   }
 
   /** The names a folder can be matched to: the repo map's entries plus every knowledge base's anchor repository. */

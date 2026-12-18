@@ -270,8 +270,8 @@ test("AnchorIndex: constraining entries, recorded and inferred tasks (never merg
   assert.deepEqual(ix.tasksOf(ix.byKey.get(VALID.entities[0].key)).map((e) => e.id).sort(), ["T-0001", "T-0002"]);
   assert.deepEqual(ix.byId.get("ADR-0263").map((e) => e.id), ["ADR-0264"], "a former id finds the current entity");
   const titles = A.lensTitles(ix.constraining(inOs), tasks);
-  assert.equal(titles.constrain, "1 decision constrains this file: ADR-0264");
-  assert.equal(titles.tasks, "1 task recorded · 1 inferred");
+  assert.equal(titles.constrain, "$(lightbulb) 1 decision constrains this file: ADR-0264");
+  assert.equal(titles.tasks, "$(lightbulb) 1 task recorded · 1 inferred");
 });
 
 test("a project knowledge base (no anchor repository) is anchored to the project folder", () => {

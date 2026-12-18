@@ -105,7 +105,8 @@
           "type": "webview",
           "id": "corvinos.decision",
           "name": "Decision",
-          "icon": "media/activity.svg"
+          "icon": "media/activity.svg",
+          "visibility": "collapsed"
         }
       ],
       "corvinosRight": [

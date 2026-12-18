@@ -733,10 +733,10 @@ function lensTitles(constraining, tasks) {
     const ids = [...dec, ...con].map((e) => e.id || e.key);
     const head = [dec.length ? `${dec.length} decision${dec.length === 1 ? "" : "s"}` : "", con.length ? `${con.length} concept${con.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
     const old = constraining.length - live.length;
-    out.constrain = `${head || "no live decision"} ${live.length === 1 ? "constrains" : "constrain"} this file${ids.length ? `: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` +${ids.length - 3}` : ""}` : ""}${old ? ` (${old} superseded)` : ""}`;
+    out.constrain = `$(lightbulb) ${head || "no live decision"} ${live.length === 1 ? "constrains" : "constrain"} this file${ids.length ? `: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` +${ids.length - 3}` : ""}` : ""}${old ? ` (${old} superseded)` : ""}`;
   }
   if (tasks && (tasks.recorded.length || tasks.inferred.length)) {
-    out.tasks = `${tasks.recorded.length} task${tasks.recorded.length === 1 ? "" : "s"} recorded · ${tasks.inferred.length} inferred`;
+    out.tasks = `$(lightbulb) ${tasks.recorded.length} task${tasks.recorded.length === 1 ? "" : "s"} recorded · ${tasks.inferred.length} inferred`;
   }
   return out;
 }

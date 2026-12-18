@@ -49,10 +49,10 @@ test("rowsAt answers by the covered range: first and last line in, the lines aro
 
 test("a lens names one entity with its title, several as a short list with a count", () => {
   const t = (r) => ({ "ADR-0001": "The first decision", "ADR-0002": "x".repeat(80) })[r.e] || "";
-  assert.equal(lensTitle([row({})], t), "ADR-0001 · The first decision");
-  assert.equal(lensTitle([row({ e: "ADR-0002" })], t), `ADR-0002 · ${"x".repeat(47)}…`);
-  assert.equal(lensTitle([row({}), row({ e: "ADR-0002", k: "mention" }), row({ e: "ADR-0003" })], t), "ADR-0001, ADR-0002 +1");
-  assert.equal(lensTitle([row({}), row({ k: "mention" })], t), "ADR-0001 · The first decision");   // one entity, two kinds: still one
+  assert.equal(lensTitle([row({})], t), "$(lightbulb) ADR-0001 · The first decision");
+  assert.equal(lensTitle([row({ e: "ADR-0002" })], t), `$(lightbulb) ADR-0002 · ${"x".repeat(47)}…`);
+  assert.equal(lensTitle([row({}), row({ e: "ADR-0002", k: "mention" }), row({ e: "ADR-0003" })], t), "$(lightbulb) ADR-0001, ADR-0002 +1");
+  assert.equal(lensTitle([row({}), row({ k: "mention" })], t), "$(lightbulb) ADR-0001 · The first decision");   // one entity, two kinds: still one
 });
 
 test("hover text from a repository cannot inject Markdown or a command link", () => {

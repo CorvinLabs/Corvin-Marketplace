@@ -49,9 +49,9 @@ function lensTitle(rows, titleOf) {
   for (const r of rows) if (!ids.includes(r.e)) ids.push(r.e);
   if (ids.length === 1) {
     const t = titleOf(rows[0]);
-    return t ? `${ids[0]} · ${t.length > 48 ? `${t.slice(0, 47)}…` : t}` : ids[0];
+    return t ? `$(lightbulb) ${ids[0]} · ${t.length > 48 ? `${t.slice(0, 47)}…` : t}` : `$(lightbulb) ${ids[0]}`;
   }
-  return `${ids.slice(0, 2).join(", ")}${ids.length > 2 ? ` +${ids.length - 2}` : ""}`;
+  return `$(lightbulb) ${ids.slice(0, 2).join(", ")}${ids.length > 2 ? ` +${ids.length - 2}` : ""}`;
 }
 
 /** The first `limit` characters of the section headed `## <name>` of a Markdown body ("" when there is none). */

@@ -3022,7 +3022,7 @@ function registerNavigation(context, ctl) {
   // a changed anchor index: the task board's chips follow (only for the project the board asked about)
   context.subscriptions.push(nav.onAnchorsChanged(() => lines.invalidate()), lines, nav.onAnchorsChanged(() => {
     if (ctl._navEvidencePid) ctl.post({ type: "navEvidence", project: ctl._navEvidencePid, items: nav.evidenceChips(ctl._navEvidencePid) });
-  }), { dispose: () => nav.dispose() });
+  }), nav.onAnchorsChanged(() => { for (const ed of vscode.window.visibleTextEditors) nav.decorateEditor(ed); }), { dispose: () => nav.dispose() });
   const selector = [{ scheme: "file" }, { scheme: "untitled" }, { scheme: "git" }];
   let providers = [];
   const sync = () => {
@@ -3043,10 +3043,15 @@ function registerNavigation(context, ctl) {
         // the lightbulb entry point (ADR-0014 decision 1): "the decision behind this line" where a line carries an id, or on request in a file decisions name
         vscode.languages.registerCodeActionsProvider({ scheme: "file" }, { provideCodeActions: (doc, range, ctx) => nav.provideCodeActions(doc, range, ctx) },
           { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+        // visible lightbulbs on every knowledge-entity reference (plugin ADR-0017 follow-up): the link used to be hover/Ctrl+click only
+        vscode.window.onDidChangeActiveTextEditor((e) => nav.decorateEditor(e)),
+        vscode.workspace.onDidChangeTextDocument((e) => { const ed = vscode.window.visibleTextEditors.find((x) => x.document === e.document); if (ed) nav.decorateEditor(ed); }),
       ];
+      for (const ed of vscode.window.visibleTextEditors) nav.decorateEditor(ed);
     } else if (!on && providers.length) {
       for (const d of providers) d.dispose();
       providers = [];
+      for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(nav.linkDecoration, []);
     }
   };
   sync();
