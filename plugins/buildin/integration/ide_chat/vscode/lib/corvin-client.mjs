@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.19";
+export const CLIENT_VERSION = "0.6.20";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -133,11 +133,14 @@ const API_ALLOW = [
   ["GET", /^\/v1\/console\/plugins\/corvin-knowledge\/ide-nav\/repos$/],
   ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
   // CorvinTV (CONCEPT-0147 D1): the video tab reads the template list, starts a job from a brief
-  // (optionally bound to the chosen project, D2) and polls its progress. No cancel, no job list, no
+  // (optionally bound to the chosen project, D2) and polls its progress. No cancel, no
   // style/asset management - those stay console-only for now.
   ["GET", /^\/v1\/console\/video\/templates$/],
   ["POST", /^\/v1\/console\/video\/jobs$/],
   ["GET", /^\/v1\/console\/video\/jobs\/job_[0-9a-f]{8}\/progress$/],
+  // "My videos" library (agent-wait-time viewing): the tab's own finished jobs, read-only, to replay through the
+  // same videoMedia relay a just-finished job already uses - no new write surface.
+  ["GET", /^\/v1\/console\/video\/jobs\?limit=\d{1,3}$/],
 ];
 
 /**

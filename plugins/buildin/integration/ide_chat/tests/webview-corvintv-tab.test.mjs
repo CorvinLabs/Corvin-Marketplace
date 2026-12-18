@@ -23,7 +23,18 @@ const TEMPLATES = [
   { id: "standard", name: { en: "Standard" }, summary: { en: "The default recipe." }, duration: { min_s: 45, target_s: 90, max_s: 240 }, available: true },
 ];
 
-async function open(t, { jobId = "job_abcdef12", errorMessage = null } = {}) {
+const MY_VIDEOS = [
+  { id: "job_11111111", task: "A tour of the login flow", status: "complete", created_at: "2026-12-17T10:00:00Z" },
+  { id: "job_22222222", task: "How the retry loop works", status: "complete", created_at: "2026-12-16T09:00:00Z" },
+];
+
+const YOUTUBE_VIDEOS = [
+  { id: "jWggoHyMEhM", title: "CorvinOS: The Amplifier", published: "2026-11-24T20:19:25+00:00" },
+  { id: "kWC9rXrffiY", title: "CorvinOS: Memory and Learning", published: "2026-11-24T20:21:28+00:00" },
+];
+
+async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS, youtubeVideos = YOUTUBE_VIDEOS,
+  youtubeFails = false } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
@@ -47,6 +58,7 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null } = {}) {
       let data = {};
       if (m.method === "GET" && m.path === "/v1/console/projects") data = { projects: [{ id: "demo", title: "Demo", path: "/p/demo", state: "ready" }] };
       else if (m.method === "GET" && m.path === "/v1/console/video/templates") data = { templates: TEMPLATES };
+      else if (m.method === "GET" && /^\/v1\/console\/video\/jobs\?limit=\d+$/.test(m.path)) data = { jobs: myVideos };
       // field names must mirror the real route's response (video_producer_api.py's POST /jobs returns `job_id`, never `id` -
       // a prior version of this mock used `id` here, which let workbench.js read `job.id` (undefined) go undetected: the
       // progress poll then hit `/v1/console/video/jobs/undefined/progress` against a real console, reported from a real run)
@@ -75,7 +87,20 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null } = {}) {
       await send({ type: "videoResult", id: m.id, ok: true, mime: "video/mp4", b64: FAKE_VIDEO_B64 });
     }
   };
-  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); }, 50);
+  // the host's answer to the YouTube-channel relay (youtubePlaylist -> youtubePlaylistResult): the webview never
+  // contacts YouTube itself - only the host (extension.js's fetchYoutubePlaylist, real network access) does (ADR-0005)
+  let youtubePlaylistRequests = 0;
+  const answerYoutube = async () => {
+    for (const m of await posted()) {
+      if (m.type !== "youtubePlaylist" || m.__done) continue;
+      const done = await page.evaluate((id) => { const x = window.__posted.find((p) => p.id === id && p.type === "youtubePlaylist"); if (!x || x.__done) return true; x.__done = true; return false; }, m.id);
+      if (done) continue;
+      youtubePlaylistRequests += 1;
+      if (youtubeFails) await send({ type: "youtubePlaylistResult", id: m.id, ok: false, error: "YouTube did not answer in time" });
+      else await send({ type: "youtubePlaylistResult", id: m.id, ok: true, videos: youtubeVideos });
+    }
+  };
+  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); answerYoutube().catch(() => {}); }, 50);
   t.after(() => clearInterval(pump));
   await send({ type: "caps", caps: { fullscreen: true } });
   await send(STATE);
@@ -83,6 +108,7 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null } = {}) {
     page, send, posted, errors,
     lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body),
     videoMediaRequests: () => videoMediaRequests,
+    youtubePlaylistRequests: () => youtubePlaylistRequests,
   };
 }
 
@@ -169,6 +195,71 @@ test("a failed job shows the real reason from the console, not a generic dead en
   assert.ok(log.includes(msg), "the real console reason reaches the tab verbatim, fix command included");
   assert.ok(!log.includes("Open the console for details"), "the old generic dead-end text is not also shown");
   assert.equal(await v.page.textContent("#video-status"), "", "no stale 'Working...' status survives the failure");
+  assert.deepEqual(v.errors, []);
+});
+
+test("My videos: lists finished jobs, plays one through the real blob relay, and autoplays the next on end", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  const titles = await v.page.locator("#video-mine-list .wb-title").allTextContents();
+  assert.deepEqual(titles, ["A tour of the login flow", "How the retry loop works"], "the real /jobs?limit= answer filled the list, newest first as given");
+
+  await v.page.click("#video-mine-list .wb-row >> nth=0");
+  await v.page.locator("#video-mine-player video").waitFor({ state: "attached", timeout: 8000 });
+  const firstSrc = await v.page.getAttribute("#video-mine-player video", "src");
+  assert.match(firstSrc, /^blob:/, "played through the same local blob: URL mechanism as a just-finished job, never a direct console URL");
+  assert.ok(await v.page.evaluate(() => document.getElementById("video-mine-list").querySelector(".wb-row.sel") != null),
+    "the playing row is highlighted");
+
+  await v.page.check("#video-mine-autoplay");
+  await v.page.evaluate(() => document.querySelector("#video-mine-player video").dispatchEvent(new Event("ended")));
+  await v.page.waitForFunction((prevSrc) => {
+    const el = document.querySelector("#video-mine-player video");
+    return el && el.getAttribute("src") !== prevSrc;
+  }, firstSrc, { timeout: 8000 });
+  const secondSrc = await v.page.getAttribute("#video-mine-player video", "src");
+  assert.match(secondSrc, /^blob:/);
+  assert.notEqual(secondSrc, firstSrc, "autoplay advanced to the next video, a new blob: URL");
+  assert.ok(v.videoMediaRequests() >= 2, "both videos were fetched through the real host relay, not resent from a cache");
+  assert.deepEqual(v.errors, []);
+});
+
+test("CorvinOS channel: lists the real playlist feed, embeds nothing until a click, and never more than one video at once", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-yt-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  const titles = await v.page.locator("#video-yt-list .wb-title").allTextContents();
+  assert.deepEqual(titles, ["CorvinOS: The Amplifier", "CorvinOS: Memory and Learning"], "the real parsed Atom-feed titles (ADR-0005), via the host relay - the webview never fetched them itself");
+  assert.equal(v.youtubePlaylistRequests(), 1);
+
+  assert.equal(await v.page.locator("#video-yt-player iframe").count(), 0, "no embed is built before a person clicks a video (no preload)");
+
+  await v.page.click("#video-yt-list .wb-row >> nth=0");
+  await v.page.locator("#video-yt-player iframe").waitFor({ state: "attached", timeout: 8000 });
+  assert.equal(await v.page.locator("#video-yt-player iframe").count(), 1, "exactly one embed, never more than one at once");
+  const src = await v.page.getAttribute("#video-yt-player iframe", "src");
+  assert.equal(src, "https://www.youtube-nocookie.com/embed/jWggoHyMEhM?rel=0",
+    "the privacy-enhanced -nocookie domain (ADR-0005), never a bare youtube.com embed");
+
+  await v.page.click("#video-yt-list .wb-row >> nth=1");
+  await v.page.waitForFunction(() => {
+    const f = document.querySelector("#video-yt-player iframe");
+    return f && f.src.includes("kWC9rXrffiY");
+  }, { timeout: 8000 });
+  assert.equal(await v.page.locator("#video-yt-player iframe").count(), 1, "a second click replaces the embed, it does not add a second one");
+
+  // leaving the CorvinTV tab must drop the embed outright (no postMessage control over an arbitrary third-party iframe)
+  await v.page.click("#tab-kb");
+  assert.equal(await v.page.locator("#video-yt-player iframe").count(), 0, "the embed is removed when the tab is left, nothing keeps playing unseen");
+  assert.deepEqual(v.errors, []);
+});
+
+test("CorvinOS channel: a feed fetch failure is shown, not a crash", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t, { youtubeFails: true });
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-yt-list").getByText("did not answer", { exact: false }).waitFor({ timeout: 8000 });
+  assert.equal(await v.page.locator("#video-yt-player iframe").count(), 0);
   assert.deepEqual(v.errors, []);
 });
 

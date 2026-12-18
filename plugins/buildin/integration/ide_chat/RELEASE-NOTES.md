@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.20 (2026-12-18)
+
+- Something to watch while an agent works: a "My videos" library with autoplay, and CorvinOS's own YouTube
+  channel, both playable right in the CorvinTV tab (ADR-0005).
+
 ## 0.6.19 (2026-12-18)
 
 - A failed CorvinTV job now shows the console's real reason (e.g. a missing playwright package and its exact fix

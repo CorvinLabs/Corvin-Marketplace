@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.20 (2026-12-18)
+
+- **Something to watch while an agent works.** The CorvinTV tab now has a "My videos" library (your own finished
+  jobs, newest first) with an "Autoplay next" option, and CorvinOS's own YouTube channel, both playable without
+  leaving the tab. Listing data is always fetched by the host, never the webview; the channel's playlist feed is
+  YouTube's public, key-less Atom feed. Playback of a channel video is the first time this webview opens any
+  connection of its own - a privacy-enhanced `youtube-nocookie.com` embed, built only after an explicit click on
+  one video, never preloaded, and dropped the instant the tab is left. See ADR-0005 (Corvin-Knowledge) for the
+  full reasoning and the boundary of what this does and does not license.
+
 ## 0.6.19 (2026-12-18)
 
 - **A failed CorvinTV job now shows the real reason, not a dead end.** A failure such as "Chromium cannot start:

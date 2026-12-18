@@ -127,7 +127,7 @@
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
-    if (next !== "video") stopVideoPoll();            // a hidden CorvinTV tab must not keep polling a job unseen (CONCEPT-0147 D1)
+    if (next !== "video") { stopVideoPoll(); pauseVideoPlayers(); }   // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
@@ -211,7 +211,13 @@
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
       else if (v === "projects") renderProjects();
-      else if (v === "video") await loadVideoTemplates(force);
+      else if (v === "video") {
+        await loadVideoTemplates(force);
+        // "My videos" and the CorvinOS channel are side content next to the form above: a failure in either is shown in
+        // its own box (loadMyVideos/loadYoutubeChannel never throw), never as a whole-tab "could not read from the console".
+        loadMyVideos(force);
+        loadYoutubeChannel(force);
+      }
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
@@ -1325,25 +1331,149 @@
       post({ type: "videoMedia", id, jobId });
     });
   }
+  /** base64 bytes -> a `<video controls>` whose `src` is a locally-built blob: URL (never the console's own download URL -
+   * the webview has no connect-src at all, see chat.html's CSP). Shared by the just-finished player and the My Videos one. */
+  function buildVideoEl(mime, b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mime || "video/mp4" });
+    const url = URL.createObjectURL(blob);
+    const v = el("video");
+    v.controls = true;
+    v.src = url;
+    return { v, url };
+  }
   async function renderVideoPlayer(jobId) {
     try {
       const { mime, b64 } = await fetchVideoBlob(jobId);
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const blob = new Blob([bytes], { type: mime || "video/mp4" });
       if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
-      videoBlobUrl = URL.createObjectURL(blob);
+      const { v, url } = buildVideoEl(mime, b64);
+      videoBlobUrl = url;
       const box = $("video-player");
       box.textContent = "";
-      const v = el("video");
-      v.controls = true;
-      v.src = videoBlobUrl;
       box.appendChild(v);
     } catch (e) {
       // the text status line (set by the caller) already says it is done; a playback failure is additional, not a replacement
       $("video-player").appendChild(el("p", "muted", `The video could not be loaded here: ${errText(e)}`));
     }
+  }
+
+  // ---- "My videos" (agent-wait-time viewing): the tenant's own finished CorvinTV jobs, replayed through the same blob
+  // relay as a just-finished job, with an optional autoplay chain so a person can start it once and leave it running. ----
+  let myVideos = null;
+  let myVideoBlobUrl = null;
+  let myVideoPlaying = null;
+  async function loadMyVideos(force) {
+    if (myVideos && !force) { renderMyVideos(); return; }
+    const box = $("video-mine-list");
+    try {
+      const d = await api("GET", "/v1/console/video/jobs?limit=20");
+      myVideos = (d.jobs || []).filter((j) => j && j.status === "complete" && typeof j.id === "string");
+      renderMyVideos();
+    } catch (e) {
+      box.textContent = "";
+      box.appendChild(el("p", "muted wb-err", errText(e)));
+    }
+  }
+  function renderMyVideos() {
+    const box = $("video-mine-list");
+    box.textContent = "";
+    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet - make one above.")); return; }
+    for (const j of myVideos) {
+      const row = el("div", "wb-row");
+      row.tabIndex = 0;
+      row.classList.toggle("sel", j.id === myVideoPlaying);
+      row.appendChild(el("span", "wb-title", j.task || j.id));
+      const created = Date.parse(j.created_at || "");
+      if (Number.isFinite(created)) row.appendChild(el("span", "wb-mini", new Date(created).toLocaleDateString()));
+      const play = () => playMyVideo(j.id);
+      row.addEventListener("click", play);
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+      box.appendChild(row);
+    }
+  }
+  async function playMyVideo(jobId) {
+    myVideoPlaying = jobId;
+    renderMyVideos();                                     // highlights the playing row
+    const box = $("video-mine-player");
+    try {
+      const { mime, b64 } = await fetchVideoBlob(jobId);
+      if (myVideoBlobUrl) URL.revokeObjectURL(myVideoBlobUrl);
+      const { v, url } = buildVideoEl(mime, b64);
+      myVideoBlobUrl = url;
+      v.autoplay = true;
+      v.addEventListener("ended", () => {
+        if (!$("video-mine-autoplay").checked || !myVideos || !myVideos.length) return;
+        const i = myVideos.findIndex((j) => j.id === jobId);
+        const next = myVideos[(i + 1) % myVideos.length];  // wraps: a playlist to leave running, not a one-shot
+        if (next) playMyVideo(next.id);
+      });
+      box.textContent = "";
+      box.appendChild(v);
+    } catch (e) {
+      box.textContent = "";
+      box.appendChild(el("p", "muted", `The video could not be loaded here: ${errText(e)}`));
+    }
+  }
+
+  // ---- CorvinOS channel (YouTube): the host fetches the playlist feed (real network access, never the webview - see
+  // chat.html's CSP) and relays {id, title, published} rows; only a click on one embeds youtube-nocookie.com, never all
+  // of them at once. The ONE external network contact this webview makes, and only after that explicit click. ----
+  let youtubeVideos = null;
+  let youtubeSeq = 0;
+  const youtubeWaiting = new Map();
+  function fetchYoutubePlaylist() {
+    return new Promise((resolve, reject) => {
+      const id = `yt${++youtubeSeq}`;
+      const timer = setTimeout(() => { if (youtubeWaiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 20000);
+      youtubeWaiting.set(id, { resolve, reject, timer });
+      post({ type: "youtubePlaylist", id });
+    });
+  }
+  async function loadYoutubeChannel(force) {
+    if (youtubeVideos && !force) { renderYoutubeList(); return; }
+    const box = $("video-yt-list");
+    try {
+      youtubeVideos = await fetchYoutubePlaylist();
+      renderYoutubeList();
+    } catch (e) {
+      box.textContent = "";
+      box.appendChild(el("p", "muted wb-err", errText(e)));
+    }
+  }
+  function renderYoutubeList() {
+    const box = $("video-yt-list");
+    box.textContent = "";
+    if (!youtubeVideos || !youtubeVideos.length) { box.appendChild(el("p", "muted wb-empty", "The channel list is not available right now.")); return; }
+    for (const yv of youtubeVideos) {
+      const row = el("div", "wb-row");
+      row.tabIndex = 0;
+      row.appendChild(el("span", "wb-title", yv.title || yv.id));
+      const play = () => playYoutubeVideo(yv.id);
+      row.addEventListener("click", play);
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+      box.appendChild(row);
+    }
+  }
+  const YT_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;                 // never build an embed URL from an unvalidated id
+  function playYoutubeVideo(videoId) {
+    if (!YT_ID_RE.test(videoId)) return;
+    const box = $("video-yt-player");
+    box.textContent = "";
+    const f = document.createElement("iframe");
+    f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?rel=0`;
+    f.title = "YouTube video player";
+    f.referrerPolicy = "no-referrer";
+    f.allow = "encrypted-media; picture-in-picture";
+    box.appendChild(f);
+  }
+  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the My Videos player, and drop the YouTube
+   * iframe outright (no postMessage control over an arbitrary embed - removing it is the only sure way to silence it). */
+  function pauseVideoPlayers() {
+    const mine = $("video-mine-player").querySelector("video");
+    if (mine) mine.pause();
+    $("video-yt-player").textContent = "";
   }
   async function loadVideoTemplates(force) {
     if (videoTemplates && !force) { renderVideoTemplates(); return; }
@@ -1577,6 +1707,12 @@
       videoMediaWaiting.delete(m.id);
       clearTimeout(w.timer);
       if (m.ok) w.resolve({ mime: m.mime, b64: m.b64 }); else w.reject(new Error(String(m.error || "The video could not be loaded.")));
+    } else if (m.type === "youtubePlaylistResult" && typeof m.id === "string" && m.id.startsWith("yt")) {
+      const w = youtubeWaiting.get(m.id);
+      if (!w) return;
+      youtubeWaiting.delete(m.id);
+      clearTimeout(w.timer);
+      if (m.ok) w.resolve(Array.isArray(m.videos) ? m.videos : []); else w.reject(new Error(String(m.error || "failed")));
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
