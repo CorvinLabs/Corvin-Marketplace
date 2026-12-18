@@ -383,7 +383,7 @@ button.link { background: transparent; border: 0; color: var(--link); padding: 0
 body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
 body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
 body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
-body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #starters, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
 body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
@@ -435,6 +435,8 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
 .wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.wb-card:not(.active) { opacity: 0.7; }
+.wb-card.active { background: var(--accent-soft); border-color: var(--accent-line); }
 .wb-card + .wb-card { margin-top: 4px; }
 .wb-card-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .wb-card-path { font-size: 11px; overflow-wrap: anywhere; }
@@ -496,13 +498,6 @@ header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
 button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
 
-/* First steps of a project that is set up and has no conversation yet (onboard.js, startersView) */
-#starters { margin: 8px 12px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
-#starters[hidden] { display: none; }
-#starters .st-title { margin: 0 0 2px; font-weight: 600; }
-#starters .st-text { margin: 0 0 8px; font-size: 12px; }
-#starters .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-#starters .st-chips button { padding: 5px 12px; border-radius: 999px; }
 
 /* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
 .cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
@@ -920,16 +915,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 <section id="activity" aria-live="polite" hidden></section>
 </div>
 <main id="log" aria-live="polite"></main>
-<section id="starters" aria-label="First steps" hidden>
-  <p class="st-title"></p>
-  <p class="st-text muted"></p>
-  <div class="st-chips"></div>
-</section>
 <button id="to-bottom" type="button" class="icon round" title="Jump to the newest message" aria-label="Jump to the newest message" hidden><span data-icon="arrow-down"></span></button>
 <section id="view-tasks" class="wb-view" role="tabpanel" aria-labelledby="tab-tasks" hidden>
   <div class="wb-bar">
-    <select class="wb-project" aria-label="Project"></select>
-    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
   </div>
   <div class="wb-bar">
@@ -959,8 +947,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 </section>
 <section id="view-kb" class="wb-view" role="tabpanel" aria-labelledby="tab-kb" hidden>
   <div class="wb-bar">
-    <select class="wb-project" aria-label="Project"></select>
-    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
     <button type="button" class="icon wb-refresh" title="Read again" aria-label="Refresh"><span data-icon="refresh"></span></button>
   </div>
   <div class="wb-bar">
@@ -981,10 +967,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <div id="kb-list" class="wb-list"></div>
 </section>
 <section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
-  <div class="wb-bar">
-    <select class="wb-project" aria-label="Project"></select>
-    <button type="button" class="icon wb-pin" aria-pressed="false" aria-label="Use this project in the chat" title="Use this project in the chat"><span data-icon="pin"></span></button>
-  </div>
   <div id="tv-stage" class="tv-stage">
     <div id="tv-screen" class="tv-screen"><p class="tv-ph">Pick a video below. Your own videos and the CorvinOS channel play here.</p></div>
     <div class="tv-controls">
@@ -1474,29 +1456,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return m;
   }
 
-  /**
-   * The "what now" card of a project that is set up and has no conversation yet: three one-click first steps, each a plain prompt for the
-   * chat (the console's assistant does the work; nothing here decides anything). Null whenever it would only be noise: not connected, no
-   * project that is fully set up, a chat that already has messages, or an answer running.
-   * @param {object} a  connected, projectOk (the Project row is ok), writeOk (Corvin may edit files), empty (no message in the chat),
-   *                    busy (an answer runs), title (the project's name)
-   */
-  function startersView({ connected = false, projectOk = false, writeOk = true, empty = false, busy = false, title = "" } = {}) {
-    if (!connected || !projectOk || !empty || busy) return null;
-    const name = typeof title === "string" && title.trim() ? title.trim().slice(0, 60) : "your project";
-    const chips = [
-      { id: "overview", label: "Explain this project", prompt: "Give me a short overview of this project: its structure, what it does, and what looks unfinished." },
-      { id: "tasks", label: "Plan the first tasks", prompt: "Look at this project and plan the next steps as tasks on the board." },
-      { id: "decision", label: "Record a decision", prompt: "Write an ADR for the most important design decision in this project so far." },
-    ];
-    return {
-      title: `${name} is ready`,
-      text: writeOk ? "Pick a first step, or just write below." : "Corvin may read this project but not change files. Pick a first step, or write below.",
-      chips,
-    };
-  }
 
-  root.CorvinOnboardModel = { startersView, STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
+  root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script nonce="{{NONCE}}">// The reference grammar of plugin-wide navigation (Corvin-Knowledge ADR-2351): which text names a knowledge entity, a file, a symbol or
@@ -3050,7 +3011,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     setBusy(false);
     history = { turns, from: turns.length > HISTORY_ALL ? turns.length - HISTORY_PAGE : 0 };
     if (!turns.length) {
-      line("muted hint", "Ask CorvinOS anything. The active file and your selection are sent along when context is on.");
       return;
     }
     const frag = buildTurns(history.from ? turns.slice(history.from) : turns);
@@ -4734,49 +4694,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       openWizard();
     }
   });
-
-  // ---- first steps ---------------------------------------------------------
-  // A project that is set up and a chat with no message yet: three one-click prompts (onboard-model.js, startersView). A click puts the
-  // prompt into the composer and presses Send, so it is an ordinary message in the ordinary path (slash handling, attachments, context).
-  const st = $("starters");
-  function renderStarters() {
-    if (!st || !ui || !window.CorvinOnboardModel) return;
-    const proj = items.find((i) => i.id === "project");
-    const empty = !ui.log.querySelector(".msg");
-    const v = window.CorvinOnboardModel.startersView({
-      connected: ui.state.conn === "connected",
-      projectOk: !!proj && proj.state === "ok",
-      writeOk: true,                       // the Project row is "ok" only when Corvin may edit; read-only is a warning row
-      empty,
-      busy: !!ui.state.busy,
-      title: workspace.name,
-    });
-    st.hidden = !v;
-    if (!v) return;
-    st.querySelector(".st-title").textContent = v.title;
-    st.querySelector(".st-text").textContent = v.text;
-    const box = st.querySelector(".st-chips");
-    box.textContent = "";
-    for (const c of v.chips) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = c.label;
-      b.addEventListener("click", () => {
-        ui.input.value = c.prompt;
-        ui.input.dispatchEvent(new Event("input", { bubbles: true }));
-        $("send").click();
-        st.hidden = true;
-      });
-      box.appendChild(b);
-    }
-  }
-  if (st && ui) {
-    new MutationObserver(renderStarters).observe(ui.log, { childList: true });
-    window.addEventListener("message", (e) => {
-      const m = e.data;
-      if (m && (m.type === "readiness" || m.type === "state")) setTimeout(renderStarters, 0);
-    });
-  }
 
   window.CorvinOnboard = { openWizard: () => openWizard() };
 })();
@@ -6703,26 +6620,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return p ? (p.title || p.id) : pid || "";
   }
   function fillProjectSelects() {
-    for (const sel of document.querySelectorAll(".wb-project")) {
-      sel.textContent = "";
-      for (const p of ctx.projects) {
-        const o = el("option", "", `${p.title || p.id}${ctx.attached && ctx.attached.id === p.id ? "  (this chat)" : ""}`);
-        o.value = p.id;
-        sel.appendChild(o);
-      }
-      sel.value = ctx.pid || "";
-      sel.disabled = !ctx.projects.length;
-    }
-    // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
-    const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
-    const shown = ctx.projects.find((p) => p.id === ctx.pid);
-    const able = shown ? canAttach(shown) : { ok: true, reason: "" };
-    for (const b of document.querySelectorAll(".wb-pin")) {
-      b.setAttribute("aria-pressed", String(pinned));
-      b.classList.toggle("on", pinned);
-      b.disabled = pinned || !ctx.pid || !able.ok;
-      b.title = pinned ? "This is the project the chat works in" : able.ok ? "Use this project in the chat" : `This project cannot be used in the chat yet. ${able.reason}`;
-    }
     renderChip();
   }
   async function loadProjects() {
@@ -6731,25 +6628,6 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
   }
-  for (const b of document.querySelectorAll(".wb-pin")) {
-    b.addEventListener("click", () => {
-      if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
-      const shown = ctx.projects.find((p) => p.id === ctx.pid);
-      if (shown && !canAttach(shown).ok) return;
-      ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
-      post({ type: "attachProjectId", pid: ctx.pid });
-    });
-  }
-  for (const sel of document.querySelectorAll(".wb-project")) {
-    sel.addEventListener("change", () => {
-      if (!PID_RE.test(sel.value)) return;
-      ctx.pid = sel.value;
-      ctx.chosen = true;
-      fillProjectSelects();
-      refresh(false);
-    });
-  }
-
   // ---- views ------------------------------------------------------------------------------------------------------------------
   const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects"), video: $("view-video") };
   const reader = $("reader");
@@ -7828,7 +7706,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       return rank(a) - rank(b) || String(a.title || a.id).localeCompare(String(b.title || b.id));
     });
     for (const p of sorted) {
-      const card = el("div", "wb-card");
+      const active = !!(ctx.attached && ctx.attached.id === p.id);
+      const card = el("div", active ? "wb-card active" : "wb-card");
       const head = el("div", "wb-card-head");
       head.append(el("strong", "", p.title || p.id), el("span", "wb-id", p.id));
       if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));

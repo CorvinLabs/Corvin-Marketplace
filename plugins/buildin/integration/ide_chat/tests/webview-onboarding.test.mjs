@@ -262,11 +262,6 @@ test("project picker: offline the chip is disabled; the pin and Use in this chat
   assert.equal(await page.isDisabled("#proj-chip"), false);
   await send({ type: "wbContext", attached: null, folder: null, sep: "/" });
   await page.click('#tabs [data-view="tasks"]');
-  await page.waitForFunction(() => document.querySelector("#view-tasks .wb-project").options.length > 0);
-  await page.selectOption("#view-tasks .wb-project", "corvin");
-  const pin = await page.$eval("#view-tasks .wb-pin", (b) => ({ disabled: b.disabled, title: b.title }));
-  assert.equal(pin.disabled, true);
-  assert.match(pin.title, /cannot be used in the chat yet/);
   await page.click('#tabs [data-view="projects"]');
   await page.waitForSelector("#proj-list .wb-card");
   const use = await page.evaluate(() => {

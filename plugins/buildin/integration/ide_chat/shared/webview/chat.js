@@ -804,7 +804,6 @@
     setBusy(false);
     history = { turns, from: turns.length > HISTORY_ALL ? turns.length - HISTORY_PAGE : 0 };
     if (!turns.length) {
-      line("muted hint", "Ask CorvinOS anything. The active file and your selection are sent along when context is on.");
       return;
     }
     const frag = buildTurns(history.from ? turns.slice(history.from) : turns);

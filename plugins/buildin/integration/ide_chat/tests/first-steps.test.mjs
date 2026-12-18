@@ -18,15 +18,11 @@ try { chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_mo
 const skip = !chromium && "playwright not available (set PLAYWRIGHT_DIR)";
 const template = readFileSync(join(root, "vscode/media/chat.html"), "utf8");
 
-test("startersView: only for a connected, fully set up project with an empty, idle chat; three prompts, the project named", () => {
-  const ok = { connected: true, projectOk: true, empty: true, busy: false, title: "Demo" };
-  const v = M.startersView(ok);
-  assert.equal(v.title, "Demo is ready");
-  assert.deepEqual(v.chips.map((c) => c.id), ["overview", "tasks", "decision"]);
-  assert.ok(v.chips.every((c) => c.label && c.prompt && !c.prompt.startsWith("/")), "plain prompts, never a slash command");
-  for (const off of [{ connected: false }, { projectOk: false }, { empty: false }, { busy: true }]) assert.equal(M.startersView({ ...ok, ...off }), null, JSON.stringify(off));
-  assert.equal(M.startersView({ ...ok, title: "  " }).title, "your project is ready");
-  assert.equal(M.startersView({ ...ok, title: "x".repeat(200) }).title.length, 60 + " is ready".length);
+test("the chat has no first-steps card and no empty-chat hint: nothing blue above the first message", () => {
+  assert.equal(M.startersView, undefined, "the model no longer builds a card");
+  assert.equal(template.includes('id="starters"'), false);
+  assert.equal(template.includes("Pick a first step"), false);
+  assert.equal(template.includes("when context is on"), false);
 });
 
 async function open(t) {
@@ -47,34 +43,6 @@ async function open(t) {
   return { page, send, errors, posted };
 }
 const READY = { type: "readiness", items: [{ id: "project", label: "Project", state: "ok", detail: "set up" }], workspace: { name: "demo", path: "/p/demo", projectId: "demo", canConvert: false } };
-
-test("first steps: shown for a ready project with an empty chat; a click sends that prompt as an ordinary message and hides the card", { skip }, async (t) => {
-  const { page, send, errors, posted } = await open(t);
-  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A chat" }] });
-  await send(READY);
-  await page.waitForSelector("#starters:not([hidden])");
-  assert.equal(await page.textContent("#starters .st-title"), "demo is ready");
-  assert.equal(await page.$$eval("#starters .st-chips button", (b) => b.length), 3);
-  await page.click("#starters .st-chips button:nth-child(2)");
-  const sent = await posted("send");
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /plan the next steps as tasks/i);
-  assert.equal(await page.$eval("#starters", (e) => e.hidden), true);
-  assert.deepEqual(errors, []);
-});
-
-test("first steps: not shown for a project that still needs setup, nor when the chat already has a message", { skip }, async (t) => {
-  const { page, send, errors } = await open(t);
-  await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A chat" }] });
-  await send({ ...READY, items: [{ id: "project", label: "Project", state: "warn", detail: "read only", action: { id: "allow_write", label: "Allow Corvin to edit files" } }] });
-  await page.waitForTimeout(50);
-  assert.equal(await page.$eval("#starters", (e) => e.hidden), true, "read-only project: the Project row asks first");
-  await send(READY);
-  await page.waitForSelector("#starters:not([hidden])");
-  await page.evaluate(() => window.CorvinChatUi.bubble("user", "hello"));
-  await page.waitForFunction(() => document.getElementById("starters").hidden);
-  assert.deepEqual(errors, []);
-});
 
 test("New project instead: with a folder open the wizard offers a NEW project (name field, new-window note), the folder is left alone", { skip }, async (t) => {
   const { page, send, errors, posted } = await open(t);

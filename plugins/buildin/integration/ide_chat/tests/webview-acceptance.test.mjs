@@ -140,7 +140,7 @@ test("4: with the Tasks tab open, a folder made a project shows the new project'
   const text = await o.page.evaluate(() => document.getElementById("view-tasks").textContent);
   assert.match(text, /First task of the new project/, "the new project's tasks are shown");
   assert.doesNotMatch(text, /Corvin task/, "the old project's tasks are gone");
-  assert.equal(await o.page.inputValue("#view-tasks .wb-project"), "pcu-proj");
+  assert.equal(await o.page.$(".wb-project"), null, "there is no project dropdown: the project is the chat's");
 });
 
 test("4: a project made while the chat is shown is the one the Tasks tab opens with", { skip }, async (t) => {
@@ -161,5 +161,5 @@ test("4: a project made while the chat is shown is the one the Tasks tab opens w
     .catch(() => {});
   const text = await o.page.evaluate(() => document.getElementById("view-tasks").textContent);
   assert.match(text, /First task of the new project/);
-  assert.equal(await o.page.inputValue("#view-tasks .wb-project"), "pcu-proj");
+  assert.equal(await o.page.$(".wb-project"), null, "there is no project dropdown: the project is the chat's");
 });

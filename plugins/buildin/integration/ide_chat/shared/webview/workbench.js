@@ -60,26 +60,6 @@
     return p ? (p.title || p.id) : pid || "";
   }
   function fillProjectSelects() {
-    for (const sel of document.querySelectorAll(".wb-project")) {
-      sel.textContent = "";
-      for (const p of ctx.projects) {
-        const o = el("option", "", `${p.title || p.id}${ctx.attached && ctx.attached.id === p.id ? "  (this chat)" : ""}`);
-        o.value = p.id;
-        sel.appendChild(o);
-      }
-      sel.value = ctx.pid || "";
-      sel.disabled = !ctx.projects.length;
-    }
-    // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
-    const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
-    const shown = ctx.projects.find((p) => p.id === ctx.pid);
-    const able = shown ? canAttach(shown) : { ok: true, reason: "" };
-    for (const b of document.querySelectorAll(".wb-pin")) {
-      b.setAttribute("aria-pressed", String(pinned));
-      b.classList.toggle("on", pinned);
-      b.disabled = pinned || !ctx.pid || !able.ok;
-      b.title = pinned ? "This is the project the chat works in" : able.ok ? "Use this project in the chat" : `This project cannot be used in the chat yet. ${able.reason}`;
-    }
     renderChip();
   }
   async function loadProjects() {
@@ -88,25 +68,6 @@
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
   }
-  for (const b of document.querySelectorAll(".wb-pin")) {
-    b.addEventListener("click", () => {
-      if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
-      const shown = ctx.projects.find((p) => p.id === ctx.pid);
-      if (shown && !canAttach(shown).ok) return;
-      ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
-      post({ type: "attachProjectId", pid: ctx.pid });
-    });
-  }
-  for (const sel of document.querySelectorAll(".wb-project")) {
-    sel.addEventListener("change", () => {
-      if (!PID_RE.test(sel.value)) return;
-      ctx.pid = sel.value;
-      ctx.chosen = true;
-      fillProjectSelects();
-      refresh(false);
-    });
-  }
-
   // ---- views ------------------------------------------------------------------------------------------------------------------
   const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects"), video: $("view-video") };
   const reader = $("reader");
@@ -1185,7 +1146,8 @@
       return rank(a) - rank(b) || String(a.title || a.id).localeCompare(String(b.title || b.id));
     });
     for (const p of sorted) {
-      const card = el("div", "wb-card");
+      const active = !!(ctx.attached && ctx.attached.id === p.id);
+      const card = el("div", active ? "wb-card active" : "wb-card");
       const head = el("div", "wb-card-head");
       head.append(el("strong", "", p.title || p.id), el("span", "wb-id", p.id));
       if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));

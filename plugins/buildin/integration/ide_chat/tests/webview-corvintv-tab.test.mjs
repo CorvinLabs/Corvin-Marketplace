@@ -131,8 +131,6 @@ test("starting a job carries the chat's current project, and the view polls the 
   const v = await open(t);
   await v.page.click("#tab-video");
   await v.page.click("#tv-make > summary");                       // the form is folded below the player
-  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
-  await v.page.selectOption("#view-video .wb-project", "demo");      // sets ctx.pid, same control the other tabs use
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });   // the template list loads asynchronously
   await v.page.fill("#video-task", "a 30-second tour of the login flow");
   await v.page.click("#video-start");
@@ -151,7 +149,6 @@ test("a finished job plays inline: a <video> with a blob: src appears on the one
   const v = await open(t);
   await v.page.click("#tab-video");
   await v.page.click("#tv-make > summary");                       // the form is folded below the player
-  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
   await v.page.fill("#video-task", "a 30-second tour of the login flow");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
@@ -167,7 +164,6 @@ test("a second finished job replaces the video on the stage and revokes the prev
   const v = await open(t);
   await v.page.click("#tab-video");
   await v.page.click("#tv-make > summary");                       // the form is folded below the player
-  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
   await v.page.fill("#video-task", "first video");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
@@ -191,7 +187,6 @@ test("a failed job shows the real reason from the console, not a generic dead en
   const v = await open(t, { errorMessage: msg });
   await v.page.click("#tab-video");
   await v.page.click("#tv-make > summary");                       // the form is folded below the player
-  await v.page.locator("#view-video .wb-project").waitFor({ state: "attached", timeout: 8000 });
   await v.page.fill("#video-task", "a tour of the code");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("playwright", { exact: false }).waitFor({ timeout: 8000 });
@@ -318,15 +313,9 @@ test("one full-width player on top of the tab, one switch between My videos and 
     const first = document.querySelector("#view-video > *").id;
     return { viewW: vw.clientWidth, viewTop: view.top, screenW: st.width, screenTop: st.top, screenH: st.height, first };
   });
-  assert.equal(box.first, "", "at the very top of the tab: the project dropdown bar, nothing blue before it");
-  assert.equal(await v.page.evaluate(() => document.querySelector("#view-video").children[1].id), "tv-stage", "and the player directly under it");
-  assert.deepEqual(await v.page.evaluate(() => [...document.querySelector("#view-video > .wb-bar").children].map((e) => e.tagName + (e.className ? "." + e.className.split(" ")[0] : ""))), ["SELECT.wb-project", "BUTTON.icon"], "that bar is the project dropdown (and its pin), nothing else");
+  assert.equal(box.first, "tv-stage", "at the very top of the tab: the player, no project dropdown and nothing blue before it");
   assert.ok(Math.abs(box.screenW - box.viewW) < 2, `the player spans the full width of the tab (${box.screenW} of ${box.viewW})`);
-  await v.page.evaluate(() => { document.getElementById("starters").hidden = false; });        // the chat's "<project> is ready" card, forced on
-  assert.equal(await v.page.isVisible("#starters"), false, "the chat's 'is ready' first-steps card is not shown above the videos");
-  await v.page.click("#tab-chat");
-  assert.equal(await v.page.isVisible("#starters"), true, "(and it is still the chat's own card)");
-  await v.page.click("#tab-video");
+  assert.equal(await v.page.$("#starters"), null, "no first-steps card exists above the videos");
   assert.ok(Math.abs(box.screenW / box.screenH - 16 / 9) < 0.05, "in 16:9");
   assert.equal(await v.page.evaluate(() => document.getElementById("tv-make").open), false, "the make-a-video form is folded below, not in the way");
   // the switch: My videos is shown first, the channel list is hidden until chosen, and the counts tell what is in each
