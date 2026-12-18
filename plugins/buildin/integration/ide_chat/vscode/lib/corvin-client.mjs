@@ -235,6 +235,7 @@ export function withAttachments(text, attachments = []) {
 
 const WORKDIR_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,511}$/;
 const TASK_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+const VIDEO_JOB_ID_RE = /^job_[0-9a-f]{8}$/;      // same shape as the console's own _JOB_ID_RE (video_producer_api.py)
 
 /** A folder's files as flat attachment names (the console folds the directory into the name: ``src/app.ts`` -> ``src__app.ts``). */
 export function flattenAttachmentName(relativePath) {
@@ -466,6 +467,22 @@ export class CorvinClient {
     assertSid(sid);
     const d = await this._request("GET", `/v1/console/chat/sessions/${sid}/tasks?view=summary&limit=${Math.max(1, Math.min(Number(limit) || 20, 100))}`);
     return { now: Number(d?.now) || 0, tasks: Array.isArray(d?.tasks) ? d.tasks.filter((t) => t && typeof t.task_id === "string") : [] };
+  }
+
+  /** A finished CorvinTV job's rendered file (CONCEPT-0147 D1), for inline playback. Returns {mime, data}, same shape as workdirFile. */
+  async videoFile(jobId, { maxBytes = LIMITS.mediaBytes } = {}) {
+    if (!VIDEO_JOB_ID_RE.test(String(jobId))) throw new CorvinError("Invalid job id", { code: "bad_job" });
+    const url = `/v1/console/video/videos/${jobId}/download`;
+    const r = await this._request("GET", url, undefined, { raw: true, timeoutMs: 120_000 });
+    const mime = (r.headers.get("content-type") ?? "video/mp4").split(";")[0].trim();
+    const declared = Number(r.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      try { await r.body?.cancel(); } catch { /* the body is not needed */ }
+      throw new CorvinError("This video is too large to play here", { code: "too_large" });
+    }
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (data.length > maxBytes) throw new CorvinError("This video is too large to play here", { code: "too_large" });
+    return { mime, data };
   }
 
   /** Cancels one task of a chat. */
