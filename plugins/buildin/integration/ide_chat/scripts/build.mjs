@@ -52,10 +52,10 @@ write("vscode/media/chat.html", html);
 write("jetbrains/src/main/resources/webview/chat.html", html);
 
 // The Decision panel (plugin ADR-0017): its own small bundle, assembled from the same shared parts - VS Code only for now.
-let decisionHtml = read("shared/webview/decision-view.html");
+let decisionHtml = read("shared/webview/adr-panel.html");
 for (const [k, v] of Object.entries(parts)) decisionHtml = decisionHtml.split(`{{${k}}}`).join(v);
 const decisionLeft = [...decisionHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
-if (decisionLeft.length) throw new Error(`decision-view.html: unfilled placeholders: ${decisionLeft.join(", ")}`);
+if (decisionLeft.length) throw new Error(`adr-panel.html: unfilled placeholders: ${decisionLeft.join(", ")}`);
 write("vscode/media/decision.html", decisionHtml);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
