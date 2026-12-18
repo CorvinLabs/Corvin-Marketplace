@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.19 (2026-12-18)
+
+- **A decision, concept or task referenced from the code is now rendered, next to the code** (ADR-0017): the line-1 CodeLens, a hover
+  link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by default -
+  title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set `corvinos.decisionView`
+  to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour (also the automatic
+  fallback when no console is connected).
+
 ## 0.6.18 (2026-12-18)
 
 - **Fix: CorvinTV read the wrong field from the job-start response.** `POST /v1/console/video/jobs` returns `job_id`, never `id`.
@@ -54,11 +62,6 @@
 
 ## 0.6.13 (2026-12-17)
 
-- **A decision, concept or task referenced from the code is now rendered, next to the code** (ADR-0017): the line-1 CodeLens, a hover
-  link, Ctrl+click and "Decisions and concepts that constrain this file" open it in a new, dockable **Decision panel** by default -
-  title, status, the file it constrains, and its Markdown, with knowledge-entity links still clickable. Set `corvinos.decisionView`
-  to `"chat"` to open it in the chat's own reader instead, or `"file"` for the previous raw-file behaviour (also the automatic
-  fallback when no console is connected).
 - Speech input turns green by itself: the extension records with the ffmpeg the running CorvinOS names, wherever it is installed, also while recording; it keeps checking and says whether the microphone or ffmpeg is missing. Needs a current CorvinOS.
 - Cost and efficiency: share of answers per model (Opus, Sonnet, Haiku) with its cost; an older CorvinOS still shows its cost, marked as a lower bound; the figures are read again after a reconnect.
 - **Corvin's own source folder gets the Corvin project without a click.** Opening the CorvinOS checkout no longer shows the "This is the CorvinOS source

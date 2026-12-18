@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.19 (2026-12-18)
+
+- A decision, concept or task referenced from the code now renders next to the code (ADR-0017): a dockable Decision panel by
+  default, or the chat's own reader (`corvinos.decisionView`), instead of the raw file.
+
 ## 0.6.18 (2026-12-18)
 
 - Fix: CorvinTV read the wrong field from the job-start response, so a started job always froze right after "Started." -
