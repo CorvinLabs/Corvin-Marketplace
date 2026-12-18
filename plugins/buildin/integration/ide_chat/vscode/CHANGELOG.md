@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.15 (2026-12-18)
+
+- **CorvinTV, the fifth tab (CONCEPT-0147 D1).** The groundwork from 0.6.14 is now reachable from the chat: a tab right of Knowledge
+  picks a template (the code-fit `code_tour` is the default), takes a short brief of what the video should be about, and starts the
+  job bound to the project the chat currently works in. Progress is polled while the tab is open and stops the moment you leave it.
+  Making the video from an editor selection, a commit range or a knowledge-base entry is later work (CONCEPT-0147 D3); this release
+  covers a free-text brief only.
+
 ## 0.6.14 (2026-12-18)
 
 - **A click on a linked document in the chat opens it in the editor.** `[parser](src/app/parser.py#L42)` was shown as plain text; now it is a link, and

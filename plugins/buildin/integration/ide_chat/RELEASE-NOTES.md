@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.15 (2026-12-18)
+
+- CorvinTV, the fifth tab: pick a template, describe what the video should be about, and it is made in the project you are working in.
+  Progress shows while the tab is open. The groundwork shipped in 0.6.14; this release makes it reachable from the chat.
+
 ## 0.6.14 (2026-12-18)
 
 - A linked document in the chat (`[parser](src/app/parser.py#L42)`) now opens in the editor at the right place, on Windows, macOS and Linux.

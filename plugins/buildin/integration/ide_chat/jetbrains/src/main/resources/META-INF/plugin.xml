@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.14</version>
+  <version>0.6.15</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,7 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.14: a linked document in the chat opens at the right place in the editor; groundwork for CorvinTV in the project cycle (CONCEPT-0147) - project-bound video jobs are filed into the project's own repository. The visible CorvinTV tab follows in a later release.</p><p>0.6.13: model shares in the cost figures; they are read again after a reconnect.</p><p>0.6.12: Space speaks, pauses and continues, Enter sends; the transcript stays in the message box. Speech input no longer forces the IDE language.</p>
+  <change-notes><![CDATA[<p>0.6.15: a fifth tab, CorvinTV, makes a short narrated video from your code - pick a template, describe what it should show, and the job is bound to the project you are working in. The groundwork landed in 0.6.14; this release makes it reachable from the chat.</p><p>0.6.14: a linked document in the chat opens at the right place in the editor; groundwork for CorvinTV in the project cycle (CONCEPT-0147) - project-bound video jobs are filed into the project's own repository. The visible CorvinTV tab follows in a later release.</p><p>0.6.13: model shares in the cost figures; they are read again after a reconnect.</p><p>0.6.12: Space speaks, pauses and continues, Enter sends; the transcript stays in the message box. Speech input no longer forces the IDE language.</p>
   <p>0.6.11: the two lines of work (voice / setup / entry points and line anchors / cost chip) are one again; nothing of either is lost.</p>
   <p>0.6.11: the setup runs through without a click and has no Retry button: after a failed attempt the plugin tries again by itself (30 s, 1, 2, 5 minutes, then every 10 minutes) and the card says when; PyCharm had no automatic retry before.</p>
     <p>0.6.9: VS Code - a wrong-language voice is explained once; the voice chain no longer puts the accented OpenAI model before the native voice (console). Nothing changes in this IDE.</p>
