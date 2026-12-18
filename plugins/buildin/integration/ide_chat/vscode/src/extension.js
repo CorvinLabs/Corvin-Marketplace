@@ -3014,8 +3014,8 @@ function registerNavigation(context, ctl) {
   };
   const nav = new KbNav({ makeClient, ctl, isCorvinSource, globalState: context.globalState, workspaceState: context.workspaceState });
   ctl.nav = nav;
-  decisionView.ctl = ctl;
-  decisionView.nav = nav;
+  ctl.decisionView.ctl = ctl;
+  ctl.decisionView.nav = nav;
   // line-level anchors (ADR-2355): lenses and hovers on code lines, the code locations of a knowledge-base entry
   const lines = new LineAnchors(nav);
   ctl.lineAnchors = lines;
