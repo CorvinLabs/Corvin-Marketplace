@@ -1,6 +1,6 @@
 // E2E in REAL VS Code (Electron) with this repo's extension loaded (--extensionDevelopmentPath), against a running console: the CorvinTV tab plays a
 // finished video and its narration is DECODED, not just its picture. Measured 2026-12-18 on VS Code 1.151 / Electron 43: the webview decodes H.264
-// but has no AAC, no Opus, no VP9, no AV1 - a video with an AAC track played silent, and YouTube's embed (AAC/Opus audio) can never play there.
+// but has no AAC, no Opus, no VP9, no AV1 - a video with an AAC track played silent.
 // Skipped without VSCODE_EXE (path of Code.exe / code), PLAYWRIGHT_DIR and CORVIN_URL (the console; see tests/live-console.cjs). Needs one finished job.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -109,12 +109,4 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
   chat = await findFrame("#tv-screen video");
   assert.ok(chat, "back in the sidebar the video is on the stage again");
   assert.equal(await chat.evaluate(() => document.getElementById("tv-stage").classList.contains("tv-expanded")), false, "no longer full screen");
-  if (!r.aac && !r.opus) {
-    // YouTube cannot play here: choosing a channel video must not leave an embed that stays black or shows Error 153, and must not open a browser by itself
-    await chat.locator("#tv-src-yt").click();
-    await chat.locator("#video-yt-list .wb-row").first().waitFor({ timeout: 30000 });
-    await chat.locator("#video-yt-list .wb-row").first().click();
-    await chat.locator("#tv-screen").getByText(/plays in your browser/).waitFor({ timeout: 8000 });
-    assert.equal(await chat.locator("#tv-screen iframe").count(), 0, "no YouTube embed that cannot play");
-  }
 });

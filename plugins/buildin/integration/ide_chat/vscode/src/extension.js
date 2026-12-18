@@ -25,7 +25,6 @@ const { DecisionViewProvider } = require("./decisionView");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const KbRefs = require("../lib/kb-refs.js");
-const { fetchPlaylist: fetchYoutubeFeed } = require("./youtube");
 
 let clientModule;
 let setupModule;
@@ -940,9 +939,6 @@ class ChatController {
         break;
       case "videoMedia":
         await this.fetchVideoMedia(str(m.id, 20), str(m.jobId, 20));
-        break;
-      case "youtubePlaylist":
-        await this.fetchYoutubePlaylist(str(m.id, 20));
         break;
       case "cancelTask": {
         const sid = str(m.sid, 128);
@@ -2793,16 +2789,6 @@ class ChatController {
     } catch (e) {
       this.post({ type: "videoResult", id, ok: false, error: e.message });
     }
-  }
-
-  async fetchYoutubePlaylist(id) {
-    // CorvinTV's own channel, so there is something to watch while an agent works. The ONLY network call this webview's
-    // relay ever makes to a destination outside the console (ADR: "corvintv-youtube-channel-inline-playback" in
-    // Corvin-Knowledge) - a fixed, hardcoded playlist, never a URL the webview supplies. The webview itself never
-    // contacts YouTube for the list; only an explicit click on one video later opens a youtube-nocookie.com iframe.
-    if (!id) return;
-    const r = await fetchYoutubeFeed();
-    this.post({ type: "youtubePlaylistResult", id, ...r });
   }
 
   async saveMedia(p, name) {

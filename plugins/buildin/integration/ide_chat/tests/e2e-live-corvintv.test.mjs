@@ -1,8 +1,7 @@
 // E2E against a RUNNING CorvinOS console named by CORVIN_URL (skipped without it; see tests/live-console.cjs): the real built
 // chat.html in real Chromium, a host that relays the webview's api/videoMedia messages to the real console through the real
 // CorvinClient (the same calls extension.js makes), a fictional task, a real render, and real playback of the finished file.
-// Then the CorvinOS channel list through the host's real YouTube fetch and a real embed over the real network, no stub. Creates one video job (no chats). Needs Playwright (PLAYWRIGHT_DIR).
-// CORVIN_E2E_YOUTUBE=0 skips the network part.
+// Creates one video job (no chats). Needs Playwright (PLAYWRIGHT_DIR).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -10,7 +9,6 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CorvinClient } from "../shared/client/corvin-client.mjs";
-const { fetchPlaylist } = createRequire(import.meta.url)("../vscode/src/youtube.js");
 import liveConsole from "./live-console.cjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,13 +39,11 @@ async function open(t) {
   const pump = setInterval(async () => {
     try {
       for (const m of await page.evaluate(() => window.__posted.slice())) {
-        if (seen.has(m.id) || (m.type !== "api" && m.type !== "videoMedia" && m.type !== "youtubePlaylist")) continue;
+        if (seen.has(m.id) || (m.type !== "api" && m.type !== "videoMedia")) continue;
         seen.add(m.id);
         if (m.type === "api") {
           try { await send({ type: "apiResult", id: m.id, ok: true, data: await client.api(m.method, m.path, m.body) }); }
           catch (e) { await send({ type: "apiResult", id: m.id, ok: false, error: { message: e.message } }); }
-        } else if (m.type === "youtubePlaylist") {
-          await send({ type: "youtubePlaylistResult", id: m.id, ...(await fetchPlaylist()) });
         } else {
           try { const { mime, data } = await client.videoFile(m.jobId); await send({ type: "videoResult", id: m.id, ok: true, mime, b64: Buffer.from(data).toString("base64") }); }
           catch (e) { await send({ type: "videoResult", id: m.id, ok: false, error: e.message }); }
@@ -87,30 +83,4 @@ test("a fictional task is rendered by the real console and the finished video pl
   assert.ok(r.w > 0 && r.h > 0, "video frames were decoded");
   assert.ok(r.audioBytes > 0, `the audio track was decoded, not just the picture (${r.audioBytes} bytes)`);
   assert.deepEqual(v.errors, []);
-});
-
-test("a CorvinOS channel video loads and plays in the CorvinTV tab over the network (no player error, no CSP block)", { skip: skip || process.env.CORVIN_E2E_YOUTUBE === "0", timeout: 120000 }, async (t) => {
-  const v = await open(t);
-  await v.page.click("#tab-video");
-  await v.page.click("#tv-src-yt");
-  await v.page.locator("#video-yt-list .wb-row").first().waitFor({ timeout: 30000 });
-  await v.page.locator("#video-yt-list .wb-row").first().click();
-  const frame = await (await v.page.locator("#tv-screen iframe").elementHandle()).contentFrame();
-  await frame.waitForSelector("video, .ytp-error", { timeout: 45000 });
-  const state = () => frame.evaluate(() => {
-    const el = document.querySelector("video");
-    return { ready: el ? el.readyState : 0, time: el ? el.currentTime : 0, paused: el ? el.paused : true, text: document.body.innerText.slice(0, 160).replace(/\n/g, " | ") };
-  });
-  const playing = (x) => x.ready >= 3 && x.time >= 1 && !x.paused;
-  let s = await state();
-  // The overlay button exists before YouTube's script has bound its handler, so a first click can be lost: click again until playing.
-  for (let attempt = 0; attempt < 5 && !playing(s); attempt++) {
-    await frame.locator(".ytmCuedOverlayPlayButton, .ytp-large-play-button").first().click({ timeout: 5000 }).catch(() => {});
-    for (let i = 0; i < 24 && !playing(s); i++) { await v.page.waitForTimeout(500); s = await state(); }
-  }
-  console.log("youtube frame:", JSON.stringify(s));
-  await v.page.screenshot({ path: process.env.CORVIN_E2E_SHOT || "tv-youtube.png" });
-  assert.doesNotMatch(s.text, /Fehler 153|Error 153|configuration/i, "the player is configured (error 153 = the embed got no usable referrer)");
-  assert.deepEqual(v.csp, [], "no CSP violation");
-  assert.ok(playing(s), `the video plays (${JSON.stringify(s)})`);
 });

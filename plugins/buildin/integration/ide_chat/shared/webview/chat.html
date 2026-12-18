@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data: blob:; frame-src https://www.youtube-nocookie.com;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data: blob:;">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CorvinOS Chat</title>
 <style nonce="{{NONCE}}">{{THEME_CSS}}
@@ -161,41 +161,33 @@
 </section>
 <section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
   <div id="tv-stage" class="tv-stage">
-    <div id="tv-screen" class="tv-screen"><p class="tv-ph">Pick a video below. Your own videos and the CorvinOS channel play here.</p></div>
+    <div id="tv-screen" class="tv-screen"><p class="tv-ph">Describe a video below, or pick one of your videos.</p></div>
     <div class="tv-controls">
       <button type="button" id="tv-prev" class="icon" aria-label="Previous video" title="Previous video" disabled><span data-icon="back"></span></button>
       <button type="button" id="tv-next" class="icon" aria-label="Next video" title="Next video" disabled><span data-icon="goto"></span></button>
       <span id="tv-title" class="tv-title" aria-live="polite">Nothing playing</span>
-      <button type="button" id="tv-open" class="icon" aria-label="Open on YouTube" title="Open on YouTube" hidden><span data-icon="external"></span></button>
       <button type="button" id="tv-full" class="icon" aria-label="Full screen" title="Full screen" aria-pressed="false"><span data-icon="maximize"></span></button>
     </div>
   </div>
-  <div class="tv-switch" role="tablist" aria-label="Video source">
-    <button type="button" role="tab" id="tv-src-mine" aria-selected="true" aria-controls="tv-list-mine">My videos <span id="tv-count-mine" class="tv-count"></span></button>
-    <button type="button" role="tab" id="tv-src-yt" aria-selected="false" aria-controls="tv-list-yt">CorvinOS channel <span id="tv-count-yt" class="tv-count"></span></button>
-  </div>
-  <section id="tv-list-mine" role="tabpanel" aria-labelledby="tv-src-mine">
-    <div class="wb-bar">
-      <label class="wb-tv-autoplay"><input type="checkbox" id="video-mine-autoplay"> Play the next one automatically</label>
-      <button type="button" class="icon wb-refresh" aria-label="Refresh the lists" title="Refresh"><span data-icon="refresh"></span></button>
-    </div>
-    <div id="video-mine-list" class="wb-list"></div>
-  </section>
-  <section id="tv-list-yt" role="tabpanel" aria-labelledby="tv-src-yt" hidden>
-    <p class="muted tv-note">Something to watch while an agent works. Playing a video opens a connection to YouTube/Google.</p>
-    <div id="video-yt-list" class="wb-list"></div>
-  </section>
-  <details id="tv-make" class="tv-make">
-    <summary>Make a video</summary>
+  <section id="tv-make" class="tv-make" aria-label="Make a video">
     <form id="video-form">
+      <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
       <label class="wz-row">Template <select id="video-template" aria-label="Template"></select></label>
       <p id="video-desc" class="muted"></p>
-      <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
       <div class="setup-row"><button id="video-start" type="submit" class="primary">Make the video</button></div>
     </form>
     <p id="video-status" class="muted" aria-live="polite"></p>
     <div id="video-log" aria-live="polite"></div>
-  </details>
+  </section>
+  <section id="tv-list-mine" class="tv-mine" aria-label="My videos">
+    <div class="wb-bar">
+      <strong class="tv-mine-title">My videos <span id="tv-count-mine" class="tv-count"></span></strong>
+      <label class="wb-tv-autoplay"><input type="checkbox" id="video-mine-autoplay"> Play the next one automatically</label>
+      <button type="button" class="icon wb-refresh" aria-label="Refresh the list" title="Refresh"><span data-icon="refresh"></span></button>
+    </div>
+    <div id="video-mine-list" class="wb-list"></div>
+  </section>
+
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">

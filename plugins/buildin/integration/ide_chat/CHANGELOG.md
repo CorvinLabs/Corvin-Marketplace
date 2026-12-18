@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.23 (2026-12-19)
+
+- **The YouTube feature is gone, in the VS Code and the PyCharm plugin.** Measured in the real VS Code 1.151 (Electron 43): its webview
+  decodes H.264 video but has no AAC, no Opus and no VP9, which is how YouTube streams its sound, so an embedded YouTube video can never
+  play there (not directly, and not through a local player page either). The "CorvinOS channel" list, the YouTube embed, the
+  "Open on YouTube" button and the one network contact to YouTube are removed; the plugin no longer contacts YouTube at all.
+- **CorvinTV: the input sits directly under the player.** Player, then "What should the video be about?" with the template and "Make
+  the video", then "My videos" (chosen with one click, previous/next, autoplay of the next one). Nothing is folded away any more.
+- **Removed from the chat:** the blue "<project> is ready - Pick a first step" card and the "when context is on" hint in an empty chat.
+- **No project drop-down in Tasks, Knowledge and CorvinTV.** They show the chat's project (or the open folder's); another one is
+  activated on the Projects tab or in the chat. On the Projects tab the active project's card is bright, the others are dimmed.
+
 ## 0.6.22 (2026-12-18)
 
 - **CorvinTV tab: one full-width player on top for every video.** Under the project drop-down (the only thing above it; the "is ready /

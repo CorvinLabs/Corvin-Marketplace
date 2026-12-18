@@ -174,10 +174,9 @@
       else if (v === "projects") renderProjects();
       else if (v === "video") {
         await loadVideoTemplates(force);
-        // "My videos" and the CorvinOS channel are side content next to the form above: a failure in either is shown in
-        // its own box (loadMyVideos/loadYoutubeChannel never throw), never as a whole-tab "could not read from the console".
+        // "My videos" is side content next to the form: a failure in it is shown in its own box (loadMyVideos never
+        // throws), never as a whole-tab "could not read from the console".
         loadMyVideos(force);
-        loadYoutubeChannel(force);
       }
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
@@ -1280,7 +1279,6 @@
   function vlogLine(text, cls) {
     const d = el("div", `line ${cls || ""}`, text);
     $("video-log").appendChild(d);
-    if (cls === "err") $("tv-make").open = true;           // the form's own box is folded away: an error must not stay unseen inside it
   }
   function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
   /** The finished job's own file (host relay, CSP media-src blob:): {mime, data} as a base64 round trip, never a direct URL. */
@@ -1306,37 +1304,33 @@
     return { v, url };
   }
 
-  // ---- THE player: one full-width stage on top of the tab for every video (a just-finished job, My videos, the CorvinOS channel). ----
-  // `stageCur` is what is on it ({src: "mine" | "yt", id}); the lists, the title bar and the previous/next buttons all follow it.
+  // ---- THE player: one full-width stage on top of the tab for every video (a just-finished job, My videos). ----
+  // `stageCur` is what is on it ({src: "mine", id}); the lists, the title bar and the previous/next buttons all follow it.
   let stageBlobUrl = null;
   let stageCur = null;
   let stageSeq = 0;                                       // a later choice wins over a slower earlier one
-  let sourceShown = "mine";
   let myVideos = null;
-  let youtubeVideos = null;
   function stageClear() {
     stageSeq++;
     if (stageBlobUrl) { URL.revokeObjectURL(stageBlobUrl); stageBlobUrl = null; }
     $("tv-screen").textContent = "";
   }
-  function stageList(src) { return (src === "yt" ? youtubeVideos : myVideos) || []; }
+  function stageList() { return myVideos || []; }
   function stageUpdate(title) {
     $("tv-title").textContent = title || "Nothing playing";
-    const list = stageCur ? stageList(stageCur.src) : [];
+    const list = stageCur ? stageList() : [];
     const many = list.length > 1;
     $("tv-prev").disabled = !many;
     $("tv-next").disabled = !many;
-    $("tv-open").hidden = !(stageCur && stageCur.src === "yt");
     renderMyVideos();
-    renderYoutubeList();
   }
   function stageStep(delta) {
     if (!stageCur) return;
-    const list = stageList(stageCur.src);
+    const list = stageList();
     if (list.length < 2) return;
     const i = list.findIndex((x) => x.id === stageCur.id);
     const next = list[(i + delta + list.length) % list.length];   // wraps: a playlist to leave running, not a one-shot
-    if (next) (stageCur.src === "yt" ? playYoutubeVideo(next.id) : playMyVideo(next.id));
+    if (next) playMyVideo(next.id);
   }
   /** What a new webview needs to carry on: the video and the place in it. */
   function stageSnapshot() {
@@ -1369,14 +1363,13 @@
   let pendingSeek = 0;
   /** The host brought the chat to another place (its full screen): show the same video at the same second, in the same tab. */
   async function restoreStage(m) {
-    if (!m || (m.src !== "mine" && m.src !== "yt") || typeof m.id !== "string") return;
+    if (!m || m.src !== "mine" || typeof m.id !== "string") return;
     show("video");
-    showSource(m.src);
     pendingSeek = Number.isFinite(m.t) && m.t > 0 ? m.t : 0;
     if (m.expanded) $("tv-stage").classList.add("tv-expanded");
     syncFullButton();
-    if (m.src === "mine") { await loadMyVideos(false); await playMyVideo(m.id); }
-    else { await loadYoutubeChannel(false); playYoutubeVideo(m.id); }
+    await loadMyVideos(false);
+    await playMyVideo(m.id);
   }
   $("tv-full").addEventListener("click", () => { stageFullscreen(); });
   document.addEventListener("fullscreenchange", syncFullButton);
@@ -1385,16 +1378,6 @@
   });
   $("tv-prev").addEventListener("click", () => stageStep(-1));
   $("tv-next").addEventListener("click", () => stageStep(1));
-  $("tv-open").addEventListener("click", () => { if (stageCur && stageCur.src === "yt") post({ type: "openLink", url: `https://www.youtube.com/watch?v=${encodeURIComponent(stageCur.id)}` }); });
-  function showSource(src) {
-    sourceShown = src === "yt" ? "yt" : "mine";
-    for (const [k, tab, list] of [["mine", "tv-src-mine", "tv-list-mine"], ["yt", "tv-src-yt", "tv-list-yt"]]) {
-      $(tab).setAttribute("aria-selected", k === sourceShown ? "true" : "false");
-      $(list).hidden = k !== sourceShown;
-    }
-  }
-  $("tv-src-mine").addEventListener("click", () => showSource("mine"));
-  $("tv-src-yt").addEventListener("click", () => showSource("yt"));
   function stageVideo(mime, b64, title, cur, autoplay) {
     if (stageBlobUrl) URL.revokeObjectURL(stageBlobUrl);
     const { v, url } = buildVideoEl(mime, b64);
@@ -1424,7 +1407,6 @@
 
   /** A just-finished job goes straight onto the stage (and into the list of my videos). */
   async function renderVideoPlayer(jobId) {
-    showSource("mine");
     await playMyVideo(jobId, true);
     loadMyVideos(true);
   }
@@ -1452,7 +1434,7 @@
     if (on) row.setAttribute("aria-current", "true");
     row.appendChild(el("span", "wb-title", title));
     if (mini) row.appendChild(el("span", "wb-mini", mini));
-    const play = () => (src === "yt" ? playYoutubeVideo(item.id) : playMyVideo(item.id));
+    const play = () => playMyVideo(item.id);
     row.addEventListener("click", play);
     row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
     return row;
@@ -1461,7 +1443,7 @@
     const box = $("video-mine-list");
     box.textContent = "";
     $("tv-count-mine").textContent = myVideos ? `(${myVideos.length})` : "";
-    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet. Open \"Make a video\" below.")); return; }
+    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet. Describe one above and press \"Make the video\".")); return; }
     for (const j of myVideos) {
       const created = Date.parse(j.created_at || "");
       box.appendChild(videoRow(j, "mine", j.task || j.id, Number.isFinite(created) ? new Date(created).toLocaleDateString() : ""));
@@ -1483,80 +1465,10 @@
     }
   }
 
-  // ---- CorvinOS channel (YouTube): the host fetches the playlist feed (real network access, never the webview - see
-  // chat.html's CSP) and relays {id, title, published} rows; only a click on one embeds youtube-nocookie.com, never all
-  // of them at once. The ONE external network contact this webview makes, and only after that explicit click. ----
-  let youtubeSeq = 0;
-  const youtubeWaiting = new Map();
-  function fetchYoutubePlaylist() {
-    return new Promise((resolve, reject) => {
-      const id = `yt${++youtubeSeq}`;
-      const timer = setTimeout(() => { if (youtubeWaiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 20000);
-      youtubeWaiting.set(id, { resolve, reject, timer });
-      post({ type: "youtubePlaylist", id });
-    });
-  }
-  async function loadYoutubeChannel(force) {
-    if (youtubeVideos && !force) { renderYoutubeList(); return; }
-    const box = $("video-yt-list");
-    try {
-      youtubeVideos = await fetchYoutubePlaylist();
-      renderYoutubeList();
-    } catch (e) {
-      box.textContent = "";
-      box.appendChild(el("p", "muted wb-err", errText(e)));
-    }
-  }
-  function renderYoutubeList() {
-    const box = $("video-yt-list");
-    box.textContent = "";
-    $("tv-count-yt").textContent = youtubeVideos ? `(${youtubeVideos.length})` : "";
-    if (!youtubeVideos || !youtubeVideos.length) { box.appendChild(el("p", "muted wb-empty", "The channel list is not available right now.")); return; }
-    for (const yv of youtubeVideos) box.appendChild(videoRow(yv, "yt", yv.title || yv.id, ""));
-  }
-  const YT_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;                 // never build an embed URL from an unvalidated id
-  // YouTube streams its audio as AAC (mp4a) or Opus and its video as H.264, VP9 or AV1. A webview's Chromium is not always built with
-  // those decoders: VS Code 1.151's Electron decodes H.264 only (no AAC, no Opus, no VP9, no AV1), where the embed shows "Error 153"
-  // or a black frame and never plays. So the embed is made only where the webview can decode YouTube's audio; anywhere else the stage
-  // says so and offers the video in the person's browser, which can. The check is the browser's own answer, not a list of hosts.
-  function canPlayYoutubeInline() {
-    try {
-      const ms = typeof MediaSource !== "undefined" && MediaSource.isTypeSupported;
-      if (!ms) return false;
-      const audio = MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"') || MediaSource.isTypeSupported('audio/webm; codecs="opus"');
-      const video = MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"') || MediaSource.isTypeSupported('video/webm; codecs="vp9"');
-      return audio && video;
-    } catch { return false; }
-  }
-  function playYoutubeVideo(videoId) {
-    if (!YT_ID_RE.test(videoId)) return;
-    const yv = (youtubeVideos || []).find((x) => x.id === videoId);
-    const title = (yv && yv.title) || videoId;
-    const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-    const cur = { src: "yt", id: videoId };
-    if (!canPlayYoutubeInline()) {
-      stageNote(title, ["This editor's built-in player cannot decode YouTube's audio.", "The video plays in your browser."], cur, "Watch in the browser", () => post({ type: "openLink", url: watch }));
-      return;
-    }
-    stageClear();
-    const f = document.createElement("iframe");
-    f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?rel=0`;
-    f.title = "YouTube video player";
-    // YouTube refuses a frame that sends no referrer at all (error 153); the origin alone is what its own embed code sends
-    f.referrerPolicy = "strict-origin-when-cross-origin";
-    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-    f.allowFullscreen = true;
-    $("tv-screen").appendChild(f);
-    stageCur = cur;
-    stageUpdate(title);
-  }
-  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the video, drop a YouTube iframe outright (there is no
-   * postMessage control over an arbitrary embed - removing it is the only sure way to silence it). What was chosen stays highlighted. */
+  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the video. What was chosen stays highlighted. */
   function pauseVideoPlayers() {
     const v = $("tv-screen").querySelector("video");
     if (v) v.pause();
-    const f = $("tv-screen").querySelector("iframe");
-    if (f) { f.remove(); $("tv-screen").appendChild(el("p", "tv-ph", "Paused. Pick the video again to continue.")); }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     $("tv-stage").classList.remove("tv-expanded");
     syncFullButton();
@@ -1633,7 +1545,6 @@
     run.disabled = true;
     $("video-log").textContent = "";
     $("video-status").textContent = "";
-    $("tv-make").open = true;                          // the player on top keeps playing while the new video is made
     try {
       const body = { task, video_template: $("video-template").value || undefined };
       if (ctx.pid) body.project_id = ctx.pid;
@@ -1797,12 +1708,6 @@
       videoMediaWaiting.delete(m.id);
       clearTimeout(w.timer);
       if (m.ok) w.resolve({ mime: m.mime, b64: m.b64 }); else w.reject(new Error(String(m.error || "The video could not be loaded.")));
-    } else if (m.type === "youtubePlaylistResult" && typeof m.id === "string" && m.id.startsWith("yt")) {
-      const w = youtubeWaiting.get(m.id);
-      if (!w) return;
-      youtubeWaiting.delete(m.id);
-      clearTimeout(w.timer);
-      if (m.ok) w.resolve(Array.isArray(m.videos) ? m.videos : []); else w.reject(new Error(String(m.error || "failed")));
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;

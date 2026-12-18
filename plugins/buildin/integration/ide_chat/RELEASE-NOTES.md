@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.23 (2026-12-19)
+
+- The YouTube feature is removed (the editor's webview cannot decode YouTube's audio, so it never played inline); the plugin no longer contacts YouTube.
+- CorvinTV: the input to make a video sits directly under the player, "My videos" below it.
+- Removed the "is ready / first steps" card and the empty-chat hint; no project drop-down in Tasks, Knowledge and CorvinTV (the Projects tab and the chat choose the project; the active project's card is brighter).
+
 ## 0.6.22 (2026-12-18)
 
 - CorvinTV: one full-width player on top of the tab for every video, a switch between "My videos" and the CorvinOS channel (with

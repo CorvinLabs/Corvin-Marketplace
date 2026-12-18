@@ -28,13 +28,8 @@ const MY_VIDEOS = [
   { id: "job_22222222", task: "How the retry loop works", status: "complete", created_at: "2026-12-16T09:00:00Z" },
 ];
 
-const YOUTUBE_VIDEOS = [
-  { id: "jWggoHyMEhM", title: "CorvinOS: The Amplifier", published: "2026-11-24T20:19:25+00:00" },
-  { id: "kWC9rXrffiY", title: "CorvinOS: Memory and Learning", published: "2026-11-24T20:21:28+00:00" },
-];
 
-async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS, youtubeVideos = YOUTUBE_VIDEOS,
-  youtubeFails = false } = {}) {
+async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
@@ -87,20 +82,7 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos =
       await send({ type: "videoResult", id: m.id, ok: true, mime: "video/mp4", b64: FAKE_VIDEO_B64 });
     }
   };
-  // the host's answer to the YouTube-channel relay (youtubePlaylist -> youtubePlaylistResult): the webview never
-  // contacts YouTube itself - only the host (extension.js's fetchYoutubePlaylist, real network access) does (ADR-0005)
-  let youtubePlaylistRequests = 0;
-  const answerYoutube = async () => {
-    for (const m of await posted()) {
-      if (m.type !== "youtubePlaylist" || m.__done) continue;
-      const done = await page.evaluate((id) => { const x = window.__posted.find((p) => p.id === id && p.type === "youtubePlaylist"); if (!x || x.__done) return true; x.__done = true; return false; }, m.id);
-      if (done) continue;
-      youtubePlaylistRequests += 1;
-      if (youtubeFails) await send({ type: "youtubePlaylistResult", id: m.id, ok: false, error: "YouTube did not answer in time" });
-      else await send({ type: "youtubePlaylistResult", id: m.id, ok: true, videos: youtubeVideos });
-    }
-  };
-  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); answerYoutube().catch(() => {}); }, 50);
+  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); }, 50);
   t.after(() => clearInterval(pump));
   await send({ type: "caps", caps: { fullscreen: true } });
   await send(STATE);
@@ -108,7 +90,6 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos =
     page, send, posted, errors,
     lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body),
     videoMediaRequests: () => videoMediaRequests,
-    youtubePlaylistRequests: () => youtubePlaylistRequests,
   };
 }
 
@@ -130,7 +111,6 @@ test("CorvinTV is the fifth tab, right of Knowledge, and its view mounts with th
 test("starting a job carries the chat's current project, and the view polls the real progress endpoint through to completion", { skip, timeout: 20000 }, async (t) => {
   const v = await open(t);
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                       // the form is folded below the player
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });   // the template list loads asynchronously
   await v.page.fill("#video-task", "a 30-second tour of the login flow");
   await v.page.click("#video-start");
@@ -148,7 +128,6 @@ test("starting a job carries the chat's current project, and the view polls the 
 test("a finished job plays inline: a <video> with a blob: src appears on the one stage (#tv-screen), through the real host relay", { skip, timeout: 20000 }, async (t) => {
   const v = await open(t);
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                       // the form is folded below the player
   await v.page.fill("#video-task", "a 30-second tour of the login flow");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
@@ -163,7 +142,6 @@ test("a finished job plays inline: a <video> with a blob: src appears on the one
 test("a second finished job replaces the video on the stage and revokes the previous blob: URL (no leak)", { skip, timeout: 30000 }, async (t) => {
   const v = await open(t);
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                       // the form is folded below the player
   await v.page.fill("#video-task", "first video");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
@@ -186,7 +164,6 @@ test("a failed job shows the real reason from the console, not a generic dead en
     "Python; fix: /x/python -m pip install playwright; to accept plain Pillow slides instead set CORVINTV_ALLOW_PILLOW=1";
   const v = await open(t, { errorMessage: msg });
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                       // the form is folded below the player
   await v.page.fill("#video-task", "a tour of the code");
   await v.page.click("#video-start");
   await v.page.locator("#video-log").getByText("playwright", { exact: false }).waitFor({ timeout: 8000 });
@@ -225,55 +202,9 @@ test("My videos: lists finished jobs, plays one through the real blob relay, and
   assert.deepEqual(v.errors, []);
 });
 
-test("CorvinOS channel: lists the real playlist feed, embeds nothing until a click, and never more than one video at once", { skip, timeout: 20000 }, async (t) => {
-  const v = await open(t);
-  await v.page.click("#tab-video");
-  await v.page.click("#tv-src-yt");
-  await v.page.locator("#video-yt-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
-  const titles = await v.page.locator("#video-yt-list .wb-title").allTextContents();
-  assert.deepEqual(titles, ["CorvinOS: The Amplifier", "CorvinOS: Memory and Learning"], "the real parsed Atom-feed titles (ADR-0005), via the host relay - the webview never fetched them itself");
-  assert.equal(v.youtubePlaylistRequests(), 1);
-
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 0, "no embed is built before a person clicks a video (no preload)");
-
-  await v.page.click("#video-yt-list .wb-row >> nth=0");
-  await v.page.locator("#tv-screen iframe").waitFor({ state: "attached", timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 1, "exactly one embed, never more than one at once");
-  const src = await v.page.getAttribute("#tv-screen iframe", "src");
-  assert.equal(src, "https://www.youtube-nocookie.com/embed/jWggoHyMEhM?rel=0",
-    "the privacy-enhanced -nocookie domain (ADR-0005), never a bare youtube.com embed");
-  // YouTube answers "Error 153, video player configuration error" to an embed that sends no referrer at all (real-network run,
-  // tests/e2e-live-corvintv.test.mjs); the origin-only policy is what its own embed code uses and is still private
-  assert.equal(await v.page.getAttribute("#tv-screen iframe", "referrerpolicy"), "strict-origin-when-cross-origin");
-  assert.match(await v.page.getAttribute("#tv-screen iframe", "allow"), /autoplay/);
-  assert.equal(await v.page.isVisible("#tv-open"), true, "an Open on YouTube button is the way out if the embed is refused");
-
-  await v.page.click("#video-yt-list .wb-row >> nth=1");
-  await v.page.waitForFunction(() => {
-    const f = document.querySelector("#tv-screen iframe");
-    return f && f.src.includes("kWC9rXrffiY");
-  }, { timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 1, "a second click replaces the embed, it does not add a second one");
-
-  // leaving the CorvinTV tab must drop the embed outright (no postMessage control over an arbitrary third-party iframe)
-  await v.page.click("#tab-kb");
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 0, "the embed is removed when the tab is left, nothing keeps playing unseen");
-  assert.deepEqual(v.errors, []);
-});
-
-test("CorvinOS channel: a feed fetch failure is shown, not a crash", { skip, timeout: 20000 }, async (t) => {
-  const v = await open(t, { youtubeFails: true });
-  await v.page.click("#tab-video");
-  await v.page.click("#tv-src-yt");
-  await v.page.locator("#video-yt-list").getByText("did not answer", { exact: false }).waitFor({ timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 0);
-  assert.deepEqual(v.errors, []);
-});
-
 test("leaving the tab stops the progress poll (no request after the tab is left)", { skip, timeout: 20000 }, async (t) => {
   const v = await open(t, { jobId: "job_11112222" });
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                       // the form is folded below the player
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });
   await v.page.fill("#video-task", "tour");
   await v.page.click("#video-start");
@@ -286,24 +217,7 @@ test("leaving the tab stops the progress poll (no request after the tab is left)
   assert.equal(after, before, "no further progress poll once the person left the CorvinTV tab");
 });
 
-test("a webview that cannot decode YouTube's audio (VS Code's Electron: no AAC, no Opus) offers the video in the browser instead of an embed that cannot play", { skip, timeout: 20000 }, async (t) => {
-  const v = await open(t);
-  await v.page.evaluate(() => { MediaSource.isTypeSupported = (type) => /avc1/.test(type); });   // H.264 video only, the measured Electron 43 answer
-  await v.page.click("#tab-video");
-  await v.page.click("#tv-src-yt");
-  await v.page.locator("#video-yt-list .wb-row").first().waitFor({ timeout: 8000 });
-  await v.page.click("#video-yt-list .wb-row >> nth=0");
-  await v.page.locator("#tv-screen").getByText(/plays in your browser/).waitFor({ timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 0, "no embed that would stay black or show Error 153");
-  assert.equal((await v.posted()).filter((p) => p.type === "openLink").length, 0, "choosing a video does not open a browser by itself");
-  await v.page.click("#tv-screen button");                      // the card's button is the person's decision
-  const opened = (await v.posted()).filter((p) => p.type === "openLink");
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0].url, "https://www.youtube.com/watch?v=jWggoHyMEhM", "the host opens exactly this video's watch page");
-  assert.deepEqual(v.errors, []);
-});
-
-test("one full-width player on top of the tab, one switch between My videos and the CorvinOS channel, the form folded away", { skip, timeout: 20000 }, async (t) => {
+test("one full-width player on top of the tab, the input directly under it, My videos below", { skip, timeout: 20000 }, async (t) => {
   const v = await open(t);
   await v.page.click("#tab-video");
   await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
@@ -317,44 +231,14 @@ test("one full-width player on top of the tab, one switch between My videos and 
   assert.ok(Math.abs(box.screenW - box.viewW) < 2, `the player spans the full width of the tab (${box.screenW} of ${box.viewW})`);
   assert.equal(await v.page.$("#starters"), null, "no first-steps card exists above the videos");
   assert.ok(Math.abs(box.screenW / box.screenH - 16 / 9) < 0.05, "in 16:9");
-  assert.equal(await v.page.evaluate(() => document.getElementById("tv-make").open), false, "the make-a-video form is folded below, not in the way");
-  // the switch: My videos is shown first, the channel list is hidden until chosen, and the counts tell what is in each
+  // the input is directly under the player, the list of videos under the input
+  const order = await v.page.evaluate(() => [...document.querySelector("#view-video").children].map((e) => e.id));
+  assert.equal(order.slice(0, 3).join(","), "tv-stage,tv-make,tv-list-mine", "player, then the form, then My videos");
+  assert.equal(await v.page.isVisible("#video-task"), true, "the input is open, not folded away");
   assert.equal(await v.page.isVisible("#video-mine-list"), true);
-  assert.equal(await v.page.isVisible("#video-yt-list"), false);
-  await v.page.locator("#video-yt-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
   assert.equal(await v.page.textContent("#tv-count-mine"), "(2)");
-  assert.equal(await v.page.textContent("#tv-count-yt"), "(2)");
-  await v.page.click("#tv-src-yt");
-  assert.equal(await v.page.isVisible("#video-yt-list"), true);
-  assert.equal(await v.page.isVisible("#video-mine-list"), false);
-  assert.equal(await v.page.getAttribute("#tv-src-yt", "aria-selected"), "true");
-  assert.deepEqual(v.errors, []);
-});
-
-test("everything plays on the same stage: my video, then a channel video replaces it, previous/next walk the list that is playing", { skip, timeout: 30000 }, async (t) => {
-  const v = await open(t);
-  await v.page.route("https://www.youtube-nocookie.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>stub</title>" }));
-  await v.page.click("#tab-video");
-  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
-  assert.equal(await v.page.isDisabled("#tv-prev"), true, "nothing playing: nothing to step through");
-  await v.page.click("#video-mine-list .wb-row >> nth=0");
-  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
-  await v.page.click("#tv-next");
-  await v.page.waitForFunction(() => document.getElementById("tv-title").textContent === "How the retry loop works", null, { timeout: 8000 });
-  await v.page.click("#tv-prev");
-  await v.page.waitForFunction(() => document.getElementById("tv-title").textContent === "A tour of the login flow", null, { timeout: 8000 });
-  // a channel video takes over the SAME stage: the file is gone from it, exactly one iframe is on it, and the title follows
-  await v.page.click("#tv-src-yt");
-  await v.page.click("#video-yt-list .wb-row >> nth=0");
-  await v.page.locator("#tv-screen iframe").waitFor({ state: "attached", timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen video").count(), 0, "my video left the stage");
-  assert.equal(await v.page.locator("#tv-screen > *").count(), 1, "exactly one thing on the stage");
-  assert.equal(await v.page.textContent("#tv-title"), "CorvinOS: The Amplifier");
-  assert.equal(await v.page.locator("#video-yt-list .wb-row.playing").count(), 1, "the playing channel row is marked");
-  assert.equal(await v.page.locator("#video-mine-list .wb-row.playing").count(), 0, "and no row of the other list is");
-  await v.page.click("#tv-next");                                   // next walks the CHANNEL list now
-  await v.page.waitForFunction(() => document.getElementById("tv-title").textContent === "CorvinOS: Memory and Learning", null, { timeout: 8000 });
-  assert.equal(await v.page.locator("#tv-screen iframe").count(), 1);
+  assert.equal(await v.page.$("#tv-src-yt"), null, "no channel switch");
+  assert.equal(await v.page.$("#tv-open"), null, "no Open on YouTube button");
   assert.deepEqual(v.errors, []);
 });
 
