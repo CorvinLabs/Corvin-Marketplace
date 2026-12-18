@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data: blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src blob:; img-src data: blob:; frame-src https://www.youtube-nocookie.com;">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CorvinOS Chat</title>
 <style nonce="{{NONCE}}">{{THEME_CSS}}
@@ -182,6 +182,19 @@
   <p id="video-status" class="muted" aria-live="polite"></p>
   <div id="video-log" aria-live="polite"></div>
   <div id="video-player"></div>
+
+  <h4 class="wb-tv-heading">My videos</h4>
+  <div class="wb-bar">
+    <label class="wb-tv-autoplay"><input type="checkbox" id="video-mine-autoplay"> Autoplay next</label>
+    <button type="button" id="video-mine-refresh" class="icon" aria-label="Refresh my videos" title="Refresh"><span data-icon="refresh"></span></button>
+  </div>
+  <div id="video-mine-list" class="wb-list"></div>
+  <div id="video-mine-player"></div>
+
+  <h4 class="wb-tv-heading">CorvinOS channel</h4>
+  <p class="muted">Something to watch while an agent works. Playing a video opens a connection to YouTube/Google.</p>
+  <div id="video-yt-list" class="wb-list"></div>
+  <div id="video-yt-player"></div>
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
