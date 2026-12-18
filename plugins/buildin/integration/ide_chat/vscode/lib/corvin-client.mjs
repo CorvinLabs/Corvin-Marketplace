@@ -132,12 +132,19 @@ const API_ALLOW = [
   ["GET", new RegExp(`^/v1/console/plugins/corvin-knowledge/code-anchors\\?project=${PID}&(?:repo=[A-Za-z0-9][A-Za-z0-9._-]{0,99}&path=[A-Za-z0-9._~%-]{1,3072}|entity=[A-Za-z0-9._%-]{1,200})$`)],
   ["GET", /^\/v1\/console\/plugins\/corvin-knowledge\/ide-nav\/repos$/],
   ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
+  // CorvinTV (CONCEPT-0147 D1): the video tab reads the template list, starts a job from a brief
+  // (optionally bound to the chosen project, D2) and polls its progress. No cancel, no job list, no
+  // style/asset management - those stay console-only for now.
+  ["GET", /^\/v1\/console\/video\/templates$/],
+  ["POST", /^\/v1\/console\/video\/jobs$/],
+  ["GET", /^\/v1\/console\/video\/jobs\/job_[0-9a-f]{8}\/progress$/],
 ];
 
 /**
  * The only console calls the chat view may make through the host: reading templates, projects and
- * readiness, setting up a project, and reading one project's tasks and knowledge base. No deletes, no
- * commits of the person's own files, no chats, no writes to tasks or knowledge.
+ * readiness, setting up a project, reading one project's tasks and knowledge base, and starting/
+ * watching a CorvinTV video job. No deletes, no commits of the person's own files, no chats, no
+ * writes to tasks or knowledge.
  */
 export function isAllowedApi(method, path) {
   if (typeof method !== "string" || typeof path !== "string") return false;

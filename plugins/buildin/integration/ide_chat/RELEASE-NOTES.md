@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.14 (2026-12-18)
+
+- A linked document in the chat (`[parser](src/app/parser.py#L42)`) now opens in the editor at the right place, on Windows, macOS and Linux.
+- CorvinTV in the project cycle, groundwork (CONCEPT-0147): a video job may now carry a project and is filed into that project's own repository
+  on completion, with the new `code_tour` template as its default. The visible CorvinTV tab in the chat view follows in a later release.
+
 ## 0.6.13 (2026-12-17)
 
 - Speech input turns green by itself: the extension records with the ffmpeg the running CorvinOS names, wherever it is installed, also while recording; it keeps checking and says whether the microphone or ffmpeg is missing. Needs a current CorvinOS.

@@ -622,7 +622,7 @@ span.tva-type { display: inline-block; padding: 0 8px; border-radius: 999px; fon
   .tvb-col-head::before { content: none !important; }
 }
 
-/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from CorvinTV.COLORS via --st. ---- */
+/* ---- task view: Graph (plugin ADR-0007). Colours come from the IDE's variables; the status hues only from TaskViews.COLORS via --st. ---- */
 .tv-g { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
 .tv-g-bar { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
 .tv-g-select { flex: 1 1 140px; min-width: 0; max-width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font: inherit; text-overflow: ellipsis; }
@@ -4907,9 +4907,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script nonce="{{NONCE}}">// The task views of the IDE chat (plugin ADR-0007): Board, Table, Timeline, Graph, Team and Activity next to the existing List. This file is the
-// registry and the mappings they share; each view is its own file (tv-<name>.js) that calls CorvinTV.register(name, draw).
+// registry and the mappings they share; each view is its own file (tv-<name>.js) that calls TaskViews.register(name, draw).
 //
-//   CorvinTV.register("board", (host, env) => { ...draw into host...; return { dispose() {} }; });
+//   TaskViews.register("board", (host, env) => { ...draw into host...; return { dispose() {} }; });
 //
 // env (given by workbench.js, rebuilt on every draw):
 //   items      every item of the project, as the console returns them (kind, status, title, parent_id, priority, deadline, start_at,
@@ -5029,7 +5029,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   }
   const empty = (text) => el("p", "tv-empty muted", text);
 
-  root.CorvinTV = {
+  root.TaskViews = {
     register, views,
     COLORS, STATUS_ORDER, BOARD_COLUMNS, STATUS_META, PRIORITY_META, KIND_META,
     statusMeta, priorityMeta, kindMeta, displayProgress,
@@ -5044,7 +5044,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 // with textContent; a run is never linked, opened as HTML or acted on.
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el, formatDuration, formatAgo } = TV;
   const SHOW = 50;
   const FINISHED_LIMIT = 100;
@@ -5210,7 +5210,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 // (`kb task ...`), so a card only opens (env.open) and there is no drag and drop. Ported from the console's BoardView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el } = TV;
 
   function approvalText(state) {
@@ -5355,10 +5355,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 // graph-view.tsx / graph-layout.ts (ADR-2060): the initiative on top, every level of its breakdown below, same-type leaf parts grouped in
 // labelled frames, dependencies drawn across, prerequisites from outside the initiative in a column on the left. Read-only: it shows and opens.
 //
-// window.CorvinTV.graphModel is the pure part (no DOM): choices, scope, layout, state counts, fit. The drawing is SVG with our own pan and zoom.
+// window.TaskViews.graphModel is the pure part (no DOM): choices, scope, layout, state counts, fit. The drawing is SVG with our own pan and zoom.
 (function (root) {
   "use strict";
-  const TV = root.CorvinTV;
+  const TV = root.TaskViews;
   if (!TV) return;
 
   // ---- the model --------------------------------------------------------------------------------------------------------------------
@@ -5937,7 +5937,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 // Ported from the console's TableView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el } = TV;
   const COLS = [
     ["title", "Title"], ["kind", "Kind"], ["status", "Status"], ["priority", "Priority"],
@@ -6049,7 +6049,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 // adding, verifying or assigning a member stays with the console and `kb`. Everything from the server is data and goes in via textContent.
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el, formatUtc } = TV;
   const FORMER = "former member";
   const WEEK_RE = /^(\d{4})-W(\d{2})$/;
@@ -6337,10 +6337,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 </script>
 <script nonce="{{NONCE}}">// The timeline view of the task switcher (plugin ADR-0007): the console's TimelineView (tasks/views.tsx, encodings.ts buildTimeline / itemSpan /
 // timeTicks) as plain DOM. Read-only: a click or Enter on a row or a bar reads the item (env.open); nothing is written.
-// The model (rows in tree order, one shared domain, positions 0..1, ticks) has no DOM and is exported as CorvinTV.timelineModel so it can be tested.
+// The model (rows in tree order, one shared domain, positions 0..1, ticks) has no DOM and is exported as TaskViews.timelineModel so it can be tested.
 (function (root) {
   "use strict";
-  const TV = root.CorvinTV;
+  const TV = root.TaskViews;
   const DAY = 86400000;
 
   // ---- model ------------------------------------------------------------------------------------------------------------------
@@ -6810,7 +6810,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const navEvidence = new Map();
   let taskFilter = "";
   let taskStatus = "";
-  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
+  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through TaskViews.
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
@@ -6837,7 +6837,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (taskView === "list") { host.hidden = true; list.hidden = false; renderTasks(items); return; }
     list.hidden = true;
     host.hidden = false;
-    const draw = window.CorvinTV && window.CorvinTV.views.get(taskView);
+    const draw = window.TaskViews && window.TaskViews.views.get(taskView);
     if (!draw) { host.appendChild(el("div", "wb-err", `The ${taskView} view is not available in this build.`)); return; }
     renderTaskSummary(items);                                   // the counts stay above every view
     const q = taskFilter.toLowerCase();
