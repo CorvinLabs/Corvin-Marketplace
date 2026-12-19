@@ -489,7 +489,11 @@ class ChatController {
     const { CorvinClient } = await loadClient();
     try {
       const client = new CorvinClient({ baseUrl: cfg().get("consoleUrl") });
-      await client.login();
+      // The same console keeps the same login: what belongs to it (the assistant's open browser) would be out of reach with a new one. A login
+      // that ran out is renewed by the first request.
+      const old = this.client;
+      if (old && old.cookie && old.csrf && old.baseUrl === client.baseUrl) Object.assign(client, { cookie: old.cookie, csrf: old.csrf, tenant: old.tenant });
+      else await client.login();
       const sessions = await client.listSessions();
       if (gen !== this._gen) return;
       this.client = client;
@@ -652,7 +656,7 @@ class ChatController {
     let reloadTimer = null;
     const turnWatch = new TurnWatch();
     const conn = new ChatConnection(this.client, sid, {
-      ide: this.ideControl ? { host: "vscode", actions: () => this.ideControl.actions(), handle: (req, key) => this.ideControl.handle(req, key) } : null,
+      ide: this.ideControl ? { host: "vscode", window: this.ideWindow, actions: () => this.ideControl.actions(), handle: (req, key, o) => this.ideControl.handle(req, key, o) } : null,
       onEvent: (ev) => {
         if (this.conn !== conn) return;
         // The first answer that finished without an error asks once for a Marketplace rating (setting corvinos.reviewPrompt).
@@ -665,6 +669,8 @@ class ChatController {
         // carries it proves the console knows the claim: an older console refuses a request with the extra fields.
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
+        // The assistant started to surf: its browser shows in the editor by itself (and asks there for what needs a yes).
+        if (ev.type === "tool_use" && this.ideControl && this.ideControl.mode() !== "off" && /corvin-browser/.test(String(ev.name))) this.ideControl.browser.inUse();
         if (ev.type === "done" || ev.type === "result") this.tasks.poke();
         if (ev.type === "done") this.refreshChatsSoon();         // the first answer gives a new chat its title
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
@@ -674,7 +680,7 @@ class ChatController {
         if (this.conn !== conn) return;
         if (st === "offline") {
           // the reason the reconnect's login failed: unreachable -> Start/Install; an error answer -> the connection error with Retry
-          if (this.connState !== "offline") this.goOffline(err ?? null);
+          if (this.connState !== "offline") this.goOffline(err ?? null).catch((e) => console.warn(`CorvinOS: ${e.message}`));
           return;
         }
         // While offline the connection keeps retrying in the background; the card stays until it connects.
@@ -3053,16 +3059,22 @@ function activate(context) {
   ctl.decisionView = decisionView;
   // The console may steer this window (setting corvinos.ide.control: off | view (default) | ask), see src/ideactions.js.
   const ideLog = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("CorvinOS IDE control") : null;
+  ctl.ideWindow = crypto.randomUUID();       // two windows can show one chat: the console steers the one the person wrote from
+  const ideGrants = new Set();        // chats whose text changes the person allowed; forgotten when the setting changes
+  const browserView = new BrowserView({ client: () => ctl.client });
   ctl.ideControl = new IdeControl({
     control: () => cfg().get("ide.control") || "view",
-    ask: makeAsk(new Set()),
+    ask: makeAsk(ideGrants),
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
     decision: decisionView,
-    browser: new BrowserView({ client: () => ctl.client }),
+    browser: browserView,
   });
+  context.subscriptions.push(browserView);
   if (ideLog) context.subscriptions.push(ideLog);
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
-    if (e.affectsConfiguration("corvinos.ide.control") && ctl.conn && typeof ctl.conn.hello === "function") ctl.conn.hello();
+    if (!e.affectsConfiguration("corvinos.ide.control")) return;
+    ideGrants.clear();
+    if (ctl.conn && typeof ctl.conn.hello === "function") ctl.conn.hello();
   }));
   /**
    * `openEntity`'s first attempt (plugin ADR-0017): the entity rendered as Markdown in the Decision panel or the chat's reader,

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.26 (2026-12-19)
+
+- **You answer the assistant's browser in VS Code.** When the assistant wants to do something sensitive on a website, "CorvinOS Browser" asks
+  with Allow and Decline; before, the question could not be answered from VS Code and the step was declined after two minutes. The tab opens by
+  itself when the assistant starts to surf; one you closed comes back only for such a question.
+- **Pause and Close session work.** In 0.6.25 the two buttons did nothing. A failure is now said, and a console that stopped answering is no
+  longer shown as "Live". The log names the site and what was refused.
+- **Questions show everything.** A terminal command, a VS Code command's arguments and the new text of a change are shown in the question;
+  what is too long to show, has several lines or hides characters is refused. An answer that comes too late, or after the setting, the file or
+  the connection changed, does nothing.
+- **Nothing outside your folders.** Links that lead out of the open folders are not followed, and an active file, tabs and problems from
+  elsewhere are not told to the assistant. A change in `.vscode`, `.git`, `.github` and the like is asked every time.
+- **The right window.** When two windows show the same chat, the assistant steers the one you wrote from.
+- **CorvinTV's picture is dark blue**, like the videos' own template, in every editor theme.
+- Moving the chat or connecting again keeps the login, so the assistant's open browser stays in view. "Open the panel" no longer closes an
+  open one. An older console no longer shows "unknown type: 'ide_hello'".
+
 ## 0.6.25 (2026-12-19)
 
 - **CorvinOS can steer VS Code.** The assistant of a chat that is open in VS Code can read the active file, tabs and problems, open files,

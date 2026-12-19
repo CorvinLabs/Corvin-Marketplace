@@ -10,23 +10,32 @@
 // talks to the network; every call is logged through `log` (the extension shows it in the "CorvinOS IDE control" output channel).
 "use strict";
 const vscode = require("vscode");
+const fs = require("fs");
 const path = require("path");
 
 const MAX_READ_BYTES = 200 * 1024;
 const MAX_READ_LINES = 2000;
 const MAX_EDIT_CHARS = 200 * 1024;
 const MAX_DIAGNOSTICS = 200;
-const MAX_COMMAND_CHARS = 2000;
-const MAX_ARG_JSON = 20_000;
+// What the person approves is shown in full, so these are as long as a dialog can show - a longer request is refused, never cut in the question.
+const MAX_COMMAND_CHARS = 1000;
+const MAX_ARG_JSON = 1000;
+const MAX_PREVIEW_CHARS = 1200;
+/** The console gives up after 150 s and tells the assistant so; an answer given later must not run anything behind its back. */
+const ANSWER_WITHIN_MS = 140_000;
+/** Control characters (a newline runs a second command) and the invisible or direction-changing ones that make a dialog show something else. */
+const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udfff]/;
+/** Files that make an editor, git or a build run something: a change there is asked every time, "for this chat" does not cover it. */
+const SENSITIVE_FILE = /(^|\/)(\.vscode|\.git|\.idea|\.husky|\.devcontainer|\.github|\.claude)(\/|$)|\.code-workspace$/i;
 
 /** The views `view.show` knows, by the command that shows each. */
 const VIEWS = {
   explorer: "workbench.view.explorer", search: "workbench.view.search", git: "workbench.view.scm", debug: "workbench.view.debug",
-  extensions: "workbench.view.extensions", problems: "workbench.actions.view.problems", terminal: "workbench.action.terminal.focus",
-  output: "workbench.action.output.toggleOutput", chat: "corvinos.openChat", decision: "corvinos.showDecisionPanel",
+  extensions: "workbench.view.extensions", problems: "workbench.panel.markers.view.focus", terminal: "workbench.action.terminal.focus",
+  output: "workbench.panel.output.focus", chat: "corvinos.openChat", decision: "corvinos.showDecisionPanel",
 };
 /** `command.run` never reaches these: they end the session, delete or run arbitrary code behind the person's back. */
-const FORBIDDEN_COMMAND = /^(workbench\.action\.(quit|reloadWindow|closeWindow|files\.revert|terminal\.(sendSequence|runSelectedText|runActiveFile))|workbench\.extensions\.(uninstall|installExtension)|vscode\.(open|openWith)Folder|explorer\.(delete|moveToTrash)|deleteFile|git\.(clean|push|forcePush))/i;
+const FORBIDDEN_COMMAND = /^(_|corvinos\.|runCommands$|workbench\.trust\.|workbench\.action\.(quit|reloadWindow|closeWindow|files\.revert|terminal\.(sendSequence|runSelectedText|runActiveFile))|workbench\.extensions\.(action\.)?(uninstall|install|enable|disable)|vscode\.(open|openWith)Folder|explorer\.(delete|moveToTrash)|deleteFile|git\.(clean|push|forcePush))/i;
 
 const err = (message) => { const e = new Error(message); e.ide = true; return e; };
 const str = (v, name, max = 1000) => {
@@ -40,6 +49,12 @@ const int = (v, name, min = 1, max = 10_000_000) => {
   return n;
 };
 
+/** Is `p` the folder `root` or something in it? (A file named "..x" is.) */
+const below = (root, p) => {
+  const rel = path.relative(root, p);
+  return rel === "" || (rel !== ".." && !/^\.\.[\\/]/.test(rel) && !path.isAbsolute(rel));
+};
+
 class IdeControl {
   /**
    * @param {{control: () => string, ask: (tier: string, text: string, chatKey: string) => Promise<boolean>, log?: (line: string) => void,
@@ -51,6 +66,8 @@ class IdeControl {
     this.log = deps.log || (() => {});
     this.decision = deps.decision || null;
     this.browser = deps.browser || null;
+    this.now = deps.now || Date.now;
+    this.asking = false;
     this.table = this.buildTable();
   }
 
@@ -66,30 +83,44 @@ class IdeControl {
   folders() { return (vscode.workspace.workspaceFolders || []).map((f) => f.uri); }
 
   /** A path below an open folder (relative paths resolve in the first folder that has the file, else the first folder). */
-  async resolve(p, { mustExist = true } = {}) {
+  async resolve(p) {
     const raw = str(p, "path", 1000).replace(/\\/g, "/");
     const roots = this.folders();
     if (!roots.length) throw err("no folder is open");
     const inside = (uri) => roots.some((r) => {
-      const rel = path.relative(r.fsPath, uri.fsPath);
-      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+      return below(r.fsPath, uri.fsPath);
     });
     const candidates = path.isAbsolute(raw) || /^[A-Za-z]:\//.test(raw)
       ? [vscode.Uri.file(raw)]
       : roots.map((r) => vscode.Uri.joinPath(r, raw));
     for (const c of candidates) {
       if (!inside(c)) continue;
-      if (!mustExist) return c;
-      try { await vscode.workspace.fs.stat(c); return c; } catch { /* next folder */ }
+      try { await vscode.workspace.fs.stat(c); } catch { continue; /* next folder */ }
+      if (!(await this.reallyInside(c))) throw err("the path leads outside the open folders (a link)");
+      return c;
     }
     if (candidates.every((c) => !inside(c))) throw err("the path is outside the open folders");
     throw err("the file does not exist");
   }
 
+  /** A link inside a folder may point anywhere: the real place decides. Only for files on this machine (other file systems have no links we can read). */
+  async reallyInside(uri) {
+    if (uri.scheme !== "file") return true;
+    const real = await fs.promises.realpath(uri.fsPath);
+    for (const r of this.folders()) {
+      let root; try { root = await fs.promises.realpath(r.fsPath); } catch { continue; }
+      if (below(root, real)) return true;
+    }
+    return false;
+  }
+
+  /** Is this document one of the open folders' files? What lies elsewhere (a private file opened beside the project) is not told. */
+  inFolders(uri) { return !!uri && this.folders().some((r) => r.scheme === uri.scheme && below(r.fsPath, uri.fsPath)); }
+
   rel(uri) {
     for (const r of this.folders()) {
       const rel = path.relative(r.fsPath, uri.fsPath);
-      if (!rel.startsWith("..") && !path.isAbsolute(rel)) return rel.replace(/\\/g, "/");
+      if (below(r.fsPath, uri.fsPath)) return rel.replace(/\\/g, "/");
     }
     return uri.fsPath;
   }
@@ -100,13 +131,14 @@ class IdeControl {
 
     def("ide.info", "read", async () => ({
       host: "vscode", version: vscode.version, folders: this.folders().map((u) => u.fsPath), trusted: !!vscode.workspace.isTrusted,
-      control: this.mode(), activeFile: vscode.window.activeTextEditor ? this.rel(vscode.window.activeTextEditor.document.uri) : null,
+      control: this.mode(), activeFile: vscode.window.activeTextEditor && this.inFolders(vscode.window.activeTextEditor.document.uri) ? this.rel(vscode.window.activeTextEditor.document.uri) : null,
       actions: this.actions(),
     }));
 
     def("editor.active", "read", async () => {
       const ed = vscode.window.activeTextEditor;
       if (!ed) return { open: false };
+      if (!this.inFolders(ed.document.uri)) return { open: true, outside: true, note: "the active file is not in an open folder; its name and text are not shared" };
       const sel = ed.selection;
       const text = sel && !sel.isEmpty ? ed.document.getText(sel).slice(0, 20_000) : "";
       return { open: true, path: this.rel(ed.document.uri), language: ed.document.languageId, dirty: ed.document.isDirty, lines: ed.document.lineCount,
@@ -118,7 +150,7 @@ class IdeControl {
       for (const g of (vscode.window.tabGroups && vscode.window.tabGroups.all) || []) {
         for (const t of g.tabs) {
           const uri = t.input && t.input.uri;
-          tabs.push({ label: String(t.label).slice(0, 200), path: uri && uri.scheme === "file" ? this.rel(uri) : null, active: !!t.isActive, dirty: !!t.isDirty, group: g.viewColumn });
+          tabs.push({ label: String(t.label).slice(0, 200), path: this.inFolders(uri) ? this.rel(uri) : null, active: !!t.isActive, dirty: !!t.isDirty, group: g.viewColumn });
         }
       }
       return { tabs: tabs.slice(0, 200) };
@@ -130,7 +162,7 @@ class IdeControl {
       const sev = ["error", "warning", "info", "hint"];
       const out = [];
       for (const [uri, ds] of all) {
-        if (uri.scheme !== "file") continue;
+        if (!this.inFolders(uri)) continue;
         for (const d of ds) {
           if (out.length >= MAX_DIAGNOSTICS) break;
           out.push({ path: this.rel(uri), line: d.range.start.line + 1, col: d.range.start.character + 1, severity: sev[d.severity] || "info", message: String(d.message).slice(0, 500), source: d.source || null });
@@ -144,7 +176,7 @@ class IdeControl {
       const st = await vscode.workspace.fs.stat(uri);
       if (st.type === vscode.FileType.Directory) throw err("that is a folder");
       if (st.size > 5 * 1024 * 1024) throw err("the file is larger than 5 MB");
-      const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === uri.fsPath);     // unsaved edits count
+      const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === uri.scheme && d.uri.fsPath === uri.fsPath);     // unsaved edits count; git's old version of the file does not
       let text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
       if (text.includes("\u0000")) throw err("the file is binary");
       const lines = text.split(/\r?\n/);
@@ -185,8 +217,8 @@ class IdeControl {
     });
 
     def("layout.panel", "layout", async (a) => {
-      await vscode.commands.executeCommand(a.open === false ? "workbench.action.closePanel" : "workbench.action.togglePanel");
-      return { toggled: true };
+      await vscode.commands.executeCommand(a.open === false ? "workbench.action.closePanel" : "workbench.action.focusPanel");
+      return { open: a.open !== false };
     });
 
     def("decision.layout", "layout", async (a) => {
@@ -213,10 +245,11 @@ class IdeControl {
       const doc = await vscode.workspace.openTextDocument(uri);
       const s = int(a.startLine, "startLine"), e = int(a.endLine, "endLine");
       if (!s || !e || e < s || e > doc.lineCount) throw err(`startLine and endLine must be lines of the file (1 to ${doc.lineCount}), endLine >= startLine`);
-      return { uri, text, doc, s, e };
+      return { uri, text, doc, s, e, version: doc.version, always: SENSITIVE_FILE.test(this.rel(uri)) };
     };
-    def("edit.replace", "change", async (a) => {
-      const { uri, text, doc, s, e } = await checkEdit(a);
+    def("edit.replace", "change", async (a, asked) => {
+      const { uri, text, doc, s, e, version } = await checkEdit(a);
+      if (asked && asked.version !== version) throw err("the file changed while the question was open: read it again");     // the lines may have moved
       const range = new vscode.Range(new vscode.Position(s - 1, 0), doc.lineAt(e - 1).rangeIncludingLineBreak.end);
       const we = new vscode.WorkspaceEdit();
       we.replace(uri, range, text && !text.endsWith("\n") && e < doc.lineCount ? text + "\n" : text);
@@ -225,7 +258,12 @@ class IdeControl {
       return { edited: this.rel(uri), startLine: s, endLine: e, saved: false };     // never saved by itself: the person sees the change and saves
     });
     T["edit.replace"].check = checkEdit;
-    T["edit.replace"].describe = (a) => `Replace lines ${a.startLine}-${a.endLine} of ${a.path} (${String(a.text || "").length} characters)`;
+    T["edit.replace"].describe = (a, c) => {
+      const t = c.text, shown = t.slice(0, MAX_PREVIEW_CHARS), hidden = HIDDEN_CHARS.test(t.replace(/[\t\r\n]/g, ""));
+      return `Replace lines ${c.s}-${c.e} of ${this.rel(c.uri)} with ${t ? `${t.length} characters` : "nothing (delete them)"}`
+        + `${hidden ? "\nCAUTION: the new text contains invisible characters" : ""}${t ? `\n\n${shown}` : ""}`
+        + `${t.length > shown.length ? `\n... and ${t.length - shown.length} more characters that are not shown here` : ""}`;
+    };
 
     def("terminal.run", "danger", async (a) => {
       const cmd = str(a.command, "command", MAX_COMMAND_CHARS);
@@ -234,16 +272,14 @@ class IdeControl {
       term.sendText(cmd, true);
       return { started: true, note: "the command runs in the terminal named CorvinOS; its output is not returned" };
     });
-    T["terminal.run"].check = async (a) => { str(a.command, "command", MAX_COMMAND_CHARS); };
-    T["terminal.run"].describe = (a) => `Run in a terminal:\n${String(a.command || "").slice(0, 500)}`;
+    T["terminal.run"].check = async (a) => {
+      if (HIDDEN_CHARS.test(str(a.command, "command", MAX_COMMAND_CHARS))) throw err("command must be one line without control or invisible characters");
+    };
+    T["terminal.run"].describe = (a) => `Run in a terminal:\n\n${a.command}`;
 
     def("command.run", "danger", async (a) => {
-      const id = str(a.id, "id", 200);
-      if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw err("id is not a command id");
-      if (FORBIDDEN_COMMAND.test(id)) throw err("that command is not available to the console");
-      const args = a.args === undefined ? [] : a.args;
-      if (!Array.isArray(args) || JSON.stringify(args).length > MAX_ARG_JSON) throw err("args must be a short array");
-      const result = await vscode.commands.executeCommand(id, ...args);
+      const id = a.id;       // checked below, before the question
+      const result = await vscode.commands.executeCommand(id, ...(a.args || []));
       let json; try { json = JSON.stringify(result === undefined ? null : result); } catch { json = "null"; }
       return { ran: id, result: json.length > 20_000 ? null : JSON.parse(json) };
     });
@@ -251,31 +287,45 @@ class IdeControl {
       const id = str(a.id, "id", 200);
       if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw err("id is not a command id");
       if (FORBIDDEN_COMMAND.test(id)) throw err("that command is not available to the console");
-      if (a.args !== undefined && (!Array.isArray(a.args) || JSON.stringify(a.args).length > MAX_ARG_JSON)) throw err("args must be a short array");
+      if (a.args !== undefined && (!Array.isArray(a.args) || JSON.stringify(a.args).length > MAX_ARG_JSON)) throw err(`args must be an array of at most ${MAX_ARG_JSON} characters as JSON`);
+      if (a.args !== undefined && HIDDEN_CHARS.test(JSON.stringify(a.args))) throw err("args must not contain invisible characters");
     };
-    T["command.run"].describe = (a) => `Run the VS Code command ${a.id} with ${JSON.stringify(a.args === undefined ? [] : a.args).slice(0, 300)}`;
+    T["command.run"].describe = (a) => `Run the VS Code command ${a.id} with ${JSON.stringify(a.args === undefined ? [] : a.args)}`;
     return T;
   }
 
-  /** One request from the console: `{id, action, args}` -> `{id, ok, result | error}`. Never throws. */
-  async handle(req, chatKey = "") {
+  /**
+   * One request from the console: `{id, action, args}` -> `{id, ok, result | error}`. Never throws. `alive()` says whether the socket that asked is
+   * still open: an answer to a question whose asker is gone (the console already reported a failure) runs nothing.
+   */
+  async handle(req, chatKey = "", { alive = () => true } = {}) {
     const id = req && typeof req.id === "string" && req.id.length <= 64 ? req.id : "";
-    const done = (ok, body) => { this.log(`${ok ? "ok  " : "FAIL"} ${req && req.action}${ok ? "" : ": " + body.error}`); return { id, ok, ...body }; };
+    let what = "";
+    const line = (s) => JSON.stringify(String(s)).slice(1, -1).slice(0, 1500);       // one line per entry, whatever the request holds
+    const done = (ok, body) => { this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${what ? ` [${line(what)}]` : ""}${ok ? "" : ": " + line(body.error)}`); return { id, ok, ...body }; };
     try {
       if (!id) throw err("the request has no id");
       const action = req.action;
-      const a = this.table[action];
+      const a = Object.hasOwn(this.table, action) ? this.table[action] : null;
       if (!a) throw err(`unknown action ${JSON.stringify(String(action).slice(0, 60))}`);
       const args = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
       const mode = this.mode();
       if (!this.allowed(a.tier, mode)) throw err(mode === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${a.tier} actions need the setting corvinos.ide.control = "ask"`);
       if ((a.tier === "change" || a.tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
+      if (typeof args.path === "string") what = args.path.slice(0, 300);
+      let asked;
       if (a.tier === "change" || a.tier === "danger") {
-        if (a.check) await a.check(args);
-        const text = a.describe ? a.describe(args) : action;
-        if (!(await this.ask(a.tier, text, chatKey))) throw err("the person declined");
+        asked = await a.check(args);
+        what = a.describe(args, asked);
+        if (this.asking) throw err("another question is still open in VS Code: wait for its answer");
+        this.asking = true;
+        const since = this.now();
+        let yes; try { yes = await this.ask(asked && asked.always ? "danger" : a.tier, what, chatKey); } finally { this.asking = false; }
+        if (!yes) throw err("the person declined");
+        if (!alive() || this.now() - since > ANSWER_WITHIN_MS) throw err("the answer came too late: nothing was done");
+        if (!this.allowed(a.tier, this.mode()) || !vscode.workspace.isTrusted) throw err("IDE control was switched off while the question was open");
       }
-      const result = await a.fn(args);
+      const result = await a.fn(args, asked);
       return done(true, { result });
     } catch (e) {
       return done(false, { error: e && e.ide ? e.message : `failed: ${e && e.message ? String(e.message).slice(0, 300) : "unknown error"}` });
@@ -290,10 +340,11 @@ function makeAsk(grants) {
     const once = "Allow once";
     const chat = "Allow for this chat";
     const buttons = tier === "change" ? [once, chat] : [once];
-    const pick = await vscode.window.showWarningMessage(`CorvinOS wants to change your workspace:\n\n${text}`, { modal: true }, ...buttons);
+    const title = tier === "change" ? "CorvinOS wants to change a file" : "CorvinOS wants to do this in your VS Code";
+    const pick = await vscode.window.showWarningMessage(title, { modal: true, detail: text }, ...buttons);
     if (pick === chat) grants.add(chatKey);
     return pick === once || pick === chat;
   };
 }
 
-module.exports = { IdeControl, makeAsk, VIEWS, FORBIDDEN_COMMAND };
+module.exports = { IdeControl, makeAsk, VIEWS, FORBIDDEN_COMMAND, ANSWER_WITHIN_MS };

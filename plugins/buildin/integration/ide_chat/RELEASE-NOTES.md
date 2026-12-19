@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.6.26 (2026-12-19)
+
+- Result of an adversarial review of 0.6.25 (own review plus an independent one): the browser view's Pause and Close did nothing, a browser
+  question could not be answered in VS Code, approval questions cut long commands, links led out of the open folders, an answer given after the
+  request had ended still ran, and two windows on one chat could steer the wrong one. All fixed, each with a test; see CHANGELOG.md.
+- CorvinTV: the preview stage and the cards have the dark blue of the videos' template.
+- 0.6.25 was released half bumped (setup.py, provider.py, the client and the JetBrains files still said 0.6.24) although its notes said no new
+  test failed; every version field is 0.6.26 now.
+- Steering the right one of two windows needs a console of the same date.
+- The JetBrains package was not built for this version; it only takes over the version number and the shared chat page.
+
 ## 0.6.25 (2026-12-19)
 
 - CorvinOS can steer VS Code: the assistant reads the active file, tabs and problems, opens files, arranges views and - only after you

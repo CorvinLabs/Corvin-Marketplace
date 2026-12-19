@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.24";
+export const CLIENT_VERSION = "0.6.26";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -800,6 +800,8 @@ export class ChatConnection {
       },
       onEvent: (ev) => {
         if (ev.type === "ide") { this._ide(ev); return; }
+        // A console from before IDE control answers the hello with an error: it simply does not steer, nothing the person has to read.
+        if (ev.type === "error" && /^unknown type: 'ide_(hello|result)'$/.test(String(ev.message))) return;
         if (ev.type === "ready") {
           this.attempt = 0;
           this.onState("connected");
@@ -848,15 +850,17 @@ export class ChatConnection {
   /** Tells the console which IDE actions this window allows (again whenever the person changes the setting). */
   hello() {
     if (!this.ide) return false;
-    return this._send({ type: "ide_hello", host: this.ide.host ?? "ide", actions: this.ide.actions() });
+    return this._send({ type: "ide_hello", host: this.ide.host ?? "ide", ...(this.ide.window ? { window: this.ide.window } : {}), actions: this.ide.actions() });
   }
 
   async _ide(req) {
+    if (!this.ide) return;                       // this window never said hello: not its request
+    const ws = this.ws;
     let res;
-    try { res = await this.ide.handle(req, this.sid); }
+    try { res = await this.ide.handle(req, this.sid, { alive: () => this.ws === ws && this.connected }); }
     catch (e) { res = { id: String(req?.id ?? ""), ok: false, error: `failed: ${String(e?.message ?? e).slice(0, 200)}` }; }
     if (JSON.stringify(res).length > 1_000_000) res = { id: res.id, ok: false, error: "the answer is larger than 1 MB" };
-    this._send({ type: "ide_result", ...res });
+    if (this.ws === ws) this._send({ type: "ide_result", ...res });      // a new socket never asked
   }
 
   _send(obj) {

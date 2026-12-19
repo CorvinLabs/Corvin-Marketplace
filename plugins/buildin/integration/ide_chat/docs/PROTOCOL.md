@@ -535,18 +535,38 @@ in a JetBrains read action or in the chat webview. Every entry point that proces
 
 Three messages on the chat socket (`WS /v1/console/chat/sessions/{sid}/stream`), beside `user|cancel|ping`:
 
-- IDE -> console `{type:"ide_hello", host:"vscode", actions:[...]}` on open and whenever `corvinos.ide.control` changes: the actions the IDE offers now.
+- IDE -> console `{type:"ide_hello", host:"vscode", window, actions:[...]}` on open and whenever `corvinos.ide.control` changes: the actions the IDE
+  offers now (none = not connected). `window` is a random id of the IDE window that stays the same across reconnects: when two windows show one
+  chat, the console asks the one the person wrote from, else the newest - never the other one in its place.
 - console -> IDE `{type:"ide", id, action, args}`: one request; the IDE answers it and no other.
 - IDE -> console `{type:"ide_result", id, ok, result | error}` (result at most 1 MB).
 
 The console relays for its `corvin-ide` MCP tool (`POST /v1/console/ide/act`, header `X-Corvin-Ide-Token`, a per-turn token bound to the chat and
-minted only while that chat's IDE is connected). A console without these messages ignores them; the IDE then simply is not steered.
+minted only while that chat's IDE is connected). A console from before this answers the hello with the error `unknown type: 'ide_hello'`; the
+client swallows exactly that, and the IDE then simply is not steered.
 
-| Tier | Actions | Allowed when |
+| Action | Tier | Arguments |
 | --- | --- | --- |
-| read | `ide.info`, `editor.active`, `tabs.list`, `diagnostics`, `file.read` | `view`, `ask` |
-| layout | `file.open`, `view.show`, `layout.sidebar`, `layout.panel`, `decision.layout`, `browser.watch` | `view`, `ask` |
-| change | `edit.replace` | `ask`, trusted workspace, asked (may be allowed for the chat) |
-| danger | `terminal.run`, `command.run` | `ask`, trusted workspace, asked every time; a deny-list refuses destructive VS Code commands |
+| `ide.info`, `editor.active`, `tabs.list` | read | - |
+| `diagnostics` | read | `path?` |
+| `file.read` | read | `path`, `startLine?`, `endLine?` (unsaved text included) |
+| `file.open` | layout | `path`, `line?`, `col?`, `endLine?`, `preview?` |
+| `view.show` | layout | `view`: explorer, search, git, debug, extensions, problems, terminal, output, chat, decision |
+| `layout.sidebar` | layout | `side`: left or right, `open?` |
+| `layout.panel` | layout | `open?` |
+| `decision.layout` | layout | `to`: tab, window or dock |
+| `browser.watch` | layout | - |
+| `edit.replace` | change | `path`, `startLine`, `endLine`, `text` (whole lines, 1-based, inclusive; not saved) |
+| `terminal.run` | danger | `command` (one line, at most 1000 characters) |
+| `command.run` | danger | `id`, `args?` (array, at most 1000 characters as JSON) |
 
-Arguments are validated before anything is asked; paths must lie inside an open folder.
+- read and layout need the setting `view` or `ask`; change and danger need `ask` and a trusted workspace, and the person's yes: a change may be
+  allowed for the chat (except in files that make something run: `.vscode`, `.git`, `.github`, ...), a danger is asked every time.
+- A request is validated before the question; the question shows all of what will run, and what cannot be shown in full (too long, a newline,
+  invisible characters) is refused. One question at a time.
+- After the yes everything is checked again: an answer after 140 s (the console gives up at 150 s), on a socket that is gone, with the setting
+  switched off or a file that changed meanwhile, does nothing.
+- Paths must lie in an open folder, links resolved; the active file, tabs and problems outside the folders are not told.
+
+The browser view (`src/browserview.js`) reads `GET /browser/sessions`, `/browser/{sid}/actions?since=` and `/frame.jpg`, and posts
+`/browser/{sid}/pause`, `/close` and `/confirm` with the chat's own login. It opens when a `tool_use` of `corvin-browser` arrives.

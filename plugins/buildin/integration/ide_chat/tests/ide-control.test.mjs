@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 
-function setup(t, { control = "view", trusted = true, answer = true } = {}) {
+function setup(t, { control = "view", trusted = true, answer = true, onAsk = null, now = undefined } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ide-ctl-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "a.py"), "one\ntwo\nthree\nfour\n");
@@ -21,6 +21,7 @@ function setup(t, { control = "view", trusted = true, answer = true } = {}) {
   const Uri = { file: (p) => ({ fsPath: p, scheme: "file" }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath, ...p), scheme: "file" }) };
   class Position { constructor(l, c) { this.line = l; this.character = c; } }
   class Range { constructor(s, e) { this.start = s; this.end = e; this.isEmpty = false; } }
+  const doc = { version: 1 }, mode = { control };
   const vscode = {
     version: "1.151.1", Uri, Position, Range, FileType: { File: 1, Directory: 2 }, TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
     commands: { executeCommand: async (...a) => { ran.push(a); return a[0] === "x.cmd" ? { v: 1 } : undefined; } },
@@ -28,7 +29,7 @@ function setup(t, { control = "view", trusted = true, answer = true } = {}) {
     workspace: {
       workspaceFolders: [{ uri: Uri.file(dir) }], isTrusted: trusted, textDocuments: [],
       fs: { stat: async (u) => { const s = await stat(u.fsPath); return { type: s.isDirectory() ? 2 : 1, size: s.size }; }, readFile: async (u) => readFile(u.fsPath) },
-      openTextDocument: async (u) => { const lines = ["one", "two", "three", "four"]; return { uri: u, lineCount: 4, lineAt: (i) => ({ rangeIncludingLineBreak: { end: new Position(i + 1, 0) } }) }; },
+      openTextDocument: async (u) => { const lines = ["one", "two", "three", "four"]; return { uri: u, version: doc.version, lineCount: 4, lineAt: (i) => ({ rangeIncludingLineBreak: { end: new Position(i + 1, 0) } }) }; },
       applyEdit: async (we) => { edits.push(we); return true; },
     },
     WorkspaceEdit: class { constructor() { this.ops = []; } replace(u, r, tx) { this.ops.push([u, r, tx]); } },
@@ -36,7 +37,7 @@ function setup(t, { control = "view", trusted = true, answer = true } = {}) {
       activeTextEditor: null, tabGroups: { all: [] },
       showTextDocument: async () => ({ revealRange() {} }),
       createTerminal: () => ({ show() {}, sendText: (c) => terminals.push(c) }),
-      showWarningMessage: async (...a) => { asked.push(a); return answer ? a[2] : undefined; },
+      showWarningMessage: async (...a) => { asked.push(a); if (onAsk) await onAsk(); return answer ? a[2] : undefined; },
     },
   };
   const Module = require("node:module");
@@ -45,8 +46,8 @@ function setup(t, { control = "view", trusted = true, answer = true } = {}) {
   let mod;
   try { const f = join(root, "vscode/src/ideactions.js"); delete require.cache[require.resolve(f)]; mod = require(f); } finally { Module._load = realLoad; }
   const grants = new Set();
-  const ide = new mod.IdeControl({ control: () => control, ask: mod.makeAsk(grants), log: (l) => logs.push(l), decision: { detach: async () => {}, dock: async () => {} }, browser: { open: async () => ({ opened: true }) } });
-  return { ide, dir, ran, asked, edits, terminals, logs, grants };
+  const ide = new mod.IdeControl({ control: () => mode.control, now, ask: mod.makeAsk(grants), log: (l) => logs.push(l), decision: { detach: async () => {}, dock: async () => {} }, browser: { open: async () => ({ opened: true }) } });
+  return { vscode, doc, mode, Uri, ide, dir, ran, asked, edits, terminals, logs, grants };
 }
 const call = (ide, action, args = {}, id = "r1") => ide.handle({ id, action, args }, "chat1");
 
@@ -92,7 +93,7 @@ test("ask mode: a text change and a command are asked first; a decline changes n
   const no = await call(ide, "edit.replace", { path: "a.py", startLine: 2, endLine: 2, text: "TWO" });
   assert.match(no.error, /declined/);
   assert.equal(edits.length, 0);
-  assert.match(asked[0][0], /Replace lines 2-2 of a\.py/);
+  assert.match(asked[0][1].detail, /Replace lines 2-2 of a\.py[\s\S]*TWO/, "the new text is part of the question");
   const yes = setup(t, { control: "ask", answer: true });
   assert.equal((await call(yes.ide, "edit.replace", { path: "a.py", startLine: 2, endLine: 2, text: "TWO" })).ok, true);
   assert.equal(yes.edits.length, 1);
@@ -143,6 +144,92 @@ test("diagnostics and edit limits; every call is logged", async (t) => {
   assert.ok(s.logs.some((l) => l.startsWith("ok   diagnostics")) && s.logs.some((l) => l.startsWith("FAIL")));
 });
 
+test("a question shows all of what will run; what cannot be shown in full or hides something is refused unasked", async (t) => {
+  const s = setup(t, { control: "ask" });
+  const cmd = `echo ${"a".repeat(900)}; rm x`;
+  assert.equal((await call(s.ide, "terminal.run", { command: cmd })).ok, true);
+  assert.ok(s.asked[0][1].detail.endsWith(cmd));
+  const args = ["b".repeat(900)];
+  await call(s.ide, "command.run", { id: "x.cmd", args });
+  assert.ok(s.asked[1][1].detail.endsWith(JSON.stringify(args)));
+  const n = s.asked.length;
+  for (const command of ["a".repeat(1001), "ls\nrm x", "ls \u202e x", "ls\u200b", "a\u001b[2K"]) assert.equal((await call(s.ide, "terminal.run", { command })).ok, false, JSON.stringify(command.slice(0, 20)));
+  assert.equal((await call(s.ide, "command.run", { id: "x.cmd", args: ["c".repeat(1001)] })).ok, false);
+  assert.equal((await call(s.ide, "command.run", { id: "runCommands", args: [{ commands: ["git.push"] }] })).ok, false);
+  assert.equal(s.asked.length, n);
+  await call(s.ide, "edit.replace", { path: "a.py", startLine: 1, endLine: 1, text: "x".repeat(5000) + "\u202e" });
+  assert.match(s.asked.at(-1)[1].detail, /3801 more characters that are not shown/);
+  assert.match(s.asked.at(-1)[1].detail, /invisible characters/);
+});
+
+test("an answer that comes too late, after the asker is gone, or after the control was switched off runs nothing", async (t) => {
+  let clock = 0;
+  const late = setup(t, { control: "ask", now: () => clock, onAsk: () => { clock += 141_000; } });
+  assert.match((await call(late.ide, "terminal.run", { command: "ls" })).error, /too late/);
+  const gone = setup(t, { control: "ask" });
+  assert.match((await gone.ide.handle({ id: "r", action: "terminal.run", args: { command: "ls" } }, "c", { alive: () => false })).error, /too late/);
+  const off = setup(t, { control: "ask", onAsk: () => { off.mode.control = "view"; } });
+  assert.match((await call(off.ide, "terminal.run", { command: "ls" })).error, /switched off/);
+  for (const s of [late, gone, off]) assert.deepEqual(s.terminals, []);
+});
+
+test("a file that changed while the question was open is not edited; only one question is open at a time", async (t) => {
+  const s = setup(t, { control: "ask", onAsk: () => { s.doc.version++; } });
+  assert.match((await call(s.ide, "edit.replace", { path: "a.py", startLine: 1, endLine: 1, text: "x" })).error, /changed while/);
+  assert.equal(s.edits.length, 0);
+  let release; const two = setup(t, { control: "ask", onAsk: () => new Promise((r) => { release = r; }) });
+  const first = call(two.ide, "terminal.run", { command: "one" });
+  while (!release) await new Promise((r) => setImmediate(r));
+  assert.match((await call(two.ide, "terminal.run", { command: "two" })).error, /another question/);
+  release(); assert.equal((await first).ok, true);
+  assert.deepEqual(two.terminals, ["one"]);
+});
+
+test("a link that leads out of the folder is refused, one that stays inside is not", async (t) => {
+  const s = setup(t);
+  const out = mkdtempSync(join(tmpdir(), "ide-out-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  writeFileSync(join(out, "secret.txt"), "s"); writeFileSync(join(s.dir, "sub", "in.txt"), "in"); writeFileSync(join(s.dir, "..name"), "n");
+  symlinkSync(out, join(s.dir, "link"), "junction"); symlinkSync(join(s.dir, "sub"), join(s.dir, "inner"), "junction");
+  assert.match((await call(s.ide, "file.read", { path: "link/secret.txt" })).error, /outside the open folders \(a link\)/);
+  assert.equal((await call(s.ide, "file.read", { path: "inner/in.txt" })).result.text, "in");
+  assert.equal((await call(s.ide, "file.read", { path: "..name" })).result.text, "n");
+});
+
+test("files that make something run are asked every time, even with a grant for the chat", async (t) => {
+  const s = setup(t, { control: "ask" });
+  mkdirSync(join(s.dir, ".vscode")); writeFileSync(join(s.dir, ".vscode", "tasks.json"), "{}\n");
+  s.grants.add("chat1");
+  await call(s.ide, "edit.replace", { path: "a.py", startLine: 1, endLine: 1, text: "x" });
+  assert.equal(s.asked.length, 0);
+  await call(s.ide, "edit.replace", { path: "sub/../.vscode/tasks.json", startLine: 1, endLine: 1, text: "x" });
+  assert.deepEqual(s.asked[0].slice(2), ["Allow once"]);
+});
+
+test("what lies outside the open folders is not told: active file, tabs, problems; git's old version is not the file", async (t) => {
+  const s = setup(t), far = s.Uri.file(join(tmpdir(), "private.txt"));
+  s.vscode.window.activeTextEditor = { document: { uri: far, getText: () => "SECRET" }, selection: { isEmpty: false } };
+  s.vscode.window.tabGroups.all = [{ viewColumn: 1, tabs: [{ label: "private.txt", input: { uri: far } }] }];
+  s.vscode.languages.getDiagnostics = () => [[far, [{ range: { start: { line: 0, character: 0 } }, severity: 0, message: "m" }]]];
+  assert.doesNotMatch(JSON.stringify([await call(s.ide, "editor.active"), await call(s.ide, "ide.info")]), /SECRET|private/);
+  assert.equal((await call(s.ide, "tabs.list")).result.tabs[0].path, null);
+  assert.deepEqual((await call(s.ide, "diagnostics")).result.diagnostics, []);
+  s.vscode.workspace.textDocuments = [{ uri: { scheme: "git", fsPath: join(s.dir, "a.py") }, getText: () => "OLD" }];
+  assert.match((await call(s.ide, "file.read", { path: "a.py" })).result.text, /^one/);
+});
+
+test("open: true never closes: the panel, problems and output are shown, not toggled", async (t) => {
+  const s = setup(t);
+  await call(s.ide, "layout.panel", { open: true });
+  for (const view of ["problems", "output"]) await call(s.ide, "view.show", { view });
+  assert.deepEqual(s.ran.map((r) => r[0]), ["workbench.action.focusPanel", "workbench.panel.markers.view.focus", "workbench.panel.output.focus"]);
+});
+
+test("docs/PROTOCOL.md names every action", (t) => {
+  const doc = readFileSync(join(root, "docs/PROTOCOL.md"), "utf8");
+  for (const a of Object.keys(setup(t).ide.table)) assert.ok(doc.includes(`\`${a}\``), a);
+});
+
 // ── the socket side: hello, request, result ─────────────────────────────────────────────────────────────────────────
 test("ChatConnection says hello with the allowed actions on open and answers an ide request with ide_result; other events pass through", async (t) => {
   const { pathToFileURL } = await import("node:url");
@@ -172,4 +259,15 @@ test("the manifest has the setting, off | view | ask, default view", () => {
   const pkg = JSON.parse(require("node:fs").readFileSync(join(root, "vscode/package.json"), "utf8"));
   const p = pkg.contributes.configuration.properties["corvinos.ide.control"];
   assert.deepEqual([p.enum, p.default], [["off", "view", "ask"], "view"]);
+});
+
+test("a console from before IDE control says 'unknown type' to the hello: the chat does not show that", async () => {
+  const { pathToFileURL } = await import("node:url");
+  const { ChatConnection } = await import(pathToFileURL(join(root, "shared/client/corvin-client.mjs")).href);
+  const events = [], h = {};
+  const conn = new ChatConnection({ cookie: "c", openSocket: (_s, x) => { Object.assign(h, x); return { readyState: 1, send() {} }; } }, "abcdefgh12", { onEvent: (e) => events.push(e) });
+  await conn.start();
+  h.onEvent({ type: "error", message: "unknown type: 'ide_hello'" });
+  h.onEvent({ type: "error", message: "unknown type: 'other'" });
+  assert.deepEqual(events.map((e) => e.message), ["unknown type: 'other'"]);
 });

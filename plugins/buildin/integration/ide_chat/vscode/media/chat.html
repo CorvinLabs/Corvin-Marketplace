@@ -821,12 +821,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 /* the stage */
 .tv-stage { flex: none; position: sticky; top: -8px; z-index: 5; margin: -8px -10px 2px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .tv-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 48vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
-  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, #C9A227 14%, var(--bg)), var(--surface) 62%); }
+  /* the dark blue of the videos' own template (corvintv design_tokens.json, dark: bg_card, bg) in every editor theme: before, while and after a video */
+  background: radial-gradient(circle at 50% 42%, #16213a, #111827 38%, #0b0f1a 78%); color: #f3f4f6; }
 .tv-screen:has(video) { background: #000; }
 .tv-screen video { width: 100%; height: 100%; border: 0; display: block; background: #000; }
-.tv-idle { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--fg); padding: 10px; max-width: 100%; }
+.tv-idle { display: flex; flex-direction: column; align-items: center; gap: 10px; color: inherit; padding: 10px; max-width: 100%; }
 .tv-idle .tv-logo { width: clamp(64px, 22%, 128px); min-width: 64px; height: auto; display: block; }
-.tv-idle .tv-ph { margin: 0; color: var(--muted); font-size: 12px; text-align: center; max-width: 34ch; }
+.tv-idle .tv-ph { margin: 0; color: #b6bfce; font-size: 12px; text-align: center; max-width: 34ch; }
 .tv-idle .tv-bar { width: 140px; visibility: hidden; }
 .tv-idle.busy .tv-bar { visibility: visible; }
 .tv-idle.busy .tv-logo { animation: tv-breathe 2.4s ease-in-out infinite; }
@@ -838,6 +839,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 .tv-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 18px; text-align: center; max-height: 100%; overflow-y: auto; }
 .tv-card .tv-card-title { font-size: 13.5px; font-weight: 600; }
 .tv-card p { margin: 0; font-size: 12px; color: var(--muted); max-width: 52ch; overflow-wrap: anywhere; }
+.tv-screen .tv-card p { color: #b6bfce; }
 .tv-card-icon .svg { width: 26px; height: 26px; color: var(--error); display: block; }
 .tv-controls { display: flex; align-items: center; gap: 2px; padding: 3px 8px; }
 .tv-controls button.icon { background: transparent; color: var(--muted); flex: none; }
@@ -933,7 +935,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 .wb-row.tv-v.sel { border-color: var(--accent-line); background: var(--accent-soft); }
 .wb-row.tv-v .wb-title { flex: none; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 1.3; padding: 0 3px; }
 .wb-row.tv-v .wb-mini { padding: 0 3px; }
-.tv-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.tv-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: linear-gradient(160deg, #111827, #0b0f1a); display: flex; align-items: center; justify-content: center; }
 .tv-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tv-thumb-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; transition: transform .15s; }
 .tv-thumb-icon .svg { width: 15px; height: 15px; }
