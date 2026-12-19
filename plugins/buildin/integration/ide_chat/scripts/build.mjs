@@ -11,6 +11,7 @@ const copy = (a, b) => { mkdirSync(dirname(join(root, b)), { recursive: true });
 
 const parts = {
   CHAT_CSS: read("shared/webview/chat.css"),
+  SYNTAX_JS: read("shared/webview/syntax.js"),
   MARKDOWN_JS: read("shared/webview/markdown.js"),
   CHAT_JS: read("shared/webview/chat.js"),
   SLASH_JS: read("shared/webview/slash.js"),

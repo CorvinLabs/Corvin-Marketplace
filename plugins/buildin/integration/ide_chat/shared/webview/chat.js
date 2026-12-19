@@ -209,6 +209,7 @@
     if (!m) return;
     const lum = (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
     document.documentElement.style.colorScheme = lum < 0.5 ? "dark" : "light";
+    document.documentElement.dataset.scheme = lum < 0.5 ? "dark" : "light";      // the code colours (chat.css) follow it
   }
   applyColorScheme();
   new MutationObserver(applyColorScheme).observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
@@ -392,14 +393,35 @@
     d.className = "tool";
     const s = document.createElement("summary");
     const sum = summariseInput(input);
-    s.textContent = `${name || "tool"}${sum ? ` · ${sum.slice(0, 120)}` : ""}`;
+    const obj = input && typeof input === "object" ? input : null;
+    // A shell tool's command is shown as the code it is: coloured, with its real line breaks, instead of one line of JSON.
+    const command = obj && typeof obj.command === "string" ? obj.command : null;
+    const shell = /powershell|pwsh/i.test(name || "") ? "powershell" : "bash";
+    s.append(`${name || "tool"}${sum ? " · " : ""}`);
+    if (sum) {
+      const sc = document.createElement("span");
+      if (window.CorvinSyntax) window.CorvinSyntax.highlight(sc, sum.slice(0, 120), command !== null && sum === command ? shell : null);
+      else sc.textContent = sum.slice(0, 120);
+      s.appendChild(sc);
+    }
     d.appendChild(s);
-    if (input != null) {
+    const codePre = (txt, lang, testId) => {
       const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      const shown = txt.length > 6000 ? `${txt.slice(0, 6000)}\n...` : txt;
+      if (window.CorvinSyntax) window.CorvinSyntax.highlight(code, shown, lang); else code.textContent = shown;
+      if (testId) pre.dataset.part = testId;
+      pre.appendChild(code);
+      d.appendChild(pre);
+    };
+    if (command !== null) {
+      codePre(command, shell, "command");
+      const rest = Object.fromEntries(Object.entries(obj).filter(([k]) => k !== "command"));
+      if (Object.keys(rest).length) codePre(JSON.stringify(rest, null, 2), "json", "params");
+    } else if (input != null) {
       let txt;
       try { txt = typeof input === "string" ? input : JSON.stringify(input, null, 2); } catch { txt = String(input); }
-      pre.textContent = txt.length > 6000 ? `${txt.slice(0, 6000)}\n...` : txt;
-      d.appendChild(pre);
+      codePre(txt, typeof input === "string" ? null : "json", "params");
     }
     d._input = input;
     const fp = input && typeof input === "object" && typeof input.file_path === "string" ? input.file_path : "";
@@ -452,6 +474,7 @@
     const filePath = host._input && typeof host._input === "object" && typeof host._input.file_path === "string" ? host._input.file_path : "";
     if (typeof ev.diff === "string") {
       const { rows, add, del } = parseDiff(ev.diff);
+      const lang = window.CorvinSyntax ? window.CorvinSyntax.languageForPath(filePath) : null;
       const head = document.createElement("div");
       head.className = "diff-head";
       const stats = document.createElement("span");
@@ -481,7 +504,8 @@
         el.className = `dl ${row.k}`;
         const ln = document.createElement("span"); ln.className = "ln"; ln.textContent = row.k === "del" ? "" : String(row.n);
         const sg = document.createElement("span"); sg.className = "sg"; sg.textContent = row.k === "add" ? "+" : row.k === "del" ? "-" : " ";
-        const tx = document.createElement("span"); tx.className = "tx"; tx.textContent = row.text;
+        const tx = document.createElement("span"); tx.className = "tx";
+        if (window.CorvinSyntax && lang) window.CorvinSyntax.highlight(tx, row.text, lang); else tx.textContent = row.text;
         el.append(ln, sg, tx);
         if (filePath) {
           el.dataset.path = filePath;

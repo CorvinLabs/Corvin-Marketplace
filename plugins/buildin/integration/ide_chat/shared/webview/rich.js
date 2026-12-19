@@ -164,6 +164,7 @@
         } else if (kind === "text") {
           const text = await m.blob.text();
           const pre = el("pre", "artifact-text", text.slice(0, TEXT_SHOWN));
+          if (window.CorvinSyntax) window.CorvinSyntax.highlight(pre, text.slice(0, TEXT_SHOWN), window.CorvinSyntax.languageForPath(name));
           body.append(pre);
           if (text.length > TEXT_SHOWN) body.append(el("div", "line muted", `Showing the first ${TEXT_SHOWN} characters. Save the file to read all of it.`));
         }

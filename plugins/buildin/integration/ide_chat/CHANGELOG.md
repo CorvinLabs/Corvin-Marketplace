@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Code in the chat is coloured like the editor.** Shell and PowerShell commands of tool calls (also in the closed one-line summary, and
+  opened with their real line breaks), the parameters of every other tool as JSON, the lines of a change by the file's type, Markdown
+  code blocks and inline code, and text files shown in the chat. The colours are those of VS Code's own default themes: Dark+, and Light+
+  when the theme is light. Long text stays plain.
+
 ## 0.6.24 (2026-12-19)
 
 - **CorvinOS always stands in the right side bar.** The chat opens there by itself the first time a folder is opened (it never takes the

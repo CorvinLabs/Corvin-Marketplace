@@ -248,7 +248,10 @@
         const lang = /^\s*([\w+#.-]+)/.exec(fence[2]);
         if (lang) wrap.dataset.lang = lang[1];
         const pre = el("pre");
-        pre.appendChild(el("code", "", body.join("\n")));
+        const code = el("code");
+        const text = body.join("\n");
+        if (root.CorvinSyntax && lang) root.CorvinSyntax.highlight(code, text, lang[1]); else code.textContent = text;
+        pre.appendChild(code);
         wrap.appendChild(pre);
         frag.appendChild(wrap);
         continue;
