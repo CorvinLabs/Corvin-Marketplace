@@ -65,6 +65,20 @@ def _replace(src: str, dst: Path) -> None:
             time.sleep(0.025 * (attempt + 1) if attempt < 8 else 0.25)
 
 
+def _read_json(path: Path) -> dict:
+    """Read a record another process may be replacing right now. On Windows ``open`` is refused (WinError 5/32) for
+    the moment of the swap; a progress poll that hit it was answered with an error although the job was fine."""
+    for attempt in range(20 if os.name == "nt" else 1):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except PermissionError:
+            if os.name != "nt" or attempt == 19:
+                raise
+            time.sleep(0.01 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def _atomic_write_json(path: Path, data: dict) -> None:
     """Write via a same-directory temp file + os.replace, so a concurrent
     reader sees either the old or the new file, never a truncated one."""
@@ -247,15 +261,13 @@ class VideoStorage:
         job_file = self.jobs_dir / f"{job_id}.json"
         if not job_file.exists():
             return None
-        with open(job_file, "r") as f:
-            return VideoJob.from_dict(json.load(f))
+        return VideoJob.from_dict(_read_json(job_file))
 
     def _all_jobs(self) -> List[VideoJob]:
         jobs: List[VideoJob] = []
         for job_file in self.jobs_dir.glob("*.json"):
             try:
-                with open(job_file, "r") as f:
-                    jobs.append(VideoJob.from_dict(json.load(f)))
+                jobs.append(VideoJob.from_dict(_read_json(job_file)))
             except (OSError, ValueError, KeyError, TypeError) as e:
                 # One unreadable file must not take the whole listing down;
                 # it is reported, not silently repaired.

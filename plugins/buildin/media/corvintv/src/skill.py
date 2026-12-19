@@ -696,7 +696,9 @@ def _apply_tts_override(argv: List[str], env: Dict[str, str]) -> Tuple[List[str]
     return argv, env
 
 
-_TTS_CHAIN_ATTEMPTS = 2
+# Four runs with growing pauses (1.5 s, 6 s, 13.5 s): when no offline voice of the language is on disk, the first run of
+# say.py starts fetching it in the background, and the later runs find it - so an unreachable edge-tts no longer ends the job.
+_TTS_CHAIN_ATTEMPTS = 4
 _TTS_CHAIN_RETRY_PAUSE_S = 1.5
 
 
@@ -732,7 +734,7 @@ def _tts_native(text: str, out_path: Path, lang: str) -> str:
             b = dl.current_budget()
             if b is not None:
                 b.check("narration")
-            time.sleep(_TTS_CHAIN_RETRY_PAUSE_S)
+            time.sleep(_TTS_CHAIN_RETRY_PAUSE_S * attempt * attempt)
         if not spoke:
             detail = "; ".join(_scrub_secrets(r) for r in reasons) or f"say.py exit {proc.returncode}, no audio"
             raise NoVoiceAvailable(

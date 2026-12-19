@@ -1,5 +1,13 @@
 # CorvinTV (formerly Video Producer) — Release Notes
 
+## 1.12.2 — a dropped connection no longer ends a video
+
+Found on Windows on 2026-12-19: Microsoft's speech host reset 4 of 15 connections, no offline voice of the language was on disk yet, and the job failed at its first scene.
+
+- **The narration asks the voice chain up to four times with growing pauses** (1.5 s, 6 s, 13.5 s; was twice). The first run starts fetching the offline voice, so a later one finds it.
+- **Reading a job record waits out the swap on Windows.** A progress read in the moment the record was being replaced got "permission denied" and was answered with an error, although the job was fine.
+- Tests: `tests/test_storage.py` (+1).
+
 ## 1.12.1 — long-form website tours
 
 - **A scene may carry up to twelve sentences** (was six), so a section explained in a few minutes of speech stays one scene with its own camera stop. Tests: `tests/test_website_tour.py` (42).
