@@ -1,0 +1,121 @@
+// The host side of two things: where the chat stands (the right side bar, always, unless the person chose otherwise) and what the CorvinTV tab
+// asks of VS Code (pick, save, delete, the studio). The real ChatController with the editor API as a model (tests/support/fake-vscode.cjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(import.meta.url);
+const { makeVscode, Uri } = require("./support/fake-vscode.cjs");
+const pkg = JSON.parse(readFileSync(join(root, "vscode/package.json"), "utf8"));
+const DEFAULT = pkg.contributes.configuration.properties?.["corvinos.chat.location"]?.default
+  ?? [pkg.contributes.configuration].flat().map((c) => c.properties["corvinos.chat.location"]).find(Boolean).default;
+
+function host(t, conf = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "tv-host-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { vscode } = makeVscode({ folders: [dir] });
+  const ran = [];
+  vscode.commands.executeCommand = async (cmd, ...a) => { ran.push([cmd, ...a]); };
+  vscode.workspace.getConfiguration = () => ({ get: (k) => conf[k] ?? (k === "chat.location" ? DEFAULT : undefined), update: async (k, v) => { conf[k] = v; } });
+  vscode.workspace.fs.writeFile = async (u, d) => writeFileSync(u.fsPath, d);
+  const Module = require("node:module");
+  const realLoad = Module._load;
+  Module._load = function (request, ...rest) { return request === "vscode" ? vscode : realLoad.call(this, request, ...rest); };
+  let ext;
+  try { delete require.cache[require.resolve(join(root, "vscode/src/extension.js"))]; ext = require(join(root, "vscode/src/extension.js")); } finally { Module._load = realLoad; }
+  const posts = [];
+  const ctl = Object.create(ext.ChatController.prototype);
+  Object.assign(ctl, { post: (m) => posts.push(m), sid: "s1", surfaces: new Set(), view: null });
+  return { ext, ctl, posts, ran, conf, vscode, dir };
+}
+
+test("the manifest puts CorvinOS on the right; the left icon exists only for someone who chose the left side bar", () => {
+  assert.equal(DEFAULT, "right");
+  assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && !v.when));
+  assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel stands with the chat");
+  for (const v of pkg.contributes.views.corvinos) assert.equal(v.when, "config.corvinos.chat.location == 'left'", `${v.id}: a container whose views are all hidden shows no icon`);
+});
+
+test("the chat opens on the right without a choice; a chosen place is kept; choosing left makes the left view exist first", async (t) => {
+  const a = host(t);
+  await a.ctl.showChat();
+  assert.deepEqual(a.ran.map((r) => r[0]), ["corvinos.chatRight.focus"]);
+  const b = host(t);
+  b.vscode.commands.executeCommand = async (cmd) => { b.ran.push([cmd, b.conf["chat.location"]]); if (b.ran.length === 2) b.ctl.surfaces.add((b.ctl.view = { viewType: "corvinos.chat" })); };
+  await b.ctl.showChat("left");
+  assert.deepEqual(b.ran, [["corvinos.chat.focus", "left"], ["corvinos.chat.focus", "left"]], "the setting first, then the focus until the view is there");
+});
+
+test("the first time a folder is opened the chat is shown on the right, once, without taking the keyboard", async (t) => {
+  const a = host(t);
+  const mem = new Map();
+  const context = { workspaceState: { get: (k) => mem.get(k), update: async (k, v) => { mem.set(k, v); } } };
+  assert.equal(await a.ext.showRightOnce(context), true);
+  assert.equal(await a.ext.showRightOnce(context), false);
+  assert.deepEqual(a.ran, [["corvinos.chatRight.open", { preserveFocus: true }]]);
+  const b = host(t, { "chat.location": "editor" });
+  assert.equal(await b.ext.showRightOnce({ workspaceState: { get: () => undefined, update: async () => {} } }), false);
+  assert.deepEqual(b.ran, []);
+});
+
+test("attachments of a video: the picked folder comes back as one source; a cancelled dialog answers too", async (t) => {
+  const h = host(t);
+  mkdirSync(join(h.dir, "app"));
+  writeFileSync(join(h.dir, "app", "a.js"), "const a = 1;");
+  h.vscode.window.showOpenDialog = async () => [Uri.file(join(h.dir, "app"))];
+  await h.ctl.onMessage({ type: "videoAttachPick", kind: "folder", room: 4 });
+  assert.deepEqual(h.posts.at(-1).sources.map((s) => [s.name, s.files]), [["app/", 1]]);
+  h.vscode.window.showOpenDialog = async () => undefined;
+  await h.ctl.onMessage({ type: "videoAttachPick", kind: "files", room: 4 });
+  assert.equal(h.posts.at(-1).type, "videoAttached", "the tab stops saying Reading...");
+  assert.deepEqual(h.posts.at(-1).sources, []);
+  await h.ctl.onMessage({ type: "videoAttachData", files: [{ name: "\u00fc.md", b64: Buffer.from("hallo").toString("base64") }], room: 4 });
+  assert.deepEqual(h.posts.at(-1).sources.map((s) => [s.name, s.text]), [["\u00fc.md", "hallo"]]);
+});
+
+test("save writes the file where the person said; delete asks first and only then deletes", async (t) => {
+  const h = host(t);
+  const gone = [];
+  h.ctl.client = { videoFile: async () => ({ data: new Uint8Array([1, 2, 3]), mime: "video/mp4" }), deleteVideo: async (id) => { gone.push(id); } };
+  let offered;
+  h.vscode.window.showSaveDialog = async (o) => { offered = o.defaultUri.fsPath; return Uri.file(join(h.dir, "out.mp4")); };
+  await h.ctl.onMessage({ type: "videoSave", jobId: "job_00000001", title: 'A: "tour" / of <x>?' });
+  assert.deepEqual([...readFileSync(join(h.dir, "out.mp4"))], [1, 2, 3]);
+  assert.match(h.posts.at(-1).message, /Saved out\.mp4/);
+  assert.ok(!/[<>:"/\\|?*]/.test(offered.split(/[\\/]/).at(-1)), `a name Windows accepts: ${offered}`);
+  h.vscode.window.showWarningMessage = async () => undefined;
+  await h.ctl.onMessage({ type: "videoDelete", jobId: "job_00000001", title: "x" });
+  assert.deepEqual(gone, []);
+  h.vscode.window.showWarningMessage = async () => "Delete";
+  await h.ctl.onMessage({ type: "videoDelete", jobId: "job_00000001", title: "x" });
+  assert.deepEqual(gone, ["job_00000001"]);
+  assert.deepEqual(h.posts.at(-1), { type: "videoDeleted", jobId: "job_00000001" });
+});
+
+test("a view that is not live gets an answer at once; what was said while the chat moved reaches the new view", async (t) => {
+  const h = host(t);
+  mkdirSync(join(h.dir, "media"));
+  writeFileSync(join(h.dir, "media", "chat.html"), "<html></html>");
+  Object.assign(h.ctl, { context: { extensionPath: h.dir }, tasks: { start() {}, stop() {} }, player: { stop() {} }, recorder: { dispose() {} } });
+  const surface = () => {
+    const s = { got: [], visible: true, onDidChangeVisibility() {}, onDidDispose() {} };
+    s.webview = { postMessage: (m) => { s.got.push(m); }, onDidReceiveMessage: (f) => { s.say = f; } };
+    return s;
+  };
+  const [live, other] = [surface(), surface()];
+  h.ctl.adopt(live);
+  h.ctl.adopt(other);
+  other.say({ type: "api", id: "w1", method: "GET", path: "/v1/console/projects" });
+  other.say({ type: "videoMedia", id: "vm1", jobId: "job_00000001" });
+  assert.deepEqual(other.got.map((m) => [m.type, m.id, m.ok]), [["apiResult", "w1", false], ["videoResult", "vm1", false]]);
+  h.ctl._undelivered = { type: "transcript", text: "hello", autoSend: true };
+  h.ctl.takeOver(other);
+  assert.ok(live.got.some((m) => m.type === "moved"));
+  assert.deepEqual(h.posts.filter((m) => m.type === "transcript"), [{ type: "transcript", text: "hello", autoSend: false }]);
+  assert.equal(h.ctl._undelivered, null);
+});

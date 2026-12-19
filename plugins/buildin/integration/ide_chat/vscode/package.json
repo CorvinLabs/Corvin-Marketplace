@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.23",
+  "version": "0.6.24",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -94,10 +94,10 @@
       ]
     },
     "views": {
-      "corvinos": [
+      "corvinosRight": [
         {
           "type": "webview",
-          "id": "corvinos.chat",
+          "id": "corvinos.chatRight",
           "name": "Chat",
           "icon": "media/activity.svg"
         },
@@ -109,12 +109,13 @@
           "visibility": "collapsed"
         }
       ],
-      "corvinosRight": [
+      "corvinos": [
         {
           "type": "webview",
-          "id": "corvinos.chatRight",
+          "id": "corvinos.chat",
           "name": "Chat",
-          "icon": "media/activity.svg"
+          "icon": "media/activity.svg",
+          "when": "config.corvinos.chat.location == 'left'"
         }
       ]
     },
@@ -449,11 +450,11 @@
             "right",
             "editor"
           ],
-          "default": "left",
+          "default": "right",
           "scope": "machine",
           "enumDescriptions": [
-            "The CorvinOS view in the left side bar",
-            "The CorvinOS view in the right (secondary) side bar",
+            "The CorvinOS view in the left side bar (its icon in the activity bar shows only with this choice)",
+            "The CorvinOS view in the right (secondary) side bar, where it always is unless you choose otherwise",
             "An editor tab beside the current one"
           ],
           "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."

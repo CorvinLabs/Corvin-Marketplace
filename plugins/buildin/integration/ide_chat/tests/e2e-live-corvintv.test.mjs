@@ -31,14 +31,14 @@ async function open(t) {
   const csp = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text()); });
-  await page.addInitScript(() => { window.__posted = []; window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) }); });
+  await page.addInitScript(() => { window.__posted = []; window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } }); });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
   const send = (data) => page.evaluate((d) => window.dispatchEvent(new MessageEvent("message", { data: d })), data);
   const seen = new Set();
   const pump = setInterval(async () => {
     try {
-      for (const m of await page.evaluate(() => window.__posted.slice())) {
+      for (const m of await page.evaluate(() => window.__posted.filter((m) => m.type !== "refreshEfficiency"))) {
         if (seen.has(m.id) || (m.type !== "api" && m.type !== "videoMedia")) continue;
         seen.add(m.id);
         if (m.type === "api") {
@@ -60,11 +60,10 @@ async function open(t) {
 test("a fictional task is rendered by the real console and the finished video plays in the CorvinTV tab", { skip, timeout: 420000 }, async (t) => {
   const v = await open(t);
   await v.page.click("#tab-video");
-  await v.page.click("#tv-make > summary");                            // the form is folded below the player
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 15000 });
   await v.page.fill("#video-task", "A 20-second tour of a fictional login flow: the user enters an email, receives a magic link and lands on the dashboard.");
   await v.page.click("#video-start");
-  await v.page.locator("#video-log").getByText("Started.").waitFor({ timeout: 15000 });
+  await v.page.locator("#tv-jobs .tv-job").waitFor({ timeout: 15000 });
   await v.page.locator("#video-status").getByText("Done.").waitFor({ timeout: 360000 });
   await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 60000 });
   const r = await v.page.evaluate(async () => {

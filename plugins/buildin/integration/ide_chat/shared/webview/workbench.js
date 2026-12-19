@@ -34,16 +34,21 @@
   // ---- host API relay (ids "w<n>"; onboard.js uses "a<n>") ----------------------------------------------------------------------
   let seq = 0;
   const pending = new Map();
-  function api(method, path, body) {
+  function api(method, path, body, waitMs = 90000) {
     return new Promise((resolve, reject) => {
       const id = `w${++seq}`;
       pending.set(id, { resolve, reject });
       post({ type: "api", id, method, path, body });
-      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
+      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, waitMs);
     });
   }
   const model = window.CorvinOnboardModel;
   const human = (t) => (model ? model.humanError(t) : t);
+  /** The chat went to another place: nobody answers this view any more, so what it waits for ends now, not after the time limit. */
+  function dropPending() {
+    for (const p of pending.values()) p.reject(new Error("The chat is open in another place."));
+    pending.clear();
+  }
   const errText = (e) => human((e && (e.message || (e.detail && e.detail.message))) || String(e || "failed"));
   /** Whether the chat can be attached to a project (its state), and why not; a project without state fields is attachable. */
   const canAttach = (p) => (model ? model.attachability(p) : { ok: true, reason: "" });
@@ -65,6 +70,7 @@
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
     ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
+    readAt.projects = Date.now();
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
   }
@@ -88,13 +94,13 @@
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
-    if (next !== "video") { stopVideoPoll(); pauseVideoPlayers(); }   // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
+    if (next !== "video") tv.leave();                 // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
       return;
     }
-    refresh(false);
+    refresh(false).then(() => { if (view === next) revalidate(true); });      // what is known shows at once, then it is brought up to date
   }
   for (const t of tabs) {
     t.addEventListener("click", () => show(t.dataset.view));
@@ -147,6 +153,7 @@
     const pid0 = ctx.pid;
     if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
     fillProjectSelects();
+    tv.context();
     if (attached && attached !== before.attached) {
       // a project that was just set up (or completed) has new tasks and entries: read again, never from an earlier visit
       taskCache.delete(attached);
@@ -159,10 +166,18 @@
     }
   }
 
+  let brokenAt = 0;                                         // when the view in front could not be read (0: it could)
   async function refresh(force) {
     const v = view;
     if (v === "chat") return;
     let pid0 = null;
+    if (v === "video") {
+      // the project list only says where a video is filed: a tab opened before the console answers must not stay empty because of it
+      if (force || projectsStale || !ctx.projects.length) loadProjects().then(() => { projectsStale = false; tv.context(); }, () => {});
+      await tv.load(force);                                  // says its own errors, in its own places
+      return;
+    }
+    brokenAt = 0;
     try {
       if (force || projectsStale || !ctx.projects.length) {
         projectsStale = false;
@@ -172,16 +187,11 @@
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
       else if (v === "projects") renderProjects();
-      else if (v === "video") {
-        await loadVideoTemplates(force);
-        // "My videos" is side content next to the form: a failure in it is shown in its own box (loadMyVideos never
-        // throws), never as a whole-tab "could not read from the console".
-        loadMyVideos(force);
-      }
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
-      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : v === "video" ? $("video-log") : $("tasks-list");
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      brokenAt = Date.now();                                 // read again by itself, at once when the console answers
       if (v === "tasks" && taskView !== "list") {
         disposeTaskView();
         $("tasks-list").hidden = true;
@@ -193,6 +203,59 @@
     }
   }
   for (const b of document.querySelectorAll(".wb-refresh")) b.addEventListener("click", () => refresh(true));
+
+  // ---- the views keep themselves up to date -----------------------------------------------------------------------------------------
+  // An IDE has no reload button. The tab in front is read again in the background: when it comes to the front, when the window gets the focus
+  // back, after every answer of the chat (which may have changed tasks or knowledge) and at a calm pace in between. What is shown stays until
+  // the answer differs from it; then it is redrawn in place (scroll position, open groups and the keyboard's place are kept). A background
+  // read that fails is silent: the next one comes.
+  const EVERY_MS = { tasks: 12000, kb: 45000, projects: 20000 };
+  const BROKEN_MS = 15000;                                // a view that could not be read is tried again
+  const CALM_MS = 3000;                                   // not twice within this time, whatever asks
+  const readAt = { tasks: 0, kb: 0, projects: 0 };
+  let reading = false;
+  function inPlace(section, draw) {
+    const top = section.scrollTop;
+    const open = new Map([...section.querySelectorAll("details.wb-group")].map((d) => [d.querySelector("[data-key]")?.dataset.key, d.open]));
+    const inner = [".tvtb-scroll", ".tvt-scroll"].map((q) => [q, section.querySelector(q)]).filter(([, n]) => n).map(([q, n]) => [q, n.scrollLeft, n.scrollTop]);
+    const at = document.activeElement && section.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
+    draw();
+    for (const d of section.querySelectorAll("details.wb-group")) { const k = d.querySelector("[data-key]")?.dataset.key; if (open.has(k)) d.open = open.get(k); }
+    if (at) section.querySelector(`[data-key="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+    for (const [q, x, y] of inner) { const n = section.querySelector(q); if (n) { n.scrollLeft = x; n.scrollTop = y; } }
+    section.scrollTop = top;
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  async function revalidate(force) {
+    const v = view;
+    if (v === "video") { tv.refresh(force); return; }
+    if (brokenAt && !document.hidden && reader.hidden && Date.now() - brokenAt > (force ? CALM_MS : BROKEN_MS)) { refresh(false); return; }
+    if (!(v in readAt) || reading || document.hidden || chip?.disabled || Date.now() - readAt[v] < (force ? CALM_MS : EVERY_MS[v])) return;
+    reading = true;
+    readAt[v] = Date.now();
+    const pid = ctx.pid;
+    const still = () => view === v && ctx.pid === pid && reader.hidden;
+    try {
+      const before = ctx.projects;
+      if (v === "projects") {
+        await loadProjects();
+        if (view === v && reader.hidden && !same(before, ctx.projects)) inPlace(sections.projects, renderProjects);
+      } else if (v === "tasks" && pid && taskCache.has(pid)) {
+        const items = await readTasks(pid);
+        if (same(items, taskCache.get(pid))) return;
+        taskCache.set(pid, items);
+        if (still()) inPlace(sections.tasks, drawTaskView);
+      } else if (v === "kb" && pid && graphCache.has(pid)) {
+        const old = graphCache.get(pid);
+        const g = await graphOf(pid, true);
+        if (still() && !(same(old.ents, g.ents) && same(old.rels, g.rels) && old.state === g.state)) inPlace(sections.kb, () => renderKb(g));
+      }
+    } catch { /* the next round asks again */ } finally { reading = false; }
+  }
+  setInterval(() => revalidate(false), 2000);
+  const back = () => { if (!document.hidden) { revalidate(true); post({ type: "wbContext" }); } };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
 
   function askInChat(text) {
     show("chat");
@@ -279,6 +342,11 @@
     });
   }
 
+  async function readTasks(pid) {
+    const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
+    return (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived");
+  }
+
   async function loadTasks(force) {
     const pid = ctx.pid;
     const list = $("tasks-list");
@@ -298,8 +366,8 @@
         $("tasks-host").textContent = "Reading the tasks...";
       }
       if (ctx.caps.navChips) post({ type: "navEvidenceGet", project: pid });
-      const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
-      taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+      taskCache.set(pid, await readTasks(pid));
+      readAt.tasks = Date.now();
       if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
     }
     // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
@@ -466,7 +534,7 @@
     const pid = ctx.pid;
     const list = $("kb-list");
     if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; return; }
-    if (force || !graphCache.has(pid)) list.textContent = "Reading the knowledge base...";
+    if (force || !graphCache.has(pid)) { list.textContent = "Reading the knowledge base..."; readAt.kb = Date.now(); }
     const g = await graphOf(pid, force);
     if (pid !== ctx.pid) return;
     renderKb(g);
@@ -1266,298 +1334,9 @@
     }
   });
 
-  // ---- CorvinTV (CONCEPT-0147 D1): a short narrated video made from your code -----------------------------------------------
-  // A minimal first pass: template pick, a free-text brief (no editor-selection/commit/kb-entry source picker yet - D3 names
-  // those as later work) and the project the chat currently works in (D2; a job without one is produced in the tenant's own
-  // folder only). The host's allowlist (corvin-client.mjs) is the real gate; this view only shapes the one request it is
-  // allowed to make. Errors (including "no Claude login" - D4) surface as the host's own message, same pattern as proj-form.
-  let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
-  let videoJobId = null;
-  let videoPollTimer = null;
-  let videoMediaSeq = 0;
-  const videoMediaWaiting = new Map();
-  function vlogLine(text, cls) {
-    const d = el("div", `line ${cls || ""}`, text);
-    $("video-log").appendChild(d);
-  }
-  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
-  /** The finished job's own file (host relay, CSP media-src blob:): {mime, data} as a base64 round trip, never a direct URL. */
-  function fetchVideoBlob(jobId) {
-    return new Promise((resolve, reject) => {
-      const id = `vm${++videoMediaSeq}`;
-      const timer = setTimeout(() => { if (videoMediaWaiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 120000);
-      videoMediaWaiting.set(id, { resolve, reject, timer });
-      post({ type: "videoMedia", id, jobId });
-    });
-  }
-  /** base64 bytes -> a `<video controls>` whose `src` is a locally-built blob: URL (never the console's own download URL -
-   * the webview has no connect-src at all, see chat.html's CSP). */
-  function buildVideoEl(mime, b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: mime || "video/mp4" });
-    const url = URL.createObjectURL(blob);
-    const v = el("video");
-    v.controls = true;
-    v.src = url;
-    return { v, url };
-  }
-
-  // ---- THE player: one full-width stage on top of the tab for every video (a just-finished job, My videos). ----
-  // `stageCur` is what is on it ({src: "mine", id}); the lists, the title bar and the previous/next buttons all follow it.
-  let stageBlobUrl = null;
-  let stageCur = null;
-  let stageSeq = 0;                                       // a later choice wins over a slower earlier one
-  let myVideos = null;
-  function stageClear() {
-    stageSeq++;
-    if (stageBlobUrl) { URL.revokeObjectURL(stageBlobUrl); stageBlobUrl = null; }
-    $("tv-screen").textContent = "";
-  }
-  function stageList() { return myVideos || []; }
-  function stageUpdate(title) {
-    $("tv-title").textContent = title || "Nothing playing";
-    const list = stageCur ? stageList() : [];
-    const many = list.length > 1;
-    $("tv-prev").disabled = !many;
-    $("tv-next").disabled = !many;
-    renderMyVideos();
-  }
-  function stageStep(delta) {
-    if (!stageCur) return;
-    const list = stageList();
-    if (list.length < 2) return;
-    const i = list.findIndex((x) => x.id === stageCur.id);
-    const next = list[(i + delta + list.length) % list.length];   // wraps: a playlist to leave running, not a one-shot
-    if (next) playMyVideo(next.id);
-  }
-  /** What a new webview needs to carry on: the video and the place in it. */
-  function stageSnapshot() {
-    const v = $("tv-screen").querySelector("video");
-    return stageCur ? { src: stageCur.src, id: stageCur.id, t: v && Number.isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0 } : null;
-  }
-  const hostFullscreen = () => document.body.classList.contains("fullscreen");
-  async function stageFullscreen() {
-    const st = $("tv-stage");
-    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
-    if (st.classList.contains("tv-expanded") && !hostFullscreen()) { st.classList.remove("tv-expanded"); syncFullButton(); return; }
-    if (hostFullscreen()) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }       // leave the host's full screen
-    try { await st.requestFullscreen(); }
-    catch {
-      // This webview may not take the whole screen (VS Code's: the Fullscreen API is refused). Where the host has its own full screen
-      // (the chat moves to a maximized editor tab), use that and carry the video over; elsewhere the stage fills the panel.
-      if (ctx.caps && ctx.caps.fullscreen) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }
-      st.classList.add("tv-expanded");
-    }
-    syncFullButton();
-  }
-  function syncFullButton() {
-    const on = !!document.fullscreenElement || $("tv-stage").classList.contains("tv-expanded") || hostFullscreen();
-    const b = $("tv-full");
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.innerHTML = ui.icon(on ? "minimize" : "maximize");     // static markup from chat.js's own table
-    b.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
-    b.title = on ? "Leave full screen" : "Full screen";
-  }
-  let pendingSeek = 0;
-  /** The host brought the chat to another place (its full screen): show the same video at the same second, in the same tab. */
-  async function restoreStage(m) {
-    if (!m || m.src !== "mine" || typeof m.id !== "string") return;
-    show("video");
-    pendingSeek = Number.isFinite(m.t) && m.t > 0 ? m.t : 0;
-    if (m.expanded) $("tv-stage").classList.add("tv-expanded");
-    syncFullButton();
-    await loadMyVideos(false);
-    await playMyVideo(m.id);
-  }
-  $("tv-full").addEventListener("click", () => { stageFullscreen(); });
-  document.addEventListener("fullscreenchange", syncFullButton);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && $("tv-stage").classList.contains("tv-expanded")) { $("tv-stage").classList.remove("tv-expanded"); syncFullButton(); }
-  });
-  $("tv-prev").addEventListener("click", () => stageStep(-1));
-  $("tv-next").addEventListener("click", () => stageStep(1));
-  function stageVideo(mime, b64, title, cur, autoplay) {
-    if (stageBlobUrl) URL.revokeObjectURL(stageBlobUrl);
-    const { v, url } = buildVideoEl(mime, b64);
-    stageBlobUrl = url;
-    v.autoplay = autoplay !== false;
-    if (pendingSeek > 0) { const at = pendingSeek; pendingSeek = 0; v.addEventListener("loadedmetadata", () => { try { v.currentTime = at; } catch { /* a stream that cannot seek */ } }, { once: true }); }
-    v.addEventListener("ended", () => {
-      if (cur.src !== "mine" || !$("video-mine-autoplay").checked) return;
-      stageStep(1);
-    });
-    const screen = $("tv-screen");
-    screen.textContent = "";
-    screen.appendChild(v);
-    stageCur = cur;
-    stageUpdate(title);
-  }
-  function stageNote(title, lines, cur, actionText, action) {
-    stageClear();
-    const card = el("div", "tv-card");
-    card.appendChild(el("div", "tv-card-title", title));
-    for (const t of lines) card.appendChild(el("p", "", t));
-    if (action) { const b = el("button", "primary", actionText); b.type = "button"; b.addEventListener("click", action); card.appendChild(b); }
-    $("tv-screen").appendChild(card);
-    stageCur = cur;
-    stageUpdate(title);
-  }
-
-  /** A just-finished job goes straight onto the stage (and into the list of my videos). */
-  async function renderVideoPlayer(jobId) {
-    await playMyVideo(jobId, true);
-    loadMyVideos(true);
-  }
-
-  // ---- "My videos": the tenant's own finished CorvinTV jobs, replayed through the same blob relay as a just-finished job. ----
-  async function loadMyVideos(force) {
-    if (myVideos && !force) { renderMyVideos(); return; }
-    const box = $("video-mine-list");
-    try {
-      const d = await api("GET", "/v1/console/video/jobs?limit=20");
-      myVideos = (d.jobs || []).filter((j) => j && j.status === "complete" && typeof j.id === "string");
-      renderMyVideos();
-      if (stageCur) stageUpdate($("tv-title").textContent);
-    } catch (e) {
-      box.textContent = "";
-      box.appendChild(el("p", "muted wb-err", errText(e)));
-    }
-  }
-  function videoRow(item, src, title, mini) {
-    const row = el("div", "wb-row");
-    row.tabIndex = 0;
-    const on = !!stageCur && stageCur.src === src && stageCur.id === item.id;
-    row.classList.toggle("sel", on);
-    row.classList.toggle("playing", on);
-    if (on) row.setAttribute("aria-current", "true");
-    row.appendChild(el("span", "wb-title", title));
-    if (mini) row.appendChild(el("span", "wb-mini", mini));
-    const play = () => playMyVideo(item.id);
-    row.addEventListener("click", play);
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
-    return row;
-  }
-  function renderMyVideos() {
-    const box = $("video-mine-list");
-    box.textContent = "";
-    $("tv-count-mine").textContent = myVideos ? `(${myVideos.length})` : "";
-    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet. Describe one above and press \"Make the video\".")); return; }
-    for (const j of myVideos) {
-      const created = Date.parse(j.created_at || "");
-      box.appendChild(videoRow(j, "mine", j.task || j.id, Number.isFinite(created) ? new Date(created).toLocaleDateString() : ""));
-    }
-  }
-  function myVideoTitle(jobId) { const j = (myVideos || []).find((x) => x.id === jobId); return (j && j.task) || jobId; }
-  async function playMyVideo(jobId, fromJob) {
-    const mine = ++stageSeq;
-    stageCur = { src: "mine", id: jobId };
-    stageUpdate(myVideoTitle(jobId));                     // the row and the title answer at once; the file follows
-    try {
-      const { mime, b64 } = await fetchVideoBlob(jobId);
-      if (mine !== stageSeq) return;                      // another video was chosen meanwhile
-      stageVideo(mime, b64, myVideoTitle(jobId), { src: "mine", id: jobId }, true);
-      stageSeq = mine;
-    } catch (e) {
-      if (mine !== stageSeq) return;
-      stageNote("This video could not be loaded", [errText(e)], { src: "mine", id: jobId });
-    }
-  }
-
-  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the video. What was chosen stays highlighted. */
-  function pauseVideoPlayers() {
-    const v = $("tv-screen").querySelector("video");
-    if (v) v.pause();
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    $("tv-stage").classList.remove("tv-expanded");
-    syncFullButton();
-  }
-  async function loadVideoTemplates(force) {
-    if (videoTemplates && !force) { renderVideoTemplates(); return; }
-    try {
-      const d = await api("GET", "/v1/console/video/templates");
-      videoTemplates = (d.templates || []).filter((t) => t && t.available !== false);
-      renderVideoTemplates();
-      if (!videoTemplates.length) { $("video-log").textContent = ""; vlogLine("No video template is available on this build.", "err"); }
-    } catch (e) {
-      $("video-log").textContent = "";
-      vlogLine(errText(e), "err");
-    }
-  }
-  function renderVideoTemplates() {
-    const sel = $("video-template");
-    sel.textContent = "";
-    for (const t of (videoTemplates || [])) {
-      const name = (t.name && (t.name.en || Object.values(t.name)[0])) || t.id;
-      const o = el("option", "", name);
-      o.value = t.id;
-      sel.appendChild(o);
-    }
-    const preferred = (videoTemplates || []).find((t) => t.id === "code_tour") || (videoTemplates || [])[0];
-    if (preferred) sel.value = preferred.id;
-    sel.dispatchEvent(new Event("change"));
-  }
-  $("video-template").addEventListener("change", () => {
-    const t = (videoTemplates || []).find((x) => x.id === $("video-template").value);
-    if (!t) { $("video-desc").textContent = ""; return; }
-    const dur = t.duration || {};
-    const summary = (t.summary && (t.summary.en || Object.values(t.summary)[0])) || "";
-    $("video-desc").textContent = `${dur.min_s ? `${dur.min_s}-${dur.max_s}s. ` : ""}${summary}`.trim();
-  });
-  function pollVideoJob(jobId) {
-    stopVideoPoll();
-    const tick = async () => {
-      if (view !== "video" || videoJobId !== jobId) return;        // the person left the tab, or started another job
-      try {
-        const d = await api("GET", `/v1/console/video/jobs/${jobId}/progress`);
-        if (view !== "video" || videoJobId !== jobId) return;      // the view moved on while the read was in flight
-        const pct = Number.isFinite(d.encoding_progress) ? d.encoding_progress : 0;
-        const step = d.current_step ? ` - ${d.current_step}` : "";
-        if (d.status === "complete") {
-          $("video-status").textContent = "Done.";
-          vlogLine(ctx.pid ? "Done. Find it in the project's Videos tab." : "Done. Open the console to download it.", "ok");
-          renderVideoPlayer(jobId);
-          return;
-        }
-        if (d.status === "error") {
-          $("video-status").textContent = "";
-          // the real reason (e.g. "Chromium cannot start: the playwright package is not installed...; fix: ...")
-          // already lives on the job (JobDetailResponse.error_message); a console pre-dating this field, or a
-          // job that failed before any reason was recorded, still falls back to the old generic line
-          vlogLine(d.error_message || "The video could not be made. Open the console for details.", "err");
-          return;
-        }
-        if (d.status === "cancelled") { $("video-status").textContent = "Cancelled."; return; }
-        $("video-status").textContent = `Working... ${pct}%${step}`;
-        videoPollTimer = setTimeout(tick, 2500);
-      } catch (e) {
-        vlogLine(errText(e), "err");
-      }
-    };
-    tick();
-  }
-  $("video-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const task = $("video-task").value.trim();
-    if (!task) { $("video-log").textContent = ""; vlogLine("Describe what the video should be about.", "err"); return; }
-    const run = $("video-start");
-    run.disabled = true;
-    $("video-log").textContent = "";
-    $("video-status").textContent = "";
-    try {
-      const body = { task, video_template: $("video-template").value || undefined };
-      if (ctx.pid) body.project_id = ctx.pid;
-      const job = await api("POST", "/v1/console/video/jobs", body);
-      videoJobId = job.job_id;
-      vlogLine("Started.");
-      pollVideoJob(job.job_id);
-    } catch (e) {
-      vlogLine(errText(e), "err");
-    } finally {
-      run.disabled = false;
-    }
-  });
+  // ---- CorvinTV (CONCEPT-0147): corvintv.js, mounted here --------------------------------------------------------------------------
+  const tv = window.CorvinTV.mount({ $, el, btn, api, post, ui, ctx, errText, show, projectTitle, active: () => view === "video" });
+  ui.dropTarget = () => (tv.accepts() ? tv : null);
 
   // ---- project picker in the chat (the composer row) ------------------------------------------------------------------------
   // The chat's project in one click, also with many projects: a search field, the chat's project first and marked, the open folder's
@@ -1685,6 +1464,7 @@
 
   // ---- messages from the host -------------------------------------------------------------------------------------------------
   let lastSid = null;
+  let wasConnected = false;
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -1693,6 +1473,13 @@
       chip.disabled = m.conn !== "connected";
       if (chip.disabled) closePop();
     }
+    if (m.type === "state" && typeof m.conn === "string") {
+      const now = m.conn === "connected";
+      if (now && !wasConnected && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
+      wasConnected = now;
+    }
+    if (m.type === "moved") { dropPending(); tv.dropPending(); }
+    if (m.type === "active" && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
     if (m.type === "openDoc" && KEY_RE.test(String(m.key)) && PID_RE.test(String(m.pid))) {
       // a decision/concept/task opened from the editor (plugin ADR-0017, corvinos.decisionView: "chat"): the same reader a
       // knowledge-entity link inside the chat opens, pushed here instead of fetched on a click
@@ -1702,12 +1489,8 @@
       if (!p) return;
       pending.delete(m.id);
       if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
-    } else if (m.type === "videoResult" && typeof m.id === "string" && m.id.startsWith("vm")) {
-      const w = videoMediaWaiting.get(m.id);
-      if (!w) return;
-      videoMediaWaiting.delete(m.id);
-      clearTimeout(w.timer);
-      if (m.ok) w.resolve({ mime: m.mime, b64: m.b64 }); else w.reject(new Error(String(m.error || "The video could not be loaded.")));
+    } else if (m.type === "videoResult" || m.type === "videoAttached" || m.type === "videoNote" || m.type === "videoDeleted") {
+      tv.handle(m);
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
@@ -1716,7 +1499,8 @@
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
       ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
-        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true };
+        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true, video: m.caps.video === true };
+      tv.applyCaps();
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
       $("proj-folder").hidden = !ctx.caps.pickFolder;
@@ -1739,10 +1523,13 @@
       const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
         project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
       done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
+    } else if (m.type === "event" && m.event && m.event.type === "done") {
+      for (const k of Object.keys(readAt)) readAt[k] = Math.min(readAt[k], Date.now() - CALM_MS);
+      revalidate(true);
     } else if (m.type === "tvRestore") {
-      restoreStage(m);
+      tv.restore(m);
     } else if (m.type === "fullscreen") {
-      queueMicrotask(syncFullButton);
+      queueMicrotask(tv.syncFull);
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));
         fsBtn.innerHTML = ui.icon(m.on ? "minimize" : "maximize");

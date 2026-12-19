@@ -28,7 +28,7 @@ async function open(t) {
     window.__posted = [];
     window.__alerts = 0;
     window.alert = () => { window.__alerts++; };
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");

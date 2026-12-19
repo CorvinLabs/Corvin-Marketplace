@@ -39,8 +39,9 @@ async function run() {
   const orig = ctl.post.bind(ctl);
   ctl.post = (m) => { posts.push(m); orig(m); };
 
-  await vscode.commands.executeCommand("corvinos.chat.focus");
+  await vscode.commands.executeCommand("corvinos.openChat");
   await waitFor(() => ctl.view, 20000, "the chat view to resolve");
+  assert.strictEqual(ctl.view.viewType, "corvinos.chatRight", "without a choice the chat opens in the right side bar");
   await waitFor(() => ctl.connState === "connected" && ctl.sid, 30000, "a connected chat");
   if (before.has(ctl.sid)) {
     // From 45 chats on the extension opens the most recent chat instead of creating one; the test
@@ -63,13 +64,13 @@ async function run() {
   await waitFor(() => ctl.panel && ctl.view === ctl.panel && ctl.conn?.connected && ctl.sid === sid, 30000, "the chat in an editor tab");
   console.log("[e2e] the chat opened in an editor tab and took the connection over");
   await vscode.commands.executeCommand("corvinos.chatRight.focus");
-  await waitFor(() => ctl.surfaces.size >= 3, 30000, "the right side bar view to resolve");
+  await waitFor(() => ctl.surfaces.size >= 2, 30000, "the right side bar view to resolve");
   await waitFor(() => ctl.view !== ctl.panel && ctl.conn?.connected && ctl.sid === sid, 30000, "the right view to take the chat over");
   console.log(`[e2e] the right side bar view resolved (${ctl.surfaces.size} surfaces) and is live`);
-  // the left side bar is showing already, so focusing it changes no visibility: the focus itself moves the chat there
-  await vscode.commands.executeCommand("corvinos.chat.focus");
+  // the left view exists only once the left side bar is chosen: the command chooses it and moves the chat there
+  await vscode.commands.executeCommand("corvinos.openChatLeft");
   await waitFor(() => ctl.view && ctl.view.viewType === "corvinos.chat" && ctl.conn?.connected && ctl.sid === sid, 30000, "the left view to take the chat over");
-  console.log("[e2e] focusing the left side bar while the right one is live moves the chat to the left");
+  console.log("[e2e] choosing the left side bar while the right one is live moves the chat to the left");
 
   const os = require("os");
   const tmpd = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-att-"));
@@ -298,8 +299,9 @@ async function run() {
       const one = await ctl.resolveFile("zz_unique_name.py");
       assert.ok(one && one.fsPath.endsWith(path.join("deep", "er", "zz_unique_name.py")), `a bare name resolves in a sub folder: ${one && one.fsPath}`);
       const diff = "@@ -1,2 +1,2 @@\n a = 1\n-b = 0\n+b = 3\n";
+      const fromDiff = posts.length;
       const byDiff = await ctl.resolveFile("zz_dup.py", { diff, truncated: false });
-      assert.ok(byDiff && byDiff.fsPath.endsWith(path.join("deep", "zz_dup.py")), `two files, one name: the diff picks the file that holds the change: ${byDiff && byDiff.fsPath}`);
+      assert.ok(byDiff && byDiff.fsPath.endsWith(path.join("deep", "zz_dup.py")), `two files, one name: the diff picks the file that holds the change: ${byDiff && byDiff.fsPath}; found ${(await vscode.workspace.findFiles("**/zz_dup.py")).map((u) => u.fsPath).join(", ")}; said ${JSON.stringify(posts.slice(fromDiff).filter((m) => m.type === "info"))}`);
       const from = posts.length;
       fs.utimesSync(path.join(base, "other", "zz_dup.py"), new Date(), new Date(Date.now() + 60_000));
       const newest = await ctl.resolveFile("zz_dup.py");
@@ -325,7 +327,8 @@ async function run() {
       await waitFor(() => posts.slice(from).some((m) => m.type === "apiResult" && m.id === id), 60000, `api ${id}`);
       return posts.slice(from).find((m) => m.type === "apiResult" && m.id === id);
     };
-    assert.equal(ctl.workspaceFolder()?.path, folder, "the folder is the workspace");
+    const norm = (p) => path.normalize(String(p)).replace(/^[a-z]:/, (d) => d.toUpperCase());     // VS Code writes the drive letter in lower case
+    assert.equal(norm(ctl.workspaceFolder()?.path), norm(folder), "the folder is the workspace");
     // the allowlist holds in the host, not only in the client
     const denied = await call("d1", "DELETE", "/v1/console/projects/x");
     assert.equal(denied.ok, false);

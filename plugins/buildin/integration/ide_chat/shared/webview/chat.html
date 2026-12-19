@@ -7,7 +7,8 @@
 <title>CorvinOS Chat</title>
 <style nonce="{{NONCE}}">{{THEME_CSS}}
 {{CHAT_CSS}}
-{{TV_CSS}}</style>
+{{TV_CSS}}
+{{CORVINTV_CSS}}</style>
 </head>
 <body data-view="chat">
 <header>
@@ -36,8 +37,8 @@
   <div class="set-row" id="set-place-row" hidden>
     <span class="set-label">Chat opens in</span>
     <span class="seg" role="group" aria-label="Where the chat opens">
-      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
       <button type="button" class="icon" data-place="right" title="Right side bar" aria-label="Right side bar"><span data-icon="layout-right"></span></button>
+      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
       <button type="button" class="icon" data-place="editor" title="Editor tab" aria-label="Editor tab"><span data-icon="layout-tab"></span></button>
     </span>
   </div>
@@ -161,33 +162,62 @@
 </section>
 <section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
   <div id="tv-stage" class="tv-stage">
-    <div id="tv-screen" class="tv-screen"><p class="tv-ph">Describe a video below, or pick one of your videos.</p></div>
+    <div id="tv-screen" class="tv-screen">
+      <div class="tv-idle">
+        <svg class="tv-logo" viewBox="12 12 96 96" role="img" aria-label="CorvinOS"><path fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M28 40 L56 60 L28 80"/><rect fill="currentColor" x="66" y="72" width="30" height="9" rx="2"/><circle cx="80" cy="50" r="10" fill="#C9A227"/><circle cx="80" cy="50" r="10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <p class="tv-ph">Describe your video below</p>
+        <div class="tv-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
     <div class="tv-controls">
       <button type="button" id="tv-prev" class="icon" aria-label="Previous video" title="Previous video" disabled><span data-icon="back"></span></button>
       <button type="button" id="tv-next" class="icon" aria-label="Next video" title="Next video" disabled><span data-icon="goto"></span></button>
-      <span id="tv-title" class="tv-title" aria-live="polite">Nothing playing</span>
+      <span id="tv-title" class="tv-title" aria-live="polite">CorvinTV</span>
+      <button type="button" id="tv-revise" class="icon" aria-label="Change this video" title="Change this video: say what should be different" hidden><span data-icon="pencil"></span></button>
+      <button type="button" id="tv-quality" class="icon" aria-label="Quality" title="Quality: what was measured in this video" aria-expanded="false" hidden><span data-icon="gauge"></span></button>
+      <button type="button" id="tv-save" class="icon" aria-label="Save to this computer" title="Save to this computer" hidden><span data-icon="download"></span></button>
       <button type="button" id="tv-full" class="icon" aria-label="Full screen" title="Full screen" aria-pressed="false"><span data-icon="maximize"></span></button>
     </div>
+    <div id="tv-quality-pop" hidden></div>
   </div>
   <section id="tv-make" class="tv-make" aria-label="Make a video">
-    <form id="video-form">
-      <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
-      <label class="wz-row">Template <select id="video-template" aria-label="Template"></select></label>
-      <p id="video-desc" class="muted"></p>
-      <div class="setup-row"><button id="video-start" type="submit" class="primary">Make the video</button></div>
+    <div id="tv-jobs"></div>
+    <form id="video-form" novalidate>
+      <div id="tv-attach-bar" hidden></div>
+      <div class="tv-ctx">
+        <span id="tv-attach" class="ctx-actions" role="group" aria-label="Attach to the video" hidden>
+          <button id="tv-attach-files" type="button" class="icon" title="Attach files the video is about (or drop them here)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+          <button id="tv-attach-folder" type="button" class="icon" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
+        </span>
+        <button id="tv-template" type="button" class="tv-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="tv-tiles" hidden><span class="tv-chip-icon"></span><span class="tv-chip-text"></span><span class="tv-chev" data-icon="chevron"></span></button>
+        <label id="tv-style-chip" class="tv-chip" title="The look of the video" hidden><span data-icon="palette"></span><select id="tv-style" aria-label="Look"></select></label>
+        <button id="tv-project" type="button" class="icon sm on" aria-pressed="true" aria-label="File the video in the project" hidden><span data-icon="projects"></span></button>
+      </div>
+      <div id="tv-templates" hidden>
+        <div id="tv-tiles" class="tv-tiles" role="listbox" aria-label="Templates"></div>
+        <p id="video-desc" class="muted"></p>
+      </div>
+      <select id="video-template" aria-label="Template" hidden></select>
+      <div id="tv-options" hidden></div>
+      <div class="tv-foot">
+        <textarea id="video-task" rows="1" maxlength="4000" placeholder="Describe your video" title="Enter makes the video, Shift+Enter adds a new line." aria-label="What should the video be about?"></textarea>
+        <button id="video-mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+        <button id="video-start" type="submit" class="primary icon round" aria-label="Make the video" title="Make the video (Enter)" disabled><span data-icon="send"></span></button>
+      </div>
     </form>
-    <p id="video-status" class="muted" aria-live="polite"></p>
+    <p id="video-status" class="sr-only" role="status"></p>
     <div id="video-log" aria-live="polite"></div>
   </section>
   <section id="tv-list-mine" class="tv-mine" aria-label="My videos">
     <div class="wb-bar">
       <strong class="tv-mine-title">My videos <span id="tv-count-mine" class="tv-count"></span></strong>
-      <label class="wb-tv-autoplay"><input type="checkbox" id="video-mine-autoplay"> Play the next one automatically</label>
+      <span id="tv-storage" class="tv-store" hidden></span>
+      <label class="tv-toggle" title="Play the next one automatically"><span data-icon="repeat"></span><input type="checkbox" id="video-mine-autoplay" aria-label="Play the next one automatically"></label>
+      <button type="button" id="tv-studio" class="icon" aria-label="Open the studio" title="Studio: looks, images, canvas, code and settings of your videos (opens the console)" hidden><span data-icon="external"></span></button>
       <button type="button" class="icon wb-refresh" aria-label="Refresh the list" title="Refresh"><span data-icon="refresh"></span></button>
     </div>
     <div id="video-mine-list" class="wb-list"></div>
   </section>
-
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
@@ -253,6 +283,7 @@
 <script nonce="{{NONCE}}">{{ONBOARD_JS}}</script>
 <script nonce="{{NONCE}}">{{GRAPH_LAYOUT_JS}}</script>
 {{TV_SCRIPTS}}
+<script nonce="{{NONCE}}">{{CORVINTV_JS}}</script>
 <script nonce="{{NONCE}}">{{WORKBENCH_JS}}</script>
 </body>
 </html>

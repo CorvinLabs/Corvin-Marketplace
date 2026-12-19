@@ -77,7 +77,7 @@ async function open(t) {
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
   const send = (msg) => page.evaluate((m) => window.dispatchEvent(new MessageEvent("message", { data: m })), msg);
-  const posted = () => page.evaluate(() => window.__posted);
+  const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type !== "refreshEfficiency"));
   await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "IDE chat" }] });
   await send({ type: "wbContext", attached: { id: "demo", title: "Demo app" }, folder: { id: "demo" }, sep: "/" });
   return { page, send, posted, errors };

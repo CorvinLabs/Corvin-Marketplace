@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.23";
+export const CLIENT_VERSION = "0.6.24";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -24,6 +24,9 @@ export const LIMITS = Object.freeze({
   folderFiles: 200,
   // how much of a generated file the chat shows inline (it travels through the host as base64)
   mediaBytes: 25 * 1024 * 1024,
+  // a rendered video: to play it in the view, and to save it to disk
+  videoBytes: 120 * 1024 * 1024,
+  videoSaveBytes: 1024 * 1024 * 1024,
 });
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -58,13 +61,33 @@ export function transportCode(e) {
   return "unreachable";
 }
 
+// No request waits for ever: a console that took the connection and then hangs must end in an error the view can show (and try again).
+const TIMEOUT = Object.freeze({ login: 30_000, read: 60_000, write: 180_000, speech: 180_000, transcribe: 300_000 });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The connection broke while the console is there (a reused connection it had just closed, a reset handshake): the same request again works.
+ *  Not a refused connection: nothing listens, and the setup must hear that at once. */
+export function connectionDropped(e) {
+  const codes = [];
+  const walk = (x, depth) => {
+    if (!x || typeof x !== "object" || depth > 6 || codes.length > 32) return;
+    codes.push(String(x.code ?? ""));
+    if (Array.isArray(x.errors)) for (const y of x.errors) walk(y, depth + 1);
+    walk(x.cause, depth + 1);
+  };
+  walk(e, 0);
+  return !codes.includes("ECONNREFUSED") && codes.some((c) => c === "ECONNRESET" || c === "EPIPE" || c === "UND_ERR_SOCKET");
+}
+
 /** The CorvinError for a request that got no HTTP answer, by its transport code. */
 function transportError(e, where) {
   const code = transportCode(e);
   const why = e?.cause?.code ?? e?.code ?? e?.message ?? String(e);
   if (code === "timeout") return new CorvinError(`The CorvinOS console${where} did not answer in time (${why}).`, { code });
   if (code === "tls") return new CorvinError(`The console address${where} does not speak the expected protocol (${why}). Check http:// or https:// in the address.`, { code });
-  return new CorvinError(`CorvinOS console not reachable${where} (${why})`, { code });
+  const err = new CorvinError(`CorvinOS console not reachable${where} (${why})`, { code });
+  err.dropped = connectionDropped(e);
+  return err;
 }
 
 export class CorvinError extends Error {
@@ -133,11 +156,16 @@ const API_ALLOW = [
   ["GET", /^\/v1\/console\/plugins\/corvin-knowledge\/ide-nav\/repos$/],
   ["GET", /^\/v1\/console\/initiatives\/tasks(?:\?(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)(?:&(?:types=[a-z_,]{0,200}|finished_limit=\d{1,4}|finished_since=\d{1,12}(?:\.\d+)?)){0,2})?$/],
   // CorvinTV (CONCEPT-0147 D1): the video tab reads the template list, starts a job from a brief
-  // (optionally bound to the chosen project, D2) and polls its progress. No cancel, no
-  // style/asset management - those stay console-only for now.
+  // (optionally bound to the chosen project, D2), polls its progress, stops it, and reads the saved
+  // styles, the quality record and the storage use. Deleting a video is not relayed: the host asks the
+  // person first (CorvinClient.deleteVideo). Style, asset and canvas editing stay in the console.
   ["GET", /^\/v1\/console\/video\/templates$/],
   ["POST", /^\/v1\/console\/video\/jobs$/],
   ["GET", /^\/v1\/console\/video\/jobs\/job_[0-9a-f]{8}\/progress$/],
+  ["POST", /^\/v1\/console\/video\/jobs\/job_[0-9a-f]{8}\/cancel$/],
+  ["GET", /^\/v1\/console\/video\/jobs\/job_[0-9a-f]{8}\/quality-metrics$/],
+  ["GET", /^\/v1\/console\/video\/styles$/],
+  ["GET", /^\/v1\/console\/video\/overview$/],
   // "My videos" library (agent-wait-time viewing): the tab's own finished jobs, read-only, to replay through the
   // same videoMedia relay a just-finished job already uses - no new write surface.
   ["GET", /^\/v1\/console\/video\/jobs\?limit=\d{1,3}$/],
@@ -146,7 +174,7 @@ const API_ALLOW = [
 /**
  * The only console calls the chat view may make through the host: reading templates, projects and
  * readiness, setting up a project, reading one project's tasks and knowledge base, and starting/
- * watching a CorvinTV video job. No deletes, no commits of the person's own files, no chats, no
+ * watching/stopping a CorvinTV video job. No deletes, no commits of the person's own files, no chats, no
  * writes to tasks or knowledge.
  */
 export function isAllowedApi(method, path) {
@@ -275,6 +303,7 @@ export class CorvinClient {
       r = await this.fetch(`${this.baseUrl}/v1/console/auth/local-login`, {
         redirect: "manual",
         headers: this._headers(),
+        signal: AbortSignal.timeout(TIMEOUT.login),
       });
     } catch (e) {
       throw transportError(e, ` at ${this.baseUrl}`);
@@ -298,7 +327,19 @@ export class CorvinClient {
     return who;
   }
 
-  async _request(method, path, body, { retry = true, raw = false, form, timeoutMs, ifNoneMatch } = {}) {
+  /** One request. A read whose connection broke is asked again (twice, shortly after); a write never is: it may have been done. */
+  async _request(method, path, body, opts = {}) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this._requestOnce(method, path, body, opts);
+      } catch (e) {
+        if (method !== "GET" || !e?.dropped || attempt >= 3) throw e;
+        await pause(150 * attempt);
+      }
+    }
+  }
+
+  async _requestOnce(method, path, body, { retry = true, raw = false, form, timeoutMs = method === "GET" ? TIMEOUT.read : TIMEOUT.write, ifNoneMatch } = {}) {
     if (!this.cookie && retry) await this.login();
     const headers = this._headers();
     if (ifNoneMatch && method === "GET") headers["if-none-match"] = ifNoneMatch;
@@ -311,7 +352,7 @@ export class CorvinClient {
     }
     let r;
     try {
-      r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+      r = await this.fetch(this.baseUrl + path, { method, headers, body: payload, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
       if (e?.name === "TimeoutError") throw new CorvinError(`${method} ${path} did not answer in ${Math.round(timeoutMs / 1000)} s`, { code: "timeout" });
       throw transportError(e, "");
@@ -319,7 +360,7 @@ export class CorvinClient {
     if ((r.status === 401 || r.status === 403) && retry) {
       this.cookie = null;
       await this.login();
-      return this._request(method, path, body, { retry: false, raw, form, timeoutMs, ifNoneMatch });
+      return this._requestOnce(method, path, body, { retry: false, raw, form, timeoutMs, ifNoneMatch });
     }
     if (r.status === 304 && ifNoneMatch) return raw ? r : { notModified: true };
     if (!r.ok) {
@@ -342,7 +383,8 @@ export class CorvinClient {
     }
     if (raw) return r;
     if (r.status === 204) return null;
-    const bodyText = await r.text();
+    let bodyText;
+    try { bodyText = await r.text(); } catch (e) { throw transportError(e, ""); }       // the time limit covers the body too
     if (!bodyText) return {};
     try {
       return JSON.parse(bodyText);
@@ -384,7 +426,7 @@ export class CorvinClient {
 
   /** A fixed, already localised sentence, spoken as written (no summary). Returns {mime, data}. */
   async greeting(text, lang) {
-    const r = await this._request("POST", "/v1/console/voice/tts", { text, lang, system_generated: true }, { raw: true, timeoutMs: 90_000 });
+    const r = await this._request("POST", "/v1/console/voice/tts", { text, lang, system_generated: true }, { raw: true, timeoutMs: TIMEOUT.speech });
     const mime = (r.headers.get("content-type") ?? "").split(";")[0].trim();
     const data = new Uint8Array(await r.arrayBuffer());
     if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
@@ -402,12 +444,17 @@ export class CorvinClient {
       return form;
     };
     if (!this.cookie) await this.login();
-    try {
-      return await this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false });
-    } catch (e) {
-      if (e.status !== 401 && e.status !== 403) throw e;
-      await this.login();
-      return this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false });
+    // What was said must not be lost to a hiccup: an expired session, a dropped connection or a failing engine (5xx) gets a second attempt
+    // with the same recording. A timeout does not: the engine already had minutes.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this._request("POST", "/v1/console/voice/transcribe", undefined, { form: build(), retry: false, timeoutMs: TIMEOUT.transcribe });
+      } catch (e) {
+        if (attempt > 1) throw e;
+        if (e.status === 401 || e.status === 403) await this.login();
+        else if (e.dropped || e.status === 500 || e.status === 502 || e.status === 503) await pause(700);
+        else throw e;
+      }
     }
   }
 
@@ -473,18 +520,40 @@ export class CorvinClient {
   }
 
   /** A finished CorvinTV job's rendered file (CONCEPT-0147 D1), for inline playback. Returns {mime, data}, same shape as workdirFile. */
-  async videoFile(jobId, { maxBytes = LIMITS.mediaBytes } = {}) {
+  videoFile(jobId, { maxBytes = LIMITS.videoBytes, timeoutMs = 120_000 } = {}) {
+    return this._videoBytes(jobId, "download", "video/mp4", maxBytes, timeoutMs);
+  }
+
+  /** The first slide of a finished video, for its card in the list. Returns {mime, data}. */
+  videoPoster(jobId) { return this._videoBytes(jobId, "poster", "image/png", LIMITS.mediaBytes, 30_000); }
+
+  /** Deletes one finished video (the console refuses one that is still being made). Only after the host has asked the person. */
+  async deleteVideo(jobId) {
     if (!VIDEO_JOB_ID_RE.test(String(jobId))) throw new CorvinError("Invalid job id", { code: "bad_job" });
-    const url = `/v1/console/video/videos/${jobId}/download`;
-    const r = await this._request("GET", url, undefined, { raw: true, timeoutMs: 120_000 });
-    const mime = (r.headers.get("content-type") ?? "video/mp4").split(";")[0].trim();
+    return this._request("DELETE", `/v1/console/video/jobs/${jobId}`);
+  }
+
+  /** The text of one PDF attached to a video brief, read by the console. Nothing is stored there. */
+  async videoPdfText(name, data) {
+    if (!this.cookie) await this.login();
+    const form = new FormData();
+    form.append("files", new Blob([data], { type: "application/pdf" }), String(name).slice(-120));
+    const d = await this._request("POST", "/v1/console/video/attachments/extract", undefined, { form, retry: false });
+    return String(d?.sources?.[0]?.text ?? "");
+  }
+
+  async _videoBytes(jobId, what, fallbackMime, maxBytes, timeoutMs) {
+    if (!VIDEO_JOB_ID_RE.test(String(jobId))) throw new CorvinError("Invalid job id", { code: "bad_job" });
+    const url = `/v1/console/video/videos/${jobId}/${what}`;
+    const r = await this._request("GET", url, undefined, { raw: true, timeoutMs });
+    const mime = (r.headers.get("content-type") ?? fallbackMime).split(";")[0].trim();
     const declared = Number(r.headers.get("content-length"));
     if (Number.isFinite(declared) && declared > maxBytes) {
       try { await r.body?.cancel(); } catch { /* the body is not needed */ }
-      throw new CorvinError("This video is too large to play here", { code: "too_large" });
+      throw new CorvinError("This video is too large to play here; save it instead", { code: "too_large" });
     }
     const data = new Uint8Array(await r.arrayBuffer());
-    if (data.length > maxBytes) throw new CorvinError("This video is too large to play here", { code: "too_large" });
+    if (data.length > maxBytes) throw new CorvinError("This video is too large to play here; save it instead", { code: "too_large" });
     return { mime, data };
   }
 
@@ -591,8 +660,21 @@ export class CorvinClient {
    * Returns {mime, data: Uint8Array}. The console condenses long answers before speaking them.
    * With `claim` ({ turnId, origin }) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
    * the answer is `null` when another client speaks it - nothing was synthesised and this client stays silent.
+   *
+   * A summary that failed on the way (a dropped connection, a 5xx, an answer without audio) is asked for once more, without the claim: the
+   * first request already took it, and a second claim for the same turn would be refused - the summary would stay silent.
    */
   async tts(text, lang = "auto", sid, claim, hint) {
+    try {
+      return await this._ttsOnce(text, lang, sid, claim, hint);
+    } catch (e) {
+      if (!(e?.dropped || e?.status >= 500 || e?.code === "no_audio")) throw e;
+      await pause(600);
+      return this._ttsOnce(text, lang, sid, undefined, hint);
+    }
+  }
+
+  async _ttsOnce(text, lang, sid, claim, hint) {
     const t = String(text ?? "").trim().slice(0, LIMITS.ttsChars);
     if (!t) throw new CorvinError("Nothing to speak");
     const BCP47 = /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$/;
@@ -624,7 +706,7 @@ export class CorvinClient {
     let fellBack = false;
     if (claimed) {
       try {
-        r = await this._request("POST", "/v1/console/voice/tts", { ...body, turn_id: claim.turnId, origin: claim.origin === true }, { raw: true, timeoutMs: 90_000 });
+        r = await this._request("POST", "/v1/console/voice/tts", { ...body, turn_id: claim.turnId, origin: claim.origin === true }, { raw: true, timeoutMs: TIMEOUT.speech });
       } catch (e) {
         // A console that predates the claim rejects the unknown fields (HTTP 422, extra=forbid): speak without them, as before, and
         // remember it, so there is neither silence nor a rejected request per turn.
@@ -634,11 +716,11 @@ export class CorvinClient {
     }
     if (!r) {
       try {
-        r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: 90_000 });
+        r = await this._request("POST", "/v1/console/voice/tts", body, { raw: true, timeoutMs: TIMEOUT.speech });
       } catch (e) {
         if (!(sendLang === "auto" && e?.status === 422)) throw e;
         this._autoLangUnsupported = true;          // a console that rejects the field: the language is decided here from now on
-        r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: this._ownLanguage(t, goodHint), ...(named ? { sid } : {}) }, { raw: true, timeoutMs: 90_000 });
+        r = await this._request("POST", "/v1/console/voice/tts", { text: t, lang: this._ownLanguage(t, goodHint), ...(named ? { sid } : {}) }, { raw: true, timeoutMs: TIMEOUT.speech });
       }
     }
     if (fellBack) this._claimUnsupported = true;   // only once the plain request worked: the claim fields were the problem
@@ -646,12 +728,16 @@ export class CorvinClient {
     const mime = (r.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim();
     let data;
     try {
-      data = new Uint8Array(await r.arrayBuffer());          // the 90 s limit covers the body too
+      data = new Uint8Array(await r.arrayBuffer());          // the time limit covers the body too
     } catch (e) {
       if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new CorvinError("The speech audio did not arrive in time", { code: "timeout" });
-      throw e;
+      throw transportError(e, "");
     }
-    if (!mime.startsWith("audio/") || !data.length) throw new CorvinError("The console returned no audio", { code: "bad_answer" });
+    if (!mime.startsWith("audio/") || !data.length) {
+      // the console says why no voice spoke (X-Corvin-Voice-Reason): a person can act on that, not on "no audio"
+      const why = (r.headers.get("x-corvin-voice-reason") ?? "").replace(/^say\.py:\s*/, "").slice(0, 200);
+      throw new CorvinError(`The console returned no audio${why ? ` (${why})` : ""}`, { code: "no_audio" });
+    }
     // What the console says about the voice that spoke it (X-Corvin-TTS-*): voice-check.mjs compares it with the answer's language, so a
     // wrong-language voice is explained instead of silently heard. An older console sends none of it: the fields are "".
     const h = (k) => r.headers.get(k) ?? "";

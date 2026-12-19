@@ -37,12 +37,12 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos =
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => {
     window.__posted = [];
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
   const send = (data) => page.evaluate((d) => window.dispatchEvent(new MessageEvent("message", { data: d })), data);
-  const posted = () => page.evaluate(() => window.__posted.slice());
+  const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type !== "refreshEfficiency"));
   let progressCalls = 0;
   // the host's answers to the workbench's api() relay - the real allowlisted paths (630917a), never a direct JS call
   const answer = async () => {
@@ -114,7 +114,7 @@ test("starting a job carries the chat's current project, and the view polls the 
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });   // the template list loads asynchronously
   await v.page.fill("#video-task", "a 30-second tour of the login flow");
   await v.page.click("#video-start");
-  await v.page.locator("#video-log").getByText("Started.").waitFor({ timeout: 8000 });
+  await v.page.locator("#tv-jobs .tv-job").waitFor({ timeout: 8000 });
   const body = await v.lastJobBody();
   assert.equal(body.task, "a 30-second tour of the login flow");
   assert.equal(body.project_id, "demo", "the job is bound to the project the chat works in (D2)");
@@ -208,7 +208,7 @@ test("leaving the tab stops the progress poll (no request after the tab is left)
   await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });
   await v.page.fill("#video-task", "tour");
   await v.page.click("#video-start");
-  await v.page.locator("#video-log").getByText("Started.").waitFor({ timeout: 8000 });
+  await v.page.locator("#tv-jobs .tv-job").waitFor({ timeout: 8000 });
   await v.page.waitForTimeout(150);
   await v.page.click("#tab-kb");
   const before = (await v.posted()).filter((m) => m.type === "api" && m.path.includes("/progress")).length;

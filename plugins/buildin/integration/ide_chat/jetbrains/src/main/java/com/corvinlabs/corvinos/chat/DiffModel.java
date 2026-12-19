@@ -64,7 +64,17 @@ public final class DiffModel {
                 continue;                                              // "\ No newline at end of file"
             }
             if (ln.isEmpty()) {
-                cur.lines.add(new Line(' ', ""));                      // a context line that was trimmed to nothing
+                // a context line that was trimmed to nothing - but only while the hunk still lacks one: the empty piece after the
+                // diff's last newline is no line
+                int oldSide = 0;
+                int newSide = 0;
+                for (Line l : cur.lines) {
+                    if (l.t() != '+') oldSide++;
+                    if (l.t() != '-') newSide++;
+                }
+                if (oldSide < cur.oldLines && newSide < cur.newLines) {
+                    cur.lines.add(new Line(' ', ""));
+                }
                 continue;
             }
             char t = ln.charAt(0);

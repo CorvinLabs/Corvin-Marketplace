@@ -94,7 +94,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
   file has **Save...**. Recorded voice summaries get a play button.
 - **Background work and tasks, for every chat.** What runs in the background of the current answer and the tasks of the open chat are
   shown (with Cancel); the chat list shows each chat's own running, queued and failed tasks.
-- **The chat opens where you want it:** the left side bar, the right side bar or an editor tab. Choose it under **Settings** (the sliders
+- **The chat stands on the right**, and opens where you want it: the right side bar, the left side bar or an editor tab. Choose it under **Settings** (the sliders
   symbol in the chat), with the status bar item, or with the setting `corvinos.chat.location`.
 - **Looks like the console chat, in your colours.** Rows with an avatar and a role line, rounded cards, tool-call cards, a typing indicator; all colours
   follow your VS Code theme.
@@ -113,7 +113,7 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
 ### Get started
 
 1. Install the extension.
-2. Open the **CorvinOS** view (the `>_` prompt icon in the activity bar).
+2. The **CorvinOS** view stands in the right side bar. Closed it? Click **CorvinOS** in the status bar or press `Ctrl+Alt+K`.
 3. CorvinOS is set up by itself (the chat shows each step); if the setup card shows open items, press the button next to each one - a failed
    setup needs none, it tries again by itself. With `corvinos.install.auto` off, **Install CorvinOS** asks first, and when Claude Code is missing,
    Linux and macOS let you choose **Install** (Claude Code too) or **Install without Claude Code**; on Windows the setup card offers

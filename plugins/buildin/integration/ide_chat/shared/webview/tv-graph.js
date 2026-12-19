@@ -303,7 +303,7 @@
   const PAD = 20;                  // free space around the whole graph, in screen px (>= 16)
   const K_MIN = 0.02, K_MAX = 3, K_FIT_MAX = 1;
   const LABEL_K = 0.5;             // labels are drawn from this zoom on; below it a node is its mark and its colour
-  const remembered = new Map();    // project id -> { scope, hideDone }: a redraw (typing in the filter, a poll) keeps the graph that was open
+  const remembered = new Map();    // project id -> { scope, hideDone, view }: a redraw (the filter, new data) keeps the graph that was open and the place in it
 
   const svgEl = (tag, attrs, text) => {
     const n = document.createElementNS(SVGNS, tag);
@@ -369,13 +369,17 @@
     function fit() {
       if (!current || W < 40 || H < 40) return;
       view = fitTransform(current.layout.bounds, W, H, PAD, K_FIT_MAX);
-            applyView();
+      remembered.set(env.pid, { scope, hideDone });
+      applyView();
     }
+    /** The person moved or zoomed: this place is kept until they fit the graph, choose another one or the area changes size. */
+    function keepView() { remembered.set(env.pid, { scope, hideDone, view }); }
     function zoomAt(px, py, factor) {
       const k = Math.max(K_MIN, Math.min(K_MAX, view.k * factor));
       if (k === view.k) return;
       const r = k / view.k;
       view = { k, tx: px - (px - view.tx) * r, ty: py - (py - view.ty) * r };
+      keepView();
       applyView();
     }
 
@@ -486,8 +490,8 @@
       info.textContent = `${choice.title} — ${plural(Math.max(0, stats.items - 1), "item")} over ${plural(Math.max(0, stats.levels - 1), "level")}${deps ? ` · ${plural(deps, "dependency")}` : ""}`;
       info.title = info.textContent;
       if (!layout.nodes.length) { surface.appendChild(TV.el("p", "tv-g-none muted", hideDone ? "Nothing open here. Turn off “Hide done” to see the finished breakdown." : "No items to draw.")); }
-      applyView();
-      fit();
+      const kept = remembered.get(env.pid);
+      if (kept && kept.view && kept.scope === scope) { view = kept.view; applyView(); } else { applyView(); fit(); }
     }
 
     // ---- interaction
@@ -514,6 +518,7 @@
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       view = { k: view.k, tx: drag.tx + dx, ty: drag.ty + dy };
+      keepView();
       applyView();
     };
     const onUp = () => {

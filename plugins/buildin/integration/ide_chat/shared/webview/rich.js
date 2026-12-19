@@ -324,7 +324,7 @@
     if (entry.isFile) {
       if (prefix && isSecretName(entry.name)) { secrets.push(flat); return; }      // prefix: the file came out of a dropped folder
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, name: flat });
+      out.push({ file, name: flat, folder: !!prefix });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
       if (isSecretPath([...prefix.split("/").filter(Boolean), entry.name])) { secrets.push(flat); return; }   // also a dropped .ssh itself
@@ -336,7 +336,7 @@
       }
     }
   }
-  async function collect(dt) {
+  async function collect(dt, tell = say) {
     const out = [];
     capped = false;
     secrets = [];
@@ -349,10 +349,11 @@
     const notes = [];
     if (secrets.length) notes.push(`Not attached: ${secrets.slice(0, 3).join(", ")}${secrets.length > 3 ? ` (+${secrets.length - 3} more)` : ""} - ${SECRET_LEFT_OUT}.`);
     if (capped) notes.push(`Only the first ${LIMITS.files} files of the folder were attached.`);
-    if (notes.length) say(notes.join(" "));
+    if (notes.length) tell(notes.join(" "));
     return out;
   }
 
+  ui.toBase64 = b64FromBytes;
   let dragDepth = 0;
   const overlay = (on) => document.body.classList.toggle("dragging", on);
   window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth += 1; overlay(true); e.preventDefault(); } });
@@ -363,6 +364,8 @@
     overlay(false);
     if (!e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
+    const tv = ui.dropTarget && ui.dropTarget();             // the CorvinTV tab is in front: the files are material for the video
+    if (tv) { try { await tv.addFiles(await collect(e.dataTransfer, (t) => tv.note(t, "err"))); } catch (err) { tv.note(`Could not read the dropped files: ${err.message || err}`, "err"); } return; }
     try { await sendFiles(await collect(e.dataTransfer)); } catch (err) { say(`Could not read the dropped files: ${err.message || err}`); }
   });
   ui.input.addEventListener("paste", async (e) => {

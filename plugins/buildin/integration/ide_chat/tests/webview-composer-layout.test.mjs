@@ -24,7 +24,7 @@ async function open(t, { width = 440, height = 640 } = {}) {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => {
     window.__posted = [];
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   const body = template.split("{{NONCE}}").join("n1").split("{{THEME_CSS}}").join("");
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body }));

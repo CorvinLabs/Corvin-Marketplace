@@ -50,7 +50,20 @@ function findFfmpeg(roots = [], hint = "") {
   return which("ffmpeg") || named || bundledFfmpeg(roots);
 }
 
-function windowsAudioDevice(ffmpeg) {
+// Asking Windows for the microphones takes about half a second: the first words of a person who speaks at once would be lost. The answer is
+// kept, used at once and looked up again behind the recording; a device that is gone is noticed by the failing start, which looks again.
+const DEVICE_FRESH_MS = 30_000;
+let device_ = { ffmpeg: "", name: null, at: 0, asking: null };
+function forgetDevice() { device_ = { ffmpeg: "", name: null, at: 0, asking: null }; }
+function windowsAudioDevice(ffmpeg, ask = askWindowsAudioDevice) {
+  if (device_.ffmpeg !== ffmpeg) device_ = { ffmpeg, name: null, at: 0, asking: null };
+  const d = device_;
+  if (!d.asking && (!d.name || Date.now() - d.at > DEVICE_FRESH_MS)) {
+    d.asking = ask(ffmpeg).then((name) => { d.name = name; d.at = Date.now(); return name; }).finally(() => { d.asking = null; });
+  }
+  return d.name ? Promise.resolve(d.name) : d.asking ?? Promise.resolve(null);
+}
+function askWindowsAudioDevice(ffmpeg) {
   return new Promise((resolve) => {
     execFile(ffmpeg, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { timeout: 8000, windowsHide: true }, (_e, _o, stderr) => {
       const m = /"([^"]+)"\s*\(audio\)/.exec(String(stderr || ""));
@@ -123,7 +136,18 @@ class Recorder {
     if (this._claimed && !this.proc) this._abort = true;
   }
 
-  async _start({ device, roots, ffmpeg, maxSeconds, onAutoStop }) {
+  async _start(opts) {
+    try {
+      await this._record(opts);
+    } catch (e) {
+      // a remembered microphone that is gone (a headset unplugged): look again, once
+      if (process.platform !== "win32" || !e.recorderFailed || (typeof opts.device === "string" && opts.device.trim())) throw e;
+      forgetDevice();
+      await this._record(opts);
+    }
+  }
+
+  async _record({ device, roots, ffmpeg, maxSeconds, onAutoStop }) {
     const spec = await detect(device, roots, ffmpeg);
     if (this._abort) {
       this._abort = false;
@@ -160,13 +184,14 @@ class Recorder {
       this.proc = null;
       this._cleanup();
       const why = early.error ? early.error.message : (early.stderr || `exit ${early.code}`).trim().split("\n").pop();
-      throw new Error(`Recording could not start: ${why}`);
+      throw Object.assign(new Error(`Recording could not start: ${why}`), { recorderFailed: true });
     }
   }
 
   /** Stops recording and returns {data: Buffer, mime}. */
   async stop() {
     const proc = this.proc;
+    const file = this.file;                                // a dispose() during the wait clears the field
     if (!proc) throw new Error("Not recording");
     const requested = proc.exitCode === null && proc.signalCode === null;
     this._userStop = true;
@@ -186,7 +211,7 @@ class Recorder {
       ? (result.error ? result.error.message : String(result.stderr || `exit ${result.code}`).trim().split("\n").pop())
       : null;
     try {
-      const data = fs.readFileSync(this.file);
+      const data = fs.readFileSync(file);
       if (data.length < 2000) throw new Error(failure ? `Recording failed: ${failure}` : "The recording is empty. Check the microphone.");
       return { data, mime: "audio/wav" };
     } catch (e) {
@@ -216,4 +241,4 @@ class Recorder {
   }
 }
 
-module.exports = { Recorder, detect, findFfmpeg, bundledFfmpeg };
+module.exports = { Recorder, detect, windowsAudioDevice, forgetDevice, findFfmpeg, bundledFfmpeg };

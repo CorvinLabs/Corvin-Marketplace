@@ -21,6 +21,9 @@ const parts = {
   // the reference grammar (ADR-2351): one file for the webview of both IDEs and, copied below, for the VS Code host's require
   KB_REFS_JS: read("shared/webview/kb-refs.js"),
   WORKBENCH_JS: read("shared/webview/workbench.js"),
+  // the CorvinTV tab (CONCEPT-0147), mounted by workbench.js
+  CORVINTV_JS: read("shared/webview/corvintv.js"),
+  CORVINTV_CSS: read("shared/webview/corvintv.css"),
   // the cost-and-efficiency chip model (console /efficiency, ADR-2324): pure, shared by both IDEs
   COST_CHIP_JS: read("shared/webview/cost-chip.js"),
   // the Decision panel (plugin ADR-0017): one dockable view, independent of the chat
@@ -32,7 +35,7 @@ for (const [k, v] of Object.entries(parts)) {
 }
 // The task views (Board, Table, Timeline, Graph, Team, Activity) are one file each: tv-<name>.js registers itself with TaskViews (tv-0-common.js
 // comes first) and tv-<name>.css holds its styles. Each is its own <script>, so a mistake in one view cannot stop another from loading. (The
-// "tv-" prefix predates CONCEPT-0147's CorvinTV video tab; that tab is a separate feature, wired directly in workbench.js, not through this glob.)
+// "tv-" prefix predates CONCEPT-0147's CorvinTV video tab; that tab is a separate feature, corvintv.js, not part of this glob.)
 const tvFiles = readdirSync(join(root, "shared/webview")).filter((f) => /^tv-.+\.(js|css)$/.test(f)).sort();
 const tvJs = tvFiles.filter((f) => f.endsWith(".js"));
 const tvCss = tvFiles.filter((f) => f.endsWith(".css"));

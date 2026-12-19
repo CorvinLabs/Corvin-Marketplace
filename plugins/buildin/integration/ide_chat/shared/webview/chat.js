@@ -94,9 +94,14 @@
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
     icon: (name) => icon(name),
+    sendRecording: () => sendRecording(),
+    /** Another tab with a text field of its own (CorvinTV) speaks and types like the chat: {input, mic, send, note}. */
+    addComposer: (view, c) => { composers[view] = c; c.mic.addEventListener("click", () => toggleDictation()); updateControls(); },
     fold: (...a) => fold(...a),
   };
   const rich = () => window.CorvinRich || null;
+  // The text fields that can be spoken into, by the tab they are in.
+  const composers = { chat: { input, mic: micBtn, send: () => submit(), note: (text, cls) => line(cls === "err" ? "error" : "muted", text) } };
   // the console's own error sentences, said for a person (an attach refused while a project is being set up)
   const human = (text, project) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text, project) : text);
 
@@ -165,6 +170,26 @@
     "arrow-down": '<path d="M12 5v14M5.5 12.5L12 19l6.5-6.5"/>',
     back: '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>',
     projects: '<rect x="4" y="4.5" width="7" height="7" rx="1.5"/><rect x="13" y="4.5" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
+    // CorvinTV: its templates and its buttons
+    route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3.2 3.2 0 0 0 0-6.4H9a3.2 3.2 0 0 1 0-6.4h6.8"/>',
+    bug: '<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M9.5 8a2.5 2.5 0 0 1 5 0M4 13h4M16 13h4M5 7.5l3.2 2.2M19 7.5l-3.2 2.2M5.5 19l2.8-2M18.500 19l-2.8-2M12 11v8"/>',
+    cap: '<path d="M2.500 9.500L12 5l9.500 4.500L12 14z"/><path d="M6.500 11.500V16c1.500 1.600 3.400 2.300 5.500 2.300s4-.7 5.500-2.300v-4.500M21.500 9.500V15"/>',
+    briefcase: '<rect x="3.500" y="7.500" width="17" height="12" rx="2"/><path d="M9 7.500V5.500a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3.500 12.500h17M12 11.500v2"/>',
+    help: '<circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.500a2.400 2.400 0 1 1 3.500 2.200c-.8.4-1.200.9-1.200 1.800M12 16.800h.01"/>',
+    megaphone: '<path d="M4 10v4h3l9 4.500v-13L7 10z"/><path d="M7.500 14l1.200 5h2.300l-1-4M19 9.500a4 4 0 0 1 0 5"/>',
+    alert: '<path d="M12 4.500l8.500 15h-17z"/><path d="M12 10.500v4M12 17h.01"/>',
+    tag: '<path d="M4 4.500h7.500l8.500 8.500-7 7L4.500 11.500z"/><circle cx="8.500" cy="8.800" r="1.200"/>',
+    flask: '<path d="M9.500 4h5M10.500 4v6L5 18.500a1 1 0 0 0 .9 1.500h12.200a1 1 0 0 0 .9-1.500L13.500 10V4M7.800 14.500h8.400"/>',
+    layers: '<path d="M12 4l8.500 4.500L12 13 3.500 8.500z"/><path d="M3.500 12.500L12 17l8.500-4.500M3.500 16.200L12 20.700l8.500-4.500"/>',
+    steps: '<path d="M4 19.500h4.500V15H13v-4.500h4.500V6H21"/>',
+    globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.500 3.600 5.400 3.600 8.500s-1.100 6-3.600 8.500c-2.500-2.500-3.600-5.400-3.600-8.500S9.500 6 12 3.500z"/>',
+    film: '<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M8 5v14M16 5v14M3.500 9.700H8M3.500 14.300H8M16 9.700h4.500M16 14.300h4.500"/>',
+    palette: '<path d="M12 3.500a8.500 8.500 0 0 0 0 17c1.300 0 1.800-.8 1.800-1.700 0-1.300-1-1.500-1-2.500 0-.9.700-1.500 1.700-1.500h2a4 4 0 0 0 4-4c0-4-3.800-7.300-8.500-7.300z"/><path d="M7.500 12h.01M9.500 8h.01M14.500 8h.01"/>',
+    clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
+    pencil: '<path d="M4.500 19.500l1-4L16 5l3 3L8.500 18.500z"/><path d="M14 7l3 3"/>',
+    check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+    gauge: '<path d="M4.500 17.500a8.500 8.500 0 1 1 15 0"/><path d="M12 14.500l4-5M12 14.500h.01"/>',
+    repeat: '<path d="M4.500 11V9.500a3 3 0 0 1 3-3h11M15.500 3.500l3 3-3 3M19.500 13v1.500a3 3 0 0 1-3 3h-11M8.500 20.500l-3-3 3-3"/>',
     video: '<rect x="4" y="6.5" width="12" height="11" rx="1.5"/><path d="M16 10.5l4-2.3v7.6l-4-2.3z"/>',
   };
   function icon(name) {
@@ -843,10 +868,12 @@
     statusEl.hidden = live && !!connBar;
     renderConnBar();
     sendBtn.disabled = !live && !state.busy;
-    micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
-    micBtn.classList.toggle("recording", state.recording);
-    setIcon(micBtn, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop and send the recording" : state.transcribing ? "Transcribing" : "Voice input");
-    micBtn.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop and send the recording" : "Speak to CorvinOS";
+    for (const { mic } of Object.values(composers)) {
+      mic.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
+      mic.classList.toggle("recording", state.recording);
+      setIcon(mic, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop the recording: your words go into the text field" : state.transcribing ? "Transcribing" : "Voice input");
+      mic.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop the recording: your words go into the text field" : state.transcribing ? "Your words are being written down" : "Speak to CorvinOS";
+    }
     speakBtn.classList.toggle("on", state.voiceOut);
     setIcon(speakBtn, state.voiceOut ? "speaker" : "speaker-off", "Voice summary");
     speakBtn.setAttribute("aria-pressed", String(state.voiceOut));
@@ -1018,43 +1045,51 @@
   });
   // Space and Enter are all it takes: Space starts speaking, Space again pauses (the text lands in the message box),
   // Space continues, Enter sends. Space types a space as soon as the person writes by keyboard.
+  // The words go into the field the recording was started from (the chat's or CorvinTV's), also when another tab is in front by then.
   state.recStarting = false;
   state.sendAfter = false;
   state.dictated = "";
+  state.dictateInto = null;
+  state.recFailed = false;
+  state.heldAudio = null;
+  const front = () => composers[document.body.dataset.view || "chat"] || null;
   function sendRecording() {
     if (state.recording || state.transcribing) {
       state.sendAfter = true;
       if (state.recording) post({ type: "recordStop" });
       return true;
     }
-    if (state.recStarting) { state.recStarting = false; post({ type: "recordStop" }); }
+    if (state.recStarting) { state.recStarting = false; state.dictateInto = null; post({ type: "recordStop" }); }
     return false;
   }
   function toggleDictation() {
     if (state.transcribing) return;
     if (state.recording || state.recStarting) {
+      if (!state.recording) state.dictateInto = null;       // stopped before it began
       state.recStarting = false;
       post({ type: "recordStop" });
     } else if (!micBtn.disabled) {
       stopSpeaking();                                     // never record the own voice
+      state.dictateInto = front();
       state.recStarting = true;
       post({ type: "recordStart" });
     }
   }
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    if (input.closest("[hidden]")) return;                // another tab is in front
+    const c = front();
+    if (!c) return;                                       // a tab without a text field of its own is in front
     const t = e.target;
     const nowhere = t === document.body || t === document.documentElement;
     if (e.key === "Enter") {
       if (!nowhere) return;                               // the message box handles its own Enter; buttons stay buttons
       e.preventDefault();
-      if (!sendRecording() && input.value.trim()) submit();
+      if (!sendRecording() && c.input.value.trim()) c.send();
       return;
     }
     if (e.key !== " ") return;
     const dictating = state.recording || state.recStarting || state.transcribing;
-    if (t === input) { if (!dictating && input.value !== "" && input.value !== state.dictated) return; }
+    if (t === c.input) { if (!dictating && c.input.value !== "" && c.input.value !== state.dictated) return; }
     else if (!nowhere) return;
     e.preventDefault();
     if (!e.repeat) toggleDictation();
@@ -1064,7 +1099,7 @@
     slashSel = 0;                       // typing starts the choice over; only the arrow keys move the highlight
     updateSlash();
   });
-  micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
+  micBtn.addEventListener("click", () => toggleDictation());
   speakBtn.addEventListener("click", () => {
     if (swallowSpeakClick) { swallowSpeakClick = false; return; }  // this very press started the waiting summary (the capture handler ran first): it is not a switch
     state.voiceOut = !state.voiceOut;
@@ -1360,6 +1395,11 @@
         return;
       }
       stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
+      if (state.recording || state.recStarting) {                 // never into an open microphone: spoken once the recording has ended
+        URL.revokeObjectURL(url);
+        state.heldAudio = [mime, b64, id, autoplay];
+        return;
+      }
       const el = new Audio(url);
       el.corvinId = id;
       player = el;
@@ -1407,6 +1447,23 @@
     if (!costPop.hidden) askEfficiency();
   });
 
+  // The chat list is drawn again only when it differs: every state message carries it, and a list that is rebuilt closes under the pointer.
+  let chatsKey = "";
+  function renderChats(sessions) {
+    const list = sessions.filter((s) => s && typeof s.sid === "string").map((s) => [s.sid, String(s.title || "Untitled chat").slice(0, 80)]);
+    const key = JSON.stringify(list);
+    if (key === chatsKey) return;
+    chatsKey = key;
+    const have = new Map([...chatSel.options].map((o) => [o.value, o]));
+    const wanted = list.map(([sid, title]) => {
+      const o = have.get(sid) || document.createElement("option");
+      o.value = sid;
+      if (o.dataset.title !== title) { o.dataset.title = title; o.textContent = title; }
+      return o;
+    });
+    chatSel.replaceChildren(...wanted);
+  }
+
   // ---- messages from the host --------------------------------------------
   window.addEventListener("message", (e) => {
     const m = e.data;
@@ -1428,23 +1485,23 @@
         if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
         else if (backAgain && state.sid) askEfficiency();
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
-        if (typeof m.recording === "boolean") { state.recording = m.recording; if (m.recording) state.recStarting = false; }
+        if (typeof m.recording === "boolean") {
+          // started by the shortcut, not by this view: the words go to the field in front
+          if (m.recording && !state.recording && !state.recStarting) { stopSpeaking(); state.dictateInto = front(); }
+          state.recording = m.recording;
+          if (m.recording) state.recStarting = false;
+        }
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
+        if (!state.recording && !state.transcribing && !state.recStarting) {
+          if (state.recFailed) { state.recFailed = false; state.sendAfter = false; state.dictateInto = null; }
+          if (state.heldAudio) { const held = state.heldAudio; state.heldAudio = null; playAudio(...held); }      // the summary that waited for the microphone
+        }
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
         if (m.speakDone === true) state.hostSpeakDone = true;     // the host ends every summary without audio with speakDone (and its id)
-        if (Array.isArray(m.sessions)) {
-          chatSel.textContent = "";
-          for (const s of m.sessions) {
-            if (!s || typeof s.sid !== "string") continue;
-            const o = document.createElement("option");
-            o.value = s.sid;
-            o.textContent = String(s.title || "Untitled chat").slice(0, 80);
-            chatSel.appendChild(o);
-          }
-        }
-        if (state.sid) chatSel.value = state.sid;
+        if (Array.isArray(m.sessions)) renderChats(m.sessions);
+        if (state.sid && chatSel.value !== state.sid) chatSel.value = state.sid;
         // A missing setup means none unless the console is offline: a host that sends it only while offline (PyCharm before 0.5.3)
         // must not leave an old run (its busy state and clock) on the screen once the chat is connecting or connected.
         if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
@@ -1477,6 +1534,17 @@
         const sendNow = state.sendAfter;
         state.sendAfter = false;
         state.recStarting = false;
+        state.recFailed = false;
+        const into = state.dictateInto;
+        state.dictateInto = null;
+        if (into && into.input !== input) {
+          if (!t) { into.note("Nothing was understood."); if (sendNow && into.input.value.trim()) into.send(); break; }
+          into.input.value = into.input.value ? `${into.input.value.replace(/\s+$/, "")} ${t}` : t;
+          state.dictated = into.input.value;
+          into.input.dispatchEvent(new Event("input"));
+          if (sendNow) into.send(); else if (front() === into) into.input.focus();
+          break;
+        }
         if (!t) { line("muted", "Nothing was understood."); if (sendNow && input.value.trim()) submit(); break; }
         hideSlash();
         input.value = input.value ? `${input.value.replace(/\s+$/, "")} ${t}` : t;
@@ -1531,6 +1599,7 @@
         break;
       }
       case "moved":
+        for (const v of document.querySelectorAll("video, audio")) v.pause();      // the chat goes on elsewhere; a hidden view must not sound
         document.body.classList.add("moved");
         $("moved").hidden = false;
         break;
@@ -1545,8 +1614,11 @@
         input.focus();
         break;
       case "error":
-        state.sendAfter = false;                          // a failed recording must not send the next one by itself
-        state.recStarting = false;
+        // Said where the person speaks. An error of something else while the microphone runs must not take the dictation its field: the
+        // state message that follows a failed recording ends it.
+        if (state.dictateInto && state.dictateInto.input !== input) state.dictateInto.note(human(String(m.message ?? "Error")), "err");
+        if (state.recording || state.transcribing) state.recFailed = true;
+        else { state.sendAfter = false; state.recStarting = false; state.dictateInto = null; }          // it never started
         line("error", human(String(m.message ?? "Error"), m.project));
         // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
         if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }

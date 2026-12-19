@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.6.24 (2026-12-19)
+
+- CorvinOS always stands in the right side bar (Settings still offers the left one or an editor tab).
+- CorvinTV: making a video survives a slow or silent console; new look with the CorvinOS mark, attachments, voice input, templates as symbols,
+  stop, change, save, delete, quality and preview pictures.
+- Voice: spoken summaries and dictation survive a dropped connection; the microphone on Windows starts at once.
+- All views update by themselves.
+- Verified in real VS Code 1.151 on Windows against a sandbox console (a real video was made and played with sound); speaking into a real
+  microphone was not tested, and the JetBrains package was not built for this version.
+
 ## 0.6.23 (2026-12-19)
 
 - The YouTube feature is removed (the editor's webview cannot decode YouTube's audio, so it never played inline); the plugin no longer contacts YouTube.

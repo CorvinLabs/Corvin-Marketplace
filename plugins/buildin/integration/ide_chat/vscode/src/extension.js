@@ -16,6 +16,7 @@ const { Recorder, detect, findFfmpeg } = require("./recorder");
 const { Player } = require("./player");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
 const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
+const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
@@ -36,6 +37,7 @@ let readyModule;
 const loadReady = () => (readyModule ??= import("../lib/console-ready.mjs"));
 // Where this host runs the installer: the setup card and the shared install texts name it.
 const INSTALL_PLACE = "terminal";
+const ELSEWHERE = "The chat is open in another place.";
 const REPAIR_NO_CHECKOUT = "Repair runs the installer in the install folder (setting corvinos.install.directory), and that folder holds no CorvinOS download. Nothing was changed.";
 let diffModule;
 const loadDiff = () => (diffModule ??= import("../lib/diffmodel.mjs"));
@@ -47,6 +49,10 @@ let beforeSeq = 0;
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const KEY_SID = "corvinos.sid";
 const KEY_VOICE_OUT = "corvinos.voiceOut";
+const KEY_FFMPEG = "corvinos.consoleFfmpeg";       // where the console keeps its own ffmpeg: the recorder of a computer that has none on PATH
+const VIDEO_SAVE_BYTES = 1024 * 1024 * 1024;
+/** The console's CorvinTV page, at one video when its id is a real one. */
+const videoPage = (jobId) => `/console/app/video-producer${/^job_[0-9a-f]{8}$/.test(jobId) ? `?job=${jobId}` : ""}`;
 const KEY_GREETED = "corvinos.voiceGreeted";
 // Spoken once, after the first connection of a new installation. In the language of the MACHINE (not of VS Code's UI).
 const GREETING = {
@@ -206,6 +212,7 @@ class ChatController {
     this.transcribing = false;
     this.speaking = false;
     this.voiceIn = true;
+    this.consoleFfmpeg = context.globalState.get(KEY_FFMPEG, "");
     this.pendingPrefill = null;
     this._ctxTimer = null;
     this._gen = 0;
@@ -237,6 +244,7 @@ class ChatController {
   /** To the live view; with no view, a word for the person (info, error) is shown as a notification instead of being lost. */
   post(msg) {
     if (this.view) { this.view.webview.postMessage(msg); return; }
+    if (msg && msg.type === "transcript" && msg.text) { this._undelivered = msg; return; }      // the chat is between two places: kept for the next view
     if (msg && typeof msg.message === "string" && msg.message) {
       if (msg.type === "info") vscode.window.showInformationMessage(msg.message);
       else if (msg.type === "error") vscode.window.showErrorMessage(msg.message);
@@ -294,6 +302,9 @@ class ChatController {
     surface.webview.html = tpl.split("{{NONCE}}").join(nonce).split("{{THEME_CSS}}").join("");
     surface.webview.onDidReceiveMessage((m) => {
       if (surface !== this.view) {
+        // a view that is not live waits for nothing: it hears at once that the chat is elsewhere
+        if (m?.type === "api") surface.webview.postMessage({ type: "apiResult", id: String(m.id).slice(0, 20), ok: false, error: { message: ELSEWHERE } });
+        if (m?.type === "videoMedia") surface.webview.postMessage({ type: "videoResult", id: String(m.id).slice(0, 20), ok: false, error: ELSEWHERE });
         if (m?.type !== "ready" && m?.type !== "useHere") return;   // a surface that is not live only counts when it (re)loads or is asked for
         this.takeOver(surface);
         if (m.type === "useHere") { this.init().catch((e) => this.post({ type: "error", message: e.message })); return; }
@@ -319,11 +330,11 @@ class ChatController {
       if (surface !== this.view) return;
       this.view = null;
       this.dropConnection();
-      this.recorder.dispose();
       this.player.stop();
       this.tasks.stop();
-      // the chat moves to another surface the person can see
+      // the chat moves to another surface the person can see; what they are saying goes with it
       const next = [...this.surfaces].find((x) => x.visible);
+      if (!next && !this._moving) this.recorder.dispose();
       if (next) {
         this.takeOver(next);
         this.init().catch(() => {});
@@ -335,11 +346,28 @@ class ChatController {
     }
   }
 
+  /** The video the person took into or out of full screen goes on in the view that is live now. */
+  restoreTv() {
+    if (!this._tv || !this.view) return;
+    this.post({ type: "tvRestore", ...this._tv, expanded: !!this._full });
+    this._tv = null;
+  }
+
+  /** A change of place on purpose: a view that closes on the way does not end the recording. */
+  async moving(fn) {
+    this._moving = (this._moving || 0) + 1;
+    try { return await fn(); } finally {
+      this._moving--;
+      if (!this._moving && !this.view) this.recorder.dispose();      // nobody took over
+    }
+  }
+
   takeOver(surface) {
     const prev = this.view;
     this.view = surface;
     if (prev && prev !== surface && this.surfaces.has(prev)) prev.webview.postMessage({ type: "moved" });
     surface.webview.postMessage({ type: "active" });
+    if (this._undelivered) { const t = this._undelivered; this._undelivered = null; this.post({ ...t, autoSend: false }); }
     this.tasks.start();
   }
 
@@ -358,20 +386,24 @@ class ChatController {
     this.adopt(panel);
   }
 
-  /** Shows the chat where the person wants it: the left side bar, the right side bar or an editor tab. */
+  /** Shows the chat where the person wants it: the right side bar (the default), the left one or an editor tab. */
   async showChat(where) {
-    const place = where || cfg().get("chat.location") || "left";
+    const place = where || cfg().get("chat.location") || "right";
     if (place === "editor") {
       this.openInEditor();
       return;
     }
-    let type = place === "right" ? "corvinos.chatRight" : "corvinos.chat";
-    try {
-      await vscode.commands.executeCommand(`${type}.focus`);
-    } catch {
-      // the right side bar needs a newer VS Code: fall back to the left view, which every version has
-      type = "corvinos.chat";
-      await vscode.commands.executeCommand("corvinos.chat.focus");
+    const type = place === "left" ? "corvinos.chat" : "corvinos.chatRight";
+    if (place === "left" && cfg().get("chat.location") !== "left") {
+      await cfg().update("chat.location", "left", vscode.ConfigurationTarget.Global);      // the left view exists only with this choice
+    }
+    await vscode.commands.executeCommand(`${type}.focus`);
+    if (type === "corvinos.chat") {
+      // VS Code adds the view a moment after the setting changed, and a focus before that does nothing
+      for (let i = 0; i < 10 && ![...this.surfaces].some((s) => s.viewType === type); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        await vscode.commands.executeCommand(`${type}.focus`);
+      }
     }
     // A side bar that was already showing changes no visibility, so nothing else would move the chat there: the asked-for place takes it over.
     const surface = [...this.surfaces].find((s) => s.viewType === type);
@@ -491,6 +523,7 @@ class ChatController {
     this.postContext();
     this.refreshReadiness();
     this.checkConsoleUi();
+    this.refreshChatsSoon(30_000);
     this.greetOnce().catch(() => {});
   }
 
@@ -616,6 +649,7 @@ class ChatController {
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
         if (ev.type === "done" || ev.type === "result") this.tasks.poke();
+        if (ev.type === "done") this.refreshChatsSoon();         // the first answer gives a new chat its title
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
         if (ev.type === "done" && ev.attached) this.reloadHistory(sid);
       },
@@ -655,6 +689,27 @@ class ChatController {
       this.post({ type: "prefill", text: this.pendingPrefill });
       this.pendingPrefill = null;
     }
+  }
+
+  /** The chat list follows the console by itself: after an answer, and while the view is visible every 30 s (a chat made or renamed elsewhere). */
+  refreshChatsSoon(ms = 1500) {
+    clearTimeout(this._chatsTimer);
+    if (this._disposed) return;
+    const timer = this._chatsTimer = setTimeout(async () => {
+      try {
+        if (this.client && this.connState === "connected" && this.view && this.view.visible !== false) {
+          const client = this.client;
+          const list = await client.listSessions();
+          const key = (l) => JSON.stringify(l.map((s) => [s.sid, s.title]));
+          if (client === this.client && key(list) !== key(this.sessions) && (!this.sid || list.some((s) => s.sid === this.sid))) {
+            this.sessions = list;
+            this.postState();
+          }
+        }
+      } catch { /* the next round asks again */ }
+      if (timer === this._chatsTimer) this.refreshChatsSoon(30_000);       // an answer asked for a sooner round meanwhile
+    }, ms);
+    this._chatsTimer.unref?.();
   }
 
   askForReviewOnce() {
@@ -697,16 +752,18 @@ class ChatController {
     const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
     switch (m.type) {
       case "ready":
-        this.post({ type: "caps", caps: { fullscreen: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav, navChips: !!this.nav } });
+        this.post({ type: "caps", caps: { fullscreen: true, video: true, openKbFile: true, pickFolder: true, resolveRef: !!this.nav, navChips: !!this.nav } });
         this.post({ type: "fullscreen", on: !!this._full });
-        if (this._tv) { this.post({ type: "tvRestore", ...this._tv, expanded: !!this._full }); this._tv = null; }   // the video the person took into/out of full screen
+        this.restoreTv();
+        if (this._undelivered) { const t = this._undelivered; this._undelivered = null; this.post({ ...t, autoSend: false }); }
         await this.init();
         break;
       case "wbContext":
         await this.postWorkbenchContext();
         break;
       case "fullscreen":
-        await this.toggleFullscreen();
+        this._tv = null;                                  // only CorvinTV's own button takes a video along
+        await this.moving(() => this.toggleFullscreen());
         break;
       case "tvFullscreen": {
         // CorvinTV's player asked for full screen, which this webview cannot give itself: the chat goes through the host's full screen, and the
@@ -714,7 +771,8 @@ class ChatController {
         const st = m.stage && typeof m.stage === "object" ? m.stage : null;
         const id = st ? str(st.id, 64) : "";
         this._tv = st && (st.src === "mine" || st.src === "yt") && /^[A-Za-z0-9_-]{6,20}$/.test(id) ? { src: st.src, id, t: Number.isFinite(st.t) ? Math.max(0, Math.min(Math.floor(st.t), 86400)) : 0 } : null;
-        await this.toggleFullscreen();
+        await this.moving(() => this.toggleFullscreen());
+        if (!this._full) this.restoreTv();                // the side bar kept its view and sends no `ready`
         break;
       }
       case "revealPath": {
@@ -914,8 +972,10 @@ class ChatController {
       case "setLocation": {
         const where = ["left", "right", "editor"].includes(m.where) ? m.where : null;
         if (!where) return;
-        await cfg().update("chat.location", where, vscode.ConfigurationTarget.Global);
-        await this.showChat(where);
+        await this.moving(async () => {
+          await cfg().update("chat.location", where, vscode.ConfigurationTarget.Global);
+          await this.showChat(where);
+        });
         await this.postSettings();
         break;
       }
@@ -938,7 +998,19 @@ class ChatController {
         await this.saveMedia(str(m.path, 512), str(m.name, 200));
         break;
       case "videoMedia":
-        await this.fetchVideoMedia(str(m.id, 20), str(m.jobId, 20));
+        await this.fetchVideoMedia(str(m.id, 20), str(m.jobId, 20), m.kind === "poster");
+        break;
+      case "videoAttachPick":
+        await this.videoAttachPick(m.kind === "folder" ? "folder" : "files", Number(m.room));
+        break;
+      case "videoAttachData":
+        await this.videoAttachData(m.files, Number(m.room));
+        break;
+      case "videoSave":
+        await this.saveVideo(str(m.jobId, 20), str(m.title, 200));
+        break;
+      case "videoDelete":
+        await this.deleteVideo(str(m.jobId, 20), str(m.title, 200));
         break;
       case "cancelTask": {
         const sid = str(m.sid, 128);
@@ -1009,7 +1081,7 @@ class ChatController {
         else await this.setupNow();
         break;
       case "openConsole":
-        await this.openConsole();
+        await this.openConsole(m.page === "video" ? videoPage(str(m.jobId, 20)) : undefined);
         break;
       default:
         break;
@@ -1217,15 +1289,15 @@ class ChatController {
    * the capability to use it). `corvinos.console.openIn` = "browser" opens the system browser instead. The address is the setting; a console
    * that does not answer, or cannot be put through the proxy, is reported and the browser is OFFERED, never opened blindly.
    */
-  async openConsole() {
+  async openConsole(page) {
     // Every open (and every applied address change) takes a new generation; an older one that is still waiting for a health check, the proxy
     // or the external URI stops at its next step, so the tab and the proxy never end on an address the setting no longer holds.
     const gen = (this._consoleGen = (this._consoleGen || 0) + 1);
     this._consoleOpening = gen;
-    try { await this._openConsole(gen); } finally { if (this._consoleOpening === gen) this._consoleOpening = null; }
+    try { await this._openConsole(gen, page); } finally { if (this._consoleOpening === gen) this._consoleOpening = null; }
   }
 
-  async _openConsole(gen) {
+  async _openConsole(gen, page = "/console/") {
     const stale = () => gen !== this._consoleGen;
     let base;
     try {
@@ -1238,7 +1310,7 @@ class ChatController {
     }
     // After a wait: a newer open owns the tab (stop); the setting moved on without one yet (start again on the setting's address).
     const outdated = async () => stale() || (await this.consoleBase().catch(() => null)) !== base || stale();
-    const again = () => (stale() ? undefined : this._openConsole(gen));
+    const again = () => (stale() ? undefined : this._openConsole(gen, page));
     const probe = await this.probeConsole(base);
     const up = probe.state !== "down";
     if (await outdated()) return again();
@@ -1253,8 +1325,8 @@ class ChatController {
       await this.offerBrowser(base, `The CorvinOS console does not answer at ${base}. Open the CorvinOS chat (it sets CorvinOS up by itself) or check the setting corvinos.consoleUrl, then open the console again.`);
       return;
     }
-    if (cfg().get("console.openIn") === "browser") { await vscode.env.openExternal(vscode.Uri.parse(`${base}/console/`)); return; }
-    if (this._consolePanel && this._proxy && this._proxy.target === base && !this._consoleMessage) {
+    if (cfg().get("console.openIn") === "browser") { await vscode.env.openExternal(vscode.Uri.parse(`${base}${page}`)); return; }
+    if (this._consolePanel && this._proxy && this._proxy.target === base && !this._consoleMessage && page === "/console/") {
       this._consolePanel.reveal(this._consolePanel.viewColumn ?? vscode.ViewColumn.Active);
       return;
     }
@@ -1268,7 +1340,7 @@ class ChatController {
       return;
     }
     if (!proxy || (await outdated())) return again();
-    const ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl("/console/")));   // a remote window forwards the port
+    const ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl(page)));   // a remote window forwards the port
     if (await outdated()) return again();
     const frame = `${ext.scheme}://${ext.authority}`;
     let panel = this._consolePanel;
@@ -1720,8 +1792,11 @@ class ChatController {
       const tts = ready("tts");
       const stt = ready("stt");
       const loading = /downloading/i.test(String(v?.stt?.local?.detail ?? ""));
-      // no recorder yet? it may have arrived with the installation since the chat connected
-      if (typeof v?.ffmpeg === "string" && v.ffmpeg) this.consoleFfmpeg = v.ffmpeg;     // CorvinOS says where its own ffmpeg is
+      // CorvinOS says where its own ffmpeg is. No recorder yet? it may have arrived with the installation since the chat connected
+      if (typeof v?.ffmpeg === "string" && v.ffmpeg && v.ffmpeg !== this.consoleFfmpeg) {
+        this.consoleFfmpeg = v.ffmpeg;
+        await this.context.globalState.update(KEY_FFMPEG, v.ffmpeg);      // the next window has a microphone from its first moment
+      }
       if (!this.voiceIn) {
         this.voiceIn = !!(await detect(cfg().get("voice.inputDevice"), installRoots(), this.consoleFfmpeg));
         if (this.voiceIn) this.postState();
@@ -1831,7 +1906,7 @@ class ChatController {
       } catch { /* shown as "none" */ }
     }
     this.nav?.setChatProject(project && project.id);
-    this.post({ type: "settings", location: cfg().get("chat.location") || "left", canPlace: true, project,
+    this.post({ type: "settings", location: cfg().get("chat.location") || "right", canPlace: true, project,
       folderIsProject: !!this.project, hasFolder: !!this.workspaceFolder() });
   }
 
@@ -1856,7 +1931,7 @@ class ChatController {
     const run = async (id) => { try { await vscode.commands.executeCommand(id); } catch { /* not in this VS Code version */ } };
     if (!this._full) {
       const v = this.view;
-      this._fullFrom = v && v === this.panel ? "editor" : v && v.viewType === "corvinos.chatRight" ? "right" : "left";
+      this._fullFrom = v && v === this.panel ? "editor" : v && v.viewType === "corvinos.chat" ? "left" : "right";
       this._fullOwnsTab = !this.panel;              // a chat tab the person had open before stays open afterwards
       this.openInEditor();
       this.panel?.reveal(this.panel.viewColumn, false);
@@ -2780,14 +2855,75 @@ class ChatController {
     }
   }
 
-  async fetchVideoMedia(id, jobId) {
+  async fetchVideoMedia(id, jobId, poster = false) {
     // CorvinTV (CONCEPT-0147 D1): the finished job's own file, fetched once per job and played inline (media-src blob: in chat.html).
     if (!id || !this.client) return this.post({ type: "videoResult", id, ok: false, error: "CorvinOS is not connected" });
     try {
-      const { mime, data } = await this.client.videoFile(jobId);
+      const { mime, data } = await (poster ? this.client.videoPoster(jobId) : this.client.videoFile(jobId));
       this.post({ type: "videoResult", id, ok: true, mime, b64: Buffer.from(data).toString("base64") });
     } catch (e) {
-      this.post({ type: "videoResult", id, ok: false, error: e.message });
+      this.post({ type: "videoResult", id, ok: false, error: e.message, ...(e.status === 404 ? { missing: true } : {}) });
+    }
+  }
+
+  /** Files or a folder as the material of a video: read here, shown as chips in the view, sent with the brief. */
+  async videoAttachPick(kind, room) {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uris = await vscode.window.showOpenDialog({
+      canSelectFiles: kind === "files", canSelectFolders: kind === "folder", canSelectMany: true,
+      openLabel: "Use in the video", title: kind === "folder" ? "Choose the folder the video is about" : "Choose the files the video is about",
+      ...(folder ? { defaultUri: folder } : {}),
+    });
+    const local = (uris || []).filter((u) => u.scheme === "file").map((u) => u.fsPath);
+    const failed = (uris || []).filter((u) => u.scheme !== "file").map((u) => ({ name: path.posix.basename(u.path), error: "is not on this computer" }));
+    await this._videoSources((readPdf) => sourcesFromPaths(local, readPdf, room || undefined), failed);
+  }
+
+  async videoAttachData(files, room) {
+    const list = (Array.isArray(files) ? files : []).slice(0, MAX_FILES).filter((f) => f && typeof f.b64 === "string" && typeof f.name === "string" && f.b64.length <= 30_000_000)
+      .map((f) => ({ name: f.name.slice(0, 200), folder: f.folder === true, data: new Uint8Array(Buffer.from(f.b64, "base64")) }));
+    await this._videoSources((readPdf) => sourcesFromData(list, readPdf, room || undefined), []);
+  }
+
+  async _videoSources(read, failed) {
+    let sources = [];
+    try {
+      const r = await read(async (name, data) => {
+        if (!this.client) throw new Error("CorvinOS is not connected");
+        return this.client.videoPdfText(name, data);
+      });
+      sources = r.sources;
+      failed = [...failed, ...r.failed];
+    } catch (e) {
+      failed = [...failed, { name: "files", error: e.message }];
+    }
+    this.post({ type: "videoAttached", sources, failed });
+  }
+
+  async saveVideo(jobId, title) {
+    const done = (ok, message) => this.post({ type: "videoNote", ok, message });
+    if (!this.client) return done(false, "CorvinOS is not connected");
+    const name = saveName(`${title.replace(/\s+/g, " ").slice(0, 80) || jobId}.mp4`, "");
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(os.homedir(), "Videos", name)), filters: { Video: ["mp4"] }, title: "Save the video" });
+    if (!target) return done(true, "");
+    try {
+      const { data } = await this.client.videoFile(jobId, { maxBytes: VIDEO_SAVE_BYTES, timeoutMs: 600_000 });
+      await vscode.workspace.fs.writeFile(target, data);
+      done(true, `Saved ${path.basename(target.fsPath || target.path)}.`);
+    } catch (e) {
+      done(false, `The video could not be saved: ${e.message}`);
+    }
+  }
+
+  async deleteVideo(jobId, title) {
+    if (!this.client) return this.post({ type: "videoNote", ok: false, message: "CorvinOS is not connected" });
+    const ok = await vscode.window.showWarningMessage(`Delete the video "${title || jobId}"?`, { modal: true, detail: "It is removed from CorvinOS for good. A copy you saved or that was filed in a project stays." }, "Delete");
+    if (ok !== "Delete") return;
+    try {
+      await this.client.deleteVideo(jobId);
+      this.post({ type: "videoDeleted", jobId });
+    } catch (e) {
+      this.post({ type: "videoNote", ok: false, message: `The video could not be deleted: ${e.message}` });
     }
   }
 
@@ -2819,6 +2955,7 @@ class ChatController {
     this._disposed = true;
     clearTimeout(this._autoRetryTimer);
     clearTimeout(this._recheckTimer);
+    clearTimeout(this._chatsTimer);
     this.tasks.stop();
     clearInterval(this._poll);
     clearInterval(this._claudeWatch);
@@ -2877,6 +3014,19 @@ ${probe.repair ? '<button id="repair" type="button">Repair CorvinOS</button> ' :
 <script nonce="${nonce}">const api=acquireVsCodeApi();const rp=document.getElementById("repair");if(rp)rp.onclick=()=>api.postMessage({type:"repair"});</script></body></html>`;
 }
 
+const KEY_SHOWN = "corvinos.shownRight";
+
+/**
+ * The chat stands in the right side bar from the first time a folder is opened with the extension; after that VS Code itself remembers whether
+ * the person keeps the bar open. It never takes the keyboard, and it stays out of the way of someone who chose another place.
+ */
+async function showRightOnce(context) {
+  if (!context.workspaceState || context.workspaceState.get(KEY_SHOWN) || (cfg().get("chat.location") || "right") !== "right") return false;
+  await vscode.commands.executeCommand("corvinos.chatRight.open", { preserveFocus: true });
+  await context.workspaceState.update(KEY_SHOWN, true);
+  return true;
+}
+
 function activate(context) {
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(BEFORE_SCHEME, {
     provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
@@ -2922,7 +3072,7 @@ function activate(context) {
   // chat view resolves or a command asks for it.
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
-    // The same chat in the secondary (right) side bar; a VS Code without that container simply never creates the view.
+    // The same chat in the secondary (right) side bar: its place unless the person chose another one.
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
     vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -2933,8 +3083,8 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.openChatInEditor", () => ctl.showChat("editor")),
     vscode.commands.registerCommand("corvinos.openChatMenu", async () => {
       const pick = await vscode.window.showQuickPick([
-        { label: "$(layout-sidebar-left) Left side bar", where: "left" },
         { label: "$(layout-sidebar-right) Right side bar", where: "right" },
+        { label: "$(layout-sidebar-left) Left side bar", where: "left" },
         { label: "$(split-horizontal) Editor tab beside", where: "editor" },
       ], { placeHolder: "Where should the CorvinOS chat open?" });
       if (!pick) return;
@@ -2998,7 +3148,7 @@ function activate(context) {
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   bar.name = "CorvinOS chat";
   bar.text = "$(comment-discussion) CorvinOS";
-  bar.tooltip = "Open the CorvinOS chat (Ctrl+Alt+K). Run \"CorvinOS: Choose where the chat opens\" to switch between the left bar, the right bar and an editor tab.";
+  bar.tooltip = "Open the CorvinOS chat (Ctrl+Alt+K). Run \"CorvinOS: Choose where the chat opens\" to choose between the right bar (the default), the left bar and an editor tab.";
   bar.command = "corvinos.openChat";
   const syncBar = () => (cfg().get("statusBar") === false ? bar.hide() : bar.show());
   syncBar();
@@ -3006,6 +3156,7 @@ function activate(context) {
   // Sets CorvinOS up by itself when no console answers (setting corvinos.install.auto, docs/ADR-0011). Never in extension tests; never
   // blocks activation.
   if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
+    showRightOnce(context).catch((e) => console.warn(`CorvinOS: the chat could not be shown on the right: ${e.message}`));
     const run = () => ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
     // No waiting: the setup decides right after activation (it used to wait 3 seconds, and the card offered Retry meanwhile). Until the first
     // decision is made the card says it is being set up and offers no button.
@@ -3146,4 +3297,4 @@ function registerNavigation(context, ctl) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, ChatController, toUriPath, uriPathInside, winStartCmdline };
+module.exports = { activate, deactivate, showRightOnce, ChatController, toUriPath, uriPathInside, winStartCmdline };

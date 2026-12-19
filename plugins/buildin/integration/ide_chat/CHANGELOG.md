@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.24 (2026-12-19)
+
+- **CorvinOS always stands in the right side bar.** The chat opens there by itself the first time a folder is opened (it never takes the
+  keyboard), and the icon in the left activity bar is gone. The left side bar and an editor tab can still be chosen under **Settings**.
+- **Making a video no longer gives up.** "The console did not answer in time" ended the progress display although the video was still being
+  made. Now a lost answer is simply asked for again, a video started elsewhere or before a reload is picked up, and an order whose answer
+  got lost is looked up instead of being made twice. Every request to the console has its own time limit.
+- **CorvinTV is new from the ground up.** The CorvinOS mark on the stage instead of a black screen, a one-line field that grows, the same
+  composer as the chat (files, a folder, drag and drop, voice input), templates as symbols, film and website tours, the look of the video,
+  stop, change, make again, save to disk, delete, measured quality, preview pictures and the storage used. The studio button opens the rest
+  in the console.
+- **Voice, steadier.** A spoken summary and a dictation survive a dropped connection. On Windows the microphone is looked up once and kept,
+  so recording starts at once. A dictation lands in the field it was started from; the space bar no longer starts a hidden recording in other tabs.
+- **Everything updates by itself.** Tasks, Knowledge, Projects, videos and the list of chats are read again while they are in view and after
+  every answer, and only redrawn when something changed.
+- **Fix: a change that ends its file opens again.** A diff that ended with a newline was counted one line too long, so "show the change" found
+  no match and a file name that exists twice opened the wrong one.
+- **Windows:** the in-editor tests and the tests of links, files and saving run with Windows paths (drive letters, spaces, umlauts).
+- **Nothing you typed is lost.** A text or attachment added while a video is being ordered stays for the next one; "make it again" keeps your
+  draft behind undo; a dictation that ends while the chat moves to another place arrives there; a spoken summary waits while the microphone is open.
+- **A view opened before the console answers fills itself** as soon as it is connected. The order of the task table, the zoom of the graph and
+  the chosen week of the team stay when new data arrives.
+- **Attachments of a video** may also be UTF-16 (as PowerShell writes it) or in the old Windows encoding; what a folder holds beyond text is counted.
+
 ## 0.6.23 (2026-12-19)
 
 - **The YouTube feature is gone, in the VS Code and the PyCharm plugin.** Measured in the real VS Code 1.151 (Electron 43): its webview

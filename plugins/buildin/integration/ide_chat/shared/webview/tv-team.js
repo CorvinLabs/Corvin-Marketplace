@@ -66,6 +66,8 @@
     return cache.get(k);
   }
 
+  const weeks = new Map();           // project id -> the past week the person went to: a redraw stays there
+
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
@@ -86,7 +88,7 @@
     let me = null;
     const byMemberId = new Map();
     const currentWeek = isoWeek(new Date(env.now));
-    let week = currentWeek;
+    let week = weeks.get(pid) || currentWeek;
     let weekSeq = 0;
 
     const memberOf = (ref) => (ref ? members.find((m) => m.member_id === ref || (m.github_login && m.github_login === ref)) : null);
@@ -204,6 +206,7 @@
     function go(w) {
       if (!isoWeekStart(w) || w > currentWeek) return;
       week = w;
+      if (w === currentWeek) weeks.delete(pid); else weeks.set(pid, w);
       loadWeek();
     }
     function loadWeek() {

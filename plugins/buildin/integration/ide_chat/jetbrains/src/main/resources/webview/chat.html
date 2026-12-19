@@ -447,12 +447,6 @@ body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #proj-form .wz-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
 #proj-log .err { color: var(--error); }
 #proj-log .ok { color: var(--add); }
-#video-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-#video-form .wz-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
-#video-log .err { color: var(--error); }
-#video-log .ok { color: var(--add); }
-.wb-tv-heading { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-.wb-tv-autoplay { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; }
 #reader .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; min-width: 0; }
 #reader .set-actions { display: inline-flex; gap: 2px; }
 #reader .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
@@ -524,27 +518,6 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 .icon-text .svg { width: 15px; height: 15px; display: block; }
 @media (max-width: 300px) { .icon-text .bt-label { display: none; } }
 .kb-tools button.on { background: var(--surface-2); }
-
-/* CorvinTV: ONE player on top, full width, for every video (a finished job, My videos, the CorvinOS channel) */
-.tv-stage { flex: none; position: sticky; top: -8px; z-index: 5; margin: -8px -10px 6px; background: var(--bg); border-bottom: 1px solid var(--border); }
-.tv-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 70vh; background: #000; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
-.tv-screen video, .tv-screen iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
-.tv-ph { color: #b4b8c0; font-size: 12px; text-align: center; padding: 12px 18px; margin: 0; }
-.tv-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; text-align: center; color: #e6e8ec; }
-.tv-card .tv-card-title { font-size: 14px; font-weight: 600; }
-.tv-card p { margin: 0; font-size: 12px; color: #b4b8c0; max-width: 46ch; }
-.tv-controls { display: flex; align-items: center; gap: 2px; padding: 3px 8px; }
-.tv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 0 6px; }
-.tv-controls button:disabled { opacity: .35; }
-.tv-stage:fullscreen { display: flex; flex-direction: column; margin: 0; max-height: none; background: #000; }
-.tv-stage:fullscreen .tv-screen { flex: 1; aspect-ratio: auto; max-height: none; }
-.tv-stage.tv-expanded { position: fixed; inset: 0; margin: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
-.tv-stage.tv-expanded .tv-screen { flex: 1; aspect-ratio: auto; max-height: none; }
-.tv-count { color: var(--muted); font-weight: 400; margin-left: 2px; }
-#tv-list-mine[hidden] { display: none; }
-.wb-list .wb-row.playing .wb-title::before { content: "\25B6  "; color: var(--accent); font-size: 10px; }
-.tv-make { margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-.tv-mine-title { font-size: 12px; }
 
 /* ---- task views: the switcher and what every view shares ---- */
 .tv-switchbar { justify-content: center; }
@@ -809,6 +782,140 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 .tvt-tip { position: fixed; z-index: 50; max-width: min(260px, calc(100vw - 8px)); padding: 6px 9px; font-size: 11px; line-height: 1.45; pointer-events: none; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 .tvt-tip-title { font-weight: 600; overflow-wrap: anywhere; margin-bottom: 2px; }
 .tvt-tip-line { color: var(--muted); }
+
+/* CorvinTV: one player on top, the composer (the chat's own look) under it, the videos below. Colours come from the IDE theme only. */
+#video-log .err { color: var(--error); }
+#video-log .ok { color: var(--add); }
+#video-log .line { padding: 2px 2px 0; font-size: 12px; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the stage */
+.tv-stage { flex: none; position: sticky; top: -8px; z-index: 5; margin: -8px -10px 2px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.tv-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 48vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, #C9A227 14%, var(--bg)), var(--surface) 62%); }
+.tv-screen:has(video) { background: #000; }
+.tv-screen video { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+.tv-idle { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--fg); padding: 10px; max-width: 100%; }
+.tv-idle .tv-logo { width: clamp(64px, 22%, 128px); min-width: 64px; height: auto; display: block; }
+.tv-idle .tv-ph { margin: 0; color: var(--muted); font-size: 12px; text-align: center; max-width: 34ch; }
+.tv-idle .tv-bar { width: 140px; visibility: hidden; }
+.tv-idle.busy .tv-bar { visibility: visible; }
+.tv-idle.busy .tv-logo { animation: tv-breathe 2.4s ease-in-out infinite; }
+@keyframes tv-breathe { 50% { transform: scale(1.06); opacity: .82; } }
+.tv-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tv-wait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+.tv-spin { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: su-spin .9s linear infinite; }
+.tv-wait .tv-spin { width: 34px; height: 34px; border-width: 3px; position: relative; }
+.tv-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 18px; text-align: center; max-height: 100%; overflow-y: auto; }
+.tv-card .tv-card-title { font-size: 13.5px; font-weight: 600; }
+.tv-card p { margin: 0; font-size: 12px; color: var(--muted); max-width: 52ch; overflow-wrap: anywhere; }
+.tv-card-icon .svg { width: 26px; height: 26px; color: var(--error); display: block; }
+.tv-controls { display: flex; align-items: center; gap: 2px; padding: 3px 8px; }
+.tv-controls button.icon { background: transparent; color: var(--muted); flex: none; }
+.tv-controls button.icon:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+.tv-controls button:disabled { opacity: .35; }
+.tv-controls button[hidden] { display: none; }
+.tv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 0 6px; }
+.tv-stage:fullscreen { display: flex; flex-direction: column; margin: 0; max-height: none; }
+.tv-stage.tv-expanded { position: fixed; inset: 0; margin: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.tv-stage:fullscreen .tv-screen, .tv-stage.tv-expanded .tv-screen { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; }
+#tv-quality-pop { padding: 6px 12px 10px; font-size: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 3px 12px; max-height: 30vh; overflow-y: auto; border-top: 1px solid var(--border); }
+#tv-quality-pop[hidden] { display: none; }
+.tv-q-head { grid-column: 1 / -1; font-weight: 600; }
+.tv-q { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.tv-q-icon .svg { width: 13px; height: 13px; display: block; }
+.tv-q.pass .tv-q-icon { color: var(--add); }
+.tv-q.warn .tv-q-icon { color: #C9A227; }
+.tv-q.fail .tv-q-icon { color: var(--error); }
+
+/* progress */
+.tv-bar { height: 4px; border-radius: 99px; overflow: hidden; background: var(--surface-2); }
+.tv-bar > span { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--accent); transition: width .6s ease; }
+.tv-job { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); }
+.tv-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tv-job-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-job-step { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the composer: the chat's rows (.ctx, footer, #attach-bar) in this tab */
+.tv-make { flex: none; }
+#video-form { display: flex; flex-direction: column; margin: 0 -2px; }
+#video-form .tv-ctx { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); min-width: 0; flex-wrap: wrap; }
+#video-form .tv-ctx [hidden] { display: none; }
+.tv-ctx .ctx-actions button.icon { width: 28px; height: 24px; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0; }
+.tv-ctx .ctx-actions button.icon + button.icon { border-left: 1px solid var(--border); }
+.tv-ctx .ctx-actions button.icon:hover { color: var(--fg); background: var(--surface-2); }
+.tv-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; flex: 0 1 auto; min-width: 0; max-width: 190px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--fg); font-size: 11.5px; }
+.tv-chip:hover { border-color: var(--accent-line); }
+.tv-chip .svg { width: 13px; height: 13px; display: block; flex: none; color: var(--accent); }
+.tv-chip .tv-chev .svg { width: 10px; height: 10px; color: var(--muted); }
+.tv-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-chip select { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; min-width: 0; max-width: 84px; text-overflow: ellipsis; outline-offset: 4px; }
+.tv-chip select option { background: var(--input-bg); color: var(--input-fg); }
+#tv-project { border-color: var(--border); background: transparent; opacity: .6; }
+#tv-project.on { opacity: 1; color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+#tv-attach-bar { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 6px; align-items: center; font-size: 11px; }
+#tv-attach-bar[hidden] { display: none; }
+#tv-attach-bar .chip-icon .svg { width: 12px; height: 12px; display: block; color: var(--accent); }
+.tv-foot { display: flex; gap: 6px; padding-top: 6px; align-items: flex-end; }
+.tv-foot button.icon.round { flex: none; }
+#video-task { min-width: 0; height: 38px; overflow-y: auto; }
+#video-task::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#video-mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
+#video-start.busy .svg { animation: pulse 1s infinite; }
+
+/* the templates: one tile each, a symbol, a name and the length */
+#tv-templates { margin-top: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--input-bg); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+#tv-templates[hidden] { display: none; }
+.tv-tiles { max-height: 300px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 4px; }
+.tv-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px 7px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--fg); min-width: 0; }
+.tv-tile:hover:not(:disabled) { background: var(--surface-2); }
+.tv-tile.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.tv-tile-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); color: var(--accent); }
+.tv-tile.on .tv-tile-icon { background: var(--accent); color: var(--accent-fg); }
+.tv-tile-icon .svg { width: 18px; height: 18px; }
+.tv-tile-name { font-size: 11.5px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.tv-tile-dur { font-size: 10px; color: var(--muted); }
+#video-desc { margin: 8px 2px 0; font-size: 11.5px; min-height: 2.6em; line-height: 1.3; }
+#tv-options { display: flex; align-items: center; gap: 8px; padding-top: 6px; font-size: 11.5px; color: var(--muted); }
+#tv-options[hidden] { display: none; }
+#tv-options input[type="range"] { flex: 1 1 60px; min-width: 60px; max-width: 220px; accent-color: var(--accent); }
+.tv-opt-icon .svg { width: 14px; height: 14px; display: block; }
+.tv-opt-val { min-width: 44px; font-variant-numeric: tabular-nums; }
+#tv-options .seg button { font-size: 11px; padding: 1px 9px; background: transparent; color: var(--muted); }
+#tv-options .seg button.on { background: var(--accent); color: var(--accent-fg); }
+
+/* my videos: cards with their first slide */
+.tv-mine { flex: none; }
+.tv-mine .wb-bar { margin: 4px 0 6px; flex-wrap: nowrap; }
+.tv-mine-title { font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-count { color: var(--muted); font-weight: 400; margin-left: 2px; }
+.tv-store { font-size: 10.5px; color: var(--muted); flex: none; }
+.tv-store.warn { color: var(--error); }
+.tv-store[hidden], #tv-studio[hidden] { display: none; }
+.tv-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; color: var(--muted); flex: none; }
+.tv-toggle:hover { background: var(--surface-2); }
+.tv-toggle .svg { width: 16px; height: 16px; display: block; }
+.wb-bar .tv-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tv-toggle:has(input:checked) { color: var(--accent); background: var(--accent-soft); }
+.tv-toggle:has(input:focus-visible) { outline: 2px solid var(--accent-line); }
+#video-mine-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+#video-mine-list > p { grid-column: 1 / -1; }
+.wb-row.tv-v { flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border: 1px solid transparent; border-radius: 10px; }
+.wb-row.tv-v.sel { border-color: var(--accent-line); background: var(--accent-soft); }
+.wb-row.tv-v .wb-title { flex: none; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 1.3; padding: 0 3px; }
+.wb-row.tv-v .wb-mini { padding: 0 3px; }
+.tv-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.tv-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tv-thumb-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; transition: transform .15s; }
+.tv-thumb-icon .svg { width: 15px; height: 15px; }
+.tv-v:hover .tv-thumb-icon, .tv-v.playing .tv-thumb-icon { transform: scale(1.12); background: var(--accent); color: var(--accent-fg); }
+.tv-v.failed .tv-thumb-icon { background: var(--error-soft); color: var(--error); }
+.tv-acts { position: absolute; top: 4px; right: 4px; display: flex; gap: 3px; opacity: 0; transition: opacity .12s; }
+.tv-v:hover .tv-acts, .tv-v:focus-within .tv-acts { opacity: 1; }
+.tv-acts button.icon.xs { width: 22px; height: 22px; background: rgba(0,0,0,.62); color: #fff; }
+.tv-acts button.icon.xs:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); }
+@media (hover: none) { .tv-acts { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tv-idle.busy .tv-logo, .tv-spin { animation-duration: 4s; } .tv-bar > span { transition: none; } }
 </style>
 </head>
 <body data-view="chat">
@@ -838,8 +945,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <div class="set-row" id="set-place-row" hidden>
     <span class="set-label">Chat opens in</span>
     <span class="seg" role="group" aria-label="Where the chat opens">
-      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
       <button type="button" class="icon" data-place="right" title="Right side bar" aria-label="Right side bar"><span data-icon="layout-right"></span></button>
+      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
       <button type="button" class="icon" data-place="editor" title="Editor tab" aria-label="Editor tab"><span data-icon="layout-tab"></span></button>
     </span>
   </div>
@@ -963,33 +1070,62 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 </section>
 <section id="view-video" class="wb-view" role="tabpanel" aria-labelledby="tab-video" hidden>
   <div id="tv-stage" class="tv-stage">
-    <div id="tv-screen" class="tv-screen"><p class="tv-ph">Describe a video below, or pick one of your videos.</p></div>
+    <div id="tv-screen" class="tv-screen">
+      <div class="tv-idle">
+        <svg class="tv-logo" viewBox="12 12 96 96" role="img" aria-label="CorvinOS"><path fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M28 40 L56 60 L28 80"/><rect fill="currentColor" x="66" y="72" width="30" height="9" rx="2"/><circle cx="80" cy="50" r="10" fill="#C9A227"/><circle cx="80" cy="50" r="10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <p class="tv-ph">Describe your video below</p>
+        <div class="tv-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
     <div class="tv-controls">
       <button type="button" id="tv-prev" class="icon" aria-label="Previous video" title="Previous video" disabled><span data-icon="back"></span></button>
       <button type="button" id="tv-next" class="icon" aria-label="Next video" title="Next video" disabled><span data-icon="goto"></span></button>
-      <span id="tv-title" class="tv-title" aria-live="polite">Nothing playing</span>
+      <span id="tv-title" class="tv-title" aria-live="polite">CorvinTV</span>
+      <button type="button" id="tv-revise" class="icon" aria-label="Change this video" title="Change this video: say what should be different" hidden><span data-icon="pencil"></span></button>
+      <button type="button" id="tv-quality" class="icon" aria-label="Quality" title="Quality: what was measured in this video" aria-expanded="false" hidden><span data-icon="gauge"></span></button>
+      <button type="button" id="tv-save" class="icon" aria-label="Save to this computer" title="Save to this computer" hidden><span data-icon="download"></span></button>
       <button type="button" id="tv-full" class="icon" aria-label="Full screen" title="Full screen" aria-pressed="false"><span data-icon="maximize"></span></button>
     </div>
+    <div id="tv-quality-pop" hidden></div>
   </div>
   <section id="tv-make" class="tv-make" aria-label="Make a video">
-    <form id="video-form">
-      <label class="wz-row">What should the video be about? <textarea id="video-task" rows="3" maxlength="4000" placeholder="e.g. a 30-second tour of the login flow in this file" aria-label="What should the video be about?"></textarea></label>
-      <label class="wz-row">Template <select id="video-template" aria-label="Template"></select></label>
-      <p id="video-desc" class="muted"></p>
-      <div class="setup-row"><button id="video-start" type="submit" class="primary">Make the video</button></div>
+    <div id="tv-jobs"></div>
+    <form id="video-form" novalidate>
+      <div id="tv-attach-bar" hidden></div>
+      <div class="tv-ctx">
+        <span id="tv-attach" class="ctx-actions" role="group" aria-label="Attach to the video" hidden>
+          <button id="tv-attach-files" type="button" class="icon" title="Attach files the video is about (or drop them here)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+          <button id="tv-attach-folder" type="button" class="icon" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
+        </span>
+        <button id="tv-template" type="button" class="tv-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="tv-tiles" hidden><span class="tv-chip-icon"></span><span class="tv-chip-text"></span><span class="tv-chev" data-icon="chevron"></span></button>
+        <label id="tv-style-chip" class="tv-chip" title="The look of the video" hidden><span data-icon="palette"></span><select id="tv-style" aria-label="Look"></select></label>
+        <button id="tv-project" type="button" class="icon sm on" aria-pressed="true" aria-label="File the video in the project" hidden><span data-icon="projects"></span></button>
+      </div>
+      <div id="tv-templates" hidden>
+        <div id="tv-tiles" class="tv-tiles" role="listbox" aria-label="Templates"></div>
+        <p id="video-desc" class="muted"></p>
+      </div>
+      <select id="video-template" aria-label="Template" hidden></select>
+      <div id="tv-options" hidden></div>
+      <div class="tv-foot">
+        <textarea id="video-task" rows="1" maxlength="4000" placeholder="Describe your video" title="Enter makes the video, Shift+Enter adds a new line." aria-label="What should the video be about?"></textarea>
+        <button id="video-mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+        <button id="video-start" type="submit" class="primary icon round" aria-label="Make the video" title="Make the video (Enter)" disabled><span data-icon="send"></span></button>
+      </div>
     </form>
-    <p id="video-status" class="muted" aria-live="polite"></p>
+    <p id="video-status" class="sr-only" role="status"></p>
     <div id="video-log" aria-live="polite"></div>
   </section>
   <section id="tv-list-mine" class="tv-mine" aria-label="My videos">
     <div class="wb-bar">
       <strong class="tv-mine-title">My videos <span id="tv-count-mine" class="tv-count"></span></strong>
-      <label class="wb-tv-autoplay"><input type="checkbox" id="video-mine-autoplay"> Play the next one automatically</label>
+      <span id="tv-storage" class="tv-store" hidden></span>
+      <label class="tv-toggle" title="Play the next one automatically"><span data-icon="repeat"></span><input type="checkbox" id="video-mine-autoplay" aria-label="Play the next one automatically"></label>
+      <button type="button" id="tv-studio" class="icon" aria-label="Open the studio" title="Studio: looks, images, canvas, code and settings of your videos (opens the console)" hidden><span data-icon="external"></span></button>
       <button type="button" class="icon wb-refresh" aria-label="Refresh the list" title="Refresh"><span data-icon="refresh"></span></button>
     </div>
     <div id="video-mine-list" class="wb-list"></div>
   </section>
-
 </section>
 <section id="view-projects" class="wb-view" role="tabpanel" aria-labelledby="tab-projects" hidden>
   <div class="wb-bar">
@@ -2288,9 +2424,14 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     bubble: (role, text) => bubble(role, text),
     line: (cls, text) => line(cls, text),
     icon: (name) => icon(name),
+    sendRecording: () => sendRecording(),
+    /** Another tab with a text field of its own (CorvinTV) speaks and types like the chat: {input, mic, send, note}. */
+    addComposer: (view, c) => { composers[view] = c; c.mic.addEventListener("click", () => toggleDictation()); updateControls(); },
     fold: (...a) => fold(...a),
   };
   const rich = () => window.CorvinRich || null;
+  // The text fields that can be spoken into, by the tab they are in.
+  const composers = { chat: { input, mic: micBtn, send: () => submit(), note: (text, cls) => line(cls === "err" ? "error" : "muted", text) } };
   // the console's own error sentences, said for a person (an attach refused while a project is being set up)
   const human = (text, project) => (window.CorvinOnboardModel ? window.CorvinOnboardModel.humanError(text, project) : text);
 
@@ -2359,6 +2500,26 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     "arrow-down": '<path d="M12 5v14M5.5 12.5L12 19l6.5-6.5"/>',
     back: '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>',
     projects: '<rect x="4" y="4.5" width="7" height="7" rx="1.5"/><rect x="13" y="4.5" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
+    // CorvinTV: its templates and its buttons
+    route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3.2 3.2 0 0 0 0-6.4H9a3.2 3.2 0 0 1 0-6.4h6.8"/>',
+    bug: '<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M9.5 8a2.5 2.5 0 0 1 5 0M4 13h4M16 13h4M5 7.5l3.2 2.2M19 7.5l-3.2 2.2M5.5 19l2.8-2M18.500 19l-2.8-2M12 11v8"/>',
+    cap: '<path d="M2.500 9.500L12 5l9.500 4.500L12 14z"/><path d="M6.500 11.500V16c1.500 1.600 3.400 2.300 5.500 2.300s4-.7 5.500-2.300v-4.500M21.500 9.500V15"/>',
+    briefcase: '<rect x="3.500" y="7.500" width="17" height="12" rx="2"/><path d="M9 7.500V5.500a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3.500 12.500h17M12 11.500v2"/>',
+    help: '<circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.500a2.400 2.400 0 1 1 3.500 2.200c-.8.4-1.200.9-1.200 1.800M12 16.800h.01"/>',
+    megaphone: '<path d="M4 10v4h3l9 4.500v-13L7 10z"/><path d="M7.500 14l1.200 5h2.300l-1-4M19 9.500a4 4 0 0 1 0 5"/>',
+    alert: '<path d="M12 4.500l8.500 15h-17z"/><path d="M12 10.500v4M12 17h.01"/>',
+    tag: '<path d="M4 4.500h7.500l8.500 8.500-7 7L4.500 11.500z"/><circle cx="8.500" cy="8.800" r="1.200"/>',
+    flask: '<path d="M9.500 4h5M10.500 4v6L5 18.500a1 1 0 0 0 .9 1.500h12.200a1 1 0 0 0 .9-1.500L13.500 10V4M7.800 14.500h8.400"/>',
+    layers: '<path d="M12 4l8.500 4.500L12 13 3.500 8.500z"/><path d="M3.500 12.500L12 17l8.500-4.500M3.500 16.200L12 20.700l8.500-4.500"/>',
+    steps: '<path d="M4 19.500h4.500V15H13v-4.500h4.500V6H21"/>',
+    globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.500 3.600 5.400 3.600 8.500s-1.100 6-3.600 8.500c-2.500-2.500-3.600-5.400-3.600-8.500S9.500 6 12 3.500z"/>',
+    film: '<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M8 5v14M16 5v14M3.500 9.700H8M3.500 14.300H8M16 9.700h4.500M16 14.300h4.500"/>',
+    palette: '<path d="M12 3.500a8.500 8.500 0 0 0 0 17c1.300 0 1.800-.8 1.800-1.700 0-1.300-1-1.500-1-2.500 0-.9.700-1.500 1.700-1.500h2a4 4 0 0 0 4-4c0-4-3.800-7.300-8.500-7.300z"/><path d="M7.500 12h.01M9.500 8h.01M14.500 8h.01"/>',
+    clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
+    pencil: '<path d="M4.500 19.500l1-4L16 5l3 3L8.500 18.500z"/><path d="M14 7l3 3"/>',
+    check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+    gauge: '<path d="M4.500 17.500a8.500 8.500 0 1 1 15 0"/><path d="M12 14.500l4-5M12 14.500h.01"/>',
+    repeat: '<path d="M4.500 11V9.500a3 3 0 0 1 3-3h11M15.500 3.500l3 3-3 3M19.500 13v1.500a3 3 0 0 1-3 3h-11M8.500 20.500l-3-3 3-3"/>',
     video: '<rect x="4" y="6.5" width="12" height="11" rx="1.5"/><path d="M16 10.5l4-2.3v7.6l-4-2.3z"/>',
   };
   function icon(name) {
@@ -3037,10 +3198,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     statusEl.hidden = live && !!connBar;
     renderConnBar();
     sendBtn.disabled = !live && !state.busy;
-    micBtn.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
-    micBtn.classList.toggle("recording", state.recording);
-    setIcon(micBtn, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop and send the recording" : state.transcribing ? "Transcribing" : "Voice input");
-    micBtn.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop and send the recording" : "Speak to CorvinOS";
+    for (const { mic } of Object.values(composers)) {
+      mic.disabled = !state.voiceIn || state.transcribing || (!live && !state.recording);
+      mic.classList.toggle("recording", state.recording);
+      setIcon(mic, state.recording ? "stop" : state.transcribing ? "dots" : "mic", state.recording ? "Stop the recording: your words go into the text field" : state.transcribing ? "Transcribing" : "Voice input");
+      mic.title = !state.voiceIn ? "No recorder found (see README)" : state.recording ? "Stop the recording: your words go into the text field" : state.transcribing ? "Your words are being written down" : "Speak to CorvinOS";
+    }
     speakBtn.classList.toggle("on", state.voiceOut);
     setIcon(speakBtn, state.voiceOut ? "speaker" : "speaker-off", "Voice summary");
     speakBtn.setAttribute("aria-pressed", String(state.voiceOut));
@@ -3212,43 +3375,51 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   });
   // Space and Enter are all it takes: Space starts speaking, Space again pauses (the text lands in the message box),
   // Space continues, Enter sends. Space types a space as soon as the person writes by keyboard.
+  // The words go into the field the recording was started from (the chat's or CorvinTV's), also when another tab is in front by then.
   state.recStarting = false;
   state.sendAfter = false;
   state.dictated = "";
+  state.dictateInto = null;
+  state.recFailed = false;
+  state.heldAudio = null;
+  const front = () => composers[document.body.dataset.view || "chat"] || null;
   function sendRecording() {
     if (state.recording || state.transcribing) {
       state.sendAfter = true;
       if (state.recording) post({ type: "recordStop" });
       return true;
     }
-    if (state.recStarting) { state.recStarting = false; post({ type: "recordStop" }); }
+    if (state.recStarting) { state.recStarting = false; state.dictateInto = null; post({ type: "recordStop" }); }
     return false;
   }
   function toggleDictation() {
     if (state.transcribing) return;
     if (state.recording || state.recStarting) {
+      if (!state.recording) state.dictateInto = null;       // stopped before it began
       state.recStarting = false;
       post({ type: "recordStop" });
     } else if (!micBtn.disabled) {
       stopSpeaking();                                     // never record the own voice
+      state.dictateInto = front();
       state.recStarting = true;
       post({ type: "recordStart" });
     }
   }
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    if (input.closest("[hidden]")) return;                // another tab is in front
+    const c = front();
+    if (!c) return;                                       // a tab without a text field of its own is in front
     const t = e.target;
     const nowhere = t === document.body || t === document.documentElement;
     if (e.key === "Enter") {
       if (!nowhere) return;                               // the message box handles its own Enter; buttons stay buttons
       e.preventDefault();
-      if (!sendRecording() && input.value.trim()) submit();
+      if (!sendRecording() && c.input.value.trim()) c.send();
       return;
     }
     if (e.key !== " ") return;
     const dictating = state.recording || state.recStarting || state.transcribing;
-    if (t === input) { if (!dictating && input.value !== "" && input.value !== state.dictated) return; }
+    if (t === c.input) { if (!dictating && c.input.value !== "" && c.input.value !== state.dictated) return; }
     else if (!nowhere) return;
     e.preventDefault();
     if (!e.repeat) toggleDictation();
@@ -3258,7 +3429,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     slashSel = 0;                       // typing starts the choice over; only the arrow keys move the highlight
     updateSlash();
   });
-  micBtn.addEventListener("click", () => post({ type: state.recording ? "recordStop" : "recordStart" }));
+  micBtn.addEventListener("click", () => toggleDictation());
   speakBtn.addEventListener("click", () => {
     if (swallowSpeakClick) { swallowSpeakClick = false; return; }  // this very press started the waiting summary (the capture handler ran first): it is not a switch
     state.voiceOut = !state.voiceOut;
@@ -3554,6 +3725,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         return;
       }
       stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
+      if (state.recording || state.recStarting) {                 // never into an open microphone: spoken once the recording has ended
+        URL.revokeObjectURL(url);
+        state.heldAudio = [mime, b64, id, autoplay];
+        return;
+      }
       const el = new Audio(url);
       el.corvinId = id;
       player = el;
@@ -3601,6 +3777,23 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!costPop.hidden) askEfficiency();
   });
 
+  // The chat list is drawn again only when it differs: every state message carries it, and a list that is rebuilt closes under the pointer.
+  let chatsKey = "";
+  function renderChats(sessions) {
+    const list = sessions.filter((s) => s && typeof s.sid === "string").map((s) => [s.sid, String(s.title || "Untitled chat").slice(0, 80)]);
+    const key = JSON.stringify(list);
+    if (key === chatsKey) return;
+    chatsKey = key;
+    const have = new Map([...chatSel.options].map((o) => [o.value, o]));
+    const wanted = list.map(([sid, title]) => {
+      const o = have.get(sid) || document.createElement("option");
+      o.value = sid;
+      if (o.dataset.title !== title) { o.dataset.title = title; o.textContent = title; }
+      return o;
+    });
+    chatSel.replaceChildren(...wanted);
+  }
+
   // ---- messages from the host --------------------------------------------
   window.addEventListener("message", (e) => {
     const m = e.data;
@@ -3622,23 +3815,23 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         if (state.sid !== prevSid) { state.eff = null; renderCost(); if (state.sid) askEfficiency(); }   // another chat: its own figures, never the old one's
         else if (backAgain && state.sid) askEfficiency();
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
-        if (typeof m.recording === "boolean") { state.recording = m.recording; if (m.recording) state.recStarting = false; }
+        if (typeof m.recording === "boolean") {
+          // started by the shortcut, not by this view: the words go to the field in front
+          if (m.recording && !state.recording && !state.recStarting) { stopSpeaking(); state.dictateInto = front(); }
+          state.recording = m.recording;
+          if (m.recording) state.recStarting = false;
+        }
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
+        if (!state.recording && !state.transcribing && !state.recStarting) {
+          if (state.recFailed) { state.recFailed = false; state.sendAfter = false; state.dictateInto = null; }
+          if (state.heldAudio) { const held = state.heldAudio; state.heldAudio = null; playAudio(...held); }      // the summary that waited for the microphone
+        }
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
         if (m.speakDone === true) state.hostSpeakDone = true;     // the host ends every summary without audio with speakDone (and its id)
-        if (Array.isArray(m.sessions)) {
-          chatSel.textContent = "";
-          for (const s of m.sessions) {
-            if (!s || typeof s.sid !== "string") continue;
-            const o = document.createElement("option");
-            o.value = s.sid;
-            o.textContent = String(s.title || "Untitled chat").slice(0, 80);
-            chatSel.appendChild(o);
-          }
-        }
-        if (state.sid) chatSel.value = state.sid;
+        if (Array.isArray(m.sessions)) renderChats(m.sessions);
+        if (state.sid && chatSel.value !== state.sid) chatSel.value = state.sid;
         // A missing setup means none unless the console is offline: a host that sends it only while offline (PyCharm before 0.5.3)
         // must not leave an old run (its busy state and clock) on the screen once the chat is connecting or connected.
         if ("setup" in m) state.setup = m.setup && typeof m.setup === "object" ? m.setup : null;
@@ -3671,6 +3864,17 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         const sendNow = state.sendAfter;
         state.sendAfter = false;
         state.recStarting = false;
+        state.recFailed = false;
+        const into = state.dictateInto;
+        state.dictateInto = null;
+        if (into && into.input !== input) {
+          if (!t) { into.note("Nothing was understood."); if (sendNow && into.input.value.trim()) into.send(); break; }
+          into.input.value = into.input.value ? `${into.input.value.replace(/\s+$/, "")} ${t}` : t;
+          state.dictated = into.input.value;
+          into.input.dispatchEvent(new Event("input"));
+          if (sendNow) into.send(); else if (front() === into) into.input.focus();
+          break;
+        }
         if (!t) { line("muted", "Nothing was understood."); if (sendNow && input.value.trim()) submit(); break; }
         hideSlash();
         input.value = input.value ? `${input.value.replace(/\s+$/, "")} ${t}` : t;
@@ -3725,6 +3929,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         break;
       }
       case "moved":
+        for (const v of document.querySelectorAll("video, audio")) v.pause();      // the chat goes on elsewhere; a hidden view must not sound
         document.body.classList.add("moved");
         $("moved").hidden = false;
         break;
@@ -3739,8 +3944,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         input.focus();
         break;
       case "error":
-        state.sendAfter = false;                          // a failed recording must not send the next one by itself
-        state.recStarting = false;
+        // Said where the person speaks. An error of something else while the microphone runs must not take the dictation its field: the
+        // state message that follows a failed recording ends it.
+        if (state.dictateInto && state.dictateInto.input !== input) state.dictateInto.note(human(String(m.message ?? "Error")), "err");
+        if (state.recording || state.transcribing) state.recFailed = true;
+        else { state.sendAfter = false; state.recStarting = false; state.dictateInto = null; }          // it never started
         line("error", human(String(m.message ?? "Error"), m.project));
         // after a setup run, an error while the chat is being opened ends the "Connecting the chat" step (it would spin forever)
         if (state.ran && state.conn === "connecting") { state.connectError = human(String(m.message ?? "Error")).slice(0, 500); renderSetup(); }
@@ -4094,7 +4302,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (entry.isFile) {
       if (prefix && isSecretName(entry.name)) { secrets.push(flat); return; }      // prefix: the file came out of a dropped folder
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, name: flat });
+      out.push({ file, name: flat, folder: !!prefix });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
       if (isSecretPath([...prefix.split("/").filter(Boolean), entry.name])) { secrets.push(flat); return; }   // also a dropped .ssh itself
@@ -4106,7 +4314,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       }
     }
   }
-  async function collect(dt) {
+  async function collect(dt, tell = say) {
     const out = [];
     capped = false;
     secrets = [];
@@ -4119,10 +4327,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const notes = [];
     if (secrets.length) notes.push(`Not attached: ${secrets.slice(0, 3).join(", ")}${secrets.length > 3 ? ` (+${secrets.length - 3} more)` : ""} - ${SECRET_LEFT_OUT}.`);
     if (capped) notes.push(`Only the first ${LIMITS.files} files of the folder were attached.`);
-    if (notes.length) say(notes.join(" "));
+    if (notes.length) tell(notes.join(" "));
     return out;
   }
 
+  ui.toBase64 = b64FromBytes;
   let dragDepth = 0;
   const overlay = (on) => document.body.classList.toggle("dragging", on);
   window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth += 1; overlay(true); e.preventDefault(); } });
@@ -4133,6 +4342,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     overlay(false);
     if (!e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
+    const tv = ui.dropTarget && ui.dropTarget();             // the CorvinTV tab is in front: the files are material for the video
+    if (tv) { try { await tv.addFiles(await collect(e.dataTransfer, (t) => tv.note(t, "err"))); } catch (err) { tv.note(`Could not read the dropped files: ${err.message || err}`, "err"); } return; }
     try { await sendFiles(await collect(e.dataTransfer)); } catch (err) { say(`Could not read the dropped files: ${err.message || err}`); }
   });
   ui.input.addEventListener("paste", async (e) => {
@@ -5636,7 +5847,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const PAD = 20;                  // free space around the whole graph, in screen px (>= 16)
   const K_MIN = 0.02, K_MAX = 3, K_FIT_MAX = 1;
   const LABEL_K = 0.5;             // labels are drawn from this zoom on; below it a node is its mark and its colour
-  const remembered = new Map();    // project id -> { scope, hideDone }: a redraw (typing in the filter, a poll) keeps the graph that was open
+  const remembered = new Map();    // project id -> { scope, hideDone, view }: a redraw (the filter, new data) keeps the graph that was open and the place in it
 
   const svgEl = (tag, attrs, text) => {
     const n = document.createElementNS(SVGNS, tag);
@@ -5702,13 +5913,17 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     function fit() {
       if (!current || W < 40 || H < 40) return;
       view = fitTransform(current.layout.bounds, W, H, PAD, K_FIT_MAX);
-            applyView();
+      remembered.set(env.pid, { scope, hideDone });
+      applyView();
     }
+    /** The person moved or zoomed: this place is kept until they fit the graph, choose another one or the area changes size. */
+    function keepView() { remembered.set(env.pid, { scope, hideDone, view }); }
     function zoomAt(px, py, factor) {
       const k = Math.max(K_MIN, Math.min(K_MAX, view.k * factor));
       if (k === view.k) return;
       const r = k / view.k;
       view = { k, tx: px - (px - view.tx) * r, ty: py - (py - view.ty) * r };
+      keepView();
       applyView();
     }
 
@@ -5819,8 +6034,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       info.textContent = `${choice.title} — ${plural(Math.max(0, stats.items - 1), "item")} over ${plural(Math.max(0, stats.levels - 1), "level")}${deps ? ` · ${plural(deps, "dependency")}` : ""}`;
       info.title = info.textContent;
       if (!layout.nodes.length) { surface.appendChild(TV.el("p", "tv-g-none muted", hideDone ? "Nothing open here. Turn off “Hide done” to see the finished breakdown." : "No items to draw.")); }
-      applyView();
-      fit();
+      const kept = remembered.get(env.pid);
+      if (kept && kept.view && kept.scope === scope) { view = kept.view; applyView(); } else { applyView(); fit(); }
     }
 
     // ---- interaction
@@ -5847,6 +6062,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       view = { k: view.k, tx: drag.tx + dx, ty: drag.ty + dy };
+      keepView();
       applyView();
     };
     const onUp = () => {
@@ -5948,10 +6164,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   }
 
+  const remembered = new Map();      // project id -> {key, dir}: a redraw (new data, the filter) keeps the order the person chose
+
   TV.register("table", (host, env) => {
     const rows = env.items.filter((i) => env.visible(i));
     if (!rows.length) { host.appendChild(TV.empty("No items match these filters.")); return { dispose() {} }; }
-    let sort = { key: "deadline", dir: 1 };
+    let sort = remembered.get(env.pid) || { key: "deadline", dir: 1 };
     const scroller = el("div", "tvtb-scroll");
     host.appendChild(scroller);
 
@@ -5970,7 +6188,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         b.type = "button";
         b.dataset.key = key;
         b.append(document.createTextNode(label), el("span", "tvtb-arrow", sort.key === key ? (sort.dir === 1 ? "▲" : "▼") : ""));
-        b.addEventListener("click", () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; draw(); const nb = scroller.querySelector(`button[data-key="${key}"]`); if (nb) nb.focus(); });
+        b.addEventListener("click", () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; remembered.set(env.pid, sort); draw(); const nb = scroller.querySelector(`button[data-key="${key}"]`); if (nb) nb.focus(); });
         th.appendChild(b);
         tr.appendChild(th);
       }
@@ -6092,6 +6310,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     return cache.get(k);
   }
 
+  const weeks = new Map();           // project id -> the past week the person went to: a redraw stays there
+
   TV.register("team", (host, env) => {
     let alive = true;
     const pid = env.pid;
@@ -6112,7 +6332,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     let me = null;
     const byMemberId = new Map();
     const currentWeek = isoWeek(new Date(env.now));
-    let week = currentWeek;
+    let week = weeks.get(pid) || currentWeek;
     let weekSeq = 0;
 
     const memberOf = (ref) => (ref ? members.find((m) => m.member_id === ref || (m.github_login && m.github_login === ref)) : null);
@@ -6230,6 +6450,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     function go(w) {
       if (!isoWeekStart(w) || w > currentWeek) return;
       week = w;
+      if (w === currentWeek) weeks.delete(pid); else weeks.set(pid, w);
       loadWeek();
     }
     function loadWeek() {
@@ -6545,6 +6766,881 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   TV.register("timeline", draw);
 })(window);
 </script>
+<script nonce="{{NONCE}}">// CorvinTV (CONCEPT-0147): the video tab of the chat view. One stage, a composer that works like the chat's (files, a folder, voice, Enter
+// sends), the videos being made with their progress, and the library. workbench.js mounts it and tells it when the tab is in front; everything
+// goes through the host's relays (`api`, `videoMedia`, `videoAttach*`, ...), never to the console directly. DOM with textContent only;
+// innerHTML takes static markup from chat.js's own icon table.
+(function () {
+  "use strict";
+
+  const V = "/v1/console/video";
+  const ENDED = new Set(["complete", "error", "cancelled"]);
+  const FILM = "__film";
+  const MAX_SOURCES = 4;
+  const SOURCES_TOTAL = 40000;
+  const POLL_MS = 2500;
+  const LIST_MS = 15000;
+  const TEMPLATE_ICON = {
+    code_tour: "route", code_debugging: "bug", didactic: "cap", executive_brief: "briefcase", faq: "help", marketing: "megaphone",
+    postmortem: "alert", release_notes: "tag", research: "flask", standard: "layers", tutorial: "steps", website: "globe", [FILM]: "film",
+  };
+  const CATEGORY_ICON = { engineer: "file-code", explain: "cap", persuade: "megaphone", format: "layers", research: "flask" };
+
+  const store = {
+    get(k) { try { return localStorage.getItem(`corvinos.tv.${k}`); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(`corvinos.tv.${k}`, v); } catch { /* remembered for this view only */ } },
+  };
+  const time = (s) => (Number(s) > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
+  const size = (n) => (!(Number(n) > 0) ? "" : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
+  const loc = (o) => (o && (o.en || Object.values(o)[0])) || "";
+
+  function mount(env) {
+    const { $, el, btn, api, post, ui, ctx, errText, show, active } = env;
+    const canVideo = () => !!(ctx.caps && ctx.caps.video);       // a host with the video relays (posters, files, save, delete)
+    const iconEl = (cls, name) => { const s = el("span", cls); s.innerHTML = ui.icon(name); return s; };
+    const iconBtn = (cls, name, title, fn) => { const b = btn(cls, "", title, fn); b.innerHTML = ui.icon(name); b.setAttribute("aria-label", title); return b; };
+
+    const screen = $("tv-screen");
+    const idleCard = screen.querySelector(".tv-idle");
+    const stage = $("tv-stage");
+    const qual = $("tv-quality-pop");
+    const task = $("video-task");
+    const start = $("video-start");
+    const sel = $("video-template");
+    const tplPop = $("tv-templates");
+
+    let jobs = null;                         // the console's list: finished, failed and running ones, newest first
+    const running = new Map();               // id -> {id, task, pct, text, fails, own}: the videos being made
+    const finished = () => (jobs || []).filter((j) => j.status === "complete");
+    const jobOf = (id) => (jobs || []).find((j) => j.id === id);
+    const titleOf = (id) => { const j = jobOf(id) || running.get(id) || (cur && cur.id === id && cur); return (j && j.task) || id; };
+
+    // ---- what is said to the person: a short line under the composer; the live region tells the progress --------------------------
+    function note(text, cls) {
+      const box = $("video-log");
+      box.textContent = "";
+      if (text) box.appendChild(el("div", `line ${cls || ""}`, text));
+    }
+    const say = (text) => { if ($("video-status").textContent !== text) $("video-status").textContent = text; };
+
+    // ---- host relays ----------------------------------------------------------------------------------------------------------------
+    let seq = 0;
+    const waiting = new Map();
+    /** A finished job's own bytes (the video or its first slide): {mime, b64}, never a direct URL (the view has no network). */
+    function fetchMedia(jobId, kind) {
+      return new Promise((resolve, reject) => {
+        const id = `vm${++seq}`;
+        const timer = setTimeout(() => { if (waiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 130000);
+        waiting.set(id, { resolve, reject, timer });
+        post({ type: "videoMedia", id, jobId, ...(kind ? { kind } : {}) });
+      });
+    }
+    function blobUrl(mime, b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    }
+
+    // ---- posters: the first slide of a video, read once, two at a time, only for cards that come into sight -----------------------
+    const posters = new Map();               // job id -> blob URL, or null when it has none
+    const posterQueue = [];
+    const posterTries = new Map();
+    let posterBusy = 0;
+    function wantPoster(id) {
+      if (!canVideo() || posters.has(id) || posterQueue.includes(id)) return;
+      posterQueue.push(id);
+      pumpPosters();
+    }
+    function pumpPosters() {
+      while (posterBusy < 2 && posterQueue.length && active()) {
+        const id = posterQueue.shift();
+        posterBusy++;
+        fetchMedia(id, "poster")
+          .then(({ mime, b64 }) => { posters.set(id, /^image\//.test(mime) ? blobUrl(mime, b64) : null); }, (e) => {
+            if (e && e.missing) { posters.set(id, null); return; }           // the console says that there is none
+            const n = (posterTries.get(id) || 0) + 1;                        // anything else is a hiccup: the picture comes later
+            posterTries.set(id, n);
+            if (n < 4) setTimeout(() => { if (jobOf(id)) wantPoster(id); }, 10000 * n);
+          })
+          .finally(() => { posterBusy--; showPoster(id); pumpPosters(); });
+      }
+    }
+    function showPoster(id) {
+      const url = posters.get(id);
+      const box = url && document.querySelector(`#video-mine-list [data-job="${id}"] .tv-thumb`);
+      if (!box || box.querySelector("img")) return;
+      const img = el("img");
+      img.alt = "";
+      img.src = url;
+      box.prepend(img);
+    }
+    const sight = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) { sight.unobserve(e.target); wantPoster(e.target.dataset.job); }
+    }, { root: $("view-video"), rootMargin: "200px" });
+
+    // ---- the stage: one player for every video. `cur` is what is on it; the lists, the title and the buttons follow it -------------
+    let stageUrl = null;
+    let cur = null;
+    let stageSeq = 0;                        // a later choice wins over a slower earlier one
+    let pendingSeek = 0;
+
+    function stageClear() {
+      stageSeq++;
+      if (stageUrl) { URL.revokeObjectURL(stageUrl); stageUrl = null; }
+      screen.textContent = "";
+    }
+    /** Nothing to show: the CorvinOS mark, with the progress of the video being made. */
+    function stageIdle() {
+      stageClear();
+      screen.appendChild(idleCard);
+      cur = null;
+      stageUpdate("");
+      idleProgress();
+    }
+    function idleProgress() {
+      const j = [...running.values()][0];
+      idleCard.classList.toggle("busy", !!j);
+      idleCard.querySelector(".tv-bar > span").style.width = `${j ? Math.max(3, j.pct) : 0}%`;
+      idleCard.querySelector(".tv-ph").textContent = j ? "" : "Describe your video below";
+    }
+    function stageUpdate(title) {
+      $("tv-title").textContent = title || "CorvinTV";
+      $("tv-title").title = title || "";
+      const many = !!cur && finished().length > 1;
+      $("tv-prev").disabled = !many;
+      $("tv-next").disabled = !many;
+      const known = cur && jobOf(cur.id);
+      const ready = !!cur && (known ? known.status === "complete" : !!cur.ready);
+      $("tv-revise").hidden = !ready;
+      $("tv-quality").hidden = !ready;
+      $("tv-save").hidden = !ready || !canVideo();
+      markRows();
+    }
+    function step(delta) {
+      const list = finished();
+      if (!cur || list.length < 2) return;
+      const i = list.findIndex((x) => x.id === cur.id);
+      const next = list[(i + delta + list.length) % list.length];   // wraps: a playlist to leave running, not a one-shot
+      if (next) play(next.id);
+    }
+    function stageNote(title, text, id, actionText, action) {
+      const name = id ? titleOf(id) : title;
+      stageClear();
+      closeQuality();
+      const card = el("div", "tv-card");
+      card.append(iconEl("tv-card-icon", "alert"), el("div", "tv-card-title", title));
+      if (text) card.appendChild(el("p", "", text));
+      if (action) card.appendChild(btn("primary", actionText, "", action));
+      screen.appendChild(card);
+      cur = id ? { id, task: name } : null;
+      stageUpdate(name);
+    }
+    async function play(id, name) {
+      const title = name || titleOf(id);
+      stageClear();
+      closeQuality();
+      const mine = stageSeq;
+      cur = { id, task: title };
+      const wait = el("div", "tv-wait");                  // the row, the title and the first slide answer at once; the file follows
+      if (posters.get(id)) { const img = el("img"); img.alt = ""; img.src = posters.get(id); wait.appendChild(img); }
+      wait.appendChild(el("span", "tv-spin"));
+      screen.appendChild(wait);
+      stageUpdate(title);
+      try {
+        const { mime, b64 } = await fetchMedia(id);
+        if (mine !== stageSeq) return;                    // another video was chosen meanwhile
+        const v = el("video");
+        v.controls = true;
+        v.autoplay = active();                            // loaded while another tab is in front: it waits for the person
+        stageUrl = blobUrl(mime || "video/mp4", b64);
+        v.src = stageUrl;
+        if (pendingSeek > 0) {
+          const at = pendingSeek;
+          pendingSeek = 0;
+          v.addEventListener("loadedmetadata", () => { try { v.currentTime = at; } catch { /* a stream that cannot seek */ } }, { once: true });
+        }
+        v.addEventListener("ended", () => { if ($("video-mine-autoplay").checked) step(1); });
+        screen.textContent = "";
+        screen.appendChild(v);
+        cur = { id, task: title, ready: true };
+        stageUpdate(title);
+      } catch (e) {
+        if (mine === stageSeq) stageNote("This video could not be loaded", errText(e), id, "Try again", () => play(id));
+      }
+    }
+    $("tv-prev").addEventListener("click", () => step(-1));
+    $("tv-next").addEventListener("click", () => step(1));
+    $("tv-save").addEventListener("click", () => { if (cur) save(cur.id); });
+    $("tv-revise").addEventListener("click", () => { if (cur) revise(cur.id); });
+
+    // full screen: the browser's own, else the host's (VS Code refuses the first), else the stage fills the panel
+    const hostFull = () => document.body.classList.contains("fullscreen");
+    /** What a new webview needs to carry on: the video and the place in it. */
+    function snapshot() {
+      const v = screen.querySelector("video");
+      return cur ? { src: "mine", id: cur.id, t: v && Number.isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0 } : null;
+    }
+    async function toggleFull() {
+      if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+      if (stage.classList.contains("tv-expanded") && !hostFull()) { stage.classList.remove("tv-expanded"); syncFull(); return; }
+      if (hostFull()) { post({ type: "tvFullscreen", stage: snapshot() }); return; }
+      try {
+        await stage.requestFullscreen();
+      } catch {
+        if (ctx.caps && ctx.caps.fullscreen) { post({ type: "tvFullscreen", stage: snapshot() }); return; }
+        stage.classList.add("tv-expanded");
+      }
+      syncFull();
+    }
+    function syncFull() {
+      const on = !!document.fullscreenElement || stage.classList.contains("tv-expanded") || hostFull();
+      const b = $("tv-full");
+      const label = on ? "Leave full screen" : "Full screen";
+      b.setAttribute("aria-pressed", String(on));
+      b.innerHTML = ui.icon(on ? "minimize" : "maximize");
+      b.setAttribute("aria-label", label);
+      b.title = label;
+    }
+    $("tv-full").addEventListener("click", toggleFull);
+    document.addEventListener("fullscreenchange", syncFull);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && stage.classList.contains("tv-expanded")) { stage.classList.remove("tv-expanded"); syncFull(); }
+    });
+    /** The host brought the chat to another place (its full screen): the same video at the same second, in the same tab. */
+    async function restore(m) {
+      if (!m || m.src !== "mine" || typeof m.id !== "string") return;
+      show("video");
+      pendingSeek = Number.isFinite(m.t) && m.t > 0 ? m.t : 0;
+      if (m.expanded) stage.classList.add("tv-expanded");
+      syncFull();
+      await loadJobs();
+      await play(m.id);
+    }
+
+    // ---- quality of the video on the stage: the console's measured checks ---------------------------------------------------------
+    function closeQuality() { qual.hidden = true; $("tv-quality").setAttribute("aria-expanded", "false"); }
+    $("tv-quality").addEventListener("click", async () => {
+      if (!qual.hidden) { closeQuality(); return; }
+      if (!cur) return;
+      const id = cur.id;
+      const still = () => !!cur && cur.id === id && !qual.hidden;
+      qual.textContent = "Measuring...";
+      qual.hidden = false;
+      $("tv-quality").setAttribute("aria-expanded", "true");
+      try {
+        const q = await api("GET", `${V}/jobs/${id}/quality-metrics`);
+        if (!still()) return;
+        qual.textContent = "";
+        const s = q.score || {};
+        const sum = q.summary || {};
+        qual.appendChild(el("div", "tv-q-head", [s.total ? `${s.passed} of ${s.total} checks passed` : "Nothing measured", time(sum.rendered_s), size(sum.size_bytes)].filter(Boolean).join("  ·  ")));
+        for (const c of Array.isArray(q.checks) ? q.checks : []) {
+          if (!c || !["pass", "warn", "fail"].includes(c.status)) continue;
+          const row = el("div", `tv-q ${c.status}`);
+          row.append(iconEl("tv-q-icon", c.status === "pass" ? "check" : "alert"), el("span", "", c.label));
+          row.title = String(c.detail || "");
+          qual.appendChild(row);
+        }
+      } catch (e) { if (still()) qual.textContent = errText(e); }
+    });
+
+    // ---- videos being made ----------------------------------------------------------------------------------------------------------
+    // Every running job the console lists is followed, also one started elsewhere or before the tab was left. A read that fails says nothing
+    // about the job: it is asked again, with growing pauses, until the console answers. Only the console's own "ended" ends it.
+    let pollTimer = null;
+    let polling = false;
+    let listTimer = null;
+    function stepText(j) {
+      if (j.fails > 1) return "Waiting for the console...";
+      return `${j.pct}%${j.text ? ` - ${j.text}` : ""}`;
+    }
+    function track(id, text, own) {
+      if (!running.has(id)) running.set(id, { id, task: text, pct: 0, text: "", fails: 0, own: !!own });
+      renderRunning();
+      schedulePoll(0);
+    }
+    function schedulePoll(ms) {
+      clearTimeout(pollTimer);
+      pollTimer = active() && running.size && !polling ? setTimeout(poll, ms) : null;      // a tab that is not in front does not poll
+    }
+    async function poll() {
+      pollTimer = null;
+      polling = true;
+      try { await Promise.all([...running.values()].map(readProgress)); } finally { polling = false; }
+      renderRunning();
+      const worst = Math.max(0, ...[...running.values()].map((j) => j.fails));
+      schedulePoll(Math.min(30000, POLL_MS * 2 ** Math.min(worst, 4)));
+    }
+    async function readProgress(j) {
+      let d;
+      try {
+        d = await api("GET", `${V}/jobs/${j.id}/progress`, undefined, 25000);
+      } catch (e) {
+        if (/HTTP 404/.test(String((e && e.message) || e))) {
+          running.delete(j.id);
+          if (j.own) note("This video no longer exists.", "err");
+        } else j.fails++;
+        return;
+      }
+      if (!d || !running.has(j.id)) return;
+      j.fails = 0;
+      if (Number.isFinite(d.encoding_progress)) j.pct = Math.max(0, Math.min(100, Math.round(d.encoding_progress)));
+      j.text = String(d.current_step || "").replace(/\.+$/, "");
+      if (d.total_scenes && d.current_scene && !/\d/.test(j.text)) j.text = `${j.text || "scene"} ${d.current_scene}/${d.total_scenes}`;
+      if (ENDED.has(d.status)) ended(j, d);
+    }
+    function ended(j, d) {
+      running.delete(j.id);
+      if (d.status === "complete") {
+        say("Done.");
+        if (j.own) note("Done.", "ok");
+        const v = screen.querySelector("video");
+        const watching = !!v && !v.paused && !v.ended;
+        if (j.own || (!cur && !watching)) play(j.id, j.task);
+      } else if (d.status === "error") {
+        say("");
+        note(d.error_message || "The video could not be made. Open the studio for details.", "err");
+      } else {
+        say("Stopped.");
+        note("");
+      }
+      loadJobs();
+      loadStorage();
+    }
+    function renderRunning() {
+      const box = $("tv-jobs");
+      const list = [...running.values()];
+      const key = list.map((j) => j.id).join();
+      if ((box.dataset.key || "") !== key) {                                   // rows are built once and then only updated: nothing flickers
+        box.dataset.key = key;
+        box.textContent = "";
+        for (const j of list) {
+          const row = el("div", "tv-job");
+          row.dataset.job = j.id;
+          const main = el("div", "tv-job-main");
+          const bar = el("div", "tv-bar");
+          bar.appendChild(el("span"));
+          main.append(el("div", "tv-job-title", j.task || j.id), bar, el("div", "tv-job-step"));
+          row.append(el("span", "tv-spin"), main, iconBtn("icon sm", "x", "Stop this video", () => cancel(j.id)));
+          box.appendChild(row);
+        }
+      }
+      for (const j of list) {
+        const row = box.querySelector(`[data-job="${j.id}"]`);
+        row.querySelector(".tv-bar > span").style.width = `${Math.max(3, j.pct)}%`;
+        row.querySelector(".tv-job-step").textContent = stepText(j);
+      }
+      if (list.length) say(`Working... ${stepText(list[0])}`);
+      if (idleCard.isConnected) idleProgress();
+    }
+    async function cancel(id) {
+      const j = running.get(id);
+      if (!j) return;
+      j.text = "stopping";
+      renderRunning();
+      try { await api("POST", `${V}/jobs/${id}/cancel`, {}); }
+      catch (e) { if (!/already ended/i.test(errText(e))) note(errText(e), "err"); }
+      schedulePoll(0);
+    }
+
+    // ---- my videos ------------------------------------------------------------------------------------------------------------------
+    let listKey = "";
+    let loading = null;
+    /** Reads the list again; what is shown stays until the answer differs from it. */
+    function loadJobs() {
+      loading ??= (async () => {
+        try {
+          const d = await api("GET", `${V}/jobs?limit=50`, undefined, 30000);
+          jobs = (Array.isArray(d && d.jobs) ? d.jobs : []).filter((j) => j && typeof j.id === "string");
+          for (const j of jobs) {
+            if (!ENDED.has(j.status) && !running.has(j.id)) running.set(j.id, { id: j.id, task: j.task, pct: Math.round(Number(j.percent)) || 0, text: "", fails: 0, own: false });
+          }
+          renderRunning();
+          if (running.size && !pollTimer) schedulePoll(0);
+          renderJobs();
+        } catch (e) {
+          if (jobs) return;                                   // a list is shown: the next round brings it up to date
+          const box = $("video-mine-list");
+          box.textContent = "";
+          box.appendChild(el("p", "muted wb-err", errText(e)));
+        } finally { loading = null; }
+      })();
+      return loading;
+    }
+    function scheduleList() {
+      clearTimeout(listTimer);
+      listTimer = active() ? setTimeout(async () => { if (!document.hidden) await loadJobs(); scheduleList(); }, LIST_MS) : null;
+    }
+    function markRows() {
+      for (const r of document.querySelectorAll("#video-mine-list [data-job]")) {
+        const on = !!cur && cur.id === r.dataset.job;
+        r.classList.toggle("sel", on);
+        r.classList.toggle("playing", on);
+        if (on) r.setAttribute("aria-current", "true"); else r.removeAttribute("aria-current");
+      }
+    }
+    function card(j) {
+      const ok = j.status === "complete";
+      const r = el("div", `wb-row tv-v${ok ? "" : " failed"}`);
+      r.tabIndex = 0;
+      r.dataset.job = j.id;
+      r.title = j.task || "";
+      const acts = el("span", "tv-acts");
+      if (ok) acts.appendChild(iconBtn("icon xs", "pencil", "Change this video", () => revise(j.id)));
+      else acts.appendChild(iconBtn("icon xs", "refresh", "Make it again", () => again(j)));
+      if (canVideo()) {
+        if (ok) acts.appendChild(iconBtn("icon xs", "download", "Save to this computer", () => save(j.id)));
+        acts.appendChild(iconBtn("icon xs", "trash", "Delete this video", () => post({ type: "videoDelete", jobId: j.id, title: j.task || "" })));
+      }
+      const thumb = el("div", "tv-thumb");
+      thumb.append(iconEl("tv-thumb-icon", ok ? "play" : j.status === "error" ? "alert" : "x"), acts);
+      const when = Date.parse(j.created_at || "");
+      const state = ok ? "" : j.status === "error" ? "Failed · " : "Stopped · ";
+      r.append(thumb, el("span", "wb-title", j.task || j.id), el("span", "wb-mini", state + (Number.isFinite(when) ? new Date(when).toLocaleDateString() : "")));
+      const go = () => (ok ? play(j.id) : showFailure(j));
+      r.addEventListener("click", go);
+      r.addEventListener("keydown", (e) => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } });
+      return r;
+    }
+    function renderJobs() {
+      const list = (jobs || []).filter((j) => ENDED.has(j.status));
+      $("tv-count-mine").textContent = jobs ? `(${finished().length})` : "";
+      const key = JSON.stringify([!!jobs, canVideo(), list.map((j) => [j.id, j.status, j.task])]);
+      if (key === listKey) return;
+      listKey = key;
+      const box = $("video-mine-list");
+      box.textContent = "";
+      if (!list.length) { box.appendChild(el("p", "muted wb-empty", jobs ? "Your videos appear here." : "")); return; }
+      for (const j of list) {
+        const c = card(j);
+        box.appendChild(c);
+        if (j.status !== "complete") continue;
+        if (posters.get(j.id)) showPoster(j.id); else if (canVideo()) sight.observe(c);
+      }
+      stageUpdate(cur ? titleOf(cur.id) : "");
+    }
+    async function showFailure(j) {
+      const head = j.status === "error" ? "This video could not be made" : "This video was stopped";
+      stageNote(head, "", j.id, "Make it again", () => again(j));
+      if (j.status !== "error") return;
+      const mine = stageSeq;
+      try {
+        const d = await api("GET", `${V}/jobs/${j.id}/progress`, undefined, 25000);
+        if (mine === stageSeq && d.error_message) stageNote(head, d.error_message, j.id, "Make it again", () => again(j));
+      } catch { /* the title says enough */ }
+    }
+    /** The brief of a video that failed, back in the field; a change of a video is a change again. What stood there comes back with undo. */
+    function again(j) {
+      const base = j.revision_of && jobOf(j.revision_of);
+      if (base && base.status === "complete") revise(base.id); else stopRevise();
+      const draft = task.value.trim();
+      const text = j.task || "";
+      task.focus();
+      task.select();
+      if (!document.execCommand("insertText", false, text)) task.value = text;       // as if typed: the field's own undo knows it
+      grow();
+      note(draft && draft !== text.trim() ? "Your text was replaced. Undo (Ctrl+Z) brings it back." : "");
+    }
+    function save(id) { note("Saving..."); post({ type: "videoSave", jobId: id, title: titleOf(id) }); }
+
+    let storageAt = 0;
+    async function loadStorage() {
+      if (!canVideo()) return;
+      storageAt = Date.now();
+      try {
+        const s = ((await api("GET", `${V}/overview`)) || {}).storage;
+        if (!s || !(s.quota_bytes > 0)) return;
+        const b = $("tv-storage");
+        b.textContent = size(s.used_bytes);
+        b.title = `${size(s.used_bytes) || "0 MB"} of ${size(s.quota_bytes)} video storage used${s.full ? ": full, delete videos to make new ones" : ""}`;
+        b.classList.toggle("warn", s.used_bytes / s.quota_bytes >= 0.8);
+        b.hidden = false;
+      } catch { /* an extra, not worth an error */ }
+    }
+
+    // ---- the composer -----------------------------------------------------------------------------------------------------------------
+    let templates = null;
+    let templatesFailed = false;
+    let film = store.get("template") === FILM;
+    let sources = [];                        // [{name, text, files, truncated}]
+    let reading = 0;
+    let revising = null;                     // {id, title}
+    let starting = false;
+    let fileInProject = store.get("project") !== "off";
+    const opts = { filmMin: Number(store.get("filmMin")) || 3, filmLang: store.get("filmLang") || "", webMin: Number(store.get("webMin")) || 3, webLang: store.get("webLang") || "en" };
+    /** The project the finished video is filed in; CorvinOS's own built-in project takes none. */
+    const projectId = () => (ctx.pid && ctx.pid !== "corvin" && !revising ? ctx.pid : null);
+
+    function grow() {
+      task.style.height = "auto";
+      // empty it is one line: the hint wraps in a narrow panel, and its height would count
+      task.style.height = task.value ? `${Math.min(task.scrollHeight + 2, 200)}px` : "";
+      start.disabled = starting || !task.value.trim();
+    }
+    task.addEventListener("input", grow);
+    task.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      if (!ui.sendRecording()) $("video-form").requestSubmit();
+    });
+
+    const chosen = () => (templates || []).find((t) => t.id === sel.value);
+    const isWebsite = () => !film && !revising && !!chosen() && chosen().mode === "website";
+    const iconOf = (t) => TEMPLATE_ICON[t.id] || CATEGORY_ICON[t.category] || "video";
+    const durOf = (t) => { const d = t.duration || {}; return !d.max_s ? "" : d.max_s <= 180 ? `${d.min_s}-${d.max_s} s` : `${Math.max(1, Math.round(d.min_s / 60))}-${Math.round(d.max_s / 60)} min`; };
+    const filmTile = { id: FILM, name: { en: "Film" }, summary: { en: "A continuous animated film in acts instead of slides. It takes much longer to make." } };
+
+    async function loadTemplates(force) {
+      if (templates && !force) return;
+      try {
+        const d = await api("GET", `${V}/templates`);
+        templates = (d.templates || []).filter((t) => t && typeof t.id === "string" && t.available !== false);
+        const keep = sel.value || store.get("template");
+        sel.textContent = "";
+        for (const t of templates) { const o = el("option", "", loc(t.name) || t.id); o.value = t.id; sel.appendChild(o); }
+        const pick = templates.find((t) => t.id === keep) || templates.find((t) => t.id === "code_tour") || templates[0];
+        if (pick) sel.value = pick.id;
+        if (!templates.length) note("No video template is available on this build.", "err");
+        if (templatesFailed) { templatesFailed = false; note(""); }
+      } catch (e) { if (!templates) { templatesFailed = true; note(errText(e), "err"); } }
+      renderChoice();
+      loadStyles();
+    }
+    async function loadStyles() {
+      const s = $("tv-style");
+      const chip = $("tv-style-chip");
+      try {
+        const d = await api("GET", `${V}/styles`);
+        const list = (Array.isArray(d.styles) ? d.styles : []).filter((x) => x && x.id);
+        const keep = s.value;
+        s.textContent = "";
+        const add = (v, t) => { const o = el("option", "", t); o.value = v; s.appendChild(o); };
+        add("", "Default look");
+        if (d.builtin && d.builtin.id) add(d.builtin.id, d.builtin.name || "CorvinTV look");
+        for (const x of list) add(x.id, x.name || x.id);
+        s.value = [...s.options].some((o) => o.value === keep) ? keep : "";
+        chip.hidden = !list.length;
+      } catch { chip.hidden = true; }
+    }
+    function choose(id) {
+      film = id === FILM;
+      if (!film) sel.value = id;
+      store.set("template", id);
+      toggleTemplates(false);
+      renderChoice();
+      task.focus();
+    }
+    /** Everything that follows from the choices: the template chip, the tiles, the options of a film or a website tour, the hint in the field. */
+    function renderChoice() {
+      const t = film ? filmTile : chosen();
+      const c = $("tv-template");
+      c.hidden = !t || !!revising;
+      if (t) {
+        c.querySelector(".tv-chip-icon").innerHTML = ui.icon(iconOf(t));
+        c.querySelector(".tv-chip-text").textContent = loc(t.name) || t.id;
+        c.title = `Template: ${loc(t.name)}. ${loc(t.summary)}`;
+      }
+      const grid = $("tv-tiles");
+      grid.textContent = "";
+      for (const x of [...(templates || []), filmTile]) {
+        const on = film ? x.id === FILM : x.id === sel.value;
+        const b = btn(`tv-tile${on ? " on" : ""}`, "", loc(x.summary), () => choose(x.id));
+        b.dataset.template = x.id;
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-selected", String(on));
+        b.append(iconEl("tv-tile-icon", iconOf(x)), el("span", "tv-tile-name", loc(x.name) || x.id), el("span", "tv-tile-dur", x.id === FILM ? "1-30 min" : durOf(x)));
+        const tell = () => { $("video-desc").textContent = loc(x.summary); };
+        b.addEventListener("mouseenter", tell);
+        b.addEventListener("focus", tell);
+        grid.appendChild(b);
+      }
+      $("video-desc").textContent = t ? loc(t.summary) : "";
+      renderOptions();
+      const pid = projectId();
+      const p = $("tv-project");
+      p.hidden = !pid;
+      p.classList.toggle("on", fileInProject);
+      p.setAttribute("aria-pressed", String(fileInProject));
+      p.title = fileInProject ? `The video is also filed in the project "${env.projectTitle(pid)}". Click to switch off.` : "The video stays in CorvinTV only. Click to file it in the project too.";
+      task.placeholder = revising ? "What should change?" : isWebsite() ? "Page address, and what to show" : "Describe your video";
+      grow();
+    }
+    function renderOptions() {
+      const box = $("tv-options");
+      const web = isWebsite();
+      box.hidden = !!revising || !(film || web);
+      box.textContent = "";
+      if (box.hidden) return;
+      const [minKey, langKey, max, langs] = film ? ["filmMin", "filmLang", 30, [["", "Auto"], ["en", "EN"], ["de", "DE"]]] : ["webMin", "webLang", 15, [["en", "EN"], ["de", "DE"]]];
+      const range = el("input");
+      range.type = "range";
+      range.min = "1";
+      range.max = String(max);
+      range.value = String(Math.min(opts[minKey], max));
+      opts[minKey] = Number(range.value);
+      range.setAttribute("aria-label", "Length in minutes");
+      const out = el("span", "tv-opt-val", `${range.value} min`);
+      range.addEventListener("input", () => { opts[minKey] = Number(range.value); store.set(minKey, range.value); out.textContent = `${range.value} min`; });
+      const seg = el("span", "seg");
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", "Language of the narration");
+      for (const [v, label] of langs) {
+        const on = opts[langKey] === v;
+        const b = btn(on ? "on" : "", label, "Language of the narration", () => { opts[langKey] = v; store.set(langKey, v); renderOptions(); });
+        b.setAttribute("aria-pressed", String(on));
+        seg.appendChild(b);
+      }
+      box.append(iconEl("tv-opt-icon", "clock"), range, out, seg);
+    }
+    function toggleTemplates(open) {
+      if (tplPop.hidden === !open) return;
+      tplPop.hidden = !open;
+      $("tv-template").setAttribute("aria-expanded", String(open));
+      const b = open && (tplPop.querySelector(".tv-tile.on") || tplPop.querySelector(".tv-tile"));
+      if (b) b.focus({ preventScroll: true });
+    }
+    $("tv-template").addEventListener("click", (e) => { e.stopPropagation(); toggleTemplates(tplPop.hidden); });
+    tplPop.addEventListener("keydown", (e) => {
+      const tiles = [...tplPop.querySelectorAll(".tv-tile")];
+      const i = tiles.indexOf(document.activeElement);
+      const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1 }[e.key];
+      if (e.key === "Escape") { e.preventDefault(); toggleTemplates(false); $("tv-template").focus(); }
+      else if (to !== undefined && tiles.length) { e.preventDefault(); tiles[(to + tiles.length) % tiles.length].focus(); }
+    });
+    document.addEventListener("click", (e) => { if (!tplPop.hidden && !tplPop.contains(e.target)) toggleTemplates(false); });
+    sel.addEventListener("change", () => { film = false; renderChoice(); });
+    $("tv-project").addEventListener("click", () => { fileInProject = !fileInProject; store.set("project", fileInProject ? "on" : "off"); renderChoice(); });
+
+    // attachments: the host reads the files (its secret rules) and hands back text; each chip is one source of the brief
+    function renderSources() {
+      const bar = $("tv-attach-bar");
+      bar.textContent = "";
+      bar.hidden = !sources.length && !reading && !revising;
+      const chip = (icon, text, title, off) => {
+        const c = el("span", "chip");
+        c.title = title;
+        c.append(iconEl("chip-icon", icon), el("span", "chip-name", text), iconBtn("chip-x icon xs", "x", `Remove ${text}`, off));
+        bar.appendChild(c);
+      };
+      if (revising) chip("pencil", revising.title, "Your text changes this video; the original stays.", stopRevise);
+      for (const s of sources) {
+        chip(s.files > 1 || s.name.endsWith("/") ? "folder" : "file-code", s.name.endsWith("/") ? `${s.name} (${s.files})` : s.name,
+          [s.truncated ? `${s.name}: long, so it is shortened for the video` : s.name, s.leftOut ? `${s.leftOut} files that are no text are left out` : ""].filter(Boolean).join(". "), () => { sources = sources.filter((x) => x !== s); renderSources(); });
+      }
+      if (reading) bar.appendChild(el("span", "muted", "Reading..."));
+    }
+    function room() {
+      const left = MAX_SOURCES - sources.length;
+      if (left <= 0) note(`A video takes up to ${MAX_SOURCES} attachments. A folder counts as one.`, "err");
+      return left;
+    }
+    function ask(kind) {
+      const left = room();
+      if (left <= 0) return;
+      reading++;
+      renderSources();
+      post({ type: "videoAttachPick", kind, room: left });
+    }
+    function onAttached(m) {
+      reading = Math.max(0, reading - 1);
+      const add = (Array.isArray(m.sources) ? m.sources : []).filter((s) => s && typeof s.name === "string" && typeof s.text === "string" && s.text);
+      const failed = Array.isArray(m.failed) ? m.failed.slice() : [];
+      for (const s of add) { if (sources.length < MAX_SOURCES) sources.push(s); else failed.push({ name: s.name, error: `a video takes up to ${MAX_SOURCES} attachments` }); }
+      if (failed.length) note(failed.slice(0, 3).map((f) => `${f.name}: ${f.error}`).join("; ") + (failed.length > 3 ? ` (+${failed.length - 3} more)` : ""), "err");
+      else if (add.length) note("");
+      renderSources();
+      if (active()) task.focus();
+    }
+    /** The sources as the console takes them: 40,000 characters in all, the longest ones cut first. */
+    function packed() {
+      const limit = new Map();
+      let left = SOURCES_TOTAL;
+      const sorted = [...sources].sort((a, b) => a.text.length - b.text.length);
+      sorted.forEach((s, i) => { const n = Math.min(s.text.length, Math.floor(left / (sorted.length - i))); limit.set(s, n); left -= n; });
+      return sources.map((s) => ({ name: s.name.slice(0, 120), text: s.text.slice(0, limit.get(s)) }));
+    }
+    $("tv-attach-files").addEventListener("click", () => ask("files"));
+    $("tv-attach-folder").addEventListener("click", () => ask("folder"));
+    /** Files dropped on the tab or pasted into the field: [{file, name}] as rich.js collects them. */
+    async function addFiles(items) {
+      const left = items.length ? room() : 0;
+      if (left <= 0) return;
+      reading++;
+      renderSources();
+      const files = [];
+      const failed = [];
+      for (const it of items) {
+        if (it.file.size > 2 * 1024 * 1024) { failed.push({ name: it.name, error: "is larger than 2 MB" }); continue; }
+        try { files.push({ name: it.name, folder: it.folder === true, b64: ui.toBase64(new Uint8Array(await it.file.arrayBuffer())) }); }
+        catch { failed.push({ name: it.name, error: "could not be read" }); }
+      }
+      if (files.length) post({ type: "videoAttachData", files, room: left });
+      else onAttached({ sources: [], failed });
+    }
+    task.addEventListener("paste", (e) => {
+      const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+      if (!files.length || !canVideo()) return;
+      if (!e.clipboardData.getData("text/plain")) e.preventDefault();
+      addFiles(files.map((f) => ({ file: f, name: f.name || "pasted" })));
+    });
+
+    function revise(id) {
+      revising = { id, title: titleOf(id) };
+      renderSources();
+      renderChoice();
+      task.focus();
+    }
+    function stopRevise() { if (!revising) return; revising = null; renderSources(); renderChoice(); }
+
+    /** Starts the job. An answer that got lost is no reason to make the video twice: the console's list says whether it took the order. */
+    async function order(body) {
+      const known = new Set([...(jobs || []).map((j) => j.id), ...running.keys()]);
+      try {
+        const job = await api("POST", `${V}/jobs`, body, 185000);
+        if (!job || typeof job.job_id !== "string") throw new Error("The console did not name the new video.");
+        return job.job_id;
+      } catch (e) {
+        const text = `${errText(e)} ${(e && e.message) || ""}`;
+        if (body.project_id && /videos feature/i.test(text)) {       // this project files no videos: make it anyway, in CorvinTV only
+          const rest = { ...body };
+          delete rest.project_id;
+          return order(rest);
+        }
+        if (!/in time|did not answer|not reachable/i.test(text)) throw e;
+        // a busy console may list the video only a while later: saying "failed" too early makes the person order it twice
+        const waits = /not reachable/i.test(text) ? [0] : [0, 5000, 10000, 20000, 25000];
+        for (const ms of waits) {
+          if (ms) { say("Waiting for the console..."); await new Promise((r) => setTimeout(r, ms)); }
+          const d = await api("GET", `${V}/jobs?limit=50`, undefined, 30000).catch(() => null);
+          const found = ((d && d.jobs) || []).find((j) => j && j.task === body.task && !known.has(j.id));
+          if (found) return found.id;
+        }
+        throw e;
+      }
+    }
+    $("video-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (starting) return;
+      const text = task.value.trim();
+      if (!text) { note("Describe what the video should be about.", "err"); task.focus(); return; }
+      if (reading) { note("The attachments are still being read. Send again in a moment."); return; }
+      if (isWebsite() && !/\w\.\w{2,}/.test(text)) { note("Put the address of the page into the text.", "err"); task.focus(); return; }
+      const body = { task: text };
+      if (revising) body.base_job_id = revising.id;
+      else if (film) {
+        body.mode = "cinematic";
+        body.cinematic_minutes = opts.filmMin;
+        if (opts.filmLang) body.cinematic_langs = [opts.filmLang];
+      } else {
+        if (sel.value) body.video_template = sel.value;
+        if (isWebsite()) { body.website_langs = [opts.webLang]; body.website_minutes = opts.webMin; }
+      }
+      if (!$("tv-style-chip").hidden && $("tv-style").value) body.style_id = $("tv-style").value;
+      const sent = { raw: task.value, sources: [...sources], revising };
+      if (sources.length) body.sources = packed();
+      if (fileInProject && projectId()) body.project_id = projectId();
+      starting = true;
+      start.classList.add("busy");
+      grow();
+      note("");
+      say("Starting...");
+      try {
+        const id = await order(body);
+        // only what was sent goes away: the person may have written or attached the next one meanwhile
+        if (task.value === sent.raw) task.value = "";
+        sources = sources.filter((s) => !sent.sources.includes(s));
+        if (revising === sent.revising) revising = null;
+        renderSources();
+        renderChoice();
+        track(id, text, true);
+      } catch (err) {
+        say("");
+        note(errText(err), "err");                        // the text and the attachments stay for the next try
+      } finally {
+        starting = false;
+        start.classList.remove("busy");
+        grow();
+      }
+    });
+
+    ui.addComposer("video", { input: task, mic: $("video-mic"), send: () => $("video-form").requestSubmit(), note });
+    $("tv-studio").addEventListener("click", () => post({ type: "openConsole", page: "video", jobId: cur ? cur.id : "" }));
+
+    function applyCaps() {
+      for (const id of ["tv-attach", "tv-studio"]) $(id).hidden = !canVideo();
+      renderJobs();
+      stageUpdate(cur ? titleOf(cur.id) : "");
+    }
+    applyCaps();
+    renderSources();
+
+    return {
+      /** The tab came to the front (or Refresh was pressed): what is known stays and is brought up to date. */
+      async load(force) {
+        renderChoice();
+        scheduleList();
+        schedulePoll(0);
+        pumpPosters();
+        loadJobs();
+        if (force || Date.now() - storageAt > 120000) setTimeout(() => { if (active()) loadStorage(); }, 1200);
+        await loadTemplates(force);
+      },
+      /** A hidden CorvinTV neither polls nor plays unseen. */
+      leave() {
+        clearTimeout(pollTimer);
+        clearTimeout(listTimer);
+        pollTimer = null;
+        listTimer = null;
+        toggleTemplates(false);
+        const v = screen.querySelector("video");
+        if (v) v.pause();
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        stage.classList.remove("tv-expanded");
+        syncFull();
+      },
+      /** Asked every 2 s, and with `force` when the person comes back, the console answers again or a chat turn ended. */
+      refresh(force) {
+        if (!active()) return;
+        if (!pollTimer) schedulePoll(0);
+        if (!force) return;
+        loadJobs();
+        if (!templates) loadTemplates();
+      },
+      dropPending() {
+        for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error("The chat is open in another place.")); }
+        waiting.clear();
+      },
+      context() { if (active()) renderChoice(); },
+      accepts: () => active() && canVideo(),
+      applyCaps, addFiles, restore, syncFull, note,
+      handle(m) {
+        if (m.type === "videoResult" && typeof m.id === "string") {
+          const w = waiting.get(m.id);
+          if (!w) return;
+          waiting.delete(m.id);
+          clearTimeout(w.timer);
+          if (m.ok) w.resolve({ mime: String(m.mime || ""), b64: String(m.b64 || "") });
+          else w.reject(Object.assign(new Error(String(m.error || "The video could not be loaded.")), { missing: m.missing === true }));
+        } else if (m.type === "videoAttached") {
+          onAttached(m);
+        } else if (m.type === "videoNote") {
+          note(String(m.message || ""), m.ok ? "ok" : "err");
+        } else if (m.type === "videoDeleted" && typeof m.jobId === "string") {
+          jobs = (jobs || []).filter((j) => j.id !== m.jobId);
+          if (cur && cur.id === m.jobId) { closeQuality(); stageIdle(); }
+          if (revising && revising.id === m.jobId) stopRevise();
+          renderJobs();
+          loadJobs();
+          loadStorage();
+        }
+      },
+    };
+  }
+
+  window.CorvinTV = { mount };
+})();
+</script>
 <script nonce="{{NONCE}}">// The IDE workbench (plugin ADR-0006): Tasks, Knowledge and Projects next to the chat, and a reader for any knowledge entity.
 // Everything is READ through the host's `api` relay (an allowlist of GET routes, scoped to one project); every item leads into the
 // code through the host's own navigation (`openAt`, `openKbFile`). This file builds DOM with textContent only, never markup from data.
@@ -6581,16 +7677,21 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   // ---- host API relay (ids "w<n>"; onboard.js uses "a<n>") ----------------------------------------------------------------------
   let seq = 0;
   const pending = new Map();
-  function api(method, path, body) {
+  function api(method, path, body, waitMs = 90000) {
     return new Promise((resolve, reject) => {
       const id = `w${++seq}`;
       pending.set(id, { resolve, reject });
       post({ type: "api", id, method, path, body });
-      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
+      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, waitMs);
     });
   }
   const model = window.CorvinOnboardModel;
   const human = (t) => (model ? model.humanError(t) : t);
+  /** The chat went to another place: nobody answers this view any more, so what it waits for ends now, not after the time limit. */
+  function dropPending() {
+    for (const p of pending.values()) p.reject(new Error("The chat is open in another place."));
+    pending.clear();
+  }
   const errText = (e) => human((e && (e.message || (e.detail && e.detail.message))) || String(e || "failed"));
   /** Whether the chat can be attached to a project (its state), and why not; a project without state fields is attachable. */
   const canAttach = (p) => (model ? model.attachability(p) : { ok: true, reason: "" });
@@ -6612,6 +7713,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
     ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
+    readAt.projects = Date.now();
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
   }
@@ -6635,13 +7737,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
-    if (next !== "video") { stopVideoPoll(); pauseVideoPlayers(); }   // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
+    if (next !== "video") tv.leave();                 // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
       return;
     }
-    refresh(false);
+    refresh(false).then(() => { if (view === next) revalidate(true); });      // what is known shows at once, then it is brought up to date
   }
   for (const t of tabs) {
     t.addEventListener("click", () => show(t.dataset.view));
@@ -6694,6 +7796,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const pid0 = ctx.pid;
     if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
     fillProjectSelects();
+    tv.context();
     if (attached && attached !== before.attached) {
       // a project that was just set up (or completed) has new tasks and entries: read again, never from an earlier visit
       taskCache.delete(attached);
@@ -6706,10 +7809,18 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   }
 
+  let brokenAt = 0;                                         // when the view in front could not be read (0: it could)
   async function refresh(force) {
     const v = view;
     if (v === "chat") return;
     let pid0 = null;
+    if (v === "video") {
+      // the project list only says where a video is filed: a tab opened before the console answers must not stay empty because of it
+      if (force || projectsStale || !ctx.projects.length) loadProjects().then(() => { projectsStale = false; tv.context(); }, () => {});
+      await tv.load(force);                                  // says its own errors, in its own places
+      return;
+    }
+    brokenAt = 0;
     try {
       if (force || projectsStale || !ctx.projects.length) {
         projectsStale = false;
@@ -6719,16 +7830,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (v === "tasks") await loadTasks(force);
       else if (v === "kb") await loadKb(force);
       else if (v === "projects") renderProjects();
-      else if (v === "video") {
-        await loadVideoTemplates(force);
-        // "My videos" is side content next to the form: a failure in it is shown in its own box (loadMyVideos never
-        // throws), never as a whole-tab "could not read from the console".
-        loadMyVideos(force);
-      }
     } catch (e) {
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
-      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : v === "video" ? $("video-log") : $("tasks-list");
+      let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      brokenAt = Date.now();                                 // read again by itself, at once when the console answers
       if (v === "tasks" && taskView !== "list") {
         disposeTaskView();
         $("tasks-list").hidden = true;
@@ -6740,6 +7846,59 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   }
   for (const b of document.querySelectorAll(".wb-refresh")) b.addEventListener("click", () => refresh(true));
+
+  // ---- the views keep themselves up to date -----------------------------------------------------------------------------------------
+  // An IDE has no reload button. The tab in front is read again in the background: when it comes to the front, when the window gets the focus
+  // back, after every answer of the chat (which may have changed tasks or knowledge) and at a calm pace in between. What is shown stays until
+  // the answer differs from it; then it is redrawn in place (scroll position, open groups and the keyboard's place are kept). A background
+  // read that fails is silent: the next one comes.
+  const EVERY_MS = { tasks: 12000, kb: 45000, projects: 20000 };
+  const BROKEN_MS = 15000;                                // a view that could not be read is tried again
+  const CALM_MS = 3000;                                   // not twice within this time, whatever asks
+  const readAt = { tasks: 0, kb: 0, projects: 0 };
+  let reading = false;
+  function inPlace(section, draw) {
+    const top = section.scrollTop;
+    const open = new Map([...section.querySelectorAll("details.wb-group")].map((d) => [d.querySelector("[data-key]")?.dataset.key, d.open]));
+    const inner = [".tvtb-scroll", ".tvt-scroll"].map((q) => [q, section.querySelector(q)]).filter(([, n]) => n).map(([q, n]) => [q, n.scrollLeft, n.scrollTop]);
+    const at = document.activeElement && section.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
+    draw();
+    for (const d of section.querySelectorAll("details.wb-group")) { const k = d.querySelector("[data-key]")?.dataset.key; if (open.has(k)) d.open = open.get(k); }
+    if (at) section.querySelector(`[data-key="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+    for (const [q, x, y] of inner) { const n = section.querySelector(q); if (n) { n.scrollLeft = x; n.scrollTop = y; } }
+    section.scrollTop = top;
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  async function revalidate(force) {
+    const v = view;
+    if (v === "video") { tv.refresh(force); return; }
+    if (brokenAt && !document.hidden && reader.hidden && Date.now() - brokenAt > (force ? CALM_MS : BROKEN_MS)) { refresh(false); return; }
+    if (!(v in readAt) || reading || document.hidden || chip?.disabled || Date.now() - readAt[v] < (force ? CALM_MS : EVERY_MS[v])) return;
+    reading = true;
+    readAt[v] = Date.now();
+    const pid = ctx.pid;
+    const still = () => view === v && ctx.pid === pid && reader.hidden;
+    try {
+      const before = ctx.projects;
+      if (v === "projects") {
+        await loadProjects();
+        if (view === v && reader.hidden && !same(before, ctx.projects)) inPlace(sections.projects, renderProjects);
+      } else if (v === "tasks" && pid && taskCache.has(pid)) {
+        const items = await readTasks(pid);
+        if (same(items, taskCache.get(pid))) return;
+        taskCache.set(pid, items);
+        if (still()) inPlace(sections.tasks, drawTaskView);
+      } else if (v === "kb" && pid && graphCache.has(pid)) {
+        const old = graphCache.get(pid);
+        const g = await graphOf(pid, true);
+        if (still() && !(same(old.ents, g.ents) && same(old.rels, g.rels) && old.state === g.state)) inPlace(sections.kb, () => renderKb(g));
+      }
+    } catch { /* the next round asks again */ } finally { reading = false; }
+  }
+  setInterval(() => revalidate(false), 2000);
+  const back = () => { if (!document.hidden) { revalidate(true); post({ type: "wbContext" }); } };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
 
   function askInChat(text) {
     show("chat");
@@ -6826,6 +7985,11 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     });
   }
 
+  async function readTasks(pid) {
+    const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
+    return (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived");
+  }
+
   async function loadTasks(force) {
     const pid = ctx.pid;
     const list = $("tasks-list");
@@ -6845,8 +8009,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         $("tasks-host").textContent = "Reading the tasks...";
       }
       if (ctx.caps.navChips) post({ type: "navEvidenceGet", project: pid });
-      const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
-      taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+      taskCache.set(pid, await readTasks(pid));
+      readAt.tasks = Date.now();
       if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
     }
     // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
@@ -7013,7 +8177,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     const pid = ctx.pid;
     const list = $("kb-list");
     if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; return; }
-    if (force || !graphCache.has(pid)) list.textContent = "Reading the knowledge base...";
+    if (force || !graphCache.has(pid)) { list.textContent = "Reading the knowledge base..."; readAt.kb = Date.now(); }
     const g = await graphOf(pid, force);
     if (pid !== ctx.pid) return;
     renderKb(g);
@@ -7813,298 +8977,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
   });
 
-  // ---- CorvinTV (CONCEPT-0147 D1): a short narrated video made from your code -----------------------------------------------
-  // A minimal first pass: template pick, a free-text brief (no editor-selection/commit/kb-entry source picker yet - D3 names
-  // those as later work) and the project the chat currently works in (D2; a job without one is produced in the tenant's own
-  // folder only). The host's allowlist (corvin-client.mjs) is the real gate; this view only shapes the one request it is
-  // allowed to make. Errors (including "no Claude login" - D4) surface as the host's own message, same pattern as proj-form.
-  let videoTemplates = null;                            // loaded once per session: templates rarely change while the view is open
-  let videoJobId = null;
-  let videoPollTimer = null;
-  let videoMediaSeq = 0;
-  const videoMediaWaiting = new Map();
-  function vlogLine(text, cls) {
-    const d = el("div", `line ${cls || ""}`, text);
-    $("video-log").appendChild(d);
-  }
-  function stopVideoPoll() { if (videoPollTimer) { clearTimeout(videoPollTimer); videoPollTimer = null; } }
-  /** The finished job's own file (host relay, CSP media-src blob:): {mime, data} as a base64 round trip, never a direct URL. */
-  function fetchVideoBlob(jobId) {
-    return new Promise((resolve, reject) => {
-      const id = `vm${++videoMediaSeq}`;
-      const timer = setTimeout(() => { if (videoMediaWaiting.delete(id)) reject(new Error("The console did not answer in time.")); }, 120000);
-      videoMediaWaiting.set(id, { resolve, reject, timer });
-      post({ type: "videoMedia", id, jobId });
-    });
-  }
-  /** base64 bytes -> a `<video controls>` whose `src` is a locally-built blob: URL (never the console's own download URL -
-   * the webview has no connect-src at all, see chat.html's CSP). */
-  function buildVideoEl(mime, b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: mime || "video/mp4" });
-    const url = URL.createObjectURL(blob);
-    const v = el("video");
-    v.controls = true;
-    v.src = url;
-    return { v, url };
-  }
-
-  // ---- THE player: one full-width stage on top of the tab for every video (a just-finished job, My videos). ----
-  // `stageCur` is what is on it ({src: "mine", id}); the lists, the title bar and the previous/next buttons all follow it.
-  let stageBlobUrl = null;
-  let stageCur = null;
-  let stageSeq = 0;                                       // a later choice wins over a slower earlier one
-  let myVideos = null;
-  function stageClear() {
-    stageSeq++;
-    if (stageBlobUrl) { URL.revokeObjectURL(stageBlobUrl); stageBlobUrl = null; }
-    $("tv-screen").textContent = "";
-  }
-  function stageList() { return myVideos || []; }
-  function stageUpdate(title) {
-    $("tv-title").textContent = title || "Nothing playing";
-    const list = stageCur ? stageList() : [];
-    const many = list.length > 1;
-    $("tv-prev").disabled = !many;
-    $("tv-next").disabled = !many;
-    renderMyVideos();
-  }
-  function stageStep(delta) {
-    if (!stageCur) return;
-    const list = stageList();
-    if (list.length < 2) return;
-    const i = list.findIndex((x) => x.id === stageCur.id);
-    const next = list[(i + delta + list.length) % list.length];   // wraps: a playlist to leave running, not a one-shot
-    if (next) playMyVideo(next.id);
-  }
-  /** What a new webview needs to carry on: the video and the place in it. */
-  function stageSnapshot() {
-    const v = $("tv-screen").querySelector("video");
-    return stageCur ? { src: stageCur.src, id: stageCur.id, t: v && Number.isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0 } : null;
-  }
-  const hostFullscreen = () => document.body.classList.contains("fullscreen");
-  async function stageFullscreen() {
-    const st = $("tv-stage");
-    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
-    if (st.classList.contains("tv-expanded") && !hostFullscreen()) { st.classList.remove("tv-expanded"); syncFullButton(); return; }
-    if (hostFullscreen()) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }       // leave the host's full screen
-    try { await st.requestFullscreen(); }
-    catch {
-      // This webview may not take the whole screen (VS Code's: the Fullscreen API is refused). Where the host has its own full screen
-      // (the chat moves to a maximized editor tab), use that and carry the video over; elsewhere the stage fills the panel.
-      if (ctx.caps && ctx.caps.fullscreen) { post({ type: "tvFullscreen", stage: stageSnapshot() }); return; }
-      st.classList.add("tv-expanded");
-    }
-    syncFullButton();
-  }
-  function syncFullButton() {
-    const on = !!document.fullscreenElement || $("tv-stage").classList.contains("tv-expanded") || hostFullscreen();
-    const b = $("tv-full");
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.innerHTML = ui.icon(on ? "minimize" : "maximize");     // static markup from chat.js's own table
-    b.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
-    b.title = on ? "Leave full screen" : "Full screen";
-  }
-  let pendingSeek = 0;
-  /** The host brought the chat to another place (its full screen): show the same video at the same second, in the same tab. */
-  async function restoreStage(m) {
-    if (!m || m.src !== "mine" || typeof m.id !== "string") return;
-    show("video");
-    pendingSeek = Number.isFinite(m.t) && m.t > 0 ? m.t : 0;
-    if (m.expanded) $("tv-stage").classList.add("tv-expanded");
-    syncFullButton();
-    await loadMyVideos(false);
-    await playMyVideo(m.id);
-  }
-  $("tv-full").addEventListener("click", () => { stageFullscreen(); });
-  document.addEventListener("fullscreenchange", syncFullButton);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && $("tv-stage").classList.contains("tv-expanded")) { $("tv-stage").classList.remove("tv-expanded"); syncFullButton(); }
-  });
-  $("tv-prev").addEventListener("click", () => stageStep(-1));
-  $("tv-next").addEventListener("click", () => stageStep(1));
-  function stageVideo(mime, b64, title, cur, autoplay) {
-    if (stageBlobUrl) URL.revokeObjectURL(stageBlobUrl);
-    const { v, url } = buildVideoEl(mime, b64);
-    stageBlobUrl = url;
-    v.autoplay = autoplay !== false;
-    if (pendingSeek > 0) { const at = pendingSeek; pendingSeek = 0; v.addEventListener("loadedmetadata", () => { try { v.currentTime = at; } catch { /* a stream that cannot seek */ } }, { once: true }); }
-    v.addEventListener("ended", () => {
-      if (cur.src !== "mine" || !$("video-mine-autoplay").checked) return;
-      stageStep(1);
-    });
-    const screen = $("tv-screen");
-    screen.textContent = "";
-    screen.appendChild(v);
-    stageCur = cur;
-    stageUpdate(title);
-  }
-  function stageNote(title, lines, cur, actionText, action) {
-    stageClear();
-    const card = el("div", "tv-card");
-    card.appendChild(el("div", "tv-card-title", title));
-    for (const t of lines) card.appendChild(el("p", "", t));
-    if (action) { const b = el("button", "primary", actionText); b.type = "button"; b.addEventListener("click", action); card.appendChild(b); }
-    $("tv-screen").appendChild(card);
-    stageCur = cur;
-    stageUpdate(title);
-  }
-
-  /** A just-finished job goes straight onto the stage (and into the list of my videos). */
-  async function renderVideoPlayer(jobId) {
-    await playMyVideo(jobId, true);
-    loadMyVideos(true);
-  }
-
-  // ---- "My videos": the tenant's own finished CorvinTV jobs, replayed through the same blob relay as a just-finished job. ----
-  async function loadMyVideos(force) {
-    if (myVideos && !force) { renderMyVideos(); return; }
-    const box = $("video-mine-list");
-    try {
-      const d = await api("GET", "/v1/console/video/jobs?limit=20");
-      myVideos = (d.jobs || []).filter((j) => j && j.status === "complete" && typeof j.id === "string");
-      renderMyVideos();
-      if (stageCur) stageUpdate($("tv-title").textContent);
-    } catch (e) {
-      box.textContent = "";
-      box.appendChild(el("p", "muted wb-err", errText(e)));
-    }
-  }
-  function videoRow(item, src, title, mini) {
-    const row = el("div", "wb-row");
-    row.tabIndex = 0;
-    const on = !!stageCur && stageCur.src === src && stageCur.id === item.id;
-    row.classList.toggle("sel", on);
-    row.classList.toggle("playing", on);
-    if (on) row.setAttribute("aria-current", "true");
-    row.appendChild(el("span", "wb-title", title));
-    if (mini) row.appendChild(el("span", "wb-mini", mini));
-    const play = () => playMyVideo(item.id);
-    row.addEventListener("click", play);
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
-    return row;
-  }
-  function renderMyVideos() {
-    const box = $("video-mine-list");
-    box.textContent = "";
-    $("tv-count-mine").textContent = myVideos ? `(${myVideos.length})` : "";
-    if (!myVideos || !myVideos.length) { box.appendChild(el("p", "muted wb-empty", "No finished videos yet. Describe one above and press \"Make the video\".")); return; }
-    for (const j of myVideos) {
-      const created = Date.parse(j.created_at || "");
-      box.appendChild(videoRow(j, "mine", j.task || j.id, Number.isFinite(created) ? new Date(created).toLocaleDateString() : ""));
-    }
-  }
-  function myVideoTitle(jobId) { const j = (myVideos || []).find((x) => x.id === jobId); return (j && j.task) || jobId; }
-  async function playMyVideo(jobId, fromJob) {
-    const mine = ++stageSeq;
-    stageCur = { src: "mine", id: jobId };
-    stageUpdate(myVideoTitle(jobId));                     // the row and the title answer at once; the file follows
-    try {
-      const { mime, b64 } = await fetchVideoBlob(jobId);
-      if (mine !== stageSeq) return;                      // another video was chosen meanwhile
-      stageVideo(mime, b64, myVideoTitle(jobId), { src: "mine", id: jobId }, true);
-      stageSeq = mine;
-    } catch (e) {
-      if (mine !== stageSeq) return;
-      stageNote("This video could not be loaded", [errText(e)], { src: "mine", id: jobId });
-    }
-  }
-
-  /** Leaving the CorvinTV tab must not keep something playing unseen: pause the video. What was chosen stays highlighted. */
-  function pauseVideoPlayers() {
-    const v = $("tv-screen").querySelector("video");
-    if (v) v.pause();
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    $("tv-stage").classList.remove("tv-expanded");
-    syncFullButton();
-  }
-  async function loadVideoTemplates(force) {
-    if (videoTemplates && !force) { renderVideoTemplates(); return; }
-    try {
-      const d = await api("GET", "/v1/console/video/templates");
-      videoTemplates = (d.templates || []).filter((t) => t && t.available !== false);
-      renderVideoTemplates();
-      if (!videoTemplates.length) { $("video-log").textContent = ""; vlogLine("No video template is available on this build.", "err"); }
-    } catch (e) {
-      $("video-log").textContent = "";
-      vlogLine(errText(e), "err");
-    }
-  }
-  function renderVideoTemplates() {
-    const sel = $("video-template");
-    sel.textContent = "";
-    for (const t of (videoTemplates || [])) {
-      const name = (t.name && (t.name.en || Object.values(t.name)[0])) || t.id;
-      const o = el("option", "", name);
-      o.value = t.id;
-      sel.appendChild(o);
-    }
-    const preferred = (videoTemplates || []).find((t) => t.id === "code_tour") || (videoTemplates || [])[0];
-    if (preferred) sel.value = preferred.id;
-    sel.dispatchEvent(new Event("change"));
-  }
-  $("video-template").addEventListener("change", () => {
-    const t = (videoTemplates || []).find((x) => x.id === $("video-template").value);
-    if (!t) { $("video-desc").textContent = ""; return; }
-    const dur = t.duration || {};
-    const summary = (t.summary && (t.summary.en || Object.values(t.summary)[0])) || "";
-    $("video-desc").textContent = `${dur.min_s ? `${dur.min_s}-${dur.max_s}s. ` : ""}${summary}`.trim();
-  });
-  function pollVideoJob(jobId) {
-    stopVideoPoll();
-    const tick = async () => {
-      if (view !== "video" || videoJobId !== jobId) return;        // the person left the tab, or started another job
-      try {
-        const d = await api("GET", `/v1/console/video/jobs/${jobId}/progress`);
-        if (view !== "video" || videoJobId !== jobId) return;      // the view moved on while the read was in flight
-        const pct = Number.isFinite(d.encoding_progress) ? d.encoding_progress : 0;
-        const step = d.current_step ? ` - ${d.current_step}` : "";
-        if (d.status === "complete") {
-          $("video-status").textContent = "Done.";
-          vlogLine(ctx.pid ? "Done. Find it in the project's Videos tab." : "Done. Open the console to download it.", "ok");
-          renderVideoPlayer(jobId);
-          return;
-        }
-        if (d.status === "error") {
-          $("video-status").textContent = "";
-          // the real reason (e.g. "Chromium cannot start: the playwright package is not installed...; fix: ...")
-          // already lives on the job (JobDetailResponse.error_message); a console pre-dating this field, or a
-          // job that failed before any reason was recorded, still falls back to the old generic line
-          vlogLine(d.error_message || "The video could not be made. Open the console for details.", "err");
-          return;
-        }
-        if (d.status === "cancelled") { $("video-status").textContent = "Cancelled."; return; }
-        $("video-status").textContent = `Working... ${pct}%${step}`;
-        videoPollTimer = setTimeout(tick, 2500);
-      } catch (e) {
-        vlogLine(errText(e), "err");
-      }
-    };
-    tick();
-  }
-  $("video-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const task = $("video-task").value.trim();
-    if (!task) { $("video-log").textContent = ""; vlogLine("Describe what the video should be about.", "err"); return; }
-    const run = $("video-start");
-    run.disabled = true;
-    $("video-log").textContent = "";
-    $("video-status").textContent = "";
-    try {
-      const body = { task, video_template: $("video-template").value || undefined };
-      if (ctx.pid) body.project_id = ctx.pid;
-      const job = await api("POST", "/v1/console/video/jobs", body);
-      videoJobId = job.job_id;
-      vlogLine("Started.");
-      pollVideoJob(job.job_id);
-    } catch (e) {
-      vlogLine(errText(e), "err");
-    } finally {
-      run.disabled = false;
-    }
-  });
+  // ---- CorvinTV (CONCEPT-0147): corvintv.js, mounted here --------------------------------------------------------------------------
+  const tv = window.CorvinTV.mount({ $, el, btn, api, post, ui, ctx, errText, show, projectTitle, active: () => view === "video" });
+  ui.dropTarget = () => (tv.accepts() ? tv : null);
 
   // ---- project picker in the chat (the composer row) ------------------------------------------------------------------------
   // The chat's project in one click, also with many projects: a search field, the chat's project first and marked, the open folder's
@@ -8232,6 +9107,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
 
   // ---- messages from the host -------------------------------------------------------------------------------------------------
   let lastSid = null;
+  let wasConnected = false;
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -8240,6 +9116,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       chip.disabled = m.conn !== "connected";
       if (chip.disabled) closePop();
     }
+    if (m.type === "state" && typeof m.conn === "string") {
+      const now = m.conn === "connected";
+      if (now && !wasConnected && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
+      wasConnected = now;
+    }
+    if (m.type === "moved") { dropPending(); tv.dropPending(); }
+    if (m.type === "active" && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
     if (m.type === "openDoc" && KEY_RE.test(String(m.key)) && PID_RE.test(String(m.pid))) {
       // a decision/concept/task opened from the editor (plugin ADR-0017, corvinos.decisionView: "chat"): the same reader a
       // knowledge-entity link inside the chat opens, pushed here instead of fetched on a click
@@ -8249,12 +9132,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (!p) return;
       pending.delete(m.id);
       if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
-    } else if (m.type === "videoResult" && typeof m.id === "string" && m.id.startsWith("vm")) {
-      const w = videoMediaWaiting.get(m.id);
-      if (!w) return;
-      videoMediaWaiting.delete(m.id);
-      clearTimeout(w.timer);
-      if (m.ok) w.resolve({ mime: m.mime, b64: m.b64 }); else w.reject(new Error(String(m.error || "The video could not be loaded.")));
+    } else if (m.type === "videoResult" || m.type === "videoAttached" || m.type === "videoNote" || m.type === "videoDeleted") {
+      tv.handle(m);
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
@@ -8263,7 +9142,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
       ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
-        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true };
+        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true, video: m.caps.video === true };
+      tv.applyCaps();
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
       $("proj-folder").hidden = !ctx.caps.pickFolder;
@@ -8286,10 +9166,13 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
         project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
       done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
+    } else if (m.type === "event" && m.event && m.event.type === "done") {
+      for (const k of Object.keys(readAt)) readAt[k] = Math.min(readAt[k], Date.now() - CALM_MS);
+      revalidate(true);
     } else if (m.type === "tvRestore") {
-      restoreStage(m);
+      tv.restore(m);
     } else if (m.type === "fullscreen") {
-      queueMicrotask(syncFullButton);
+      queueMicrotask(tv.syncFull);
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));
         fsBtn.innerHTML = ui.icon(m.on ? "minimize" : "maximize");

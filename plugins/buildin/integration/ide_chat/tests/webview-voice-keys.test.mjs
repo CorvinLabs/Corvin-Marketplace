@@ -21,7 +21,7 @@ async function open(t, init) {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.addInitScript(() => { window.__posted = []; window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) }); });
+  await page.addInitScript(() => { window.__posted = []; window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } }); });
   if (init) await page.addInitScript(init);
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html() }));
   await page.goto("http://corvin.test/");

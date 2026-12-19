@@ -279,6 +279,21 @@ CorvinOS installs and starts itself with the plugin. There is no Start button an
 - Host → view: `context {file?, selectionLines, line}`: `line` is the caret line (1-based); `file` is left out when no file is active.
   `readiness.workspace.canConvert` is true when the folder is local, the project status is known, the folder is not a project yet and its `docs/` is not occupied (and it is not Corvin's own source folder). `readiness.workspace.corvinSource` marks that folder: no setup and no move. The host resolves the folder's project to the console's built-in Corvin project (`builtin: true`, never through `projectAt`), so `projectId` is `corvin`, the chat gets it attached by the normal `ensureAttached` (a choice the person made for this chat still wins), and no banner is shown; only when the console has no usable built-in project (none listed, or `state: pending`) is `projectId` null and the banner offers `attachBuiltin` next to the reason. `moveDocs` renames the person's own `docs/` after a confirmation in the host (never a delete or an overwrite).
 
+## CorvinTV (the video tab)
+
+`caps.video: true` (VS Code) says that the host has the relays below; without it the view hides files, save, delete, posters and the studio.
+Jobs, templates, styles, quality and storage go through the `api` relay (`/v1/console/video/...`, allowlisted one by one; deleting is not).
+
+| Direction | Message | Meaning |
+|---|---|---|
+| view -> host | `{type:"videoMedia", id, jobId, kind?:"poster"}` | The bytes of a finished video, or its first slide; answered with `videoResult {id, ok, mime, b64 \| error}` |
+| view -> host | `{type:"videoAttachPick", kind:"files"\|"folder", room}` | Opens the system dialog. `room`: how many attachments still fit (four in all) |
+| view -> host | `{type:"videoAttachData", files:[{name,b64}], room}` | Dropped or pasted files |
+| host -> view | `{type:"videoAttached", sources:[{name,text,files,truncated}], failed:[{name,error}]}` | Always sent, also for a cancelled dialog. A folder is ONE source; files that may hold secrets are left out and named in `failed` |
+| view -> host | `{type:"videoSave", jobId, title}` | Save dialog, then `videoNote {ok, message}` |
+| view -> host | `{type:"videoDelete", jobId, title}` | The host asks the person first, then `videoDeleted {jobId}` |
+| view -> host | `{type:"openConsole", page:"video", jobId?}` | The console's CorvinTV page on this video |
+
 ## Workbench (plugin ADR-0006)
 
 | Direction | Message | Meaning |

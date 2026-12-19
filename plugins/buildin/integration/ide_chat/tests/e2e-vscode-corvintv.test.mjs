@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,9 @@ const skip = !electron ? "playwright not available (set PLAYWRIGHT_DIR)" : !exe 
 
 test("in real VS Code the CorvinTV tab plays a finished video with its narration decoded (not a silent picture)", { skip, timeout: 240000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "vsc-e2e-"));
+  // the console under test: without this setting the extension talks to its default, the operator's own console, and opens a chat there
+  mkdirSync(join(dir, "ud", "User"), { recursive: true });
+  writeFileSync(join(dir, "ud", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": target.base, "corvinos.install.auto": false }));
   const app = await electron.launch({
     executablePath: exe, timeout: 90000,
     args: [`--user-data-dir=${dir}/ud`, `--extensions-dir=${dir}/ex`, `--extensionDevelopmentPath=${join(root, "vscode")}`, "--disable-workspace-trust", "--new-window", process.env.VSCODE_FOLDER || root],
@@ -32,11 +35,7 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
   await win.getByText("Continue without Signing In").click({ timeout: 8000 }).catch(() => {});   // a fresh profile's first-run dialog
   await win.keyboard.press("Escape");
   await win.waitForTimeout(500);
-  await win.keyboard.press("F1");                                      // a fresh profile has no view open: show the CorvinOS sidebar (the live chat; an editor tab beside it would be "open in another place")
-  await win.waitForTimeout(800);
-  await win.keyboard.type("View: Show CorvinOS");
-  await win.waitForTimeout(1200);
-  await win.keyboard.press("Enter");
+  // Nothing is opened by hand: in a folder opened for the first time the chat stands in the right side bar on its own.
   let chat = null;
   for (let i = 0; i < 40 && !chat; i++) {
     await win.waitForTimeout(1000);
@@ -44,6 +43,16 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
   }
   if (!chat && process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT });
   assert.ok(chat, "the CorvinOS chat webview is mounted in VS Code");
+  const place = await win.evaluate(() => {
+    const bar = document.querySelector(".part.auxiliarybar").getBoundingClientRect();
+    return { left: bar.left, right: bar.right, w: bar.width, win: innerWidth, leftIcon: [...document.querySelectorAll(".part.activitybar .action-item a")].filter((a) => /CorvinOS/.test(a.getAttribute("aria-label") || "")).length,
+      rightTitle: document.querySelector(".part.auxiliarybar").textContent.includes("CorvinOS") || [...document.querySelectorAll(".part.auxiliarybar [aria-label]")].some((e) => /CorvinOS/.test(e.getAttribute("aria-label"))) };
+  });
+  console.log("place:", JSON.stringify(place));
+  assert.ok(place.w > 100 && place.left > place.win / 2, "the right side bar is open");
+  assert.ok(place.rightTitle, "and CorvinOS is in it");
+  assert.equal(place.leftIcon, 0, "no CorvinOS icon on the left unless the person chose the left side bar");
+  if (process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT.replace(/\.png$/, "-right.png") });
   await chat.locator("#tab-video").click();
   try {
     await chat.locator("#video-mine-list .wb-row").first().waitFor({ timeout: 30000 });   // a finished job is needed (run e2e-live-corvintv first)
@@ -52,7 +61,12 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
     throw e;
   }
   await chat.locator("#video-mine-list .wb-row").first().click();
-  await chat.locator("#tv-screen video").waitFor({ timeout: 60000 });
+  try {
+    await chat.locator("#tv-screen video").waitFor({ timeout: 60000 });
+  } catch (e) {
+    if (process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT });
+    throw new Error(`no player on the stage: ${JSON.stringify(await chat.evaluate(() => ({ stage: document.getElementById("tv-screen").innerHTML.slice(0, 300), title: document.getElementById("tv-title").textContent, note: document.getElementById("video-log").textContent })))}`, { cause: e });
+  }
   await win.waitForTimeout(4000);
   const r = await chat.evaluate(async () => {
     const v = document.querySelector("#tv-screen video");

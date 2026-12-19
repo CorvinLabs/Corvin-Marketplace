@@ -45,7 +45,7 @@ async function open(t, schedule) {
   await page.addInitScript((plan) => {
     window.__posted = [];
     window.__plays = [];
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
     const realPlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function (...a) {
       const p = realPlay.apply(this, a);
@@ -57,7 +57,7 @@ async function open(t, schedule) {
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
   const plays = () => page.evaluate(() => window.__plays.slice());
-  const posted = () => page.evaluate(() => window.__posted.slice());
+  const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type !== "refreshEfficiency"));
   const hint = () => page.evaluate(() => [...document.querySelectorAll(".line.muted")].map((n) => n.textContent).join(" | "));
   const speaking = () => page.evaluate(() => document.getElementById("speak").classList.contains("speaking"));
   return { page, plays, posted, hint, speaking, errors };

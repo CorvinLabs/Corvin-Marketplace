@@ -16,7 +16,9 @@ export function parseUnified(text) {
     if (!cur || ln.startsWith("\\")) continue;                       // "\ No newline at end of file"
     const t = ln[0];
     if (t === "+" || t === "-" || t === " ") cur.lines.push({ t, s: ln.slice(1) });
-    else if (ln === "") cur.lines.push({ t: " ", s: "" });             // a context line that was trimmed to nothing
+    // a context line that was trimmed to nothing - but only while the hunk still lacks one: the empty piece after the diff's last newline
+    // is no line, and counted as one it made every change that ends its file look as if it did not fit
+    else if (ln === "" && cur.lines.filter((l) => l.t !== "+").length < cur.oldLines && cur.lines.filter((l) => l.t !== "-").length < cur.newLines) cur.lines.push({ t: " ", s: "" });
   }
   return hunks;
 }
