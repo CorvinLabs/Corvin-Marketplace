@@ -1,5 +1,15 @@
 # CorvinTV (formerly Video Producer) — Release Notes
 
+## 1.13.0 — one screen, a channel you can fold, one settings window
+
+The CorvinTV page of the console (CorvinOS `main`, 2026-12-19) changed; this release carries it.
+
+- **One stage.** A video picked from the CorvinTV YouTube channel plays on the same large stage as your own videos, so there is one player on the page. Opening one of your own videos takes the stage back; a close button returns to it.
+- **The channel list is open on first use and shows how many videos the channel has**, and can be folded away to keep your own videos in view.
+- **Quality, learning, code, canvas, images, styles and settings are grouped in one window**, opened with "Settings" in the header, instead of sitting at the bottom of the page.
+- **Escape in the hotspot dialog stays with that dialog**, so unsaved hotspots are not lost.
+- Tests: the CorvinOS console suite for the page (124 video tests); the plugin's own code did not change.
+
 ## 1.12.2 — a dropped connection no longer ends a video
 
 Found on Windows on 2026-12-19: Microsoft's speech host reset 4 of 15 connections, no offline voice of the language was on disk yet, and the job failed at its first scene.
