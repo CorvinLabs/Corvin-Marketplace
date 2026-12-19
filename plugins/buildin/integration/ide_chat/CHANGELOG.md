@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.6.25 (2026-12-19)
 
+- **CorvinOS can steer VS Code.** The assistant of a chat that is open in VS Code can read the active file, tabs and problems, open files,
+  show or hide views, lay out the Decision panel, and - only when you answer a question in VS Code - change a file, run a terminal command
+  or a VS Code command. Setting `corvinos.ide.control`: `off`, `view` (default: reading and layout only) or `ask` (changes and commands
+  too, each one asked first; changes can be allowed for the chat, commands never). Changes need a trusted workspace and stay inside the
+  open folders; every call is written to the output channel "CorvinOS IDE control". Needs a console that knows `ide_hello` (docs/PROTOCOL.md).
+- **The agent's browser inside VS Code.** The action `browser.watch` opens "CorvinOS Browser": the live picture of the page the assistant
+  is driving with the console's browser tool, its action log, and pause / close buttons. The assistant visits and operates websites with
+  that tool; VS Code only shows them.
+- **A hidden chat comes back.** VS Code remembers a view you (or a move) hid, and the chat was shown on the right only once - so the right bar
+  could end up with the Decision panel alone. The chat is now shown again, without taking the keyboard, at startup and whenever the Decision
+  panel opens that bar. Setting `corvinos.chat.revealOnStart` (on by default) turns it off for someone who keeps the chat hidden on purpose.
+- **The Decision panel is free to move.** Besides dragging its view to any side bar or the panel area, it can be detached into an editor tab
+  (drag it to any group), moved into a window of its own, and docked back: the buttons in its title bar and in the tab, and the commands
+  "Detach the Decision panel into its own tab", "Move the Decision panel into its own window" and "Dock the Decision panel back". New
+  decisions go to the detached panel while there is one; it survives a reload.
 - **Code in the chat is coloured like the editor.** Shell and PowerShell commands of tool calls (also in the closed one-line summary, and
   opened with their real line breaks), the parameters of every other tool as JSON, the lines of a change by the file's type, Markdown
   code blocks and inline code, and text files shown in the chat. The colours are those of VS Code's own default themes: Dark+, and Light+

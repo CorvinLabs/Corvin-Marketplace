@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.25 (2026-12-19)
 
 - **Code in the chat is coloured like the editor.** Shell and PowerShell commands of tool calls (also in the closed one-line summary, and
   opened with their real line breaks), the parameters of every other tool as JSON, the lines of a change by the file's type, Markdown

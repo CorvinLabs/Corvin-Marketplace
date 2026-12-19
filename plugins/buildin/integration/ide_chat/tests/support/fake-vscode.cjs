@@ -91,6 +91,7 @@ function makeVscode({ folders }) {
       },
     },
     window: {
+      registerWebviewPanelSerializer: () => ({ dispose() {} }),
       visibleTextEditors: [],
       showWarningMessage: async () => undefined,
       showTextDocument: async (doc) => {

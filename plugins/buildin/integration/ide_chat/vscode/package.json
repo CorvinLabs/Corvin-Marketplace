@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.24",
+  "version": "0.6.25",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -169,6 +169,23 @@
         "command": "corvinos.showDecisionPanel",
         "title": "Show the Decision panel",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.detachDecisionPanel",
+        "title": "Detach the Decision panel into its own tab",
+        "category": "CorvinOS",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "corvinos.floatDecisionPanel",
+        "title": "Move the Decision panel into its own window",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.dockDecisionPanel",
+        "title": "Dock the Decision panel back",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-right)"
       },
       {
         "command": "corvinos.openChatLeft",
@@ -342,6 +359,18 @@
         {
           "command": "corvinos.openKbEntry",
           "when": "false"
+        },
+        {
+          "command": "corvinos.dockDecisionPanel",
+          "when": "corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.detachDecisionPanel",
+          "when": "!corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.floatDecisionPanel",
+          "when": "!corvinos.decisionDetached"
         }
       ],
       "editor/title": [
@@ -349,6 +378,23 @@
           "command": "corvinos.entryPoints",
           "when": "corvinos.hasAnchors && resourceScheme == file",
           "group": "navigation@9"
+        },
+        {
+          "command": "corvinos.dockDecisionPanel",
+          "when": "activeWebviewPanelId == corvinos.decisionPanel",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "corvinos.detachDecisionPanel",
+          "when": "view == corvinos.decision",
+          "group": "navigation@1"
+        },
+        {
+          "command": "corvinos.floatDecisionPanel",
+          "when": "view == corvinos.decision",
+          "group": "1_move@1"
         }
       ]
     },
@@ -458,6 +504,28 @@
             "An editor tab beside the current one"
           ],
           "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
+        },
+        "corvinos.chat.revealOnStart": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the chat again when the right side bar has it hidden. VS Code remembers a hidden view, so the bar can end up with only the Decision panel; with this on, the chat is brought back at startup and when the Decision panel opens. Turn it off if you keep the chat hidden on purpose."
+        },
+        "corvinos.ide.control": {
+          "type": "string",
+          "enum": [
+            "off",
+            "view",
+            "ask"
+          ],
+          "default": "view",
+          "scope": "machine",
+          "enumDescriptions": [
+            "The console may not steer VS Code.",
+            "The console may look (the open file, the selection, problems, a file's text) and arrange (open a file at a line, show a view, move the Decision panel). Default.",
+            "Also change text and run terminal commands or VS Code commands - each one asked first; a text change may be allowed for the rest of the chat, a command never."
+          ],
+          "markdownDescription": "What the CorvinOS console may do in this VS Code when the assistant asks. Changes and commands need a trusted workspace; files are reached only below the open folders. Every action is logged in the output channel \"CorvinOS IDE control\"."
         },
         "corvinos.decisionView": {
           "type": "string",

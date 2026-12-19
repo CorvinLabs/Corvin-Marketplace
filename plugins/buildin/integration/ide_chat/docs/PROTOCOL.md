@@ -530,3 +530,23 @@ in a JetBrains read action or in the chat webview. Every entry point that proces
 | Links into the editor | URI handler | `NavProtocolCommand` | a reference at most 2 048 characters, one link per second |
 | Markdown of answers and KB entries (rendered on every streaming update, on history load and in the Knowledge reader) | `markdown.js` (webview) | same | code spans by a one-pass hand scan (CommonMark: a backtick run closes on the next run of the same length; round 7: the regex was cubic, 4 000 backticks 4.7 s); emphasis bodies stop at their own marker; links matched atomically, a target ends at the next `](` (round 6); a heading's closing `#` and the look-ahead over blank lines by hand (round 7: quadratic). `tests/markdown-perf.json`: 27 shapes at the 20 000-character streaming cap within 150 ms each in Chromium |
 | Paths a KB writes (`paths:`, `docs:`, evidence) | `safeKbPath` | `KbAnchorContract.safeKbPath` | checked by their text before any file-system call (round 2) |
+
+## IDE control (the assistant steers the IDE)
+
+Three messages on the chat socket (`WS /v1/console/chat/sessions/{sid}/stream`), beside `user|cancel|ping`:
+
+- IDE -> console `{type:"ide_hello", host:"vscode", actions:[...]}` on open and whenever `corvinos.ide.control` changes: the actions the IDE offers now.
+- console -> IDE `{type:"ide", id, action, args}`: one request; the IDE answers it and no other.
+- IDE -> console `{type:"ide_result", id, ok, result | error}` (result at most 1 MB).
+
+The console relays for its `corvin-ide` MCP tool (`POST /v1/console/ide/act`, header `X-Corvin-Ide-Token`, a per-turn token bound to the chat and
+minted only while that chat's IDE is connected). A console without these messages ignores them; the IDE then simply is not steered.
+
+| Tier | Actions | Allowed when |
+| --- | --- | --- |
+| read | `ide.info`, `editor.active`, `tabs.list`, `diagnostics`, `file.read` | `view`, `ask` |
+| layout | `file.open`, `view.show`, `layout.sidebar`, `layout.panel`, `decision.layout`, `browser.watch` | `view`, `ask` |
+| change | `edit.replace` | `ask`, trusted workspace, asked (may be allowed for the chat) |
+| danger | `terminal.run`, `command.run` | `ask`, trusted workspace, asked every time; a deny-list refuses destructive VS Code commands |
+
+Arguments are validated before anything is asked; paths must lie inside an open folder.

@@ -768,8 +768,10 @@ export class CorvinClient {
  * reports 4404 (chat deleted) to the caller, and sends keepalive pings.
  */
 export class ChatConnection {
-  constructor(client, sid, { onEvent, onState, onGone } = {}) {
+  /** `ide`: `{host, actions(), handle(req) -> {id, ok, result|error}}` - lets the console steer the IDE through this socket (docs/PROTOCOL.md, "IDE control"). */
+  constructor(client, sid, { onEvent, onState, onGone, ide } = {}) {
     this.client = client;
+    this.ide = ide ?? null;
     this.sid = assertSid(sid);
     this.onEvent = onEvent ?? (() => {});
     this.onState = onState ?? (() => {});
@@ -794,8 +796,10 @@ export class ChatConnection {
       onOpen: () => {
         clearInterval(this._ping);
         this._ping = setInterval(() => this._send({ type: "ping" }), 25_000);
+        this.hello();
       },
       onEvent: (ev) => {
+        if (ev.type === "ide") { this._ide(ev); return; }
         if (ev.type === "ready") {
           this.attempt = 0;
           this.onState("connected");
@@ -839,6 +843,20 @@ export class ChatConnection {
     if (this.closed) return;
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.attempt++, 5));
     this._timer = setTimeout(() => this._open(), delay);
+  }
+
+  /** Tells the console which IDE actions this window allows (again whenever the person changes the setting). */
+  hello() {
+    if (!this.ide) return false;
+    return this._send({ type: "ide_hello", host: this.ide.host ?? "ide", actions: this.ide.actions() });
+  }
+
+  async _ide(req) {
+    let res;
+    try { res = await this.ide.handle(req, this.sid); }
+    catch (e) { res = { id: String(req?.id ?? ""), ok: false, error: `failed: ${String(e?.message ?? e).slice(0, 200)}` }; }
+    if (JSON.stringify(res).length > 1_000_000) res = { id: res.id, ok: false, error: "the answer is larger than 1 MB" };
+    this._send({ type: "ide_result", ...res });
   }
 
   _send(obj) {

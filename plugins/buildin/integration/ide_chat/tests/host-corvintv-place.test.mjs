@@ -63,6 +63,24 @@ test("the first time a folder is opened the chat is shown on the right, once, wi
   assert.deepEqual(b.ran, []);
 });
 
+test("a chat that VS Code keeps hidden is brought back to the right bar; a visible chat, another place or the off switch leave it alone", async (t) => {
+  const a = host(t);
+  assert.equal(await a.ctl.revealRightIfMissing(), true);
+  assert.deepEqual(a.ran, [["corvinos.chatRight.open", { preserveFocus: true }]], "shown again, without taking the keyboard");
+  const b = host(t);
+  b.ctl.surfaces.add({ viewType: "corvinos.chatRight", visible: true });
+  assert.equal(await b.ctl.revealRightIfMissing(), false);
+  const c = host(t);
+  c.ctl.surfaces.add({ viewType: "corvinos.chatRight", visible: false });
+  assert.equal(await c.ctl.revealRightIfMissing(), true, "resolved once, hidden since: still brought back");
+  const d = host(t, { "chat.location": "editor" });
+  assert.equal(await d.ctl.revealRightIfMissing(), false);
+  const e = host(t, { "chat.revealOnStart": false });
+  assert.equal(await e.ctl.revealRightIfMissing(), false);
+  assert.deepEqual([b.ran, d.ran, e.ran], [[], [], []]);
+  assert.equal(pkg.contributes.configuration.properties["corvinos.chat.revealOnStart"].default, true);
+});
+
 test("attachments of a video: the picked folder comes back as one source; a cancelled dialog answers too", async (t) => {
   const h = host(t);
   mkdirSync(join(h.dir, "app"));

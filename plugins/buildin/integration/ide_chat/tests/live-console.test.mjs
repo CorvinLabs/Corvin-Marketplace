@@ -55,6 +55,7 @@ const GATED = /liveConsoleTarget\(\)|liveConsoleRefusal\(/;
 const EXEMPT = {
   "tests/live-console.cjs": [/function liveConsoleTarget/, "the gate itself"],
   "tests/host-attachments-tasks.test.mjs": [/createSession: async \(title\) =>/, "a stand-in client object, no console"],
+  "tests/ide-control.test.mjs": [/openSocket: \(_sid, h\)/, "a stand-in client object with a fake socket, no console"],
   "tests/setup-sequence.test.mjs": [/createServer\(/, "a fake console on an ephemeral port (node:http)"],
   "vscode/test/suite.js": [/assert\.ok\(base, "CORVIN_URL names the console/, "started only by run.js, which asks liveConsoleTarget()"],
   "vscode/test/nav-suite.js": [/process\.env\.CORVIN_URL\}: projects/, "started only by nav-e2e.sh against the console it starts itself; reads the URL for a log line"],

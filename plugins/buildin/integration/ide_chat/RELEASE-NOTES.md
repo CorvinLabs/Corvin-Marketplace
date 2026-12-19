@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.6.25 (2026-12-19)
+
+- CorvinOS can steer VS Code: the assistant reads the active file, tabs and problems, opens files, arranges views and - only after you
+  answer in VS Code - changes a file or runs a command. Setting `corvinos.ide.control` (`off`, `view` by default, `ask`). Needs a console
+  from the same date (it relays `ide_hello`/`ide`/`ide_result`).
+- The agent's browser shows inside VS Code ("CorvinOS Browser": live picture, action log, pause and close).
+- The Decision panel can be detached into an editor tab or a window and docked back.
+- A hidden chat comes back at startup (setting `corvinos.chat.revealOnStart`).
+- Code in the chat is coloured like the editor.
+- Tested on Windows with the plugin test suite (same 25 known POSIX/symlink failures as before, none new); not tried in a real VS Code
+  against a real console before this release note; the JetBrains package was not changed or rebuilt.
+
 ## 0.6.24 (2026-12-19)
 
 - CorvinOS always stands in the right side bar (Settings still offers the left one or an editor tab).

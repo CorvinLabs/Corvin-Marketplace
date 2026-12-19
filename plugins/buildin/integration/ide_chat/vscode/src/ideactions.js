@@ -1,0 +1,299 @@
+// IDE control (plugin ADR "the console steers the IDE"): the console asks, this module does - and only what the person allowed.
+//
+// The console sends `{type:"ide", id, action, args}` over the chat's own socket; `IdeControl.handle()` answers `{ok, result}` or `{ok:false,
+// error}`. Four tiers, from harmless to dangerous:
+//   read     look: the open file, the selection, problems, a file's text            (setting `corvinos.ide.control` = "view" or "ask")
+//   layout   arrange: open a file at a line, show a view, detach the Decision panel (same)
+//   change   edit text in a file                                                     ("ask" only, and each time asked - or granted for this chat)
+//   danger   run a terminal command, run any VS Code command                         ("ask" only, and asked EVERY time)
+// "off" refuses everything. Change and danger need a trusted workspace. Files are reached only below the open folders. Nothing here
+// talks to the network; every call is logged through `log` (the extension shows it in the "CorvinOS IDE control" output channel).
+"use strict";
+const vscode = require("vscode");
+const path = require("path");
+
+const MAX_READ_BYTES = 200 * 1024;
+const MAX_READ_LINES = 2000;
+const MAX_EDIT_CHARS = 200 * 1024;
+const MAX_DIAGNOSTICS = 200;
+const MAX_COMMAND_CHARS = 2000;
+const MAX_ARG_JSON = 20_000;
+
+/** The views `view.show` knows, by the command that shows each. */
+const VIEWS = {
+  explorer: "workbench.view.explorer", search: "workbench.view.search", git: "workbench.view.scm", debug: "workbench.view.debug",
+  extensions: "workbench.view.extensions", problems: "workbench.actions.view.problems", terminal: "workbench.action.terminal.focus",
+  output: "workbench.action.output.toggleOutput", chat: "corvinos.openChat", decision: "corvinos.showDecisionPanel",
+};
+/** `command.run` never reaches these: they end the session, delete or run arbitrary code behind the person's back. */
+const FORBIDDEN_COMMAND = /^(workbench\.action\.(quit|reloadWindow|closeWindow|files\.revert|terminal\.(sendSequence|runSelectedText|runActiveFile))|workbench\.extensions\.(uninstall|installExtension)|vscode\.(open|openWith)Folder|explorer\.(delete|moveToTrash)|deleteFile|git\.(clean|push|forcePush))/i;
+
+const err = (message) => { const e = new Error(message); e.ide = true; return e; };
+const str = (v, name, max = 1000) => {
+  if (typeof v !== "string" || !v || v.length > max) throw err(`${name} must be a non-empty string of at most ${max} characters`);
+  return v;
+};
+const int = (v, name, min = 1, max = 10_000_000) => {
+  if (v === undefined || v === null) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw err(`${name} must be a whole number from ${min} to ${max}`);
+  return n;
+};
+
+class IdeControl {
+  /**
+   * @param {{control: () => string, ask: (tier: string, text: string, chatKey: string) => Promise<boolean>, log?: (line: string) => void,
+   *          openChat?: () => Promise<void>, decision?: any}} deps
+   */
+  constructor(deps) {
+    this.control = deps.control;
+    this.ask = deps.ask;
+    this.log = deps.log || (() => {});
+    this.decision = deps.decision || null;
+    this.browser = deps.browser || null;
+    this.table = this.buildTable();
+  }
+
+  /** The action names a console may use now - what `ide_hello` advertises. */
+  actions() {
+    const mode = this.mode();
+    return Object.entries(this.table).filter(([, a]) => this.allowed(a.tier, mode)).map(([name]) => name);
+  }
+
+  mode() { const m = this.control(); return m === "off" || m === "ask" ? m : "view"; }
+  allowed(tier, mode) { return mode === "ask" || (mode === "view" && (tier === "read" || tier === "layout")); }
+
+  folders() { return (vscode.workspace.workspaceFolders || []).map((f) => f.uri); }
+
+  /** A path below an open folder (relative paths resolve in the first folder that has the file, else the first folder). */
+  async resolve(p, { mustExist = true } = {}) {
+    const raw = str(p, "path", 1000).replace(/\\/g, "/");
+    const roots = this.folders();
+    if (!roots.length) throw err("no folder is open");
+    const inside = (uri) => roots.some((r) => {
+      const rel = path.relative(r.fsPath, uri.fsPath);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    });
+    const candidates = path.isAbsolute(raw) || /^[A-Za-z]:\//.test(raw)
+      ? [vscode.Uri.file(raw)]
+      : roots.map((r) => vscode.Uri.joinPath(r, raw));
+    for (const c of candidates) {
+      if (!inside(c)) continue;
+      if (!mustExist) return c;
+      try { await vscode.workspace.fs.stat(c); return c; } catch { /* next folder */ }
+    }
+    if (candidates.every((c) => !inside(c))) throw err("the path is outside the open folders");
+    throw err("the file does not exist");
+  }
+
+  rel(uri) {
+    for (const r of this.folders()) {
+      const rel = path.relative(r.fsPath, uri.fsPath);
+      if (!rel.startsWith("..") && !path.isAbsolute(rel)) return rel.replace(/\\/g, "/");
+    }
+    return uri.fsPath;
+  }
+
+  buildTable() {
+    const T = {};
+    const def = (name, tier, fn) => { T[name] = { tier, fn }; };
+
+    def("ide.info", "read", async () => ({
+      host: "vscode", version: vscode.version, folders: this.folders().map((u) => u.fsPath), trusted: !!vscode.workspace.isTrusted,
+      control: this.mode(), activeFile: vscode.window.activeTextEditor ? this.rel(vscode.window.activeTextEditor.document.uri) : null,
+      actions: this.actions(),
+    }));
+
+    def("editor.active", "read", async () => {
+      const ed = vscode.window.activeTextEditor;
+      if (!ed) return { open: false };
+      const sel = ed.selection;
+      const text = sel && !sel.isEmpty ? ed.document.getText(sel).slice(0, 20_000) : "";
+      return { open: true, path: this.rel(ed.document.uri), language: ed.document.languageId, dirty: ed.document.isDirty, lines: ed.document.lineCount,
+        selection: { startLine: sel.start.line + 1, startCol: sel.start.character + 1, endLine: sel.end.line + 1, endCol: sel.end.character + 1, text } };
+    });
+
+    def("tabs.list", "read", async () => {
+      const tabs = [];
+      for (const g of (vscode.window.tabGroups && vscode.window.tabGroups.all) || []) {
+        for (const t of g.tabs) {
+          const uri = t.input && t.input.uri;
+          tabs.push({ label: String(t.label).slice(0, 200), path: uri && uri.scheme === "file" ? this.rel(uri) : null, active: !!t.isActive, dirty: !!t.isDirty, group: g.viewColumn });
+        }
+      }
+      return { tabs: tabs.slice(0, 200) };
+    });
+
+    def("diagnostics", "read", async (a) => {
+      const uris = a.path ? [await this.resolve(a.path)] : null;
+      const all = uris ? uris.map((u) => [u, vscode.languages.getDiagnostics(u)]) : vscode.languages.getDiagnostics();
+      const sev = ["error", "warning", "info", "hint"];
+      const out = [];
+      for (const [uri, ds] of all) {
+        if (uri.scheme !== "file") continue;
+        for (const d of ds) {
+          if (out.length >= MAX_DIAGNOSTICS) break;
+          out.push({ path: this.rel(uri), line: d.range.start.line + 1, col: d.range.start.character + 1, severity: sev[d.severity] || "info", message: String(d.message).slice(0, 500), source: d.source || null });
+        }
+      }
+      return { diagnostics: out, truncated: out.length >= MAX_DIAGNOSTICS };
+    });
+
+    def("file.read", "read", async (a) => {
+      const uri = await this.resolve(a.path);
+      const st = await vscode.workspace.fs.stat(uri);
+      if (st.type === vscode.FileType.Directory) throw err("that is a folder");
+      if (st.size > 5 * 1024 * 1024) throw err("the file is larger than 5 MB");
+      const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === uri.fsPath);     // unsaved edits count
+      let text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+      if (text.includes("\u0000")) throw err("the file is binary");
+      const lines = text.split(/\r?\n/);
+      if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();       // the newline that ends the last line is not a line
+      const from = int(a.startLine, "startLine") || 1;
+      const to = Math.min(int(a.endLine, "endLine") || lines.length, from + MAX_READ_LINES - 1, lines.length);
+      text = lines.slice(from - 1, to).join("\n");
+      const truncated = Buffer.byteLength(text) > MAX_READ_BYTES || to < (int(a.endLine, "endLine") || lines.length);
+      if (Buffer.byteLength(text) > MAX_READ_BYTES) text = text.slice(0, MAX_READ_BYTES);
+      return { path: this.rel(uri), startLine: from, endLine: to, totalLines: lines.length, truncated, text };
+    });
+
+    def("file.open", "layout", async (a) => {
+      const uri = await this.resolve(a.path);
+      const line = int(a.line, "line") || 1, col = int(a.col, "col") || 1, endLine = int(a.endLine, "endLine");
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const start = new vscode.Position(line - 1, col - 1);
+      const end = endLine ? new vscode.Position(endLine - 1, 0) : start;
+      const ed = await vscode.window.showTextDocument(doc, { preview: a.preview !== false, selection: new vscode.Range(start, end) });
+      ed.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      return { opened: this.rel(uri), line };
+    });
+
+    def("view.show", "layout", async (a) => {
+      const view = str(a.view, "view", 40);
+      if (!VIEWS[view]) throw err(`view must be one of: ${Object.keys(VIEWS).join(", ")}`);
+      await vscode.commands.executeCommand(VIEWS[view]);
+      return { shown: view };
+    });
+
+    def("layout.sidebar", "layout", async (a) => {
+      const side = a.side === "right" ? "right" : a.side === "left" ? "left" : null;
+      if (!side) throw err('side must be "left" or "right"');
+      const open = a.open !== false;
+      await vscode.commands.executeCommand(side === "left" ? (open ? "workbench.action.focusSideBar" : "workbench.action.closeSidebar")
+        : (open ? "workbench.action.focusAuxiliaryBar" : "workbench.action.closeAuxiliaryBar"));
+      return { side, open };
+    });
+
+    def("layout.panel", "layout", async (a) => {
+      await vscode.commands.executeCommand(a.open === false ? "workbench.action.closePanel" : "workbench.action.togglePanel");
+      return { toggled: true };
+    });
+
+    def("decision.layout", "layout", async (a) => {
+      if (!this.decision) throw err("the Decision panel is not available");
+      const to = String(a.to || "");
+      if (to === "tab") await this.decision.detach();
+      else if (to === "window") await this.decision.detach({ float: true });
+      else if (to === "dock") await this.decision.dock();
+      else throw err('to must be "tab", "window" or "dock"');
+      return { decision: to };
+    });
+
+    // The assistant's browser (the console's corvin-browser tool) shown live in an editor tab: it opens pages, reads, clicks and types there.
+    def("browser.watch", "layout", async () => {
+      if (!this.browser) throw err("the browser view is not available");
+      return this.browser.open();
+    });
+
+    // `check` validates BEFORE the person is asked: a request that cannot run is refused, never put to a yes/no.
+    const checkEdit = async (a) => {
+      const uri = await this.resolve(a.path);
+      const text = typeof a.text === "string" ? a.text : null;
+      if (text === null || text.length > MAX_EDIT_CHARS) throw err(`text must be a string of at most ${MAX_EDIT_CHARS} characters`);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const s = int(a.startLine, "startLine"), e = int(a.endLine, "endLine");
+      if (!s || !e || e < s || e > doc.lineCount) throw err(`startLine and endLine must be lines of the file (1 to ${doc.lineCount}), endLine >= startLine`);
+      return { uri, text, doc, s, e };
+    };
+    def("edit.replace", "change", async (a) => {
+      const { uri, text, doc, s, e } = await checkEdit(a);
+      const range = new vscode.Range(new vscode.Position(s - 1, 0), doc.lineAt(e - 1).rangeIncludingLineBreak.end);
+      const we = new vscode.WorkspaceEdit();
+      we.replace(uri, range, text && !text.endsWith("\n") && e < doc.lineCount ? text + "\n" : text);
+      const ok = await vscode.workspace.applyEdit(we);
+      if (!ok) throw err("VS Code refused the edit");
+      return { edited: this.rel(uri), startLine: s, endLine: e, saved: false };     // never saved by itself: the person sees the change and saves
+    });
+    T["edit.replace"].check = checkEdit;
+    T["edit.replace"].describe = (a) => `Replace lines ${a.startLine}-${a.endLine} of ${a.path} (${String(a.text || "").length} characters)`;
+
+    def("terminal.run", "danger", async (a) => {
+      const cmd = str(a.command, "command", MAX_COMMAND_CHARS);
+      const term = vscode.window.createTerminal({ name: "CorvinOS", cwd: this.folders()[0] });
+      term.show(false);
+      term.sendText(cmd, true);
+      return { started: true, note: "the command runs in the terminal named CorvinOS; its output is not returned" };
+    });
+    T["terminal.run"].check = async (a) => { str(a.command, "command", MAX_COMMAND_CHARS); };
+    T["terminal.run"].describe = (a) => `Run in a terminal:\n${String(a.command || "").slice(0, 500)}`;
+
+    def("command.run", "danger", async (a) => {
+      const id = str(a.id, "id", 200);
+      if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw err("id is not a command id");
+      if (FORBIDDEN_COMMAND.test(id)) throw err("that command is not available to the console");
+      const args = a.args === undefined ? [] : a.args;
+      if (!Array.isArray(args) || JSON.stringify(args).length > MAX_ARG_JSON) throw err("args must be a short array");
+      const result = await vscode.commands.executeCommand(id, ...args);
+      let json; try { json = JSON.stringify(result === undefined ? null : result); } catch { json = "null"; }
+      return { ran: id, result: json.length > 20_000 ? null : JSON.parse(json) };
+    });
+    T["command.run"].check = async (a) => {
+      const id = str(a.id, "id", 200);
+      if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw err("id is not a command id");
+      if (FORBIDDEN_COMMAND.test(id)) throw err("that command is not available to the console");
+      if (a.args !== undefined && (!Array.isArray(a.args) || JSON.stringify(a.args).length > MAX_ARG_JSON)) throw err("args must be a short array");
+    };
+    T["command.run"].describe = (a) => `Run the VS Code command ${a.id} with ${JSON.stringify(a.args === undefined ? [] : a.args).slice(0, 300)}`;
+    return T;
+  }
+
+  /** One request from the console: `{id, action, args}` -> `{id, ok, result | error}`. Never throws. */
+  async handle(req, chatKey = "") {
+    const id = req && typeof req.id === "string" && req.id.length <= 64 ? req.id : "";
+    const done = (ok, body) => { this.log(`${ok ? "ok  " : "FAIL"} ${req && req.action}${ok ? "" : ": " + body.error}`); return { id, ok, ...body }; };
+    try {
+      if (!id) throw err("the request has no id");
+      const action = req.action;
+      const a = this.table[action];
+      if (!a) throw err(`unknown action ${JSON.stringify(String(action).slice(0, 60))}`);
+      const args = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
+      const mode = this.mode();
+      if (!this.allowed(a.tier, mode)) throw err(mode === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${a.tier} actions need the setting corvinos.ide.control = "ask"`);
+      if ((a.tier === "change" || a.tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
+      if (a.tier === "change" || a.tier === "danger") {
+        if (a.check) await a.check(args);
+        const text = a.describe ? a.describe(args) : action;
+        if (!(await this.ask(a.tier, text, chatKey))) throw err("the person declined");
+      }
+      const result = await a.fn(args);
+      return done(true, { result });
+    } catch (e) {
+      return done(false, { error: e && e.ide ? e.message : `failed: ${e && e.message ? String(e.message).slice(0, 300) : "unknown error"}` });
+    }
+  }
+}
+
+/** The question for change and danger: modal, names the exact action; a change may be granted for the rest of the chat, a danger never. */
+function makeAsk(grants) {
+  return async (tier, text, chatKey) => {
+    if (tier === "change" && grants.has(chatKey)) return true;
+    const once = "Allow once";
+    const chat = "Allow for this chat";
+    const buttons = tier === "change" ? [once, chat] : [once];
+    const pick = await vscode.window.showWarningMessage(`CorvinOS wants to change your workspace:\n\n${text}`, { modal: true }, ...buttons);
+    if (pick === chat) grants.add(chatKey);
+    return pick === once || pick === chat;
+  };
+}
+
+module.exports = { IdeControl, makeAsk, VIEWS, FORBIDDEN_COMMAND };

@@ -57,8 +57,8 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.6.24.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.6.24.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **VS Code**: `dist/corvinos-chat-0.6.25.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.6.25.vsix`. Publisher id `corvinos.corvinos-chat`.
 - **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.24.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
@@ -124,7 +124,7 @@ window tries again by itself (0.6.11).
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.24.vsix)   # Node >= 20
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.25.vsix)   # Node >= 20
 (cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.24.zip ../dist/corvinos-chat-jetbrains-0.6.24.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```

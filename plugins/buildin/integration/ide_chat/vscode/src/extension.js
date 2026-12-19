@@ -22,7 +22,9 @@ const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
-const { DecisionViewProvider } = require("./decisionView");
+const { DecisionViewProvider, PANEL_TYPE: DECISION_PANEL_TYPE } = require("./decisionView");
+const { IdeControl, makeAsk } = require("./ideactions");
+const { BrowserView } = require("./browserview");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const KbRefs = require("../lib/kb-refs.js");
@@ -60,7 +62,7 @@ const GREETING = {
   en: "Corvin is ready. Press the space bar to speak, and press it again to pause. Press Enter to send.",
 };
 const KEY_CONTEXT = "corvinos.includeContext";
-const DEFAULT_TITLE = "IDE chat";
+// A new chat has no title on purpose: the console names it from the first question (like its own chats), so the sidebar shows the topic, not one fixed name.
 // Said before anything is registered: the knowledge base needs docs/ for itself (the scaffold never mixes with a person's own files).
 const DOCS_OCCUPIED = "This folder already has its own docs/ folder with files in it. Corvin keeps a project's knowledge base in docs/ and never mixes it with your files. Move your docs folder to documentation/ (nothing is deleted or overwritten), then the project can be set up.";
 // Where a person's own docs/ goes when Corvin needs docs/ for the knowledge base: the first of these that does not exist yet.
@@ -413,6 +415,20 @@ class ChatController {
     }
   }
 
+  /**
+   * VS Code remembers a hidden view for good, and the chat is shown on the right only once (showRightOnce): a chat hidden at some point leaves
+   * the right bar with the Decision panel alone, and nothing brings the chat back. So when the chat is meant to be on the right and no chat
+   * surface is visible, it is shown again (without taking the keyboard) - at startup and whenever the Decision panel opens that bar.
+   * Setting `corvinos.chat.revealOnStart` (default on) turns it off. Returns whether it asked VS Code to show the chat.
+   */
+  async revealRightIfMissing(delayMs = 0) {
+    if ((cfg().get("chat.location") || "right") !== "right" || cfg().get("chat.revealOnStart") === false) return false;
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));      // a view that is visible resolves within moments of startup
+    if ([...this.surfaces].some((s) => s.visible)) return false;
+    await vscode.commands.executeCommand("corvinos.chatRight.open", { preserveFocus: true });
+    return true;
+  }
+
   /** Closes the live connection on purpose; a newer init/openChat makes older ones stop. */
   dropConnection() {
     const c = this.conn;
@@ -568,7 +584,7 @@ class ChatController {
   async createChat() {
     this._creating = (this._creating ?? 0) + 1;
     try {
-      const s = await this.client.createSession(DEFAULT_TITLE);
+      const s = await this.client.createSession("");
       this.sessions = await this.client.listSessions();
       if (!this.sessions.some((x) => x.sid === s.sid)) this.sessions.unshift(s);
       return s;
@@ -636,6 +652,7 @@ class ChatController {
     let reloadTimer = null;
     const turnWatch = new TurnWatch();
     const conn = new ChatConnection(this.client, sid, {
+      ide: this.ideControl ? { host: "vscode", actions: () => this.ideControl.actions(), handle: (req, key) => this.ideControl.handle(req, key) } : null,
       onEvent: (ev) => {
         if (this.conn !== conn) return;
         // The first answer that finished without an error asks once for a Marketplace rating (setting corvinos.reviewPrompt).
@@ -3034,6 +3051,19 @@ function activate(context) {
   const ctl = new ChatController(context);
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
+  // The console may steer this window (setting corvinos.ide.control: off | view (default) | ask), see src/ideactions.js.
+  const ideLog = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("CorvinOS IDE control") : null;
+  ctl.ideControl = new IdeControl({
+    control: () => cfg().get("ide.control") || "view",
+    ask: makeAsk(new Set()),
+    log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
+    decision: decisionView,
+    browser: new BrowserView({ client: () => ctl.client }),
+  });
+  if (ideLog) context.subscriptions.push(ideLog);
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration("corvinos.ide.control") && ctl.conn && typeof ctl.conn.hello === "function") ctl.conn.hello();
+  }));
   /**
    * `openEntity`'s first attempt (plugin ADR-0017): the entity rendered as Markdown in the Decision panel or the chat's reader,
    * never the raw file. False when that cannot be done (setting is "file", no console connection, or the fetch failed) - the
@@ -3076,7 +3106,12 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
     vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => vscode.commands.executeCommand("corvinos.decision.focus")),
+    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : vscode.commands.executeCommand("corvinos.decision.focus"))),
+    // Free to move: out of its view into an editor tab (drag it to any group), into a window of its own, and back.
+    vscode.commands.registerCommand("corvinos.detachDecisionPanel", () => decisionView.detach()),
+    vscode.commands.registerCommand("corvinos.floatDecisionPanel", () => decisionView.detach({ float: true })),
+    vscode.commands.registerCommand("corvinos.dockDecisionPanel", () => decisionView.dock()),
+    vscode.window.registerWebviewPanelSerializer(DECISION_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { decisionView.adopt(panel); } }),
     vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
     vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),
     vscode.commands.registerCommand("corvinos.openChatRight", () => ctl.showChat("right")),
@@ -3156,7 +3191,10 @@ function activate(context) {
   // Sets CorvinOS up by itself when no console answers (setting corvinos.install.auto, docs/ADR-0011). Never in extension tests; never
   // blocks activation.
   if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
-    showRightOnce(context).catch((e) => console.warn(`CorvinOS: the chat could not be shown on the right: ${e.message}`));
+    showRightOnce(context)
+      .catch((e) => console.warn(`CorvinOS: the chat could not be shown on the right: ${e.message}`))
+      .then(() => ctl.revealRightIfMissing(3000))
+      .catch((e) => console.warn(`CorvinOS: the chat could not be brought back: ${e.message}`));
     const run = () => ctl.autoSetup().catch((e) => vscode.window.showErrorMessage(`CorvinOS automatic setup failed: ${e && e.message ? e.message : e}`));
     // No waiting: the setup decides right after activation (it used to wait 3 seconds, and the card offered Retry meanwhile). Until the first
     // decision is made the card says it is being set up and offers no button.

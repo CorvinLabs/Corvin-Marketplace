@@ -13,6 +13,8 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.voice.maxSeconds` | `120` | Longest recording |
 | `corvinos.voice.inputDevice` | default | Microphone to record from |
 | `corvinos.chat.location` | `left` | Where commands and the status bar item open the chat: `left`, `right` or `editor` |
+| `corvinos.ide.control` | `view` | What the console may do in this VS Code when the assistant asks: `off`; `view` (look: the open file, selection, problems, a file's text; arrange: open a file at a line, show a view, move the Decision panel, show the assistant's browser live in a tab); `ask` (also change text and run terminal or VS Code commands, each asked first - a text change may be allowed for the rest of the chat, a command never). Changes and commands need a trusted workspace; files only below the open folders; every action is logged in the output channel "CorvinOS IDE control" |
+| `corvinos.chat.revealOnStart` | `true` | Show the chat again when the right side bar has it hidden (VS Code remembers a hidden view, so the bar can hold the Decision panel alone): at startup and when the Decision panel opens that bar. Turn it off if you keep the chat hidden on purpose |
 | `corvinos.statusBar` | `true` | Show the CorvinOS item in the status bar |
 | `corvinos.consoleUrl` | `http://127.0.0.1:8765` | Local console address (this machine only) |
 | `corvinos.install.auto` | `true` | Set CorvinOS up by itself: when VS Code starts and no console answers, start the installed CorvinOS or install it in a visible terminal, without a question (one run at a time, at most one automatic attempt an hour after a failure; not in Restricted Mode or a remote window). Off: installing asks first |
@@ -29,7 +31,7 @@ Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the cha
 project, Check setup, Reconnect, Set Up CorvinOS Now (Retry of the setup card), Open the console in the browser, Toggle full-screen chat, Show the project's tasks, Show the knowledge base, Show the projects,
 New project from a template, Open the decision behind this line (also in the editor's context menu; trusted windows only), Refresh
 knowledge-base links, Decisions, concepts and tasks for this file (`corvinos.entryPoints`: one grouped list; also the status-bar item, the editor-title button, the explorer entry and `Ctrl+Alt+D`), Decisions and concepts that constrain this file (`corvinos.adrsForFile`), Tasks that touch this file
-(`corvinos.tasksForFile`), Choose the repository of a folder for knowledge-base links (`corvinos.pickRepoForFolder`), Show the Decision panel (`corvinos.showDecisionPanel`). Used by links, hovers and
+(`corvinos.tasksForFile`), Choose the repository of a folder for knowledge-base links (`corvinos.pickRepoForFolder`), Show the Decision panel (`corvinos.showDecisionPanel`), Detach the Decision panel into its own tab (`corvinos.detachDecisionPanel`), Move it into its own window (`corvinos.floatDecisionPanel`) and Dock it back (`corvinos.dockDecisionPanel`; buttons in the view's title bar and in the tab). Used by links, hovers and
 lenses, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`), `corvinos.askAbout` (`{ref}`: "Explain <ref>" in the message
 box; it is never sent by itself) and `corvinos.openKbEntry` (`{uri, project, field, index}`: an entry of a knowledge-base file's `paths:`, `docs:`
 or `commits:`, by position).

@@ -483,6 +483,7 @@ function activateHarness(ext) {
   const disp = () => ({ dispose() {} });
   Object.assign(vscodeStub.window, {
     registerWebviewViewProvider: (id) => { h.providers.push(id); return disp(); },
+    registerWebviewPanelSerializer: () => disp(),
     createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); if (!h.bar) h.bar = b; return b; },   // h.bar = the chat's own item (created first)
     onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
     registerUriHandler: (handler) => { h.uriHandler = handler; return disp(); }, onDidChangeWindowState: disp,
