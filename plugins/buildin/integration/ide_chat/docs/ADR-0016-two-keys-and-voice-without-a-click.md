@@ -2,6 +2,12 @@
 
 Status: accepted (2026-12-17, 0.6.12)
 
+**Amendment (2026-12-19, 0.6.27):** Space no longer toggles recording — it is push-to-talk. Space down starts it,
+Space up stops it (the transcript lands in the message box); holding it again continues the dictation. A lost
+keyup (alt-tab, a dialog stealing focus while Space is held) is caught on `window`'s own `blur`, which stops the
+recording the same way a keyup would. The mic button has no "hold" gesture and keeps the old toggle (click starts,
+click stops).
+
 ## Context
 
 A webview may not start audio before the person has clicked into it, so the first summary after an installation stayed silent. Voice input

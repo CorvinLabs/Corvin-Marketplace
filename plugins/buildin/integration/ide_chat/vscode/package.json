@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.26",
+  "version": "0.6.27",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -442,7 +442,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "description": "Send the transcript as soon as a recording ends. Off (default): it is placed in the message box, Space records on and Enter sends."
+          "description": "Send the transcript as soon as a recording ends. Off (default): it is placed in the message box, holding Space again records on and Enter sends."
         },
         "corvinos.voice.maxSeconds": {
           "type": "number",

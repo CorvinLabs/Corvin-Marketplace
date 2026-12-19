@@ -1067,15 +1067,17 @@
       post({ type: "cancel" });
     }
   });
-  // Space and Enter are all it takes: Space starts speaking, Space again pauses (the text lands in the message box),
-  // Space continues, Enter sends. Space types a space as soon as the person writes by keyboard.
+  // Holding Space is all it takes: Space down starts speaking, Space up stops (the text lands in the message box).
+  // Holding it again continues the dictation; Enter sends. Space types a space as soon as the person writes by keyboard.
   // The words go into the field the recording was started from (the chat's or CorvinTV's), also when another tab is in front by then.
+  // The mic button has no "hold" gesture, so a click still toggles start/stop the same way Space used to.
   state.recStarting = false;
   state.sendAfter = false;
   state.dictated = "";
   state.dictateInto = null;
   state.recFailed = false;
   state.heldAudio = null;
+  state.spaceHeld = false;
   const front = () => composers[document.body.dataset.view || "chat"] || null;
   function sendRecording() {
     if (state.recording || state.transcribing) {
@@ -1086,18 +1088,23 @@
     if (state.recStarting) { state.recStarting = false; state.dictateInto = null; post({ type: "recordStop" }); }
     return false;
   }
+  function startDictation() {
+    if (state.transcribing || state.recording || state.recStarting || micBtn.disabled) return;
+    stopSpeaking();                                       // never record the own voice
+    state.dictateInto = front();
+    state.recStarting = true;
+    post({ type: "recordStart" });
+  }
+  function stopDictation() {
+    if (!state.recording && !state.recStarting) return;
+    if (!state.recording) state.dictateInto = null;        // stopped before it began
+    state.recStarting = false;
+    post({ type: "recordStop" });
+  }
   function toggleDictation() {
     if (state.transcribing) return;
-    if (state.recording || state.recStarting) {
-      if (!state.recording) state.dictateInto = null;       // stopped before it began
-      state.recStarting = false;
-      post({ type: "recordStop" });
-    } else if (!micBtn.disabled) {
-      stopSpeaking();                                     // never record the own voice
-      state.dictateInto = front();
-      state.recStarting = true;
-      post({ type: "recordStart" });
-    }
+    if (state.recording || state.recStarting) stopDictation();
+    else startDictation();
   }
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -1116,7 +1123,17 @@
     if (t === c.input) { if (!dictating && c.input.value !== "" && c.input.value !== state.dictated) return; }
     else if (!nowhere) return;
     e.preventDefault();
-    if (!e.repeat) toggleDictation();
+    if (!e.repeat && !dictating) { state.spaceHeld = true; startDictation(); }
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.key !== " " || !state.spaceHeld) return;
+    state.spaceHeld = false;
+    stopDictation();
+  });
+  // A held Space whose keyup never arrives (alt-tab, a native dialog stealing focus) must not leave the
+  // microphone open: the same Escape-hatch a lost connection already needs (state.recFailed below).
+  window.addEventListener("blur", () => {
+    if (state.spaceHeld) { state.spaceHeld = false; stopDictation(); }
   });
   input.addEventListener("input", () => {
     autoGrow();

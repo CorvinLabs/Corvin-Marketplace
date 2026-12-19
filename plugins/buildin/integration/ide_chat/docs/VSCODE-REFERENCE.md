@@ -9,7 +9,7 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 |---|---|---|
 | `corvinos.voice.summary` | `true` | Read a spoken summary of every answer |
 | `corvinos.voice.language` | VS Code language | Language for speech, e.g. `de` |
-| `corvinos.voice.autoSend` | `false` | Send a recording right after it ends (off: Space records on, Enter sends) |
+| `corvinos.voice.autoSend` | `false` | Send a recording right after it ends (off: holding Space again records on, Enter sends) |
 | `corvinos.voice.maxSeconds` | `120` | Longest recording |
 | `corvinos.voice.inputDevice` | default | Microphone to record from |
 | `corvinos.chat.location` | `left` | Where commands and the status bar item open the chat: `left`, `right` or `editor` |

@@ -1,4 +1,4 @@
-// Space and Enter alone operate voice input, and a blocked autoplay is handed to the host (ADR-0016).
+// Holding Space (push-to-talk) and Enter alone operate voice input, and a blocked autoplay is handed to the host (ADR-0016).
 // The built chat view in a real Chromium with a fake host. Needs Playwright (PLAYWRIGHT_DIR).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -32,20 +32,21 @@ async function open(t, init) {
   return { page, send, types, value, errors };
 }
 
-test("Space speaks, pauses and continues; Enter sends", { skip }, async (t) => {
+test("holding Space speaks, releasing stops, holding again continues; Enter sends", { skip }, async (t) => {
   const { page, send, types, value, errors } = await open(t);
   await page.focus("#input");
-  await page.keyboard.press("Space");
+  await page.keyboard.down("Space");
   await send({ type: "state", recording: true });
-  await page.keyboard.press("Space");
+  await page.keyboard.up("Space");                       // release: stops
   await send({ type: "state", recording: false });
   await send({ type: "transcript", text: "erster Teil", autoSend: false });
   assert.equal(await value(), "erster Teil");
-  await page.keyboard.press("Space");                    // continue
+  await page.keyboard.down("Space");                     // hold again: continue
   await send({ type: "state", recording: true });
-  await page.keyboard.press("Enter");                    // send while still recording
+  await page.keyboard.press("Enter");                    // send while still held down
   await send({ type: "state", recording: false });
   await send({ type: "transcript", text: "zweiter Teil", autoSend: false });
+  await page.keyboard.up("Space");                       // released after it was already stopped: no extra message
   assert.deepEqual(await types(), ["recordStart", "recordStop", "recordStart", "recordStop", "send"]);
   const sent = await page.evaluate(() => window.__posted.find((m) => m.type === "send").text);
   assert.equal(sent, "erster Teil zweiter Teil");
@@ -60,8 +61,20 @@ test("Space types a space while writing, and works with nothing focused", { skip
   assert.deepEqual(await types(), []);
   await page.fill("#input", "");
   await page.evaluate(() => document.activeElement.blur());
-  await page.keyboard.press("Space");
+  await page.keyboard.down("Space");
   assert.deepEqual(await types(), ["recordStart"]);
+  await page.keyboard.up("Space");
+  assert.deepEqual(await types(), ["recordStart", "recordStop"]);
+});
+
+test("a held Space whose keyup never arrives is stopped on window blur", { skip }, async (t) => {
+  const { page, types } = await open(t);
+  await page.focus("#input");
+  await page.keyboard.down("Space");
+  assert.deepEqual(await types(), ["recordStart"]);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  assert.deepEqual(await types(), ["recordStart", "recordStop"]);
+  await page.keyboard.up("Space");                       // physically released afterwards: already stopped, no extra message
 });
 
 test("a blocked autoplay is handed to the host, which plays it without a click", { skip }, async (t) => {

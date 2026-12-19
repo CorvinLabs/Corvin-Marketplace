@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.6.27 (2026-12-19)
+
+- The JetBrains package is actually built and shipped again (`corvinos-chat-jetbrains-0.6.27.zip`), catching up on 0.6.21 through 0.6.26,
+  which only ever took over the version number and the shared chat page, never a rebuilt ZIP (IDE control and the assistant's browser view
+  of 0.6.25/0.6.26 stay VS Code only - JetBrains has neither).
+- Space is now push-to-talk: holding it records, releasing it stops (the transcript still lands in the message box; holding it again
+  continues the dictation, Enter still sends). The mic button is unchanged (click to start, click to stop).
+
 ## 0.6.26 (2026-12-19)
 
 - Result of an adversarial review of 0.6.25 (own review plus an independent one): the browser view's Pause and Close did nothing, a browser

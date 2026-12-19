@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.27 (2026-12-19)
+
+- **The JetBrains package catches up.** `corvinos-chat-jetbrains-0.6.27.zip` is built and shipped again (0.6.21 through 0.6.26 only ever
+  shipped as a VS Code `.vsix`); IntelliJ/PyCharm now get the Decision panel, the new CorvinTV, the right-side-bar default and every other
+  change of those six releases too. IDE control and the browser view (0.6.25/0.6.26) are VS Code only for now.
+- **Space is now push-to-talk.** Recording runs for as long as Space is held down instead of needing a second tap to stop; releasing it
+  stops the recording and puts the transcript in the message box, same as before. Holding it again continues the dictation. The mic
+  button keeps the old click-to-start / click-to-stop toggle.
+
 ## 0.6.26 (2026-12-19)
 
 - **You answer the assistant's browser in VS Code.** When the assistant wants to do something sensitive on a website, "CorvinOS Browser" asks
@@ -23,7 +32,7 @@
   show or hide views, lay out the Decision panel, and - only when you answer a question in VS Code - change a file, run a terminal command
   or a VS Code command. Setting `corvinos.ide.control`: `off`, `view` (default: reading and layout only) or `ask` (changes and commands
   too, each one asked first; changes can be allowed for the chat, commands never). Changes need a trusted workspace and stay inside the
-  open folders; every call is written to the output channel "CorvinOS IDE control". Needs a console that knows `ide_hello`.
+  open folders; every call is written to the output channel "CorvinOS IDE control". Needs a console that knows `ide_hello` (docs/PROTOCOL.md).
 - **The agent's browser inside VS Code.** The action `browser.watch` opens "CorvinOS Browser": the live picture of the page the assistant
   is driving with the console's browser tool, its action log, and pause / close buttons. The assistant visits and operates websites with
   that tool; VS Code only shows them.
