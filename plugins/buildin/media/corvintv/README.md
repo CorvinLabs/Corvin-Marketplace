@@ -99,6 +99,15 @@ A *style* — palette, fonts, logo, wordmark, decoration — is a validated, per
 
 The plugin ships with **19 built-in templates** (hero, content, line chart, donut, flow graph, timeline, cycle, layers, stat, diagram, compare, quote, code, chart, console still, canvas, still, bento, board). Each item of a slide appears when the narration names it and is highlighted while it is explained — see [docs/WEB-SLIDES.md](docs/WEB-SLIDES.md) for details. The storyboard LLM automatically picks templates based on the scene content; you don't need to specify them. Unreleased (1.6.0): a `canvas` template (hand-drawn sketch board, see [docs/WEB-SLIDES.md](docs/WEB-SLIDES.md)) is offered to the storyboard model for what no other template can show, and a scene can continue the board of an earlier one.
 
+### Explain with a picture, outside a video (`src/explain_visual.py`)
+
+The same canvas template also draws a single explanatory picture for any chat (Corvin-Knowledge CONCEPT-0151, PNG-only
+first stage): `explain_visual.render(spec, out_dir, theme="light"|"dark", name=None)` validates a canvas scene (every
+error at once, nothing written for an invalid one) and saves a 1920x1080 PNG of the finished drawing. CorvinOS exposes it
+to the assistant as the built-in MCP tool `explain-visual` (CorvinOS `docs/explain-visual.md`), which writes into the
+turn's `outputs/` so the console, the IDE chat and the messenger bridges deliver it. No animation yet. Tests:
+`tests/test_explain_visual.py` here, `core/console/tests/test_explain_visual_artifact_e2e.py` in CorvinOS.
+
 ## Testing
 
 **Live-path tests** (run these to verify the plugin works):
