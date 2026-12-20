@@ -114,6 +114,48 @@
           "name": "Voice Summary",
           "icon": "media/activity.svg",
           "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.1",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.1.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.2",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.2.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.3",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.3.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.4",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.4.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.5",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.5.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.6",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.6.used"
         }
       ],
       "corvinos": [
@@ -320,6 +362,21 @@
         "title": "Decisions, concepts and tasks for this file",
         "category": "CorvinOS",
         "icon": "$(book)"
+      },
+      {
+        "command": "corvinos.openSurface",
+        "title": "Open plugin window...",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.shareSurface",
+        "title": "Share window...",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.importSurface",
+        "title": "Import surface...",
+        "category": "CorvinOS"
       }
     ],
     "menus": {

@@ -66,6 +66,7 @@ class IdeControl {
     this.log = deps.log || (() => {});
     this.decision = deps.decision || null;
     this.browser = deps.browser || null;
+    this.surfaces = deps.surfaces || null;
     this.now = deps.now || Date.now;
     this.asking = false;
     this.table = this.buildTable();
@@ -229,6 +230,22 @@ class IdeControl {
       else if (to === "dock") await this.decision.dock();
       else throw err('to must be "tab", "window" or "dock"');
       return { decision: to };
+    });
+
+    // A Corvin plugin's own window (CONCEPT-0152, ADR-2365): open it at a place it declared, focus it, close it. Only windows the console
+    // lists for this tenant exist here; the host (surfaceHost.js) checks the place against the window's declaration.
+    def("surface.open", "layout", async (a) => {
+      if (!this.surfaces) throw err("plugin windows are not available");
+      const place = a.place == null ? undefined : str(a.place, "place", 20);
+      return this.surfaces.open(str(a.plugin, "plugin", 80), place);
+    });
+    def("surface.focus", "layout", async (a) => {
+      if (!this.surfaces) throw err("plugin windows are not available");
+      return this.surfaces.focus(str(a.plugin, "plugin", 80));
+    });
+    def("surface.close", "layout", async (a) => {
+      if (!this.surfaces) throw err("plugin windows are not available");
+      return this.surfaces.close(str(a.plugin, "plugin", 80));
     });
 
     // The assistant's browser (the console's corvin-browser tool) shown live in an editor tab: it opens pages, reads, clicks and types there.

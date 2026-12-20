@@ -24,6 +24,7 @@ const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
 const { DecisionViewProvider, PANEL_TYPE: DECISION_PANEL_TYPE } = require("./decisionView");
 const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
+const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
@@ -688,8 +689,11 @@ class ChatController {
         }
         // While offline the connection keeps retrying in the background; the card stays until it connects.
         if (this.connState === "offline" && st !== "connected" && st !== "gone") return;
+        const wasConnected = this.connState === "connected";
         this.connState = st;
         this.postState();
+        // plugin windows (CONCEPT-0152): the list is read again whenever the console is reachable again
+        if (st === "connected" && !wasConnected && this.surfaceHost) this.surfaceHost.refresh().catch(() => {});
       },
       onGone: () => {
         if (this.conn !== conn) return;
@@ -3082,12 +3086,28 @@ function activate(context) {
   ctl.ideWindow = crypto.randomUUID();       // two windows can show one chat: the console steers the one the person wrote from
   const ideGrants = new Set();        // chats whose text changes the person allowed; forgotten when the setting changes
   const browserView = new BrowserView({ client: () => ctl.client });
+  // Corvin plugins' own IDE windows (CONCEPT-0152, ADR-2365/2366): one generic host, slots + editor tabs, steered by surface.* actions.
+  const surfaceHost = new SurfaceHost({
+    context, getClient: () => ctl.client, chat: ctl,
+    log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
+  });
+  ctl.surfaceHost = surfaceHost;
+  for (let i = 0; i < SURFACE_SLOTS; i++) {
+    context.subscriptions.push(vscode.window.registerWebviewViewProvider(`corvinos.surface.${i + 1}`, surfaceHost.slotProvider(i),
+      { webviewOptions: { retainContextWhenHidden: true } }));
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("corvinos.openSurface", () => surfaceHost.pickAndOpen()),
+    vscode.commands.registerCommand("corvinos.shareSurface", () => surfaceHost.shareWindow()),
+    vscode.commands.registerCommand("corvinos.importSurface", (uri) => surfaceHost.importFile(uri instanceof vscode.Uri ? uri : undefined)),
+  );
   ctl.ideControl = new IdeControl({
     control: () => cfg().get("ide.control") || "view",
     ask: makeAsk(ideGrants),
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
     decision: decisionView,
     browser: browserView,
+    surfaces: surfaceHost,
   });
   context.subscriptions.push(browserView);
   if (ideLog) context.subscriptions.push(ideLog);

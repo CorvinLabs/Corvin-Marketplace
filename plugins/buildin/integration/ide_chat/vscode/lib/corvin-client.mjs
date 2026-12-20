@@ -424,6 +424,38 @@ export class CorvinClient {
     return this._request("POST", `/v1/console/chat/sessions/${assertSid(sid)}/btw`, { instruction: text, via: via === "voice" ? "voice" : "text" });
   }
 
+  // ---- Corvin plugins' own IDE windows (CONCEPT-0152, ADR-2365/2366) ----------------------------------------------------------------
+  /** The tenant's enabled plugin windows: { protocol, surfaces: [{ plugin_id, title, places, default_place, content, actions, ... }] }. */
+  ideSurfaces() {
+    return this._request("GET", "/v1/console/ide/surfaces");
+  }
+
+  /** Run one declared action of a window; the console audits first, records a learning run, answers (chat_prompt -> { prompt }). */
+  surfaceInvoke(pluginId, action, values) {
+    return this._request("POST", `/v1/console/ide/surfaces/${encodeURIComponent(String(pluginId).slice(0, 80))}/invoke`,
+      { action: String(action).slice(0, 48), values: values && typeof values === "object" ? values : {} });
+  }
+
+  /** Preview (mode "preview") or install (mode "confirm" with the previewed sha256) a shared corvin.surface file (text or object). */
+  surfaceImport(file, mode = "preview", sha256 = undefined) {
+    return this._request("POST", "/v1/console/ide/surfaces/import",
+      { file, mode: mode === "confirm" ? "confirm" : "preview", ...(sha256 ? { sha256 } : {}) });
+  }
+
+  /** The window as a corvin.surface v1 file: { name, text }. */
+  async surfaceExport(pluginId) {
+    const r = await this._request("GET", `/v1/console/ide/surfaces/${encodeURIComponent(String(pluginId).slice(0, 80))}/export`,
+      undefined, { raw: true });
+    const cd = (r.headers.get("content-disposition") ?? "").match(/filename="([^"]{1,120})"/);
+    return { name: cd ? cd[1] : `${pluginId}.corvin-surface.json`, text: await r.text() };
+  }
+
+  /** Rate one run of a window's learning loop through the console's skill rating route (ADR-0534 gate). */
+  rateRun(skill, rating, runId) {
+    return this._request("POST", `/v1/console/skills/${encodeURIComponent(String(skill).slice(0, 128))}/rating`,
+      { rating: Math.max(1, Math.min(5, Math.round(Number(rating) || 0))), task_id: String(runId).slice(0, 64) });
+  }
+
   /** A fixed, already localised sentence, spoken as written (no summary). Returns {mime, data}. */
   async greeting(text, lang) {
     const r = await this._request("POST", "/v1/console/voice/tts", { text, lang, system_generated: true }, { raw: true, timeoutMs: TIMEOUT.speech });

@@ -19,6 +19,9 @@ const parts = {
   // the sketch surface and its own format corvin.drawing v1 (CONCEPT-0150, T-0651)
   DRAWING_FORMAT_JS: read("shared/webview/drawing-format.js"),
   DRAWING_CANVAS_JS: read("shared/webview/drawing-canvas.js"),
+  // Corvin plugins' own IDE windows (CONCEPT-0152, ADR-2365): the spec renderer and the page of one window
+  SURFACE_SPEC_JS: read("shared/webview/surface-spec.js"),
+  SURFACE_WINDOW_JS: read("shared/webview/surface-window.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
   ONBOARD_MODEL_JS: read("shared/webview/onboard-model.js"),
   GRAPH_LAYOUT_JS: read("shared/webview/graph-layout.js"),
@@ -64,6 +67,14 @@ for (const [k, v] of Object.entries(parts)) decisionHtml = decisionHtml.split(`{
 const decisionLeft = [...decisionHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
 if (decisionLeft.length) throw new Error(`adr-panel.html: unfilled placeholders: ${decisionLeft.join(", ")}`);
 write("vscode/media/decision.html", decisionHtml);
+
+// One Corvin plugin window (CONCEPT-0152): a page the generic host (vscode/src/surfaceHost.js) fills - VS Code only for now.
+// The template is kept as .html.tpl: a new .html file in the work tree was removed seconds after it was written (the chat.html trap).
+let surfaceHtml = read("shared/webview/surface-window.html.tpl");
+for (const [k, v] of Object.entries(parts)) surfaceHtml = surfaceHtml.split(`{{${k}}}`).join(v);
+const surfaceLeft = [...surfaceHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
+if (surfaceLeft.length) throw new Error(`surface-window.html: unfilled placeholders: ${surfaceLeft.join(", ")}`);
+write("vscode/media/surface.html", surfaceHtml);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/lang-detect.mjs", "vscode/lib/lang-detect.mjs");
