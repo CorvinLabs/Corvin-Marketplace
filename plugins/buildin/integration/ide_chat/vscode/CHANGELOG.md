@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.33 (2026-12-20)
+
+- **Corvin plugins bring their own windows.** Any Corvin plugin can declare an IDE window; this extension shows it - as an editor tab or in
+  one of six side-bar slots - without a new release ("CorvinOS: Open plugin window..."). Windows are drawn from data only (headings, text,
+  fields, buttons, tables, images and host tools such as the sketch); their buttons run on the CorvinOS side, audited and recorded for the
+  window's learning loop, and a prompt they produce lands in the chat box for you to send. The assistant can open, focus and close them
+  (IDE control, layout tier).
+- **Share windows.** "CorvinOS: Share window..." saves a window as a `.corvin-surface.json` file; "CorvinOS: Import surface..." shows what a
+  received window shows, does and asks for, and installs it only when you click Install. First example: the **Sketch an idea** window
+  (Corvin-Marketplace `sketch_window`). docs/ADR-0020, PROTOCOL.md "Corvin plugins' own windows".
+
 ## 0.6.32 (2026-12-20)
 
 - **The sketch fits your screen.** The drawing surface now uses all the room it has - a narrow side bar, a wide editor tab or full

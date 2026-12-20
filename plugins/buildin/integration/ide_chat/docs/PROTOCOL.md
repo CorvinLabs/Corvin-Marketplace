@@ -515,6 +515,29 @@ onEmpty})` is the ready-made overlay the chat composer uses. The surface fits th
 bar, editor tab, full screen) at the largest size that keeps its proportions (at most 3x), follows every size change (`ResizeObserver`),
 draws at the screen's density, and stores points in drawing units - the saved file and the PNG never depend on the window size.
 
+## Corvin plugins' own windows (0.6.33, docs/ADR-0020; Corvin-Knowledge CONCEPT-0152, ADR-2365/2366)
+
+The extension is the one host for every plugin's declared IDE window (`ide_surface`). Console routes it uses (`shared/client/corvin-client.mjs`):
+`GET /v1/console/ide/surfaces` (`ideSurfaces`), `POST /v1/console/ide/surfaces/{id}/invoke` (`surfaceInvoke`), `POST /v1/console/ide/surfaces/import`
+(`surfaceImport`, mode `preview` then `confirm` with the previewed `sha256`), `GET /v1/console/ide/surfaces/{id}/export` (`surfaceExport`) and the
+skill rating route for a run (`rateRun`).
+
+- **Places.** An editor tab (`WebviewPanel` type `corvinos.surfaceTab`, any number) or one of six side-bar slots `corvinos.surface.1..6` (static in
+  `package.json`, hidden until a context key `corvinos.surface.N.used` is set; title set at runtime, the icon is the generic one). `chat_tool` opens the
+  window beside the chat for now.
+- **Page** (`vscode/media/surface.html`, built from `shared/webview/surface-window.html.tpl` + `surface-window.js`): host -> page `{type:"surface",
+  window}`, `{type:"invokeResult", ok, kind, run_id?, learning_skill?, error?}`, `{type:"offline"}`, `{type:"error", message}`; page -> host
+  `{type:"ready"}`, `{type:"invoke", plugin, action, values}`, `{type:"rate", plugin, run_id, skill, rating}`. The page calls nothing itself.
+- **Spec vocabulary v1** (`shared/webview/surface-spec.js`, `CorvinSurfaceSpec.mount(container, spec, {onInvoke, tools})`): `heading`, `markdown`,
+  `text`, `list`, `table`, `field` (`text|textarea|number|select`), `button` (an action id), `image` (`data:` URL), `status` (`info|ok|warn|error`),
+  `tool` (a host tool by name; `sketch` = the drawing surface, its value is the `corvin.drawing` document). A broken spec shows an error card.
+- **Invoke.** A `chat_prompt` result goes into the chat's message box (`reveal(prompt)`); nothing is sent for the person. With a learning loop the page
+  offers a 1-5 rating of that run.
+- **IDE control** gains three `layout` actions: `surface.open {plugin, place?}`, `surface.focus {plugin}`, `surface.close {plugin}`.
+- **Commands.** "CorvinOS: Open plugin window...", "CorvinOS: Share window..." (saves the console's export), "CorvinOS: Import surface..." (shows the
+  console's preview in a modal - what the window shows, every action with its prompt template, editor context, IDE actions, the hash - and installs
+  only on Install).
+
 ## Navigation in JetBrains IDEs (JetBrains host)
 
 Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.java` and its providers, documented in `jetbrains/README.md`.

@@ -87,13 +87,13 @@ async function run() {
 
   // 3. the console steers: surface.open into a side-bar slot (layout tier, default setting "view"), then surface.close
   const opened = await ctl.ideControl.handle({ id: "t1", action: "surface.open", args: { plugin: pid, place: "slot" } });
-  assert.ok(opened.ok && opened.place === "slot", `surface.open: ${JSON.stringify(opened)}`);
-  await waitFor(() => host.slotViews[opened.slot - 1], 15000, "the slot view to resolve");
-  assert.strictEqual(host.slotViews[opened.slot - 1].title, "Sketch an idea");
+  assert.ok(opened.ok && opened.result.place === "slot", `surface.open: ${JSON.stringify(opened)}`);
+  await waitFor(() => host.slotViews[opened.result.slot - 1], 15000, "the slot view to resolve");
+  assert.strictEqual(host.slotViews[opened.result.slot - 1].title, "Sketch an idea");
   const closed = await ctl.ideControl.handle({ id: "t2", action: "surface.close", args: { plugin: pid } });
-  assert.ok(closed.ok && closed.closed, `surface.close: ${JSON.stringify(closed)}`);
+  assert.ok(closed.ok && closed.result.closed, `surface.close: ${JSON.stringify(closed)}`);
   assert.strictEqual(host.slots.indexOf(pid), -1);
-  console.log(`[surface-e2e] surface.open moved it into slot ${opened.slot}; surface.close took it out`);
+  console.log(`[surface-e2e] surface.open moved it into slot ${opened.result.slot}; surface.close took it out`);
 
   // 4. share -> file on disk -> import again (an update after a preview)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corvin-share-"));
