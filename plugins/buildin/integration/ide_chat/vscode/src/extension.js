@@ -3072,7 +3072,6 @@ function activate(context) {
   // code. Thin client: every summary is an ordinary chat turn through ctl.client, so it inherits the console's own model
   // routing, L34 gate and audit trail - see voiceSummary.js's header for the full rationale.
   const voiceSummaryView = new VoiceSummaryViewProvider(context);
-  voiceSummaryView.ctl = ctl;
   const voiceSummaryEngine = new VoiceSummaryEngine({ context, ctl, view: voiceSummaryView, lens: null, loadClient });
   const voiceSummaryLens = new VoiceSummaryLens(voiceSummaryEngine);
   voiceSummaryEngine.lens = voiceSummaryLens;

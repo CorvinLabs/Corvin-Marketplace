@@ -100,6 +100,27 @@ function buildPrompt({ kind, profile, filePath, content }) {
   ].filter((l) => l !== "").join("\n");
 }
 
+/** A follow-up question about the same file, for the small chat embedded under the Voice Summary (Abschnitt 6: collapsed by
+ * default, "Frage oder Anmerkung"). Sent on the SAME hidden session as `buildPrompt`'s turns, so a prior summary of this or
+ * another file may already be in that session's history - the file is repeated here anyway so the answer is correct even
+ * when no summary was generated first (e.g. a question asked right away, or about a different file than the last summary). */
+function buildQuestionPrompt({ kind, filePath, content, question }) {
+  const truncated = String(content || "").length > MAX_CHARS;
+  const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
+  const what = kind === "adr" ? "an architecture decision record (ADR)" : "a source file";
+  return [
+    `A person reading ${what} in their editor has a follow-up question about it. Answer briefly and plainly, in Markdown`,
+    "without headings (this is a short chat reply, not another full summary); reference concrete lines or symbols where helpful.",
+    "",
+    `File: ${filePath || "(unsaved)"}`,
+    "```",
+    body,
+    "```",
+    "",
+    `Question: ${String(question || "").trim()}`,
+  ].join("\n");
+}
+
 /** { "Purpose": "text...", ... } from the model's Markdown answer, split on the SAME level-2 headings it was told to use. A
  * heading the model dropped is simply absent (never invented) - a missing key is a real signal, not a bug to paper over. */
 function parseSections(markdown, headings) {
@@ -221,6 +242,6 @@ class VoiceSummarySession {
 
 module.exports = {
   FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
-  detectKind, isExcluded, contentHash, cacheKey, buildPrompt, parseSections,
+  detectKind, isExcluded, contentHash, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
 };

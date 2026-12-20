@@ -4,7 +4,7 @@
 const vscode = require("vscode");
 const {
   PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
-  detectKind, isExcluded, cacheKey, buildPrompt, parseSections,
+  detectKind, isExcluded, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
 } = require("./voiceSummary");
 
@@ -105,6 +105,19 @@ class VoiceSummaryEngine {
       const entry = await this.generate(t, { force });
       if (speak && entry && entry.raw && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
     } catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
+  }
+
+  /** A follow-up question about `target`, on the same hidden session as its summary (Abschnitt 6's embedded mini chat). Never cached. */
+  async askAbout(target, question) {
+    const session = await this._ensureSession();
+    const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question });
+    return session.ask(prompt);
+  }
+
+  async askAboutActive(question) {
+    const t = this.activeTarget();
+    if (!t) throw new Error("Open a file to ask about it.");
+    return this.askAbout(t, question);
   }
 
   async dispose() { if (this.session) await this.session.dispose(); }

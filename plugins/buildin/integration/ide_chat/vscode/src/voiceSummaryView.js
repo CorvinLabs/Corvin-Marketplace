@@ -11,8 +11,7 @@ class VoiceSummaryViewProvider {
   constructor(context) {
     this.context = context;
     this.view = null;
-    this.ctl = null;   // set by activate(): owns the chat controller, used for the question field's MVP stub (reveal in chat)
-    this.engine = null; // set by activate(): { generate(uri), profile, setProfile } from extension.js
+    this.engine = null; // set by activate(): { generate(uri), profile, setProfile, askAboutActive(question) } from extension.js
     this.pending = null;
   }
 
@@ -43,12 +42,17 @@ class VoiceSummaryViewProvider {
     if (m.type === "ready") { if (this.pending) this.post(this.pending); return; }
     if (m.type === "setProfile" && this.engine && typeof m.profile === "string") { this.engine.setProfile(m.profile); return; }
     if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force }); return; }
-    if (m.type === "ask" && typeof m.text === "string" && m.text.trim()) {
-      // MVP stub (CONCEPT-0149 Abschnitt 6): no dedicated per-file thread yet - the question is handed to the ordinary chat view,
-      // prefilled, so the person still gets a real, gated model answer; it is just not rendered back into this panel.
-      if (this.ctl && typeof this.ctl.reveal === "function") {
-        const file = this.pending && this.pending.filePath ? ` (about ${path.basename(this.pending.filePath)})` : "";
-        await this.ctl.reveal(`${m.text.trim()}${file}`);
+    if (m.type === "ask" && typeof m.text === "string" && m.text.trim() && this.engine) {
+      // The embedded mini chat (CONCEPT-0149 Abschnitt 6): answered right here, on the same hidden session as the file's
+      // summary, instead of handing off to the main chat view. `token` just lets the webview match a reply to its request
+      // if more than one is ever in flight (there is no queueing here - each call is its own turn).
+      const question = m.text.trim();
+      const token = m.token;
+      try {
+        const answer = await this.engine.askAboutActive(question);
+        this.post({ type: "qaAnswer", token, question, answer });
+      } catch (e) {
+        this.post({ type: "qaAnswer", token, question, error: String(e && e.message || e) });
       }
     }
   }

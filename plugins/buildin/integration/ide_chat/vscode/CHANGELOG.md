@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.30 (2026-12-20)
+
+- **Voice Summary looks like one plugin now, not a bolted-on panel.** The chat toolbar's megaphone button glows (the same pulse
+  as the Voice summary button) while a fresh Voice Summary is being generated, so there is a visible sign of work even though the
+  answer streams into the separate Voice Summary sidebar. That sidebar is restyled to match the chat's own colours, buttons and
+  bubble shapes: a nicer pill-shaped Generate button, each summary section in its own card, and underneath the collapsed question
+  field a small embedded chat - the same bubble look as the main chat - where a follow-up question is now asked and answered right
+  there (same hidden session as the summary), instead of being handed off to the main chat view.
+- **All voice settings, in one place.** `corvinos.voice.language`, `.autoSend`, `.maxSeconds`, `.inputDevice`, `.autoplay` and
+  `.summary` now live under their own "CorvinOS > Voice" section in Settings, next to "CorvinOS > Voice Summary"
+  (`corvinos.voiceSummary.profile`), instead of mixed into the general CorvinOS section.
+
 ## 0.6.29 (2026-12-20)
 
 - **Voice Summary from the chat toolbar, read aloud.** A megaphone button next to Voice summary in the chat's own toolbar generates a

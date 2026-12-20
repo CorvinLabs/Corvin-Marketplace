@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.29",
+  "version": "0.6.30",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -441,169 +441,174 @@
     ],
     "configuration": [
       {
-      "title": "CorvinOS",
-      "properties": {
-        "corvinos.consoleUrl": {
-          "type": "string",
-          "default": "http://127.0.0.1:8765",
-          "scope": "machine",
-          "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
-        },
-        "corvinos.voice.language": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "pattern": "^([a-zA-Z]{2,8})?$",
-          "markdownDescription": "Language for speech input, for example `de` or `en`. Empty: the speech recognition hears the language itself. The spoken summary of an answer always follows the language of the answer itself; this setting is only its fallback when the answer names no language (for example a very short one)."
-        },
-        "corvinos.voice.autoSend": {
-          "type": "boolean",
-          "default": false,
-          "scope": "machine",
-          "description": "Send the transcript as soon as a recording ends. Off (default): it is placed in the message box, holding Space again records on and Enter sends."
-        },
-        "corvinos.voice.maxSeconds": {
-          "type": "number",
-          "default": 120,
-          "minimum": 5,
-          "maximum": 600,
-          "scope": "machine",
-          "description": "Longest recording in seconds."
-        },
-        "corvinos.voice.inputDevice": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
-        },
-        "corvinos.install.auto": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in Restricted Mode or a remote window. Turn off to install only after a confirmation."
-        },
-        "corvinos.voice.autoplay": {
-          "type": "boolean",
-          "default": true,
-          "scope": "window",
-          "markdownDescription": "Play the voice summary by itself as soon as an answer is finished. Off: the summary is still made and added to the chat as an audio message you can play later (the speaker button in the chat still switches the summary off completely)."
-        },
-        "corvinos.autoInstall": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "markdownDeprecationMessage": "Replaced by `#corvinos.install.auto#`. A value set here still counts while `corvinos.install.auto` is not set.",
-          "markdownDescription": "Replaced by `#corvinos.install.auto#`."
-        },
-        "corvinos.install.directory": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "Where CorvinOS is installed (the CorvinOS checkout). Empty uses `CorvinOS` in your home directory. A folder that exists and is not a CorvinOS checkout is never touched."
-        },
-        "corvinos.voice.summary": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
-        },
-        "corvinos.chat.location": {
-          "type": "string",
-          "enum": [
-            "left",
-            "right",
-            "editor"
-          ],
-          "default": "right",
-          "scope": "machine",
-          "enumDescriptions": [
-            "The CorvinOS view in the left side bar (its icon in the activity bar shows only with this choice)",
-            "The CorvinOS view in the right (secondary) side bar, where it always is unless you choose otherwise",
-            "An editor tab beside the current one"
-          ],
-          "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
-        },
-        "corvinos.chat.revealOnStart": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "markdownDescription": "Show the chat again when the right side bar has it hidden. VS Code remembers a hidden view, so the bar can end up with only the Decision panel; with this on, the chat is brought back at startup and when the Decision panel opens. Turn it off if you keep the chat hidden on purpose."
-        },
-        "corvinos.ide.control": {
-          "type": "string",
-          "enum": [
-            "off",
-            "view",
-            "ask"
-          ],
-          "default": "view",
-          "scope": "machine",
-          "enumDescriptions": [
-            "The console may not steer VS Code.",
-            "The console may look (the open file, the selection, problems, a file's text) and arrange (open a file at a line, show a view, move the Decision panel). Default.",
-            "Also change text and run terminal commands or VS Code commands - each one asked first; a text change may be allowed for the rest of the chat, a command never."
-          ],
-          "markdownDescription": "What the CorvinOS console may do in this VS Code when the assistant asks. Changes and commands need a trusted workspace; files are reached only below the open folders. Every action is logged in the output channel \"CorvinOS IDE control\"."
-        },
-        "corvinos.decisionView": {
-          "type": "string",
-          "enum": [
-            "panel",
-            "chat",
-            "file"
-          ],
-          "default": "panel",
-          "scope": "machine",
-          "enumDescriptions": [
-            "The dockable Decision panel, next to the code (drag it to any side bar or the panel area yourself)",
-            "The chat's own reader (the Knowledge tab's \"open\" view)",
-            "The raw Markdown file in an editor tab, as before"
-          ],
-          "markdownDescription": "Where a decision, concept or task referenced from code opens (the line-1 CodeLens, a hover link, Ctrl+click, \"Decisions and concepts that constrain this file\"): rendered as Markdown in the Decision panel or the chat, or as a plain file. Falls back to the file when no console is connected."
-        },
-        "corvinos.statusBar": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Show a CorvinOS item in the status bar that opens the chat."
-        },
-        "corvinos.kbNavigation": {
-          "type": "boolean",
-          "default": true,
-          "description": "Make Corvin references in every file navigable: decision, concept, idea, plan, review and note ids, task, epic and initiative ids a knowledge base knows, corvin://kb/<project>/<id>, kb:<uid>, repo:<Repo>/<path>#L42 and path:line become Ctrl+click links with a hover and Go to Definition. The knowledge graph is read from the console (read-only). Off: no links, hovers or definitions, and links into VS Code (vscode://corvinos.corvinos-chat/open) are refused."
-        },
-        "corvinos.console.openIn": {
-          "type": "string",
-          "enum": [
-            "editor",
-            "browser"
-          ],
-          "default": "editor",
-          "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
-        },
-        "corvinos.reviewPrompt": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
-        },
-        "corvinos.kbStatusBar": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "always",
-            "never"
-          ],
-          "default": "auto",
-          "scope": "window",
-          "enumDescriptions": [
-            "Show it while a decision, concept or task names the active file",
-            "Always show it, also with 0",
-            "Never show it"
-          ],
-          "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
+        "title": "CorvinOS",
+        "properties": {
+          "corvinos.consoleUrl": {
+            "type": "string",
+            "default": "http://127.0.0.1:8765",
+            "scope": "machine",
+            "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
+          },
+          "corvinos.install.auto": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in Restricted Mode or a remote window. Turn off to install only after a confirmation."
+          },
+          "corvinos.autoInstall": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDeprecationMessage": "Replaced by `#corvinos.install.auto#`. A value set here still counts while `corvinos.install.auto` is not set.",
+            "markdownDescription": "Replaced by `#corvinos.install.auto#`."
+          },
+          "corvinos.install.directory": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Where CorvinOS is installed (the CorvinOS checkout). Empty uses `CorvinOS` in your home directory. A folder that exists and is not a CorvinOS checkout is never touched."
+          },
+          "corvinos.chat.location": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "editor"
+            ],
+            "default": "right",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The CorvinOS view in the left side bar (its icon in the activity bar shows only with this choice)",
+              "The CorvinOS view in the right (secondary) side bar, where it always is unless you choose otherwise",
+              "An editor tab beside the current one"
+            ],
+            "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
+          },
+          "corvinos.chat.revealOnStart": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Show the chat again when the right side bar has it hidden. VS Code remembers a hidden view, so the bar can end up with only the Decision panel; with this on, the chat is brought back at startup and when the Decision panel opens. Turn it off if you keep the chat hidden on purpose."
+          },
+          "corvinos.ide.control": {
+            "type": "string",
+            "enum": [
+              "off",
+              "view",
+              "ask"
+            ],
+            "default": "view",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The console may not steer VS Code.",
+              "The console may look (the open file, the selection, problems, a file's text) and arrange (open a file at a line, show a view, move the Decision panel). Default.",
+              "Also change text and run terminal commands or VS Code commands - each one asked first; a text change may be allowed for the rest of the chat, a command never."
+            ],
+            "markdownDescription": "What the CorvinOS console may do in this VS Code when the assistant asks. Changes and commands need a trusted workspace; files are reached only below the open folders. Every action is logged in the output channel \"CorvinOS IDE control\"."
+          },
+          "corvinos.decisionView": {
+            "type": "string",
+            "enum": [
+              "panel",
+              "chat",
+              "file"
+            ],
+            "default": "panel",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The dockable Decision panel, next to the code (drag it to any side bar or the panel area yourself)",
+              "The chat's own reader (the Knowledge tab's \"open\" view)",
+              "The raw Markdown file in an editor tab, as before"
+            ],
+            "markdownDescription": "Where a decision, concept or task referenced from code opens (the line-1 CodeLens, a hover link, Ctrl+click, \"Decisions and concepts that constrain this file\"): rendered as Markdown in the Decision panel or the chat, or as a plain file. Falls back to the file when no console is connected."
+          },
+          "corvinos.statusBar": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "description": "Show a CorvinOS item in the status bar that opens the chat."
+          },
+          "corvinos.kbNavigation": {
+            "type": "boolean",
+            "default": true,
+            "description": "Make Corvin references in every file navigable: decision, concept, idea, plan, review and note ids, task, epic and initiative ids a knowledge base knows, corvin://kb/<project>/<id>, kb:<uid>, repo:<Repo>/<path>#L42 and path:line become Ctrl+click links with a hover and Go to Definition. The knowledge graph is read from the console (read-only). Off: no links, hovers or definitions, and links into VS Code (vscode://corvinos.corvinos-chat/open) are refused."
+          },
+          "corvinos.console.openIn": {
+            "type": "string",
+            "enum": [
+              "editor",
+              "browser"
+            ],
+            "default": "editor",
+            "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
+          },
+          "corvinos.reviewPrompt": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
+          },
+          "corvinos.kbStatusBar": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ],
+            "default": "auto",
+            "scope": "window",
+            "enumDescriptions": [
+              "Show it while a decision, concept or task names the active file",
+              "Always show it, also with 0",
+              "Never show it"
+            ],
+            "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
+          }
         }
-      }
+      },
+      {
+        "title": "CorvinOS > Voice",
+        "properties": {
+          "corvinos.voice.language": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "pattern": "^([a-zA-Z]{2,8})?$",
+            "markdownDescription": "Language for speech input, for example `de` or `en`. Empty: the speech recognition hears the language itself. The spoken summary of an answer always follows the language of the answer itself; this setting is only its fallback when the answer names no language (for example a very short one)."
+          },
+          "corvinos.voice.autoSend": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "description": "Send the transcript as soon as a recording ends. Off (default): it is placed in the message box, holding Space again records on and Enter sends."
+          },
+          "corvinos.voice.maxSeconds": {
+            "type": "number",
+            "default": 120,
+            "minimum": 5,
+            "maximum": 600,
+            "scope": "machine",
+            "description": "Longest recording in seconds."
+          },
+          "corvinos.voice.inputDevice": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
+          },
+          "corvinos.voice.autoplay": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Play the voice summary by itself as soon as an answer is finished. Off: the summary is still made and added to the chat as an audio message you can play later (the speaker button in the chat still switches the summary off completely)."
+          },
+          "corvinos.voice.summary": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
+          }
+        }
       },
       {
         "title": "CorvinOS > Voice Summary",
@@ -611,8 +616,14 @@
           "corvinos.voiceSummary.profile": {
             "type": "string",
             "default": "practitioner",
-            "enum": ["beginner", "practitioner"],
-            "enumDescriptions": ["Explains terms and the step-by-step flow for someone new to the codebase.", "Assumes familiarity with the language; focuses on what a change must respect."],
+            "enum": [
+              "beginner",
+              "practitioner"
+            ],
+            "enumDescriptions": [
+              "Explains terms and the step-by-step flow for someone new to the codebase.",
+              "Assumes familiarity with the language; focuses on what a change must respect."
+            ],
             "markdownDescription": "Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
           }
         }
