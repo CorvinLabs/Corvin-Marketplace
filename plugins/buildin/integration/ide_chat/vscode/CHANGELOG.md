@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.36 (2026-12-21)
+
+- **"To agent (btw)" is ready as soon as the main chat starts answering**, not only from its first streamed word: a note sent that early
+  is held by CorvinOS and delivered when the answer reads input.
+
 ## 0.6.35 (2026-12-21)
 
 - **Side chat.** A new "Side chat" view in the CorvinOS side bar ("CorvinOS: Open side chat"): ask on the side while the agent works -

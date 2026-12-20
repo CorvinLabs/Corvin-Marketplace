@@ -143,7 +143,8 @@ async function run() {
 
     // 6. btw: only while the main chat answers, only through the preview and its explicit Send
     await waitFor(() => ctl.conn && ctl.conn.connected, 20000, "chat A connected");
-    assert.ok(ctl.conn.send("Write an essay of about 2500 words on how caches fail in distributed systems, in plain prose with no headings or lists."), "the main chat started an answer");
+    assert.ok(ctl.conn.send("Write the numbers from 1 to 400, each on its own line, with no other text, then write the word done."), "the main chat started an answer");
+    ctl.publishMain();
     await waitFor(() => side.main && side.main.running, 60000, "the side chat seeing the main chat answer");
     const opened = await cdp.inWebview(".side-card-btw", (d) => {
       d.querySelectorAll(".side-card-btw")[1].click();

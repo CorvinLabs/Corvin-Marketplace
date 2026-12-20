@@ -861,6 +861,7 @@ class ChatController {
         const base = m.includeContext === true && text.trim() ? withContext(text, editorContext()) : text;
         const prompt = withAttachments(base, attachments);
         this.conn.send(prompt, { voiceOn: this.voiceOut });
+        this.publishMain();                     // the side chat may pass notes from now on, not only from the first streamed word
         this.cancelReload?.();
         break;
       }
