@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.31 (2026-12-20)
+
+- **Draw a sketch and send it.** A pencil button next to Files and Folder opens a drawing surface: pen, line, arrow, rectangle,
+  ellipse and text, six colours, three widths, undo, redo and clear. **Attach sketch** adds it to your next message like a pasted
+  image - a PNG the assistant sees, plus the editable drawing in the new `corvin.drawing` v1 format (docs/ADR-0019, PROTOCOL.md
+  "Sketches"). First piece of the idea board (Corvin-Knowledge CONCEPT-0150).
+
 ## 0.6.30 (2026-12-20)
 
 - **Voice Summary looks like one plugin now, not a bolted-on panel.** The chat toolbar's megaphone button glows (the same pulse

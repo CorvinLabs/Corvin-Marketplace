@@ -60,7 +60,8 @@ const args = [
   "--extensionDevelopmentPath", vsix ? standIn : path.join(__dirname, ".."),
   // CORVIN_E2E_SUITE=nav: the navigation suite (nav-suite.js, started by nav-e2e.sh against a sandbox console; it creates no chat)
   // CORVIN_E2E_SUITE=links: links-suite.js (a click on a linked document opens the file; needs no console, see links-e2e.sh)
-  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : "suite.js"),
+  // CORVIN_E2E_SUITE=sketch: sketch-suite.js (a sketch's PNG and corvin.drawing file reach the console's attachments; needs CORVIN_URL)
+  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : process.env.CORVIN_E2E_SUITE === "sketch" ? "sketch-suite.js" : "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
   ...(vsix ? [] : ["--disable-extensions"]),

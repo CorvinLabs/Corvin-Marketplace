@@ -16,6 +16,9 @@ const parts = {
   CHAT_JS: read("shared/webview/chat.js"),
   SLASH_JS: read("shared/webview/slash.js"),
   RICH_JS: read("shared/webview/rich.js"),
+  // the sketch surface and its own format corvin.drawing v1 (CONCEPT-0150, T-0651)
+  DRAWING_FORMAT_JS: read("shared/webview/drawing-format.js"),
+  DRAWING_CANVAS_JS: read("shared/webview/drawing-canvas.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
   ONBOARD_MODEL_JS: read("shared/webview/onboard-model.js"),
   GRAPH_LAYOUT_JS: read("shared/webview/graph-layout.js"),

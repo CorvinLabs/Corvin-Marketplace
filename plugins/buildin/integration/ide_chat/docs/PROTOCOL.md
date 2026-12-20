@@ -487,6 +487,25 @@ dragged from the Project view is attached by the host (the embedded browser does
 
 `speakDone {id?}` releases the voice summary button; the hosts send it after a speech failure and for a waiting summary that was dropped.
 
+## Sketches: `corvin.drawing` v1 (0.6.31, docs/ADR-0019)
+
+The pencil button next to Files/Folder opens a drawing surface (`shared/webview/drawing-canvas.js`): pen, line, arrow, rectangle, ellipse,
+text, six colours, three widths, undo/redo/clear. **Attach sketch** hands the host the usual `attachData` with two files, exactly like a pasted
+image: `sketch-<stamp>.png` (`image/png`, what the model sees) and `sketch-<stamp>.drawing.json` (`application/json`, the editable drawing). No
+new message type, no new console route; both land in the chat's `attachments/` and go with the next message as chips.
+
+The file format (`shared/webview/drawing-format.js`, own format, not CorvinTV's canvas vocabulary):
+
+```json
+{ "format": "corvin.drawing", "version": 1, "width": 960, "height": 600, "background": "#ffffff",
+  "strokes": [ { "id": "s1", "tool": "pen|line|arrow|rect|ellipse|text", "color": "#rrggbb", "width": 1-64,
+                 "points": [[x, y], ...], "text": "only for text" } ] }
+```
+
+Points are integers in the drawing's own pixels, inside `width` x `height` (16-8192). pen takes 1-5000 points, line/arrow a start and an end,
+rect/ellipse two corners, text one anchor (its `width` is the font size / 4). Limits: 2000 strokes, 100000 points in total, 500 characters per
+text, 2 MB. `validate` names every error at once and repairs nothing; unknown fields are dropped; an invalid sketch is never written.
+
 ## Navigation in JetBrains IDEs (JetBrains host)
 
 Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.java` and its providers, documented in `jetbrains/README.md`.
