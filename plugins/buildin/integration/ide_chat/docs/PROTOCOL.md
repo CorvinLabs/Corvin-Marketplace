@@ -506,6 +506,15 @@ Points are integers in the drawing's own pixels, inside `width` x `height` (16-8
 rect/ellipse two corners, text one anchor (its `width` is the font size / 4). Limits: 2000 strokes, 100000 points in total, 500 characters per
 text, 2 MB. `validate` names every error at once and repairs nothing; unknown fields are dropped; an invalid sketch is never written.
 
+**The tool as a module (0.6.32).** `shared/webview/drawing-canvas.js` needs only `drawing-format.js` and a container; it sets its own
+layout through the CSSOM (works under a style-nonce CSP with no host stylesheet; a host stylesheet only themes the classes
+`sketch*`). API: `CorvinDrawingCanvas.mount(container, {width, height, background, doc, onChange})` returns `{element, getDrawing(),
+toPng(), save() -> {doc, json, png}, load(doc), setTool(t), undo(), redo(), clear(), isEmpty(), resize(), getScale(), destroy()}`;
+`CorvinDrawingCanvas.openDialog({title, attachLabel, id?, attachId?, cancelId?, container?, width?, height?, doc?, onSave, onCancel,
+onEmpty})` is the ready-made overlay the chat composer uses. The surface fits the drawing into whatever room its container has (side
+bar, editor tab, full screen) at the largest size that keeps its proportions (at most 3x), follows every size change (`ResizeObserver`),
+draws at the screen's density, and stores points in drawing units - the saved file and the PNG never depend on the window size.
+
 ## Navigation in JetBrains IDEs (JetBrains host)
 
 Corvin-Knowledge ADR-2351/2352/2353, tasks T-0608..T-0611; `jetbrains/.../KbNav.java` and its providers, documented in `jetbrains/README.md`.

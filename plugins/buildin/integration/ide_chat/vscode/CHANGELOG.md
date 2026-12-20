@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.32 (2026-12-20)
+
+- **The sketch fits your screen.** The drawing surface now uses all the room it has - a narrow side bar, a wide editor tab or full
+  screen - at the largest size that keeps the drawing's proportions, follows every resize, and stays sharp on high-density screens.
+  What you draw is stored in the drawing's own coordinates, so the saved sketch and its PNG are the same at any window size.
+- **The sketch tool is a module.** It brings its own layout and works in any webview with two scripts and one call (`mount` or
+  `openDialog`), ready to be added to other windows (docs/ADR-0019 Amendment 1, PROTOCOL.md "Sketches").
+
 ## 0.6.31 (2026-12-20)
 
 - **Draw a sketch and send it.** A pencil button next to Files and Folder opens a drawing surface: pen, line, arrow, rectangle,

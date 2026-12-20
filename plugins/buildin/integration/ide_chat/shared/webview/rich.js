@@ -287,50 +287,24 @@
 
   // ---- sketch (T-0651, CONCEPT-0150): draw, then attach the PNG (what the model sees) and the editable corvin.drawing file ------------
   // Both go through the same upload as a pasted image (sendFiles -> attachData -> the host -> the console's attachments of this chat).
+  // The tool itself is the stand-alone module drawing-canvas.js (openDialog); this is only its place in the chat composer.
   const sketchBtn = $("attach-sketch");
   let sketch = null;
-  function closeSketch() {
-    const pop = $("sketch-pop");
-    if (sketch) { sketch.surface.destroy(); sketch = null; }
-    if (pop) pop.remove();
-    sketchBtn?.focus();
-  }
   function openSketch() {
-    if (!window.CorvinDrawingCanvas || sketch) return;
-    const pop = document.createElement("section");
-    pop.id = "sketch-pop";
-    pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", "Draw a sketch");
-    const head = document.createElement("div");
-    head.className = "sketch-head";
-    const title = document.createElement("span");
-    title.className = "grow";
-    title.textContent = "Sketch - attached to your next message";
-    const attach = document.createElement("button");
-    attach.type = "button";
-    attach.id = "sketch-attach";
-    attach.textContent = "Attach sketch";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.id = "sketch-cancel";
-    cancel.textContent = "Cancel";
-    head.append(title, attach, cancel);
-    pop.append(head);
-    document.body.append(pop);
-    const surface = window.CorvinDrawingCanvas.mount(pop, { width: 960, height: 600 });
-    sketch = { surface };
-    cancel.addEventListener("click", closeSketch);
-    pop.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.tagName !== "INPUT") { e.preventDefault(); closeSketch(); } });
-    attach.addEventListener("click", async () => {
-      if (!sketch) return;
-      if (sketch.surface.isEmpty()) { say("The sketch is empty."); return; }
-      try {
-        const { json, png } = await sketch.surface.save();
-        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
-        const jsonBlob = new Blob([json], { type: "application/json" });
-        closeSketch();
-        await sendFiles([{ file: png, name: `sketch-${stamp}.png` }, { file: jsonBlob, name: `sketch-${stamp}.drawing.json` }]);
-      } catch (err) { say(`The sketch could not be attached: ${err.message || err}`); }
+    if (!window.CorvinDrawingCanvas || (sketch && sketch.isOpen())) return;
+    sketch = window.CorvinDrawingCanvas.openDialog({
+      id: "sketch-pop", attachId: "sketch-attach", cancelId: "sketch-cancel",
+      title: "Sketch - attached to your next message", attachLabel: "Attach sketch",
+      onEmpty: () => say("The sketch is empty."),
+      onCancel: () => sketchBtn?.focus(),
+      onSave: async ({ json, png }) => {
+        sketchBtn?.focus();
+        try {
+          const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+          await sendFiles([{ file: png, name: `sketch-${stamp}.png` },
+            { file: new Blob([json], { type: "application/json" }), name: `sketch-${stamp}.drawing.json` }]);
+        } catch (err) { say(`The sketch could not be attached: ${err.message || err}`); }
+      },
     });
   }
   sketchBtn?.addEventListener("click", openSketch);

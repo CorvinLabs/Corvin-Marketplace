@@ -21,6 +21,14 @@ freehand line, at most 40 elements - a person's hand drawing does not fit it. Th
   message type, no console change (ADR-0001: thin client).
 - **First place: the chat composer** (pencil button next to Files/Folder). The idea board (CONCEPT-0150, T-0656) mounts the same surface.
 
+### Amendment 1 (2026-12-20, 0.6.32): one module, any size
+
+- The surface is a stand-alone module: layout set by the module itself, theming by the host; `mount()` and `openDialog()` are the two
+  ways to add it anywhere (the chat composer now uses `openDialog`). It is the first reusable "tool" of Corvin-Knowledge CONCEPT-0152.
+- It fits its container (side bar, editor tab, full screen), keeps the drawing's proportions, never crops, re-fits on every size change
+  and draws at the screen's density. The drawing's own coordinates and the PNG's size are independent of the window.
+- Test: `tests/webview-sketch.test.mjs` (narrow side bar, wide tab, full screen, 2x density, a plain page with only the two scripts).
+
 ## Consequences
 
 - The model sees a sketch as an image; it reads the JSON only when it is asked to (e.g. to redraw it as an explanatory graphic, CONCEPT-0151).

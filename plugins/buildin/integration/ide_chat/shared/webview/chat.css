@@ -306,18 +306,17 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 .chip-err { color: var(--error); }
 .muted { color: var(--muted); }
 /* the sketch dialog (drawing-canvas.js, T-0651): the drawing keeps its own white paper in every theme, so what is seen is what is saved */
-#sketch-pop { position: fixed; inset: 8px; z-index: 30; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
-#sketch-pop[hidden] { display: none; }
-.sketch-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.sketch-head .grow { flex: 1; }
-.sketch { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
-.sketch-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; }
+.sketch-pop { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }   /* layout: set by the module itself */
+.sketch-pop[hidden] { display: none; }
+.sketch-head { font-size: 12px; }
+
+.sketch-bar { font-size: 11px; }
 .sketch-bar button, .sketch-bar select { background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font: inherit; cursor: pointer; }
 .sketch-bar button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .sketch-bar .sketch-color { width: 18px; height: 18px; padding: 0; border-radius: 50%; }
-.sketch-stage { position: relative; flex: 1; min-height: 0; overflow: auto; }
-.sketch-canvas { display: block; max-width: 100%; height: auto; background: #fff; border: 1px solid var(--border); border-radius: 6px; touch-action: none; cursor: crosshair; }
-.sketch-text { position: absolute; min-width: 120px; font: 13px sans-serif; padding: 1px 4px; }
+
+.sketch-canvas { background: #fff; outline: 1px solid var(--border); border-radius: 6px; cursor: crosshair; }
+.sketch-text { font: 13px sans-serif; padding: 1px 4px; }
 body.dragging::after { content: "Drop files or a folder to attach them"; position: fixed; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--fg); font-size: 14px; pointer-events: none; z-index: 20; }
 .artifact { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; background: var(--surface); }
 .artifact-head { display: flex; gap: 8px; align-items: center; font-size: 12px; }
