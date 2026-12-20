@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.28 (2026-12-20)
+
+- **Voice Summary for the active file or ADR.** A `$(megaphone) Voice Summary` CodeLens above line 1 of every code file and every ADR
+  Markdown file generates a didactic, profile-aware explanation of that file (what it is for, how it fits together, what binds it,
+  pitfalls, risks) in the new "Voice Summary" view of the right side bar. Two profiles for now, `beginner` and `practitioner`
+  (`corvinos.voiceSummary.profile`); a collapsed question field under the summary forwards follow-up questions into the normal chat.
+  Summaries are cached per file content, profile and format version. Background: Corvin-Knowledge CONCEPT-0149, Plugin-ADR-0018.
+
 ## 0.6.27 (2026-12-19)
 
 - **The JetBrains package catches up.** `corvinos-chat-jetbrains-0.6.27.zip` is built and shipped again (0.6.21 through 0.6.26 only ever
