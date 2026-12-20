@@ -61,6 +61,10 @@ header button { background: transparent; color: var(--muted); padding: 2px 9px; 
 header button:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
 #speak.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
 #speak.speaking { animation: pulse 1.2s infinite; }
+/* The Voice Summary button while a fresh summary is being generated: the same pulse as #speak.speaking (CONCEPT-0149) -
+   a lit, animated megaphone is the one visible sign that something is happening, since the answer streams into the
+   separate Voice Summary sidebar, not into this chat's own log. */
+#voice-summary-file.generating { color: var(--accent); animation: pulse 1.2s infinite; }
 #status { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
 #status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: middle; }
 #status[data-conn="connected"]::before { background: var(--add); }
@@ -3857,8 +3861,12 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     post({ type: "setVoiceOut", on: state.voiceOut });
     updateControls();
   });
+  let voiceSummaryBusy = false;
   voiceSummaryFileBtn.addEventListener("click", () => {
-    voiceSummaryFileBtn.disabled = true;
+    if (voiceSummaryBusy) return;
+    voiceSummaryBusy = true;
+    voiceSummaryFileBtn.classList.add("generating");
+    voiceSummaryFileBtn.setAttribute("aria-busy", "true");
     post({ type: "voiceSummaryActiveFile" });
   });
   newBtn.addEventListener("click", () => post({ type: "newChat" }));
@@ -4340,7 +4348,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
         break;
       case "voiceSummaryDone":
-        voiceSummaryFileBtn.disabled = false;
+        voiceSummaryBusy = false;
+        voiceSummaryFileBtn.classList.remove("generating");
+        voiceSummaryFileBtn.setAttribute("aria-busy", "false");
         break;
       case "settings":
         renderSettings(m);
