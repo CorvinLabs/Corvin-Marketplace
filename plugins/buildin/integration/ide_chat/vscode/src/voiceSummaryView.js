@@ -1,0 +1,57 @@
+"use strict";
+// The Voice Summary sidebar view (CONCEPT-0149): shows the active file's didactic summary, a profile picker, and underneath it a
+// collapsed-by-default question field. Modelled on DecisionViewProvider (decisionView.js): the host pushes state, the webview never
+// fetches anything itself.
+const vscode = require("vscode");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+class VoiceSummaryViewProvider {
+  constructor(context) {
+    this.context = context;
+    this.view = null;
+    this.ctl = null;   // set by activate(): owns the chat controller, used for the question field's MVP stub (reveal in chat)
+    this.engine = null; // set by activate(): { generate(uri), profile, setProfile } from extension.js
+    this.pending = null;
+  }
+
+  html() {
+    const nonce = crypto.randomBytes(18).toString("base64").replace(/[^A-Za-z0-9]/g, "");
+    const tpl = fs.readFileSync(path.join(this.context.extensionPath, "media", "voiceSummary.html"), "utf8");
+    return tpl.split("{{NONCE}}").join(nonce);
+  }
+
+  resolveWebviewView(view) {
+    this.view = view;
+    view.webview.options = { enableScripts: true, localResourceRoots: [] };
+    view.webview.html = this.html();
+    view.webview.onDidReceiveMessage((m) => { this.onMessage(m).catch(() => {}); });
+    view.onDidDispose(() => { if (this.view === view) this.view = null; });
+  }
+
+  post(msg) { if (this.view) this.view.webview.postMessage(msg); }
+
+  /** { filePath, kind, profile, status: "idle"|"loading"|"ready"|"stale"|"error", sections?, error? } */
+  show(state) {
+    this.pending = { type: "state", ...state };
+    this.post(this.pending);
+  }
+
+  async onMessage(m) {
+    if (!m || typeof m !== "object") return;
+    if (m.type === "ready") { if (this.pending) this.post(this.pending); return; }
+    if (m.type === "setProfile" && this.engine && typeof m.profile === "string") { this.engine.setProfile(m.profile); return; }
+    if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force }); return; }
+    if (m.type === "ask" && typeof m.text === "string" && m.text.trim()) {
+      // MVP stub (CONCEPT-0149 Abschnitt 6): no dedicated per-file thread yet - the question is handed to the ordinary chat view,
+      // prefilled, so the person still gets a real, gated model answer; it is just not rendered back into this panel.
+      if (this.ctl && typeof this.ctl.reveal === "function") {
+        const file = this.pending && this.pending.filePath ? ` (about ${path.basename(this.pending.filePath)})` : "";
+        await this.ctl.reveal(`${m.text.trim()}${file}`);
+      }
+    }
+  }
+}
+
+module.exports = { VoiceSummaryViewProvider };

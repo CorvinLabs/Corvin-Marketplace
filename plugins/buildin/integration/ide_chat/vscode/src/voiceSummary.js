@@ -1,0 +1,226 @@
+"use strict";
+// Voice Summary for files and ADRs (Corvin-Knowledge CONCEPT-0149): a profile-driven, didactic summary of the
+// file the person has open, shown next to the code (CodeLens + a sidebar view) instead of only on chat answers.
+//
+// Thin client (plugin ADR-0001): no model call happens here directly. Every summary and every follow-up question
+// is sent as an ordinary chat turn through the SAME gated pipeline normal chat uses (CorvinClient + ChatConnection,
+// shared/client/corvin-client.mjs) - the same model routing, the same L34 data-flow gate, the same audit trail.
+// This module only builds the prompt, keeps one dedicated hidden chat session per workspace so summaries do not
+// clutter the person's own chat list, and caches the result by (file content hash, profile, format version).
+//
+// MVP scope (CONCEPT-0149 Abschnitt 2): two profiles only, "beginner" and "practitioner". No hover provider, no
+// diff summaries, no team profiles, no cross-tenant shared cache, no dedicated per-file conversation thread for
+// the question field - a question is forwarded into the ordinary chat view (see voiceSummaryView.js) instead.
+
+const crypto = require("crypto");
+const path = require("path");
+
+/** Bumped whenever the prompt or the expected section headings change, so an old cache entry never masquerades as the new format. */
+const FORMAT_VERSION = 1;
+
+/** The only two profiles this MVP offers (CONCEPT-0149 Abschnitt 2); more are additive, never a breaking rename. */
+const PROFILES = Object.freeze({
+  beginner: {
+    label: "Beginner",
+    instruction:
+      "Write for someone new to this codebase. Explain every term you use, prefer short sentences, and include a " +
+      "small glossary of the non-obvious words you had to use. Keep it concrete: point at real names and steps " +
+      "rather than describing the file in the abstract.",
+  },
+  practitioner: {
+    label: "Practitioner",
+    instruction:
+      "Write for someone who will change this file today. Assume familiarity with the language and the general " +
+      "shape of the codebase; do not explain basic syntax. Focus on what a change here must respect (entry points, " +
+      "invariants, tests) rather than restating what the code visibly does line by line.",
+  },
+});
+
+const DEFAULT_PROFILE = "practitioner";
+
+/** Section headings the model is told to use verbatim - CONCEPT-0149 Abschnitt 5, shortened to what the MVP renders. */
+const CODE_HEADINGS = Object.freeze(["Purpose", "Where it sits", "Main flow", "Watch out for", "Glossary"]);
+const ADR_HEADINGS = Object.freeze(["Decision", "Problem", "What is now forbidden", "Status"]);
+
+/** Lockfiles, generated bundles and binaries never get a summary sent to a model (CONCEPT-0149 Abschnitt 8). */
+const EXCLUDED_BASENAME_RE = /^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Cargo\.lock|poetry\.lock)$/i;
+const EXCLUDED_PATH_RE = /[\\/](node_modules|dist|out|build|\.git|__pycache__)[\\/]/;
+const EXCLUDED_EXT_RE = /\.(min\.js|min\.css|map|lock|png|jpg|jpeg|gif|webp|ico|pdf|zip|tar|gz|woff2?|ttf|wasm|so|dylib|dll|exe|bin)$/i;
+
+/** code, when the file is plain source; adr, when it is a Corvin-Knowledge-style decision record. Pure (no fs access: the caller
+ * already has the content in hand, from the open editor - never a second read of the file). */
+function detectKind(filePath, content) {
+  const base = path.basename(String(filePath || ""));
+  if (/^ADR-\d+/i.test(base) || /[\\/]decisions[\\/]/.test(String(filePath || ""))) return "adr";
+  if (/^-{3}\s*$/m.test(String(content || "").slice(0, 20)) && /^id:\s*ADR-\d+/m.test(String(content || "").slice(0, 400))) return "adr";
+  return "code";
+}
+
+/** Whether this file should ever be offered a Voice Summary at all (CONCEPT-0149 Abschnitt 8, "binary/generated/lockfile"). */
+function isExcluded(filePath) {
+  const p = String(filePath || "");
+  const base = path.basename(p);
+  return EXCLUDED_BASENAME_RE.test(base) || EXCLUDED_PATH_RE.test(p) || EXCLUDED_EXT_RE.test(p);
+}
+
+/** sha256 hex of the file's content - the cache key's primary component (CONCEPT-0149 Abschnitt 4: content hash, not commit id). */
+function contentHash(content) {
+  return crypto.createHash("sha256").update(String(content || ""), "utf8").digest("hex");
+}
+
+/** One string a Map can key on: content hash + relative path + profile + format version. The path is part of the key only so two
+ * identical files at different paths do not share a "Where it sits" answer that names the wrong location. */
+function cacheKey({ filePath, profile, content }) {
+  return [contentHash(content), String(filePath || ""), String(profile || DEFAULT_PROFILE), FORMAT_VERSION].join("\u0000");
+}
+
+const MAX_CHARS = 60_000; // ~15k tokens of raw text; above this the file is summarised from a truncation, clearly marked (Abschnitt 8)
+
+/** The chat turn's text. Headings are demanded verbatim so the webview and the E2E test can both split the answer into sections
+ * without an extra model call - the one piece of structure this MVP asks the model to hold to. */
+function buildPrompt({ kind, profile, filePath, content }) {
+  const p = PROFILES[profile] || PROFILES[DEFAULT_PROFILE];
+  const headings = kind === "adr" ? ADR_HEADINGS : CODE_HEADINGS;
+  const truncated = String(content || "").length > MAX_CHARS;
+  const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
+  const what = kind === "adr" ? "an architecture decision record (ADR)" : "a source file";
+  return [
+    `You are writing a short, didactic "Voice Summary" of ${what} for a person reading it in their editor, so they can`,
+    "understand AI-generated content instead of only trusting it. Audience and depth:",
+    p.instruction,
+    "",
+    "Reply in Markdown using EXACTLY these level-2 headings, in this order, and no others:",
+    ...headings.map((h) => `## ${h}`),
+    "",
+    truncated ? "The file was too large and is shown truncated below; say so once under \"Purpose\" if that limits your answer." : "",
+    `File: ${filePath || "(unsaved)"}`,
+    "```",
+    body,
+    "```",
+  ].filter((l) => l !== "").join("\n");
+}
+
+/** { "Purpose": "text...", ... } from the model's Markdown answer, split on the SAME level-2 headings it was told to use. A
+ * heading the model dropped is simply absent (never invented) - a missing key is a real signal, not a bug to paper over. */
+function parseSections(markdown, headings) {
+  const text = String(markdown || "");
+  const out = {};
+  const hs = headings || CODE_HEADINGS;
+  for (let i = 0; i < hs.length; i++) {
+    const h = hs[i];
+    const re = new RegExp(`^##\\s+${h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m");
+    const m = re.exec(text);
+    if (!m) continue;
+    const start = m.index + m[0].length;
+    let end = text.length;
+    for (let j = i + 1; j < hs.length; j++) {
+      const re2 = new RegExp(`^##\\s+${hs[j].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m");
+      const m2 = re2.exec(text.slice(start));
+      if (m2) { end = start + m2.index; break; }
+    }
+    // the next ANY level-2 heading also ends a section, even one not on our list (the model adding an extra section)
+    const anyNext = /^##\s+/m.exec(text.slice(start));
+    if (anyNext && start + anyNext.index < end) end = start + anyNext.index;
+    out[h] = text.slice(start, end).trim();
+  }
+  return out;
+}
+
+/** A small Map-backed cache, bounded so a long session does not grow it forever. Process memory only for this MVP (CONCEPT-0149
+ * open question 6, "shared cache", is left for a later iteration - see the concept's open questions). */
+class VoiceSummaryCache {
+  constructor(maxEntries = 200) {
+    this.maxEntries = maxEntries;
+    this.map = new Map();
+  }
+
+  get(key) { return this.map.get(key); }
+
+  set(key, value) {
+    this.map.delete(key);
+    this.map.set(key, value);
+    while (this.map.size > this.maxEntries) this.map.delete(this.map.keys().next().value);
+  }
+
+  /** Every cached entry for this file path, any profile (used to show "stale" when the file changed under a cached entry). */
+  forPath(filePath) {
+    return [...this.map.entries()].filter(([k]) => k.split("\u0000")[1] === String(filePath || ""));
+  }
+
+  invalidatePath(filePath) {
+    for (const [k] of this.forPath(filePath)) this.map.delete(k);
+  }
+}
+
+/**
+ * Drives exactly one ChatConnection for the Voice Summary feature, reused across files and questions so the editor does not pile up
+ * a new visible chat per CodeLens click. Created lazily (connecting costs a round trip); turns are serialised (a ChatConnection
+ * answers one turn at a time, same as the main chat view).
+ * @param {{client: import("../../../shared/client/corvin-client.mjs").CorvinClient, ChatConnection: Function, title?: string}} opts
+ */
+class VoiceSummarySession {
+  constructor({ client, ChatConnection, title = "Voice Summary" }) {
+    this.client = client;
+    this.ChatConnection = ChatConnection;
+    this.title = title;
+    this.sid = null;
+    this.conn = null;
+    this._queue = Promise.resolve();
+  }
+
+  async _ensureConnected() {
+    if (this.conn && this.conn.connected) return;
+    if (!this.sid) {
+      const session = await this.client.createSession(this.title);
+      this.sid = session.sid;
+    }
+    const events = [];
+    const states = [];
+    const conn = new this.ChatConnection(this.client, this.sid, { onEvent: (e) => events.push(e), onState: (s) => states.push(s) });
+    conn._events = events; // the one place this module reaches into ChatConnection's innards; kept private to this file
+    conn._states = states;
+    await conn.start();
+    await new Promise((resolve, reject) => {
+      const t0 = Date.now();
+      const t = setInterval(() => {
+        if (states.includes("connected")) { clearInterval(t); resolve(); }
+        else if (states.includes("offline") || Date.now() - t0 > 20_000) { clearInterval(t); reject(new Error("Voice Summary chat did not connect")); }
+      }, 100);
+    });
+    this.conn = conn;
+  }
+
+  /** One turn, start to finish: connects if needed, sends `prompt`, waits for "done", returns the concatenated delta text.
+   * Serialised through `_queue` so two near-simultaneous calls (two files opened quickly) do not interleave on one connection. */
+  ask(prompt, { timeoutMs = 120_000 } = {}) {
+    const run = this._queue.then(() => this._askOnce(prompt, timeoutMs));
+    this._queue = run.catch(() => {}); // a failed turn must not wedge the queue for the next caller
+    return run;
+  }
+
+  async _askOnce(prompt, timeoutMs) {
+    await this._ensureConnected();
+    const events = this.conn._events;
+    const from = events.length;
+    if (!this.conn.send(prompt)) throw new Error("Voice Summary chat is not ready");
+    await new Promise((resolve, reject) => {
+      const t0 = Date.now();
+      const t = setInterval(() => {
+        if (events.slice(from).some((e) => e.type === "done")) { clearInterval(t); resolve(); }
+        else if (Date.now() - t0 > timeoutMs) { clearInterval(t); reject(new Error(`Voice Summary turn timed out after ${timeoutMs}ms`)); }
+      }, 150);
+    });
+    return events.slice(from).filter((e) => e.type === "delta").map((e) => e.text).join("");
+  }
+
+  async dispose() {
+    if (this.conn) { try { this.conn.close(); } catch { /* already gone */ } this.conn = null; }
+    if (this.sid) { try { await this.client.deleteSession(this.sid); } catch { /* console may already be gone */ } this.sid = null; }
+  }
+}
+
+module.exports = {
+  FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  detectKind, isExcluded, contentHash, cacheKey, buildPrompt, parseSections,
+  VoiceSummaryCache, VoiceSummarySession,
+};

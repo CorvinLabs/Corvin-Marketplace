@@ -23,6 +23,9 @@ const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./rev
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
 const { DecisionViewProvider, PANEL_TYPE: DECISION_PANEL_TYPE } = require("./decisionView");
+const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
+const { VoiceSummaryLens } = require("./voiceSummaryLens");
+const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
 const { BrowserView } = require("./browserview");
 const Entry = require("./entrypoints");
@@ -3057,6 +3060,16 @@ function activate(context) {
   const ctl = new ChatController(context);
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
+  // Voice Summary (Corvin-Knowledge CONCEPT-0149): a profile-driven didactic summary of the active file or ADR, next to the
+  // code. Thin client: every summary is an ordinary chat turn through ctl.client, so it inherits the console's own model
+  // routing, L34 gate and audit trail - see voiceSummary.js's header for the full rationale.
+  const voiceSummaryView = new VoiceSummaryViewProvider(context);
+  voiceSummaryView.ctl = ctl;
+  const voiceSummaryEngine = new VoiceSummaryEngine({ context, ctl, view: voiceSummaryView, lens: null, loadClient });
+  const voiceSummaryLens = new VoiceSummaryLens(voiceSummaryEngine);
+  voiceSummaryEngine.lens = voiceSummaryLens;
+  voiceSummaryView.engine = voiceSummaryEngine;
+  ctl.voiceSummary = voiceSummaryEngine;
   // The console may steer this window (setting corvinos.ide.control: off | view (default) | ask), see src/ideactions.js.
   const ideLog = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("CorvinOS IDE control") : null;
   ctl.ideWindow = crypto.randomUUID();       // two windows can show one chat: the console steers the one the person wrote from
@@ -3075,6 +3088,9 @@ function activate(context) {
     if (!e.affectsConfiguration("corvinos.ide.control")) return;
     ideGrants.clear();
     if (ctl.conn && typeof ctl.conn.hello === "function") ctl.conn.hello();
+  }));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration("corvinos.voiceSummary.profile")) { voiceSummaryLens.invalidate(); voiceSummaryEngine.renderActive(); }
   }));
   /**
    * `openEntity`'s first attempt (plugin ADR-0017): the entity rendered as Markdown in the Decision panel or the chat's reader,
@@ -3118,6 +3134,17 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
     vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
+    // Voice Summary's own dockable view, like the Decision panel - drag it anywhere, independent of the chat.
+    vscode.window.registerWebviewViewProvider("corvinos.voiceSummary", voiceSummaryView, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),
+    { dispose: () => voiceSummaryLens.dispose() },
+    vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async () => {
+      try { await vscode.commands.executeCommand("corvinos.voiceSummary.focus"); } catch { /* container may be hidden; it still gets the content once shown */ }
+      await voiceSummaryEngine.generateForActive({ force: false });
+    }),
+    vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
+    vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
+    { dispose: () => voiceSummaryEngine.dispose() },
     vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : vscode.commands.executeCommand("corvinos.decision.focus"))),
     // Free to move: out of its view into an editor tab (drag it to any group), into a window of its own, and back.
     vscode.commands.registerCommand("corvinos.detachDecisionPanel", () => decisionView.detach()),

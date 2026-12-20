@@ -571,7 +571,7 @@ test("finding 6: the extension activates on startup (status bar visible at once)
     assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
     assert.equal(h.bar.shown, true, "the status bar item is shown");
     // the knowledge-base navigation is registered from activate() (and reads nothing until a provider is used)
-    assert.deepEqual(h.navProviders, ["links", "definition", "hover", "symbols", "codelens", "references", "codelens", "hover", "codeactions"]);   // codelens + hover: the line-level layer; codeactions: the lightbulb
+    assert.deepEqual(h.navProviders, ["codelens", "links", "definition", "hover", "symbols", "codelens", "references", "codelens", "hover", "codeactions"]);   // first codelens: Voice Summary (CONCEPT-0149); codelens + hover next: the line-level layer; codeactions: the lightbulb
     assert.ok(h.uriHandler && typeof h.uriHandler.handleUri === "function", "the vscode://corvinos.corvinos-chat URI handler is registered");
     for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine", "corvinos.adrsForFile",
       "corvinos.tasksForFile", "corvinos.entryPoints", "corvinos.openKbEntry", "corvinos.pickRepoForFolder", "corvinos.anchorsAtLine", "corvinos.openLineAnchor",

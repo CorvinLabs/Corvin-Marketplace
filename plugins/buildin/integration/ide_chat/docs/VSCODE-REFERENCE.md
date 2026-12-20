@@ -26,6 +26,7 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.kbStatusBar` | `auto` | The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). `auto` shows it while something names the file, `always` also with 0, `never` hides it. Needs `corvinos.kbNavigation` |
 | `corvinos.decisionView` | `panel` | Where a decision, concept or task referenced from code opens (ADR-0017): `panel` renders it in the dockable Decision panel (drag it to any side bar or the panel area), `chat` in the chat's own reader, `file` opens the raw Markdown file as before. Falls back to `file` when no console is connected |
 | `corvinos.reviewPrompt` | `true` | Ask once, after the first answer that finished without an error, for a Marketplace rating. Nothing is sent; **Rate** opens the listing in your browser. Only VS Code itself asks (not VSCodium, Cursor and the like) |
+| `corvinos.voiceSummary.profile` | `practitioner` | Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for: `beginner` (explains terms and the flow step by step) or `practitioner` (assumes familiarity with the language, focuses on what a change must respect). A CodeLens on line 1 of a code file or an ADR, and the Voice Summary view, offer the same two choices. Changes apply to summaries generated from now on; already-cached ones are not rewritten |
 
 Commands (`Ctrl+Shift+P`, "CorvinOS"; `Ctrl+Alt+K` opens the chat): Open the chat (left, right, editor tab or a menu), Attach to Chat, Attach the active file, Ask about the selection, New chat, Start or stop voice input, Set up this folder as a Corvin
 project, Check setup, Reconnect, Set Up CorvinOS Now (Retry of the setup card), Open the console in the browser, Toggle full-screen chat, Show the project's tasks, Show the knowledge base, Show the projects,
@@ -35,6 +36,13 @@ knowledge-base links, Decisions, concepts and tasks for this file (`corvinos.ent
 lenses, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`), `corvinos.askAbout` (`{ref}`: "Explain <ref>" in the message
 box; it is never sent by itself) and `corvinos.openKbEntry` (`{uri, project, field, index}`: an entry of a knowledge-base file's `paths:`, `docs:`
 or `commits:`, by position).
+
+Voice Summary (Corvin-Knowledge CONCEPT-0149): `corvinos.voiceSummary.generateForActive` (Command Palette, and the CodeLens on line 1 of
+a code file or an ADR markdown file) opens the Voice Summary view and generates a didactic summary of the active file at the chosen profile,
+or shows the cached one when the file has not changed since; `corvinos.voiceSummary.regenerateForActive` ignores the cache. The summary and a
+later question are ordinary chat turns through the same console connection the chat view uses - no separate model call, no separate login.
+The question field under the summary is collapsed by default; sending a question currently opens it in the ordinary chat view rather than
+answering inline (first iteration - see the concept's open questions for the planned per-file thread).
 
 ## Navigation between code and the knowledge bases
 

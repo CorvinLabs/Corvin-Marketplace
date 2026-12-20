@@ -107,6 +107,13 @@
           "name": "Decision",
           "icon": "media/activity.svg",
           "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.voiceSummary",
+          "name": "Voice Summary",
+          "icon": "media/activity.svg",
+          "visibility": "collapsed"
         }
       ],
       "corvinos": [
@@ -123,6 +130,16 @@
       {
         "command": "corvinos.askSelection",
         "title": "Ask about the selection",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.voiceSummary.generateForActive",
+        "title": "Voice Summary: Generate for Active File",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.voiceSummary.regenerateForActive",
+        "title": "Voice Summary: Regenerate for Active File",
         "category": "CorvinOS"
       },
       {
@@ -430,6 +447,13 @@
           "default": "http://127.0.0.1:8765",
           "scope": "machine",
           "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
+        },
+        "corvinos.voiceSummary.profile": {
+          "type": "string",
+          "default": "practitioner",
+          "enum": ["beginner", "practitioner"],
+          "enumDescriptions": ["Explains terms and the step-by-step flow for someone new to the codebase.", "Assumes familiarity with the language; focuses on what a change must respect."],
+          "markdownDescription": "Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
         },
         "corvinos.voice.language": {
           "type": "string",

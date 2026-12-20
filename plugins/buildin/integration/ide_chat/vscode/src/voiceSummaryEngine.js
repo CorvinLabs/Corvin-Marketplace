@@ -1,0 +1,109 @@
+"use strict";
+// Wires the Voice Summary core (voiceSummary.js, vscode-free and unit-tested) to the running extension: the active editor, the
+// shared CorvinClient/ChatConnection the main chat already authenticates (ctl.client), the sidebar view, and the CodeLens.
+const vscode = require("vscode");
+const {
+  PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  detectKind, isExcluded, cacheKey, buildPrompt, parseSections,
+  VoiceSummaryCache, VoiceSummarySession,
+} = require("./voiceSummary");
+
+/** The profile lives in VS Code's own settings (CONCEPT-0149 Abschnitt 2: "a VS Code user setting"), not in internal state,
+ * so it is visible and editable from the Settings UI like any other corvinos.* setting. */
+function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
+
+class VoiceSummaryEngine {
+  /** @param {{context: import("vscode").ExtensionContext, ctl: object, view: import("./voiceSummaryView").VoiceSummaryViewProvider, lens: import("./voiceSummaryLens").VoiceSummaryLens, loadClient: Function}} opts */
+  constructor({ context, ctl, view, lens, loadClient }) {
+    this.context = context;
+    this.ctl = ctl;
+    this.view = view;
+    this.lens = lens;
+    this.loadClient = loadClient;
+    this.cache = new VoiceSummaryCache();
+    this.session = null;
+    this._generation = 0;
+  }
+
+  profile() {
+    const stored = cfg().get("voiceSummary.profile");
+    return typeof stored === "string" && PROFILES[stored] ? stored : DEFAULT_PROFILE;
+  }
+
+  setProfile(p) {
+    if (!PROFILES[p]) return;
+    cfg().update("voiceSummary.profile", p, vscode.ConfigurationTarget.Global);
+    this.lens.invalidate();
+    this.renderActive();
+  }
+
+  cacheKeyFor({ filePath, profile, content }) { return cacheKey({ filePath, profile, content }); }
+
+  activeTarget() {
+    const ed = vscode.window.activeTextEditor;
+    if (!ed || ed.document.uri.scheme !== "file") return null;
+    const filePath = ed.document.uri.fsPath;
+    if (isExcluded(filePath)) return null;
+    const content = ed.document.getText();
+    return { uri: ed.document.uri, filePath, content, kind: detectKind(filePath, content) };
+  }
+
+  /** Pushes the current state of the active file into the sidebar view, without generating anything. */
+  renderActive() {
+    const t = this.activeTarget();
+    const profile = this.profile();
+    if (!t) { this.view.show({ filePath: null, status: "idle" }); return; }
+    const key = this.cacheKeyFor({ filePath: t.filePath, profile, content: t.content });
+    const hit = this.cache.get(key);
+    if (hit) this.view.show({ filePath: t.filePath, kind: t.kind, profile, status: "ready", sections: hit.sections });
+    else this.view.show({ filePath: t.filePath, kind: t.kind, profile, status: "idle" });
+  }
+
+  async _ensureSession() {
+    if (this.session) return this.session;
+    await this.ctl.whenReady();
+    if (!this.ctl.client) throw new Error("Not connected to a CorvinOS console");
+    const { ChatConnection } = await this.loadClient();
+    this.session = new VoiceSummarySession({ client: this.ctl.client, ChatConnection, title: "Voice Summary" });
+    return this.session;
+  }
+
+  /** Generates (or returns the cached) summary for `target` at `profile`; always updates the view and the lens. */
+  async generate(target, { force = false } = {}) {
+    const profile = this.profile();
+    const key = this.cacheKeyFor({ filePath: target.filePath, profile, content: target.content });
+    if (!force) {
+      const hit = this.cache.get(key);
+      if (hit) { this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "ready", sections: hit.sections }); return hit; }
+    }
+    const headings = target.kind === "adr" ? ADR_HEADINGS : CODE_HEADINGS;
+    this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "loading" });
+    const myGen = ++this._generation;
+    let text;
+    try {
+      const session = await this._ensureSession();
+      const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content });
+      text = await session.ask(prompt);
+    } catch (e) {
+      if (myGen === this._generation) this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "error", error: String(e && e.message || e) });
+      throw e;
+    }
+    const sections = parseSections(text, headings);
+    const entry = { sections, raw: text, generatedAt: new Date().toISOString(), profile, kind: target.kind };
+    this.cache.set(key, entry);
+    this.lens.invalidate();
+    if (myGen === this._generation) this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "ready", sections });
+    return entry;
+  }
+
+  async generateForActive({ force = false } = {}) {
+    const t = this.activeTarget();
+    if (!t) { vscode.window.showInformationMessage("Open a file to generate a Voice Summary."); return; }
+    try { await this.generate(t, { force }); }
+    catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
+  }
+
+  async dispose() { if (this.session) await this.session.dispose(); }
+}
+
+module.exports = { VoiceSummaryEngine, PROFILES };
