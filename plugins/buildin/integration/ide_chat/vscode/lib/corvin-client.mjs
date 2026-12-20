@@ -393,9 +393,31 @@ export class CorvinClient {
     }
   }
 
-  async listSessions() {
+  /** The chats of the chat list: main chats only. A side chat (ADR-2363, kind "side") belongs to its main chat and is shown in the
+   * side chat view, never as a chat of its own; `{ includeSide: true }` returns every session. */
+  async listSessions({ includeSide = false } = {}) {
     const d = await this._request("GET", "/v1/console/chat/sessions");
-    return Array.isArray(d?.sessions) ? d.sessions : [];
+    const all = Array.isArray(d?.sessions) ? d.sessions : [];
+    return includeSide ? all : all.filter((s) => (s?.kind || "main") !== "side");
+  }
+
+  /** The side chat of main chat `parentSid` (ADR-2363): the console returns the existing one or creates it (outside the chat cap). */
+  async sideSession(parentSid) {
+    const d = await this._request("POST", "/v1/console/chat/sessions", { title: "", kind: "side", parent_sid: assertSid(parentSid) });
+    if (!d?.session || typeof d.session.sid !== "string" || !SID_RE.test(d.session.sid) || d.session.kind !== "side") {
+      throw new CorvinError("The console returned no side chat", { code: "bad_answer" });
+    }
+    return d.session;
+  }
+
+  /** The idea board of a chat (ADR-2364): `{ version: 1, cards: [...] }`, an empty board when there is none. */
+  async getBoard(sid) {
+    const d = await this._request("GET", `/v1/console/chat/sessions/${assertSid(sid)}/board`);
+    return d?.board && Array.isArray(d.board.cards) ? d.board : { version: 1, cards: [] };
+  }
+
+  putBoard(sid, board) {
+    return this._request("PUT", `/v1/console/chat/sessions/${assertSid(sid)}/board`, board);
   }
 
   async createSession(title = "") {
@@ -418,10 +440,13 @@ export class CorvinClient {
     return Array.isArray(d?.turns) ? d.turns : [];
   }
 
-  btw(sid, instruction, via = "text") {
+  /** `clientId` (8-64 of [A-Za-z0-9_-]) makes a retried note a no-op and names it in `btw_flushed` / `btw_undelivered` (T-0655). */
+  btw(sid, instruction, via = "text", clientId) {
     const text = String(instruction ?? "").trim().slice(0, LIMITS.btwChars);
     if (!text) throw new CorvinError("Empty note");
-    return this._request("POST", `/v1/console/chat/sessions/${assertSid(sid)}/btw`, { instruction: text, via: via === "voice" ? "voice" : "text" });
+    const body = { instruction: text, via: via === "voice" ? "voice" : "text" };
+    if (typeof clientId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(clientId)) body.client_id = clientId;
+    return this._request("POST", `/v1/console/chat/sessions/${assertSid(sid)}/btw`, body);
   }
 
   // ---- Corvin plugins' own IDE windows (CONCEPT-0152, ADR-2365/2366) ----------------------------------------------------------------

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.35 (2026-12-21)
+
+- **Side chat.** A new "Side chat" view in the CorvinOS side bar ("CorvinOS: Open side chat"): ask on the side while the agent works -
+  the question goes to the main chat's own side conversation and never reaches the agent. The side chat follows the chat you have open,
+  starts with your first question and shows its history again after a restart. The chat list shows main chats only.
+- **To the agent, deliberately.** "To agent (btw)" (and "Pass on as btw" on every side answer) shows the exact note first; only "Send to
+  agent" passes it to the running answer of the main chat. The button works only while the main chat answers; a note that was not
+  delivered comes back into the preview.
+- **Idea board (first part).** "Pin to board" keeps a side answer as a card, "Add note" adds your own; cards are stored with the side chat.
+  Drawings and pictures on the board, attachments in the side chat and reordering follow later (docs/ADR-0021).
+
 ## 0.6.34 (2026-12-21)
 
 - **CorvinOS Settings panel.** "CorvinOS: Open Settings" (also a gear icon in the chat view's title bar) opens a structured settings

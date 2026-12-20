@@ -33,7 +33,10 @@ if (consoleUrl) {
   fs.mkdirSync(path.join(tmp, "user", "User"), { recursive: true });
   // NAV_TRUST_CASE=1 (navigation suite): a window in Restricted Mode - workspace trust stays on, no startup prompt
   const trustCase = process.env.NAV_TRUST_CASE === "1" ? { "security.workspace.trust.enabled": true, "security.workspace.trust.startupPrompt": "never" } : {};
-  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": consoleUrl, ...trustCase }));
+  // CORVIN_E2E_SETTINGS: extra settings as JSON (the screenshot suites ask for VS Code's own dialogs, which a CDP screenshot can see and click)
+  let extra = {};
+  try { extra = process.env.CORVIN_E2E_SETTINGS ? JSON.parse(process.env.CORVIN_E2E_SETTINGS) : {}; } catch { console.error("[run] CORVIN_E2E_SETTINGS is not JSON"); }
+  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": consoleUrl, ...trustCase, ...extra }));
 }
 // VSIX=<path to the packaged .vsix>: install THAT package into the throw-away extensions folder and test it, instead of the source
 // folder. What a person gets from the store is the package, so a file missing from it (a view that never resolves) shows only here.
@@ -61,12 +64,14 @@ const args = [
   // CORVIN_E2E_SUITE=nav: the navigation suite (nav-suite.js, started by nav-e2e.sh against a sandbox console; it creates no chat)
   // CORVIN_E2E_SUITE=links: links-suite.js (a click on a linked document opens the file; needs no console, see links-e2e.sh)
   // CORVIN_E2E_SUITE=sketch: sketch-suite.js (a sketch's PNG and corvin.drawing file reach the console's attachments; needs CORVIN_URL)
-  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : process.env.CORVIN_E2E_SUITE === "sketch" ? "sketch-suite.js" : process.env.CORVIN_E2E_SUITE === "surface" ? "surface-suite.js" : process.env.CORVIN_E2E_SUITE === "surface-multi" ? "surface-multi-suite.js" : "suite.js"),
+  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : process.env.CORVIN_E2E_SUITE === "sketch" ? "sketch-suite.js" : process.env.CORVIN_E2E_SUITE === "surface" ? "surface-suite.js" : process.env.CORVIN_E2E_SUITE === "surface-multi" ? "surface-multi-suite.js" : process.env.CORVIN_E2E_SUITE === "side-chat" ? "side-chat-suite.js" : "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
   ...(vsix ? [] : ["--disable-extensions"]),
   ...(process.env.NAV_TRUST_CASE === "1" ? [] : ["--disable-workspace-trust"]), "--skip-welcome", "--skip-release-notes",
   "--disable-gpu", "--new-window",
+  // CORVIN_E2E_CDP_PORT: screenshots and real webview clicks over the DevTools protocol (test/cdp.js)
+  ...(process.env.CORVIN_E2E_CDP_PORT ? [`--remote-debugging-port=${Number(process.env.CORVIN_E2E_CDP_PORT)}`] : []),
 ];
 if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux") args.push("--ozone-platform=headless");
 // NAV_USER_DATA_DIR tells the navigation suite which profile the running window uses (a second `--open-url` start must name it)

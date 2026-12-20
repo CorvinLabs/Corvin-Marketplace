@@ -22,6 +22,8 @@ const parts = {
   // Corvin plugins' own IDE windows (CONCEPT-0152, ADR-2365): the spec renderer and the page of one window
   SURFACE_SPEC_JS: read("shared/webview/surface-spec.js"),
   SURFACE_WINDOW_JS: read("shared/webview/surface-window.js"),
+  // the side chat page (CONCEPT-0150, T-0654; plugin ADR-0021)
+  SIDE_CHAT_JS: read("shared/webview/side-chat.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
   ONBOARD_MODEL_JS: read("shared/webview/onboard-model.js"),
   GRAPH_LAYOUT_JS: read("shared/webview/graph-layout.js"),
@@ -75,6 +77,13 @@ for (const [k, v] of Object.entries(parts)) surfaceHtml = surfaceHtml.split(`{{$
 const surfaceLeft = [...surfaceHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
 if (surfaceLeft.length) throw new Error(`surface-window.html: unfilled placeholders: ${surfaceLeft.join(", ")}`);
 write("vscode/media/surface.html", surfaceHtml);
+
+// The side chat (CONCEPT-0150, T-0654): its own small page, not a second copy of the main chat page - VS Code only for now. A .tpl for the same reason.
+let sideHtml = read("shared/webview/side-chat.html.tpl");
+for (const [k, v] of Object.entries(parts)) sideHtml = sideHtml.split(`{{${k}}}`).join(v);
+const sideLeft = [...sideHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
+if (sideLeft.length) throw new Error(`side-chat.html: unfilled placeholders: ${sideLeft.join(", ")}`);
+write("vscode/media/sideChat.html", sideHtml);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/lang-detect.mjs", "vscode/lib/lang-detect.mjs");

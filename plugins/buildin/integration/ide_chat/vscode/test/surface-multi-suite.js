@@ -64,6 +64,80 @@ const DRAW_C = { format: "corvin.drawing", version: 1, width: 960, height: 600, 
   strokes: [{ id: "e1", tool: "ellipse", color: "#d1242f", width: 2, points: [[400, 300], [600, 420]] },
     { id: "e2", tool: "text", color: "#24292f", width: 6, points: [[620, 350]], text: "gamma" }] };
 
+/**
+ * Real pictures of what a person sees (CORVIN_E2E_SHOT_DIR, CORVIN_E2E_CDP_PORT; test/cdp.js): a sketch drawn with the mouse in window A
+ * (real pointer events in the real webview), then A and C side by side with the checklist, and the import preview dialog.
+ */
+async function screenshots(host, ids) {
+  const cdp = require("./cdp");
+  const page = await cdp.workbench();
+  await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
+  // make A's tab the one in front, then draw into ITS canvas (the frame whose heading says "E2E sketch A" is not visible in the
+  // spec - every sketch window has the same page, so the frame of the active tab is found by its canvas size: the tab is the largest)
+  await host.focus(ids.a);
+  await new Promise((r) => setTimeout(r, 1200));
+  // draw inside window A's own page: its tool buttons are clicked and its canvas gets pointer events, exactly as a mouse would send them
+  const drawn = await cdp.inWebviews("canvas.sketch-canvas", async (d, title) => {
+    if ((d.getElementById("surface-title") || {}).textContent !== title) return false;
+    const canvas = d.querySelector("canvas.sketch-canvas");
+    const r = canvas.getBoundingClientRect();
+    // a synthetic pointer has no capture target in the browser (setPointerCapture would throw NotFoundError): the capture is the one
+    // part a script cannot do, so it is a no-op here; every other handler runs as for a mouse
+    canvas.setPointerCapture = () => {};
+    canvas.releasePointerCapture = () => {};
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: type === "pointerup" ? 0 : 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y }));
+    const drag = async (tool, x1, y1, x2, y2) => {
+      d.querySelector(`.sketch-tool[data-tool="${tool}"]`).click();
+      fire("pointerdown", x1, y1);
+      for (let i = 1; i <= 10; i++) { fire("pointermove", x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10); await sleep(10); }
+      fire("pointerup", x2, y2);
+    };
+    const label = async (x, y, text) => {
+      d.querySelector('.sketch-tool[data-tool="text"]').click();
+      fire("pointerdown", x, y); fire("pointerup", x, y);
+      await sleep(100);
+      const input = d.querySelector("input.sketch-text");
+      if (input) { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
+    };
+    await drag("rect", 0.06, 0.3, 0.26, 0.62);
+    await label(0.1, 0.47, "API");
+    await drag("arrow", 0.27, 0.46, 0.4, 0.46);
+    await drag("ellipse", 0.41, 0.28, 0.6, 0.64);
+    await label(0.45, 0.47, "Cache");
+    await drag("arrow", 0.61, 0.46, 0.74, 0.46);
+    await drag("rect", 0.75, 0.3, 0.95, 0.62);
+    await label(0.78, 0.47, "Database");
+    await drag("pen", 0.42, 0.78, 0.6, 0.86);
+    const q = d.querySelector('[data-field="question"]');
+    if (q) { q.value = "Should the cache sit between the API and the database?"; q.dispatchEvent(new Event("input", { bubbles: true })); }
+    await sleep(200);
+    return true;
+  }, "E2E sketch A");
+  assert.ok(drawn.includes(true), "window A's sketch was drawn in its own page");
+  await vscode.commands.executeCommand("notifications.clearAll").catch(() => {});
+  await cdp.shot("corvin-sketch-window-with-drawing.png");
+  // several windows at once: sketch A and the checklist B as two editor tabs side by side, sketch C in the side bar - then B goes back
+  // into its slot, so the rest of the run sees the places it started with
+  await host.close(ids.b);
+  await host.openTab(ids.b);
+  await new Promise((r) => setTimeout(r, 1500));
+  await cdp.inWebviews("#surface-title", (d) => {
+    const f = d.querySelector('[data-field="item"]');
+    if (!f) return false;
+    f.value = "sign the release notes";
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  });
+  await vscode.commands.executeCommand("notifications.clearAll").catch(() => {});
+  await vscode.commands.executeCommand(`corvinos.surface.${host.slots.indexOf(ids.c) + 1}.focus`).catch(() => {});
+  await cdp.shot("corvin-several-plugin-windows-side-by-side.png");
+  await host.close(ids.b);
+  const back = await host.open(ids.b, "slot");
+  assert.strictEqual(back.place, "slot");
+  await vscode.commands.executeCommand("workbench.action.joinAllGroups").catch(() => {});
+}
+
 async function run() {
   assert.ok(process.env.CORVIN_URL, "CORVIN_URL names the console (never the default)");
   assert.ok(process.env.CORVIN_E2E_AUDIT_HOME, "CORVIN_E2E_AUDIT_HOME names the console's home (read-only)");
@@ -106,6 +180,7 @@ async function run() {
     for (const [k, doc] of Object.entries(files)) {
       const f = path.join(dir, `${k}.corvin-surface.json`);
       fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+      // (VS Code refuses modal dialogs while it runs an extension test: the real preview dialog is shown by test/ui-import-dialog.mjs)
       const res = await host.importFile(vscode.Uri.file(f), { confirm: async () => true });
       assert.ok(res && res.plugin_id, `imported ${k}`);
       ids[k] = res.plugin_id;
@@ -124,6 +199,7 @@ async function run() {
     assert.strictEqual(host.slotViews[oc.slot - 1].title, "E2E sketch C");
     assert.ok(host.tabs.has(ids.a) && !host.tabs.has(ids.b) && !host.tabs.has(ids.c), "only A is a tab");
     console.log(`[multi-e2e] A as a tab, B in slot ${ob.slot}, C in slot ${oc.slot} - all three open at once`);
+    if (process.env.CORVIN_E2E_SHOT_DIR) await screenshots(host, ids);
 
     // each window acts with its own values; nothing of one appears in another
     const results = {};
