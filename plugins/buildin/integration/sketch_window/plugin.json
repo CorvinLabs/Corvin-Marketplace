@@ -1,0 +1,32 @@
+{
+  "id": "plugin:buildin-integration-sketch_window",
+  "type": "plugin",
+  "name": "Sketch an idea",
+  "version": "1.0.0",
+  "author": "CorvinOS Contributors",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "integration",
+  "plugin_type": "surface",
+  "description": "An IDE window with the sketch tool: draw an idea, add a question, send both to the assistant as an editable chat message. Data only (a corvin.surface v1 file, no code), shown by the ide_chat extension.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/sketch_window/README.md",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/sketch_window"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "security_audit": {
+    "audited": false
+  },
+  "tags": [
+    "integration",
+    "ide",
+    "surface"
+  ],
+  "origin": "vetted"
+}
