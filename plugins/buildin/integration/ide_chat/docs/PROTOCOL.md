@@ -533,7 +533,7 @@ skill rating route for a run (`rateRun`).
   `tool` (a host tool by name; `sketch` = the drawing surface, its value is the `corvin.drawing` document). A broken spec shows an error card.
 - **Invoke.** A `chat_prompt` result goes into the chat's message box (`reveal(prompt)`); nothing is sent for the person. With a learning loop the page
   offers a 1-5 rating of that run.
-- **IDE control** gains three `layout` actions: `surface.open {plugin, place?}`, `surface.focus {plugin}`, `surface.close {plugin}`.
+- **IDE control** gains three `layout` actions: `surface.open` `{plugin, place?}`, `surface.focus` `{plugin}`, `surface.close` `{plugin}`.
 - **Commands.** "CorvinOS: Open plugin window...", "CorvinOS: Share window..." (saves the console's export), "CorvinOS: Import surface..." (shows the
   console's preview in a modal - what the window shows, every action with its prompt template, editor context, IDE actions, the hash - and installs
   only on Install).
