@@ -27,6 +27,7 @@ const { SettingsPanelProvider, PANEL_TYPE: SETTINGS_PANEL_TYPE } = require("./se
 const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
+const { register: registerWindows } = require("./windowsTree");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
@@ -3106,6 +3107,8 @@ function activate(context) {
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   ctl.surfaceHost = surfaceHost;
+  // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
+  ctl.windowsTree = registerWindows(context, surfaceHost);
   // The side chat (CONCEPT-0150, T-0654): its own view and controller, bound to the main chat that is open (ctl.publishMain).
   const sideChat = new SideChatController({
     context, getClient: () => ctl.client, loadClient,

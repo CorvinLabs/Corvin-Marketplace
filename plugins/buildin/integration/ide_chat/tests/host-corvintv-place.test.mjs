@@ -34,11 +34,18 @@ function host(t, conf = {}) {
   return { ext, ctl, posts, ran, conf, vscode, dir };
 }
 
-test("the manifest puts CorvinOS on the right; the left icon exists only for someone who chose the left side bar", () => {
+test("the manifest puts the chat on the right; the CorvinOS icon is always in the activity bar with every window under it (ADR-0022)", () => {
   assert.equal(DEFAULT, "right");
   assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && !v.when));
   assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel stands with the chat");
-  for (const v of pkg.contributes.views.corvinos) assert.equal(v.when, "config.corvinos.chat.location == 'left'", `${v.id}: a container whose views are all hidden shows no icon`);
+  const left = pkg.contributes.views.corvinos;
+  // the "Windows" list has no `when`: the container always has a visible view, so VS Code always shows its icon
+  assert.ok(left.some((v) => v.id === "corvinos.windows" && !v.when), "the Windows list keeps the icon in the activity bar");
+  assert.equal(left.find((v) => v.id === "corvinos.chat").when, "config.corvinos.chat.location == 'left'", "the left chat only with that choice");
+  for (const id of ["corvinos.sideChat", ...[1, 2, 3, 4, 5, 6].map((i) => `corvinos.surface.${i}`)]) {
+    assert.ok(left.some((v) => v.id === id), `${id} hangs under the CorvinOS icon`);
+    assert.ok(!pkg.contributes.views.corvinosRight.some((v) => v.id === id), `${id} is not also on the right`);
+  }
 });
 
 test("the chat opens on the right without a choice; a chosen place is kept; choosing left makes the left view exist first", async (t) => {

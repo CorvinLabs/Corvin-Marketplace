@@ -59,6 +59,7 @@ const EXEMPT = {
   "tests/setup-sequence.test.mjs": [/createServer\(/, "a fake console on an ephemeral port (node:http)"],
   "vscode/test/suite.js": [/assert\.ok\(base, "CORVIN_URL names the console/, "started only by run.js, which asks liveConsoleTarget()"],
   "vscode/test/surface-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=surface), which asks liveConsoleTarget()"],
+  "vscode/test/windows-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=windows), which asks liveConsoleTarget()"],
   "vscode/test/side-chat-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=side-chat), which asks liveConsoleTarget()"],
   "vscode/test/surface-multi-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=surface-multi), which asks liveConsoleTarget()"],
   "vscode/test/sketch-suite.js": [/assert\.ok\(base, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=sketch), which asks liveConsoleTarget()"],

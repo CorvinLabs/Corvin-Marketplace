@@ -31,6 +31,43 @@ class SurfaceHost {
     this.tabs = new Map();       // plugin_id -> WebviewPanel
     this.slots = new Array(SLOTS).fill(null);   // slot index -> plugin_id
     this.slotViews = new Array(SLOTS).fill(null);
+    this.listeners = new Set();  // told after every change of the list or of a window's place (the "Windows" list under the icon)
+  }
+
+  onChange(fn) { this.listeners.add(fn); return { dispose: () => this.listeners.delete(fn) }; }
+  changed() { for (const fn of this.listeners) { try { fn(); } catch { /* a listener's own problem */ } } }
+
+  /** Where a window is now: "tab", "slot" (with its number) or "closed". */
+  placeOf(pluginId) {
+    const i = this.slots.indexOf(pluginId);
+    if (i >= 0) return { place: "slot", slot: i + 1 };
+    return this.tabs.has(pluginId) ? { place: "tab" } : { place: "closed" };
+  }
+
+  /** The plugin window of the editor tab in front, if it is one. */
+  activeTabPlugin() {
+    for (const [pid, panel] of this.tabs) if (panel.active) return pid;
+    return null;
+  }
+
+  /** Puts a window into a side-bar slot under the CorvinOS icon (closing its editor tab), whatever place it declared first. */
+  async toSideBar(pluginId) {
+    const tab = this.tabs.get(pluginId);
+    if (tab) tab.dispose();
+    if (!this.windows.has(pluginId)) await this.refresh();
+    const r = await this.openInSlot(pluginId);
+    this.changed();
+    return r;
+  }
+
+  /** Takes a window out of its slot into an editor tab. */
+  async toTab(pluginId) {
+    const i = this.slots.indexOf(pluginId);
+    if (i >= 0) await this.clearSlot(i);
+    if (!this.windows.has(pluginId)) await this.refresh();
+    await this.openTab(pluginId);
+    this.changed();
+    return { plugin: pluginId, place: "tab" };
   }
 
   html(webview) {
@@ -65,6 +102,7 @@ class SurfaceHost {
       if (pid && !this.windows.has(pid)) await this.clearSlot(i);
       else if (pid && this.slotViews[i]) this.slotViews[i].webview.postMessage({ type: "surface", window: this.windows.get(pid) });
     }
+    this.changed();
     return [...this.windows.values()];
   }
 
@@ -115,8 +153,9 @@ class SurfaceHost {
       { enableScripts: true, retainContextWhenHidden: true });
     panel.webview.html = this.html(panel.webview);
     this.wire(panel.webview, () => pluginId);
-    panel.onDidDispose(() => { if (this.tabs.get(pluginId) === panel) this.tabs.delete(pluginId); });
+    panel.onDidDispose(() => { if (this.tabs.get(pluginId) === panel) { this.tabs.delete(pluginId); this.changed(); } });
     this.tabs.set(pluginId, panel);
+    this.changed();
     return panel;
   }
 
@@ -132,12 +171,14 @@ class SurfaceHost {
       view.title = this.windows.get(pluginId).title;
       view.webview.postMessage({ type: "surface", window: this.windows.get(pluginId) });
     }
+    this.changed();
     return { plugin: pluginId, place: "slot", slot: i + 1 };
   }
 
   async clearSlot(i) {
     this.slots[i] = null;
     await vscode.commands.executeCommand("setContext", `corvinos.surface.${i + 1}.used`, false);
+    this.changed();
   }
 
   async focus(pluginId) {

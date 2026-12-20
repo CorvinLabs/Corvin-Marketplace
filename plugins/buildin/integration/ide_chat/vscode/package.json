@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.36",
+  "version": "0.6.37",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -103,13 +103,6 @@
         },
         {
           "type": "webview",
-          "id": "corvinos.sideChat",
-          "name": "Side chat",
-          "icon": "media/activity.svg",
-          "visibility": "collapsed"
-        },
-        {
-          "type": "webview",
           "id": "corvinos.decision",
           "name": "Decision",
           "icon": "media/activity.svg",
@@ -121,6 +114,28 @@
           "name": "Voice Summary",
           "icon": "media/activity.svg",
           "visibility": "collapsed"
+        }
+      ],
+      "corvinos": [
+        {
+          "id": "corvinos.windows",
+          "name": "Windows",
+          "icon": "media/activity.svg",
+          "contextualTitle": "CorvinOS"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.chat",
+          "name": "Chat",
+          "icon": "media/activity.svg",
+          "when": "config.corvinos.chat.location == 'left'"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.sideChat",
+          "name": "Side chat",
+          "icon": "media/activity.svg",
+          "visibility": "visible"
         },
         {
           "type": "webview",
@@ -163,15 +178,6 @@
           "name": "Corvin window",
           "icon": "media/activity.svg",
           "when": "corvinos.surface.6.used"
-        }
-      ],
-      "corvinos": [
-        {
-          "type": "webview",
-          "id": "corvinos.chat",
-          "name": "Chat",
-          "icon": "media/activity.svg",
-          "when": "config.corvinos.chat.location == 'left'"
         }
       ]
     },
@@ -395,6 +401,35 @@
         "title": "Open Settings",
         "category": "CorvinOS",
         "icon": "$(gear)"
+      },
+      {
+        "command": "corvinos.windows.open",
+        "title": "Open",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.windows.refresh",
+        "title": "Refresh windows",
+        "category": "CorvinOS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "corvinos.surface.toSideBar",
+        "title": "Move window to the side bar",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "corvinos.surface.toTab",
+        "title": "Open window as editor tab",
+        "category": "CorvinOS",
+        "icon": "$(window)"
+      },
+      {
+        "command": "corvinos.surface.close",
+        "title": "Close window",
+        "category": "CorvinOS",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -463,6 +498,22 @@
         {
           "command": "corvinos.floatDecisionPanel",
           "when": "!corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.windows.open",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -475,6 +526,11 @@
           "command": "corvinos.dockDecisionPanel",
           "when": "activeWebviewPanelId == corvinos.decisionPanel",
           "group": "navigation@1"
+        },
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "activeWebviewPanelId == 'corvinos.surfaceTab'",
+          "group": "navigation"
         }
       ],
       "view/title": [
@@ -492,6 +548,38 @@
           "command": "corvinos.openSettings",
           "when": "view == corvinos.chat || view == corvinos.chatRight",
           "group": "navigation@9"
+        },
+        {
+          "command": "corvinos.windows.refresh",
+          "when": "view == corvinos.windows",
+          "group": "navigation"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "view == corvinos.windows && viewItem =~ /^surface/",
+          "group": "inline@1"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "view == corvinos.windows && viewItem =~ /^surface/",
+          "group": "inline@2"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "view == corvinos.windows && viewItem == surface-open",
+          "group": "inline@3"
         }
       ]
     },
@@ -558,7 +646,7 @@
             "default": "right",
             "scope": "machine",
             "enumDescriptions": [
-              "The CorvinOS view in the left side bar (its icon in the activity bar shows only with this choice)",
+              "The chat in the left side bar, under the CorvinOS icon with every other CorvinOS window",
               "The CorvinOS view in the right (secondary) side bar, where it always is unless you choose otherwise",
               "An editor tab beside the current one"
             ],

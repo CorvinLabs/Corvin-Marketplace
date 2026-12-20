@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.37 (2026-12-21)
+
+- **Every CorvinOS window under one icon.** The CorvinOS icon is now always in the activity bar, wherever the chat sits. It opens
+  **Windows** - a list of every CorvinOS window (Chat, Side chat, Decision, Voice Summary, Settings) and every installed plugin window with
+  where it is now - and, below it, the Side chat and the plugin windows themselves.
+- **Tab or side bar.** A plugin window opened as an editor tab moves under the icon with "Move window to the side bar" (tab title bar or
+  the list); a window in the side bar opens as a tab or closes from its own title bar. A closed window opens from the list with one click.
+
 ## 0.6.36 (2026-12-21)
 
 - **"To agent (btw)" is ready as soon as the main chat starts answering**, not only from its first streamed word: a note sent that early

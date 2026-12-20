@@ -562,8 +562,10 @@ button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--s
 
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; overflow: hidden; }
-#surface-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
-#surface-title { flex: 1; font-weight: 600; }
+/* in a narrow side-bar slot the AI notice goes below the title instead of squeezing it into a column (it is never hidden) */
+#surface-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+#surface-title { flex: 1 0 auto; font-weight: 600; }
+#surface-bar .muted { flex: 0 1 auto; font-size: 11px; }
 #surface-host { flex: 1 1 auto; min-height: 0; padding: 10px; overflow: auto; }
 .surface-status { padding: 4px 10px; font-size: 12px; }
 .surface-status[hidden], #surface-rating[hidden] { display: none; }
