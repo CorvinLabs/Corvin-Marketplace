@@ -67,6 +67,48 @@ test("the real sketch window: draw, ask, and the button invokes with a valid dra
   assert.deepEqual(errors, [], "no page error, no CSP violation");
 });
 
+test("two sketch windows on one page share no state: strokes, fields, undo and invokes stay in their own window", { skip: skip || (!SKETCH && "sketch_window file not found"), timeout: 60000 }, async (t) => {
+  const { p, errors } = await page(t, { width: 1400, height: 900 });
+  await p.evaluate((s) => {
+    const host = document.getElementById("host");
+    host.style.display = "flex";
+    window.__inv = { a: [], b: [] };
+    for (const k of ["a", "b"]) {
+      const el = document.createElement("div");
+      el.id = `win-${k}`;
+      el.style.cssText = "flex:1;height:100%;border:1px solid #888";
+      host.appendChild(el);
+      CorvinSurfaceSpec.mount(el, s, { onInvoke: (i) => window.__inv[k].push(i), tools: { sketch: CorvinDrawingCanvas } });
+    }
+  }, SKETCH.surface.content.spec);
+  const draw = async (k, tool, n) => {
+    await p.locator(`#win-${k} .sketch-tool[data-tool="${tool}"]`).click();
+    const box = await p.locator(`#win-${k} canvas.sketch-canvas`).boundingBox();
+    for (let i = 0; i < n; i++) {
+      await p.mouse.move(box.x + box.width * (0.1 + i * 0.2), box.y + box.height * 0.2);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width * (0.2 + i * 0.2), box.y + box.height * 0.5, { steps: 3 });
+      await p.mouse.up();
+    }
+  };
+  await draw("a", "rect", 2);
+  await draw("b", "ellipse", 1);
+  await p.fill('#win-a [data-field="question"]', "question A");
+  await p.fill('#win-b [data-field="question"]', "question B");
+  // undo in A removes A's last stroke only
+  await p.locator('#win-a .sketch-undo').first().click();
+  await p.click('#win-a .surface-button[data-action="explain"]');
+  await p.click('#win-b .surface-button[data-action="explain"]');
+  const inv = await p.evaluate(() => window.__inv);
+  assert.equal(inv.a.length, 1, "A's button invoked A once");
+  assert.equal(inv.b.length, 1, "B's button invoked B once");
+  assert.equal(inv.a[0].values.question, "question A");
+  assert.equal(inv.b[0].values.question, "question B");
+  assert.deepEqual(inv.a[0].values.drawing.strokes.map((s) => s.tool), ["rect"], "A: two rects drawn, one undone, no ellipse");
+  assert.deepEqual(inv.b[0].values.drawing.strokes.map((s) => s.tool), ["ellipse"], "B: its own ellipse, untouched by A's undo");
+  assert.deepEqual(errors, [], "no page error, no CSP violation");
+});
+
 test("every element type renders; values follow the fields", { skip, timeout: 60000 }, async (t) => {
   const { p, errors } = await page(t);
   await mountSpec(p, { sections: [
