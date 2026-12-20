@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Summary</title>
+<style nonce="{{NONCE}}">
+:root {
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1f22));
+  --fg: var(--vscode-foreground, #dfe1e5);
+  --muted: var(--vscode-descriptionForeground, #9da0a8);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, #393b40));
+  --input-bg: var(--vscode-input-background, #2b2d30);
+  --input-fg: var(--vscode-input-foreground, #dfe1e5);
+  --btn-bg: var(--vscode-button-background, var(--vscode-focusBorder, #3574f0));
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --font: var(--vscode-font-family, system-ui, sans-serif);
+  --size: var(--vscode-font-size, 13px);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 10px; font-family: var(--font); font-size: var(--size); color: var(--fg); background: var(--bg); }
+#file { color: var(--muted); font-size: 0.9em; margin-bottom: 6px; word-break: break-all; }
+#toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+select, button, textarea { font-family: inherit; font-size: inherit; color: var(--input-fg); background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; }
+button { color: var(--btn-fg); background: var(--btn-bg); border: none; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+#status { color: var(--muted); font-size: 0.85em; margin-bottom: 8px; }
+section { margin-bottom: 12px; }
+section h3 { font-size: 1em; margin: 0 0 4px; }
+section div { white-space: pre-wrap; line-height: 1.4; }
+#empty { color: var(--muted); }
+details { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 8px; }
+summary { cursor: pointer; color: var(--muted); }
+#questionBox { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+textarea { resize: vertical; min-height: 48px; }
+</style>
+</head>
+<body>
+<div id="file">No file open</div>
+<div id="toolbar">
+  <select id="profile">
+    <option value="beginner">Beginner</option>
+    <option value="practitioner" selected>Practitioner</option>
+  </select>
+  <button id="generate">Generate</button>
+</div>
+<div id="status"></div>
+<div id="empty">Open a file and click Generate to see a Voice Summary.</div>
+<div id="sections"></div>
+<details id="qa">
+  <summary>Question or comment</summary>
+  <div id="questionBox">
+    <textarea id="questionText" placeholder="Ask about this file or ADR..."></textarea>
+    <button id="ask">Send</button>
+  </div>
+</details>
+<script nonce="{{NONCE}}">
+const vscode = acquireVsCodeApi();
+const el = (id) => document.getElementById(id);
+el("profile").addEventListener("change", () => vscode.postMessage({ type: "setProfile", profile: el("profile").value }));
+el("generate").addEventListener("click", () => vscode.postMessage({ type: "generate", force: true }));
+el("ask").addEventListener("click", () => {
+  const t = el("questionText").value;
+  if (!t.trim()) return;
+  vscode.postMessage({ type: "ask", text: t });
+  el("questionText").value = "";
+});
+function render(s) {
+  el("file").textContent = s.filePath ? s.filePath : "No file open";
+  el("profile").value = s.profile || "practitioner";
+  const statusText = { idle: "", loading: "Generating...", ready: "Up to date", stale: "File changed since this summary was generated", error: s.error || "Could not generate a summary" };
+  el("status").textContent = statusText[s.status] || "";
+  const sections = s.sections || {};
+  const keys = Object.keys(sections);
+  el("empty").style.display = keys.length ? "none" : "block";
+  el("sections").innerHTML = "";
+  for (const k of keys) {
+    const sec = document.createElement("section");
+    const h = document.createElement("h3"); h.textContent = k;
+    const body = document.createElement("div"); body.textContent = sections[k];
+    sec.appendChild(h); sec.appendChild(body);
+    el("sections").appendChild(sec);
+  }
+}
+window.addEventListener("message", (e) => { if (e.data && e.data.type === "state") render(e.data); });
+vscode.postMessage({ type: "ready" });
+</script>
+</body>
+</html>
