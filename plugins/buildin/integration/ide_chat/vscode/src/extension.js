@@ -912,6 +912,14 @@ class ChatController {
       case "speak":
         await this.speak(str(m.text, 50_000), Number.isFinite(Number(m.id)) ? Number(m.id) : undefined);
         break;
+      case "voiceSummaryActiveFile":
+        // The chat's own megaphone button: generate (or reuse the cached) Voice Summary of the active file/ADR and read it
+        // aloud through the same TTS path as an answer's spoken summary (CONCEPT-0149). The button is re-enabled either way.
+        // Always a FRESH summary from the chat button (never the cache): the person asked for it again on purpose, often to
+        // get a somewhat different take, not to re-read the one they already have in the sidebar.
+        try { await vscode.commands.executeCommand("corvinos.voiceSummary.generateForActive", { speak: true, force: true }); }
+        finally { this.post({ type: "voiceSummaryDone" }); }
+        break;
       case "copy":
         await vscode.env.clipboard.writeText(str(m.text, 1_000_000));
         break;
@@ -3138,9 +3146,11 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.voiceSummary", voiceSummaryView, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),
     { dispose: () => voiceSummaryLens.dispose() },
-    vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async () => {
+    vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async (opts) => {
       try { await vscode.commands.executeCommand("corvinos.voiceSummary.focus"); } catch { /* container may be hidden; it still gets the content once shown */ }
-      await voiceSummaryEngine.generateForActive({ force: false });
+      // The CodeLens invokes this with (uri, kind) as positional arguments (opts is then a Uri, so `opts.speak` is undefined);
+      // only the chat's megaphone button passes { speak: true, force: true } (case "voiceSummaryActiveFile" above).
+      await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak: !!(opts && opts.speak === true) });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),

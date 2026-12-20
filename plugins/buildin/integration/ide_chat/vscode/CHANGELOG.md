@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.29 (2026-12-20)
+
+- **Voice Summary from the chat toolbar, read aloud.** A megaphone button next to Voice summary in the chat's own toolbar generates a
+  Voice Summary of the active file or ADR and reads it aloud through the same speech path as an answer's spoken summary, so you don't
+  have to open the Voice Summary sidebar first just to hear it. Every click makes a fresh summary (never the cache), so a second click
+  gives a somewhat different take on the same file. The written text stays visible on demand in the Voice Summary sidebar, which is
+  revealed automatically. The profile setting now has its own "CorvinOS > Voice Summary" section under Settings instead of sharing the
+  general CorvinOS section.
+
 ## 0.6.28 (2026-12-20)
 
 - **Voice Summary for the active file or ADR.** A `$(megaphone) Voice Summary` CodeLens above line 1 of every code file and every ADR

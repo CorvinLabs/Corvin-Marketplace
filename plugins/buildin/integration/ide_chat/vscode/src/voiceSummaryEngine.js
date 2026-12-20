@@ -96,11 +96,15 @@ class VoiceSummaryEngine {
     return entry;
   }
 
-  async generateForActive({ force = false } = {}) {
+  /** @param {{force?: boolean, speak?: boolean}} opts `speak`: read the (newly generated or cached) summary aloud through
+   * the chat's own TTS path (`ctl.speak`, the same one an answer's spoken summary uses) once it is ready. */
+  async generateForActive({ force = false, speak = false } = {}) {
     const t = this.activeTarget();
     if (!t) { vscode.window.showInformationMessage("Open a file to generate a Voice Summary."); return; }
-    try { await this.generate(t, { force }); }
-    catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
+    try {
+      const entry = await this.generate(t, { force });
+      if (speak && entry && entry.raw && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
+    } catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
   }
 
   async dispose() { if (this.session) await this.session.dispose(); }
