@@ -83,6 +83,9 @@ test("the buttons still do their job and keep their accessible names; the ctx-ac
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.id), "attach-folder");
   await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "attach-sketch", "the sketch button (0.6.31) closes the attach group");
+  assert.equal(await page.getAttribute("#attach-sketch", "aria-label"), "Draw a sketch");
+  await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.id), "ctx-toggle");
   assert.deepEqual(errors, []);
 });
