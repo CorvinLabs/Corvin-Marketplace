@@ -954,6 +954,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   <select id="chats" aria-label="Chat"></select>
   <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
   <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
+  <button id="voice-summary-file" type="button" class="icon" title="Voice Summary: generate and read the active file or ADR aloud (always a fresh summary)" aria-label="Voice Summary of the active file"><span data-icon="megaphone"></span></button>
   <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
   <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
@@ -2737,6 +2738,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const sendBtn = $("send");
   const micBtn = $("mic");
   const speakBtn = $("speak");
+  const voiceSummaryFileBtn = $("voice-summary-file");
   const chatSel = $("chats");
   const newBtn = $("new-chat");
   const delBtn = $("delete-chat");
@@ -3855,6 +3857,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     post({ type: "setVoiceOut", on: state.voiceOut });
     updateControls();
   });
+  voiceSummaryFileBtn.addEventListener("click", () => {
+    voiceSummaryFileBtn.disabled = true;
+    post({ type: "voiceSummaryActiveFile" });
+  });
   newBtn.addEventListener("click", () => post({ type: "newChat" }));
   delBtn.addEventListener("click", () => { if (state.sid) post({ type: "deleteChat", sid: state.sid }); });
   chatSel.addEventListener("change", () => { if (chatSel.value) post({ type: "switchChat", sid: chatSel.value }); });
@@ -4332,6 +4338,9 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
         // for the newest request; one for an older request says nothing about the summary still being prepared
         state.hostSpeakDone = true;
         if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
+        break;
+      case "voiceSummaryDone":
+        voiceSummaryFileBtn.disabled = false;
         break;
       case "settings":
         renderSettings(m);
