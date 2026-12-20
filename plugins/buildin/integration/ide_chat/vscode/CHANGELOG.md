@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.34 (2026-12-21)
+
+- **CorvinOS Settings panel.** "CorvinOS: Open Settings" (also a gear icon in the chat view's title bar) opens a structured settings
+  editor, modelled on VS Code's own Settings UI: a search box, a category tree on the left (General, Voice, Voice Summary - the same
+  grouping `package.json` already declares), and every setting on the right with its description, enum legend, current value and a
+  reset-to-default action. Every CorvinOS/voice setting lives centrally in this view - the single source of truth stays
+  `contributes.configuration`, this panel only renders it and writes back through the normal VS Code configuration API, so the native
+  Settings editor and this panel never disagree.
+
 ## 0.6.33 (2026-12-20)
 
 - **Corvin plugins bring their own windows.** Any Corvin plugin can declare an IDE window; this extension shows it - as an editor tab or in

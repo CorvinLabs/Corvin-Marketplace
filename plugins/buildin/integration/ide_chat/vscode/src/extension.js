@@ -23,8 +23,10 @@ const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./rev
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
 const { DecisionViewProvider, PANEL_TYPE: DECISION_PANEL_TYPE } = require("./decisionView");
+const { SettingsPanelProvider, PANEL_TYPE: SETTINGS_PANEL_TYPE } = require("./settingsView");
 const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
+const { SideChatController } = require("./sideChat");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
@@ -257,7 +259,15 @@ class ChatController {
     }
   }
 
+  /** Tells the side chat (T-0654) which main chat is open and whether it is answering - in-process, nothing over the network. */
+  publishMain() {
+    if (!this.sideChat) return;
+    const s = this.sid ? (this.sessions || []).find((x) => x.sid === this.sid) : null;
+    this.sideChat.setMain(this.sid ? { sid: this.sid, title: s ? s.title : "", running: !!this.conn?.busy } : null);
+  }
+
   postState(extra = {}) {
+    this.publishMain();
     this.post({
       type: "state",
       conn: this.connState,
@@ -673,6 +683,8 @@ class ChatController {
         // carries it proves the console knows the claim: an older console refuses a request with the extra fields.
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
+        // the side chat's target line and its "To agent (btw)" button follow whether the main chat answers
+        if (ev.type === "delta" || ev.type === "turn_attach" || ev.type === "tool_use" || ev.type === "done") this.publishMain();
         // The assistant started to surf: its browser shows in the editor by itself (and asks there for what needs a yes).
         if (ev.type === "tool_use" && this.ideControl && this.ideControl.mode() !== "off" && /corvin-browser/.test(String(ev.name))) this.ideControl.browser.inUse();
         if (ev.type === "done" || ev.type === "result") this.tasks.poke();
@@ -3072,6 +3084,7 @@ function activate(context) {
   const ctl = new ChatController(context);
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
+  const settingsView = new SettingsPanelProvider(context);
   // Voice Summary (Corvin-Knowledge CONCEPT-0149): a profile-driven didactic summary of the active file or ADR, next to the
   // code. Thin client: every summary is an ordinary chat turn through ctl.client, so it inherits the console's own model
   // routing, L34 gate and audit trail - see voiceSummary.js's header for the full rationale.
@@ -3092,6 +3105,18 @@ function activate(context) {
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   ctl.surfaceHost = surfaceHost;
+  // The side chat (CONCEPT-0150, T-0654): its own view and controller, bound to the main chat that is open (ctl.publishMain).
+  const sideChat = new SideChatController({
+    context, getClient: () => ctl.client, loadClient,
+    log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
+  });
+  ctl.sideChat = sideChat;
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider("corvinos.sideChat", sideChat, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("corvinos.openSideChat", () => vscode.commands.executeCommand("corvinos.sideChat.focus")),
+    { dispose: () => sideChat.dispose() },
+  );
+  ctl.publishMain();
   for (let i = 0; i < SURFACE_SLOTS; i++) {
     context.subscriptions.push(vscode.window.registerWebviewViewProvider(`corvinos.surface.${i + 1}`, surfaceHost.slotProvider(i),
       { webviewOptions: { retainContextWhenHidden: true } }));
@@ -3180,6 +3205,8 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.floatDecisionPanel", () => decisionView.detach({ float: true })),
     vscode.commands.registerCommand("corvinos.dockDecisionPanel", () => decisionView.dock()),
     vscode.window.registerWebviewPanelSerializer(DECISION_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { decisionView.adopt(panel); } }),
+    vscode.commands.registerCommand("corvinos.openSettings", () => settingsView.open()),
+    vscode.window.registerWebviewPanelSerializer(SETTINGS_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { settingsView.adopt(panel); } }),
     vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
     vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),
     vscode.commands.registerCommand("corvinos.openChatRight", () => ctl.showChat("right")),
