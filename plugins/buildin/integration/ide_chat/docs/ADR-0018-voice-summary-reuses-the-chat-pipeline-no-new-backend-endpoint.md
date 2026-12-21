@@ -2,6 +2,17 @@
 
 Status: accepted (2026-12-20)
 
+**Amendment (2026-12-21, v0.6.48):** this ADR's model/backend path is unchanged, but the AUDIO
+delivery for the Generate button and the inline Q&A answer (already shipped since 0.6.29/0.6.30,
+superseding the "handed to the ordinary chat view" stub described below) no longer goes through
+`ChatController.speak()`. That method posts audio to the chat webview's own `<audio>` element and
+falls back to the native OS player only once that webview reports a blocked autoplay - so it was
+silent whenever the chat view was not the one currently resolved, which is the normal case while
+the Voice Summary panel itself is open. `ChatController.speakStandalone(text)` fetches the same TTS
+audio and plays it through the native player directly, with no webview round-trip; the panel's own
+Generate button and its Q&A answers use it, the chat's own megaphone button still uses `speak()`
+unchanged. See `vscode/CHANGELOG.md` 0.6.48.
+
 ## Context
 
 Corvin-Knowledge CONCEPT-0149 asks for a "Voice Summary" of the active file or ADR, shown in the editor (CodeLens + a sidebar
