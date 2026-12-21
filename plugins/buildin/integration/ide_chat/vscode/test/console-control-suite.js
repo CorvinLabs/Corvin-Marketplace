@@ -95,6 +95,25 @@ async function run() {
     answer = false;
     r = await call("surface.press", { plugin: P, action: "workflows.new-create", rev });
     assert.ok(!r.ok && /declined/.test(r.error) && asked.at(-1).tier === "danger", "Create is asked - and declined here, so nothing is created");
+    // review finding 2: the press question shows every value the page holds
+    assert.ok(/Workflow title: Corvin E2E digest/.test(asked.at(-1).text) && /Workflow ID: corvin_e2e_digest/.test(asked.at(-1).text), asked.at(-1).text);
+    // review finding 4: the page changes while the question is open - the approved action does nothing
+    const askBefore = ide.ask;
+    ide.ask = async (tier, text, chatKey, opts) => {
+      asked.push({ tier, text, opts: opts || {} });
+      await inPage("/console/app/workflows", () => {
+        const e = document.getElementById("wf-title");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, "typed by the person meanwhile");
+        e.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      });
+      return true;
+    };
+    r = await call("surface.press", { plugin: P, action: "workflows.new-cancel", rev });
+    ide.ask = askBefore;
+    assert.ok(!r.ok && /page changed since the question/.test(r.error), `an approval for an older page state does nothing: ${JSON.stringify(r)}`);
+    assert.notStrictEqual(await titleInPage(), "(closed)", "the dialog is still open - Cancel was not pressed");
+    console.log("[cc-e2e] press question lists the values (title, id); a change of the page during the question voids the approval");
     answer = true;
     r = await call("surface.press", { plugin: P, action: "workflows.new-cancel", rev });
     assert.ok(r.ok, JSON.stringify(r));
@@ -124,6 +143,35 @@ async function run() {
     }
     await conf().update("consolePanels.allow", [], vscode.ConfigurationTarget.Global);
     await inPage("/console/app/workflows", () => { const b = document.getElementById("corvin-e2e-injected"); if (b) b.remove(); return true; });
+
+    // review finding 1: a frame EMBEDDED in the console page forges a request through the webview - the relay drops it (no secret)
+    const before1 = await titleInPage();
+    await inPage("/console/app/workflows", () => {
+      window.__corvinAttackerAlive = false;
+      window.addEventListener("message", (e) => { if (e.data === "attacker-alive") window.__corvinAttackerAlive = true; });
+      const f = document.createElement("iframe");
+      f.id = "corvin-e2e-attacker";
+      f.setAttribute("sandbox", "allow-scripts");
+      f.srcdoc = `<script>const q = { type: "corvin-ide-control", id: "forged1", op: "press", element: "workflows.new", route: "/app/workflows",
+        elements: [{ id: "workflows.new", kind: "button", label: "New workflow", safe: true }] };
+        parent.parent.postMessage(q, "*"); parent.parent.postMessage({ ...q, secret: "guessing-the-secret-0000" }, "*");
+        parent.postMessage("attacker-alive", "*");<\/script>`;
+      document.body.appendChild(f);
+      return true;
+    });
+    await sleep(2500);
+    const alive = (await inPage("/console/app/workflows", () => window.__corvinAttackerAlive === true))[0];
+    assert.strictEqual(alive, true, "positive control: the attacker frame's script ran and could post messages");
+    assert.strictEqual(await titleInPage(), before1, "the forged press did nothing - the dialog did not open");
+    await inPage("/console/app/workflows", () => { const f = document.getElementById("corvin-e2e-attacker"); if (f) f.remove(); return true; });
+    console.log("[cc-e2e] a frame inside the console page forged a press through the webview: dropped by the relay (no secret), nothing happened");
+
+    // review finding 6: the window now shows another page (an in-page navigation) - every request is refused
+    await inPage("/console/app/workflows", () => { history.pushState({}, "", "/console/app/forge"); return true; });
+    r = await call("surface.read", { plugin: P });
+    assert.ok(!r.ok && /another page now/.test(r.error), `another page in the window: ${JSON.stringify(r)}`);
+    await inPage("/console/app/forge", () => { history.pushState({}, "", "/console/app/workflows"); return true; });
+    console.log("[cc-e2e] the window showing another page (in-page navigation): refused");
 
     // T-0678: the autonomy levels on a console window
     await conf().update("ide.autonomy", "fill", vscode.ConfigurationTarget.Global);
