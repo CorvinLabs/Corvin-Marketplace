@@ -100,7 +100,8 @@ async function run() {
     assert.ok(/^side bar \d$/.test(listed()[checklist]), `the checklist is listed in its slot: ${JSON.stringify(listed())}`);
     // one menu (ADR-0032): Workspace holds the IDE's own views, Chats the chat and the side chat, Settings is the list's last entry
     const core = tree.getChildren(tree.getChildren().find((g) => g.id === "group:core")).map((t) => t.label);
-    assert.deepStrictEqual(core, ["Tasks", "Projects", "Knowledge", "Decision", "CorvinTV", "Voice Summary"]);
+    // Tasks / Projects / Knowledge are the console's pages when the console offers them (ADR-0034), CorvinTV is under Plugins
+    assert.deepStrictEqual(core, ["Tasks", "Projects", "Knowledge", "Decision", "Voice Summary"]);
     const inChats = tree.getChildren(tree.getChildren().find((g) => g.id === "group:chats")).map((t) => t.label);
     assert.deepStrictEqual(inChats.slice(0, 2), ["Chat", "Side chat"]);
     assert.strictEqual(tree.getChildren().slice(-1)[0].id, "core:settings");

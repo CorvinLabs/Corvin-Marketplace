@@ -1,6 +1,7 @@
 // "Windows" - the list under the CorvinOS icon in the activity bar (plugin ADR-0022, ADR-0023), one menu since 0.6.57 (ADR-0032):
-// Chats (chat, side chat, chat windows) · Workspace (Tasks, Projects, Knowledge, Decision, CorvinTV, Voice Summary) · Plugins (each plugin
-// once: its IDE window or its console page, and the Marketplace) · Console (the console's own pages by area, VS Code look) · Settings.
+// Chats (chat, side chat, chat windows) · Workspace (Tasks, Projects, Knowledge - the console's pages, ADR-0034 - Decision, Voice Summary)
+// · Plugins (each plugin once: its IDE window or its console page - CorvinTV among them - and the Marketplace) · Console (the console's
+// own pages by area) · Settings. Every console page opens in the VS Code look (standing rule, ADR-0034).
 // Nothing is offered twice: a console page a CorvinOS window already is (NATIVE_TWIN) is not listed. A click opens a window where `corvinos.windows.openIn` says - in a window of its own (the
 // default) or docked (side bar / tab); every entry also has "Open in own window" and a docked counterpart as inline actions.
 //
@@ -22,17 +23,29 @@ const BUILT_IN = [
   { id: "projects", label: "Projects", description: "switch, open, create", icon: "folder-library", home: "workspace" },
   { id: "kb", label: "Knowledge", description: "decisions, concepts, plans, graph", icon: "type-hierarchy", home: "workspace" },
   { id: "decision", label: "Decision", description: "decisions next to the code", icon: "law", home: "workspace" },
-  { id: "video", label: "CorvinTV", description: "short narrated videos", icon: "device-camera-video", home: "workspace" },
   { id: "voice", label: "Voice Summary", description: "spoken summaries", icon: "unmute", home: "workspace" },
+  // CorvinTV is a plugin: under Plugins as its console page; this IDE view is only the stand-in when the console offers no such page
+  { id: "video", label: "CorvinTV", description: "short narrated videos", icon: "device-camera-video", home: "plugins" },
   { id: "settings", label: "Settings", description: "every CorvinOS setting", icon: "gear", home: "root" },
 ];
 
 /**
- * Console pages the list does NOT show, because a CorvinOS window above does the same job inside the IDE (opening files, evidence, knowledge
- * references): the console's Tasks, Projects, CorvinTV and Knowledge Graph pages, and its chat. They stay reachable through "CorvinOS: Open a
- * console panel as a VS Code window" and the element control (`console:<id>`); the list just does not offer the same thing twice.
+ * The console's own page for a CorvinOS window (plugin ADR-0034, operator 2026-12-21: "use the console's panels for tasks, projects,
+ * knowledge graph, CorvinTV - they are nicer - but in the VS Code style"). The list's row for Tasks / Projects / Knowledge (Workspace) and
+ * CorvinTV (Plugins) opens THAT console page, in the VS Code look; the IDE-built view of the same id (`core:<id>`, WorkbenchPanel) is the
+ * row only when the console offers no such page (not connected, plugin not installed). The IDE-built views stay what the chat's own
+ * Tasks / Projects / Knowledge / CorvinTV tabs, the "Open Task Manager" command and the layout presets open - they keep opening files,
+ * evidence and knowledge references in the editor, which a console page cannot.
  */
-const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-video_producer": "video", "plugin-corvin_knowledge": "kb" };
+const CONSOLE_PAGE_OF = {
+  tasks: { page: "initiatives", label: "Tasks", description: "initiatives, epics, tasks" },
+  projects: { page: "projects", label: "Projects", description: "switch, open, create" },
+  kb: { page: "plugin-corvin_knowledge", label: "Knowledge", description: "the knowledge graph" },
+  video: { page: "plugin-video_producer", label: "CorvinTV", description: "short narrated videos" },
+};
+const PAGE_ROW = Object.fromEntries(Object.entries(CONSOLE_PAGE_OF).map(([core, m]) => [m.page, { core, ...m }]));
+/** Console pages the list does not show in Console/Plugins: the chat (the Chats group is it), and those shown as a CorvinOS row above. */
+const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-corvin_knowledge": "kb" };
 /** Console pages whose own title would read like a CorvinOS window of the list: named after what they are. */
 const CONSOLE_LABEL = { settings: "Console settings", rag: "Knowledge (RAG)" };
 
@@ -138,12 +151,16 @@ class WindowsTree {
     return held ? [...out, held] : out;
   }
 
-  /** One console page as a row: opened in the VS Code look (the classic look stays a per-window switch and a command, not a second list). */
+  /**
+   * One console page as a row. ALWAYS the VS Code look (standing rule, plugin ADR-0034: every panel taken over from the console appears in
+   * the VS Code look); the classic look stays a per-window switch, never what a row opens.
+   */
   consoleItem(p) {
-    const t = new vscode.TreeItem(CONSOLE_LABEL[p.id] || p.title, vscode.TreeItemCollapsibleState.None);
+    const row = PAGE_ROW[p.id];
+    const t = new vscode.TreeItem(row ? row.label : CONSOLE_LABEL[p.id] || p.title, vscode.TreeItemCollapsibleState.None);
     const open = this.windowsIn(p.id) > 0;
     t.id = `console:${p.id}`;
-    t.description = open ? "open" : p.source === "plugin" ? "console page" : "";
+    t.description = open ? "open" : row ? row.description : p.source === "plugin" ? "console page" : "";
     t.tooltip = `${p.title} - the console's ${p.route}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
     t.iconPath = new vscode.ThemeIcon(open ? "pass-filled" : p.sensitive ? "lock" : p.id === "marketplace" ? "extensions" : "window");
     t.command = { command: "corvinos.consolePanel.openVsLook", title: "Open", arguments: [p.id] };
@@ -167,6 +184,19 @@ class WindowsTree {
     h.iconPath = new vscode.ThemeIcon("lock");
     h.command = { command: "corvinos.consolePanel.allow", title: "Allow a sensitive panel" };
     return h;
+  }
+
+  /** The console page that stands for a CorvinOS window (CONSOLE_PAGE_OF), when the console offers it now; else null. */
+  pageFor(coreId) {
+    const m = CONSOLE_PAGE_OF[coreId];
+    if (!m || !this.consolePanels) return null;
+    return this.consolePanels.visible().panels.find((p) => p.id === m.page) || null;
+  }
+
+  /** A Workspace row: the console page in the VS Code look where there is one (ADR-0034), else the IDE-built window. */
+  rowFor(b) {
+    const p = this.pageFor(b.id);
+    return p ? this.consoleItem(p) : this.coreItem(b);
   }
 
   /** A CorvinOS window as a row. */
@@ -232,7 +262,7 @@ class WindowsTree {
       });
       return [...BUILT_IN.filter((b) => b.home === "chats").map((b) => this.coreItem(b)), ...items, add];
     }
-    if (el.id === "group:core") return BUILT_IN.filter((b) => b.home === "workspace").map((b) => this.coreItem(b));
+    if (el.id === "group:core") return BUILT_IN.filter((b) => b.home === "workspace").map((b) => this.rowFor(b));
     if (el.id === "group:plugins") return this.pluginRows();
     return [];
   }
@@ -253,6 +283,8 @@ class WindowsTree {
     });
     const pages = this.offered().panels.filter((p) => pluginSide(p));
     const plugin = pages.filter((p) => p.id !== "marketplace").map((p) => this.consoleItem(p));
+    // a CorvinOS plugin view whose console page is not offered (CorvinTV without a connected console): its IDE view stands in
+    for (const b of BUILT_IN.filter((x) => x.home === "plugins")) if (!this.pageFor(b.id)) plugin.push(this.coreItem(b));
     const market = pages.filter((p) => p.id === "marketplace").map((p) => this.consoleItem(p));
     const byName = (a, b) => String(a.label).localeCompare(String(b.label));
     return [...[...surfaces, ...plugin].sort(byName), ...market];

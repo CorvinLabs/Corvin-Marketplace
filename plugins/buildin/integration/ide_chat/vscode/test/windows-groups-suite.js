@@ -26,8 +26,9 @@ async function waitFor(pred, ms, what) {
 const OPEN = vscode.TreeItemCollapsibleState.Expanded;
 const CLOSED = vscode.TreeItemCollapsibleState.Collapsed;
 const LEAF = vscode.TreeItemCollapsibleState.None;
-// the console pages a CorvinOS window already is (windowsTree.js NATIVE_TWIN)
-const NATIVE_TWIN = ["chat", "initiatives", "projects", "plugin-video_producer", "plugin-corvin_knowledge"];
+// the console page a CorvinOS window already is (windowsTree.js NATIVE_TWIN): the chat. Tasks / Projects / Knowledge / CorvinTV ARE
+// console pages in the list since 0.6.63 (ADR-0034) - once each, the "nothing twice" check below holds that
+const NATIVE_TWIN = ["chat"];
 
 async function run() {
   assert.ok(process.env.CORVIN_URL, "CORVIN_URL names the console (never the default)");
@@ -65,7 +66,7 @@ async function run() {
     assert.strictEqual(r["group:core"].collapsibleState, OPEN, "Workspace starts open");
     for (const id of ["group:plugins", "group:console-vscode"]) assert.strictEqual(r[id].collapsibleState, CLOSED, `${id} starts closed`);
     assert.deepStrictEqual(tree.getChildren(r["group:chats"]).map((t) => t.label).slice(0, 2), ["Chat", "Side chat"]);
-    assert.deepStrictEqual(tree.getChildren(r["group:core"]).map((t) => t.label), ["Tasks", "Projects", "Knowledge", "Decision", "CorvinTV", "Voice Summary"]);
+    assert.deepStrictEqual(tree.getChildren(r["group:core"]).map((t) => t.label), ["Tasks", "Projects", "Knowledge", "Decision", "Voice Summary"]);
 
     // nothing twice: every row of the whole menu, every area expanded
     const all = Object.values(r).flatMap((g) => (g.collapsibleState === LEAF ? [g] : leaves(g))).filter((t) => t.id !== "chats:new" && !/^chatwin:/.test(t.id));
