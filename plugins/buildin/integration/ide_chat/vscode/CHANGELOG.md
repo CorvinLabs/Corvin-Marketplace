@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.73 (2026-12-22)
+
+- **Windows on top, the chat under it** in the CorvinOS side bar (docs/ADR-0036, amendment).
+  - Both start open, and each is an ordinary section that folds by a click on its header, like the Side chat.
+  - A folded chat hides its content and keeps its conversation and connection. A second click shows it again.
+
 ## 0.6.72 (2026-12-21)
 
 - **A chosen voice language now always wins for the Voice Summary mic and spoken clips** (user feedback 2026-12-21:

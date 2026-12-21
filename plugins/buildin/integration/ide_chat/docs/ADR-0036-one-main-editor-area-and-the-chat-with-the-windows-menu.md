@@ -51,6 +51,22 @@ The diagnosis ran in a real VS Code with a code file open and Decision, Voice Su
      folds the chat, and the other section takes the room.
    - The automatic "one opens, the other closes" is not possible from an extension.
 
+## Amendment 1 (0.6.73, 2026-12-22) - Windows on top, the chat under it
+
+The operator asked: "the chat should be integrated under Windows in the right side bar, and fold like the other sections."
+
+- **Order.** The order in the CorvinOS side bar is now **Windows, Chat, Side chat, ...**. Both Windows and Chat start open:
+  Windows lost `visibility: collapsed`, and Chat is `visible`.
+- **Folding.** The chat was already an ordinary VS Code section (a webview view with its own header). Nothing holds it open. A
+  click on its header folds it exactly like the others: the content is hidden and the view reports `visible: false`. The view
+  keeps its context, so the conversation and the connection stay.
+- **Evidence.** `layout-diag-suite.js` checks this with real clicks, both with default settings and with the side bar on the
+  right:
+  - Windows comes before Chat, and both are open.
+  - A click on the "Chat" header folds it: the header reads `aria-expanded=false`, the content height goes from 271 to 0 and the
+    view is not visible.
+  - A second click shows the chat again, still connected.
+
 ## Evidence
 
 `vscode/test/layout-diag-suite.js` runs in a real VS Code against the live console. Before the change the diagnosis found 1 window
