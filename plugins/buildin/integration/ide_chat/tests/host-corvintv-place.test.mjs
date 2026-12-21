@@ -37,8 +37,10 @@ function host(t, conf = {}) {
 test("the manifest puts the chat with the Windows menu (ADR-0036): chat on top, menu folded under it; the right view only when chosen; the icon always there (ADR-0022)", () => {
   assert.equal(DEFAULT, "left");
   assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && v.when === "config.corvinos.chat.location == 'right'"), "the chat exists once");
-  assert.deepEqual(pkg.contributes.views.corvinos.slice(0, 2).map((v) => v.id), ["corvinos.chat", "corvinos.windows"]);
-  assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.windows").visibility, "collapsed");
+  // Windows on top, the chat under it - each an ordinary section that folds by its header (0.6.73)
+  assert.deepEqual(pkg.contributes.views.corvinos.slice(0, 2).map((v) => v.id), ["corvinos.windows", "corvinos.chat"]);
+  assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.windows").visibility, undefined, "the menu starts open");
+  assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.chat").visibility, "visible");
   assert.ok(!pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel no longer stands with the chat (ADR-0033)");
   const left = pkg.contributes.views.corvinos;
   // the "Windows" list has no `when`: the container always has a visible view, so VS Code always shows its icon

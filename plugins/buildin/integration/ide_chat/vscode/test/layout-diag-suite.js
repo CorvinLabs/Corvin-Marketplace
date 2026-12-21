@@ -66,8 +66,10 @@ async function run() {
       const sb = parts.sidebar;
       assert.ok(sb && /corvinos/i.test(sb.title), `the CorvinOS side bar is shown: ${JSON.stringify(sb)}`);
       const pane = (t) => sb.panes.find((p) => p.title === t);
-      assert.ok(pane("Chat") && pane("Chat").open, "the chat section is open");
-      assert.ok(pane("Windows") && !pane("Windows").open, "the Windows menu is folded to its header under the chat");
+      // Windows on top, the chat under it, both open - ordinary sections (0.6.73)
+      const order = sb.panes.map((p) => p.title);
+      assert.ok(order.indexOf("Windows") >= 0 && order.indexOf("Windows") < order.indexOf("Chat"), `Windows on top, the chat under it: ${order}`);
+      assert.ok(pane("Windows").open && pane("Chat").open, "both sections open");
       // (the other side bar may show VS Code's own built-in "Chat" - not CorvinOS's: its container is titled "CorvinOS: Chat")
       const cvView = vscode.extensions.getExtension("corvinos.corvinos-chat").packageJSON.contributes.views.corvinosRight.find((v) => v.id === "corvinos.chatRight");
       assert.ok(!parts.auxiliarybar || !/corvinos/i.test(parts.auxiliarybar.title), `no CorvinOS chat in the other side bar: ${JSON.stringify(parts.auxiliarybar)}`);
@@ -75,10 +77,7 @@ async function run() {
       if (/"right"/.test(process.env.CORVIN_E2E_SETTINGS || "")) assert.ok(sb.x > parts.editor.x, "the side bar with chat and menu is on the right");
       console.log(`[ld-e2e] one area: 1 window, 1 editor column; the side bar "${sb.title}" at x=${sb.x} holds ${sb.panes.map((p) => `${p.title}${p.open ? " (open)" : " (folded)"}`).join(", ")}`);
       if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
-      // the person opens the menu with a real click on its header, and a row works
-      await page.locator(".part.sidebar .pane-header", { hasText: "Windows" }).first().click();
-      await waitFor(async () => { const m = await measure(); return m.sidebar.panes.find((p) => p.title === "Windows").open; }, 10000, "the Windows menu opened by a click on its header");
-      await sleep(800);
+      // a row of the menu works
       // (the list draws only the rows in view, and the open section shares the side bar with the chat: walk it with the keyboard)
       const projects = page.locator('.part.sidebar .monaco-list-row[aria-label^="Projects "]').first();
       await vscode.commands.executeCommand("corvinos.windows.focus");
@@ -90,8 +89,29 @@ async function run() {
       await sleep(2500);
       const g2 = vscode.window.tabGroups.all;
       assert.strictEqual(g2.length, 1, "still one main editor area after opening from the menu");
-      console.log(`[ld-e2e] a click on the "Windows" header opened the menu; Projects opened from it into the same editor area (${g2[0].tabs.map((t) => t.label).join(", ")})`);
-      if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME.replace(/\.png$/, "-menu-open.png")); }
+      console.log(`[ld-e2e] Projects opened from the menu into the same editor area (${g2[0].tabs.map((t) => t.label).join(", ")})`);
+
+      // the chat folds like every other section: a real click on its header hides its content, a second one shows it again
+      const chatSurface = () => [...ctl.surfaces].find((s) => s.viewType === "corvinos.chat");
+      const chatBody = () => page.evaluate(() => {
+        const h = [...document.querySelectorAll(".part.sidebar .pane-header")].find((x) => ((x.querySelector(".title") || {}).textContent || "").trim() === "Chat");
+        const body = h && h.parentElement && h.parentElement.querySelector(".pane-body");
+        return { open: h && h.getAttribute("aria-expanded") === "true", bodyHeight: body ? Math.round(body.getBoundingClientRect().height) : 0, bodyShown: !!(body && body.offsetParent !== null && body.getBoundingClientRect().height > 0) };
+      });
+      const header = page.locator(".part.sidebar .pane-header").filter({ has: page.locator(".title", { hasText: /^Chat$/ }) }).first();
+      const before2 = await chatBody();
+      assert.ok(before2.open && before2.bodyShown && chatSurface() && chatSurface().visible, `the chat is open first: ${JSON.stringify(before2)}`);
+      await header.click();
+      await waitFor(async () => { const b = await chatBody(); return !b.open && !b.bodyShown; }, 10000, "the chat folded by a click on its header");
+      await waitFor(() => chatSurface() && chatSurface().visible === false, 10000, "the chat's content hidden (its view not visible)");
+      const folded = await chatBody();
+      console.log(`[ld-e2e] a click on the "Chat" header folded it like the other sections: header open=${folded.open}, content height ${before2.bodyHeight} -> ${folded.bodyHeight}, view visible=${chatSurface().visible}`);
+      if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME.replace(/\.png$/, "-chat-folded.png")); }
+      await header.click();
+      await waitFor(async () => { const b = await chatBody(); return b.open && b.bodyShown; }, 10000, "the chat opened again by a second click");
+      await waitFor(() => chatSurface() && chatSurface().visible === true, 10000, "the chat's content shown again");
+      assert.strictEqual(ctl.connState, "connected", "the chat kept its connection while folded");
+      console.log(`[ld-e2e] a second click opened the chat again; still connected (${ctl.connState})`);
     } else if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
   } finally {
     for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) await vscode.window.tabGroups.close(t).catch(() => {});

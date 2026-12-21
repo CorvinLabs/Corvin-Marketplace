@@ -120,18 +120,18 @@
       ],
       "corvinos": [
         {
+          "id": "corvinos.windows",
+          "name": "Windows",
+          "icon": "media/activity.svg",
+          "contextualTitle": "CorvinOS"
+        },
+        {
           "type": "webview",
           "id": "corvinos.chat",
           "name": "Chat",
           "icon": "media/activity.svg",
-          "when": "config.corvinos.chat.location == 'left'"
-        },
-        {
-          "id": "corvinos.windows",
-          "name": "Windows",
-          "icon": "media/activity.svg",
-          "contextualTitle": "CorvinOS",
-          "visibility": "collapsed"
+          "when": "config.corvinos.chat.location == 'left'",
+          "visibility": "visible"
         },
         {
           "type": "webview",
@@ -786,7 +786,7 @@
             "default": "left",
             "scope": "machine",
             "enumDescriptions": [
-              "With the Windows menu in the CorvinOS side bar (where VS Code's side bar is - set workbench.sideBar.location to put it right or left): the chat on top, the menu folded under it",
+              "With the Windows menu in the CorvinOS side bar (where VS Code's side bar is - set workbench.sideBar.location to put it right or left): the Windows menu on top, the chat under it, each a section that folds by its header",
               "Apart from the Windows menu, in the secondary side bar",
               "An editor tab beside the current one"
             ],
