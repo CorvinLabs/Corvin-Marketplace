@@ -21,6 +21,8 @@ const { createConsoleProxy } = require("./console-proxy");
 
 const PANEL_TYPE = "corvinos.consolePage";
 const MAX_OPEN = 6;
+/** A refusal of element control is an answer, not a crash: shown as it is (IdeControl prints "failed: ..." only for unexpected errors). */
+const asAnswer = (e) => { if (e && typeof e === "object" && !e.ide) e.ide = true; throw e; };
 const cfg = () => vscode.workspace.getConfiguration("corvinos");
 
 class ConsolePanels {
@@ -184,14 +186,16 @@ class ConsolePanels {
   }
 
   /** `surface.read` on a console window: its declared elements, their state on the page, and the rev to address them with. */
-  async controlRead(plugin) {
+  async controlRead(plugin) { return this._controlRead(plugin).catch(asAnswer); }
+  async _controlRead(plugin) {
     const { p, entry, rev, elements } = await this.consoleTarget(plugin, {}, { change: false });
     const snap = await this.ask(entry, { op: "read", elements });
     return { plugin: `console:${p.id}`, title: p.title, origin: "builtin", rev, elements: snap.elements };
   }
 
   /** Before the question: the element exists in the catalog AND on the page now. Same shape as SurfaceHost.controlPlan. */
-  async controlPlan(plugin, op, args) {
+  async controlPlan(plugin, op, args) { return this._controlPlan(plugin, op, args).catch(asAnswer); }
+  async _controlPlan(plugin, op, args) {
     const { p, entry, elements } = await this.consoleTarget(plugin, args, { change: true });
     const name = op === "press" ? args.action : args.element;
     const d = elements.find((e) => e.id === name);
@@ -208,7 +212,8 @@ class ConsolePanels {
   }
 
   /** The agent's operation, after the person allowed it (or the armed level did). */
-  async control(plugin, op, args) {
+  async control(plugin, op, args) { return this._control(plugin, op, args).catch(asAnswer); }
+  async _control(plugin, op, args) {
     const { entry, elements } = await this.consoleTarget(plugin, args, { change: true });
     return this.ask(entry, { op, element: op === "press" ? args.action : args.element, value: args.value, elements });
   }
