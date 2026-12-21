@@ -116,9 +116,21 @@ class VoiceSummaryEngine {
       const entry = await this.generate(t, { force });
       if (entry && entry.raw) {
         if (speak && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
-        else if (speakStandalone && typeof this.ctl.speakStandalone === "function") await this.ctl.speakStandalone(entry.raw);
+        else if (speakStandalone && typeof this.ctl.speakStandalone === "function") {
+          const heard = await this.ctl.speakStandalone(entry.raw);
+          this.postAudio(heard);
+        }
       }
     } catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
+  }
+
+  /** Forwards a spoken clip to the view's thin replay player (user feedback 2026-12-21: "wenn die Voice Summary
+   * fertig ist soll ein kleiner Mediaplayer... aufgehen, damit User sich die Voice Summary nochmal anhören
+   * können") - `heard` is exactly what ctl.speakStandalone already fetched for the one-time native playback, so
+   * this costs no second TTS call. Silently does nothing without a clip (speak was off, or it failed). */
+  postAudio(heard) {
+    if (!heard || !heard.data) return;
+    this.view.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64") });
   }
 
   /** A follow-up question about `target`, on the same hidden session as its summary (Abschnitt 6's embedded mini chat). Never
@@ -128,7 +140,9 @@ class VoiceSummaryEngine {
     const session = await this._ensureSession();
     const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question });
     const answer = await session.ask(prompt);
-    if (speak && answer && typeof this.ctl.speakStandalone === "function") this.ctl.speakStandalone(answer).catch(() => {});
+    if (speak && answer && typeof this.ctl.speakStandalone === "function") {
+      this.ctl.speakStandalone(answer).then((heard) => this.postAudio(heard)).catch(() => {});
+    }
     return answer;
   }
 

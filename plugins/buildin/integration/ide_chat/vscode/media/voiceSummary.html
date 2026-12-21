@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src data:;">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice Summary</title>
 <style nonce="{{NONCE}}">
@@ -95,6 +95,18 @@ details#qa summary:hover { color: var(--fg); }
 #ask:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
 #ask:disabled { opacity: 0.5; cursor: default; }
 #ask .svg { width: 16px; height: 16px; }
+
+/* Thin replay player (user feedback 2026-12-21: "ein kleiner Mediaplayer mit sehr dünnen Formen unter dem
+   Textfeld... damit User sich die Voice Summary nochmal anhören können") - a 20px play/pause button and a 3px
+   progress line, nothing wider. Hidden until a spoken clip actually arrives; the real <audio> element is never
+   shown, this bar is the only UI for it. */
+#player { display: none; align-items: center; gap: 8px; padding: 0 10px 8px; }
+#player.visible { display: flex; }
+#playBtn { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); color: var(--fg); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+#playBtn:hover { background: var(--surface-2); }
+#playBtn .svg { width: 11px; height: 11px; }
+#playTrack { flex: 1; height: 3px; border-radius: 2px; background: var(--surface-2); position: relative; cursor: pointer; }
+#playProgress { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: var(--accent); border-radius: 2px; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -125,6 +137,11 @@ details#qa summary:hover { color: var(--fg); }
     <span id="micStatus" data-state="idle" title="Idle"></span>
     <button id="ask" type="button" title="Send"><span class="svg" data-icon="send"></span></button>
   </div>
+  <div id="player">
+    <button id="playBtn" type="button" title="Play"><span class="svg" data-icon="play"></span></button>
+    <div id="playTrack"><div id="playProgress"></div></div>
+    <audio id="playAudio" style="display:none"></audio>
+  </div>
 </details>
 <script nonce="{{NONCE}}">
 const vscode = acquireVsCodeApi();
@@ -135,6 +152,8 @@ const ICONS = {
   chat: '<path d="M5 5.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/>',
   send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" fill="currentColor" stroke="none"/>',
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
@@ -246,6 +265,40 @@ document.addEventListener("keydown", (e) => {
   toggleDictation();
 });
 
+// Thin replay player (user feedback 2026-12-21: "wenn die Voice Summary fertig ist soll ein kleiner Mediaplayer...
+// aufgehen, damit User sich die Voice Summary nochmal anhören können"). The clip already played once natively
+// (ctl.speakStandalone) by the time this arrives - this bar never autoplays, it only offers a replay of the exact
+// same audio, with no second TTS call.
+const playAudio = el("playAudio");
+const playBtn = el("playBtn");
+function setPlayIcon(playing) {
+  playBtn.innerHTML = icon(playing ? "pause" : "play");
+  playBtn.title = playing ? "Pause" : "Play";
+}
+function showPlayer(mime, base64) {
+  playAudio.pause();
+  playAudio.src = `data:${mime};base64,${base64}`;
+  el("playProgress").style.width = "0%";
+  setPlayIcon(false);
+  el("player").classList.add("visible");
+}
+playBtn.addEventListener("click", () => {
+  if (!playAudio.src) return;
+  if (playAudio.paused) playAudio.play(); else playAudio.pause();
+});
+playAudio.addEventListener("play", () => setPlayIcon(true));
+playAudio.addEventListener("pause", () => setPlayIcon(false));
+playAudio.addEventListener("ended", () => { setPlayIcon(false); el("playProgress").style.width = "0%"; });
+playAudio.addEventListener("timeupdate", () => {
+  if (!playAudio.duration) return;
+  el("playProgress").style.width = `${(playAudio.currentTime / playAudio.duration) * 100}%`;
+});
+el("playTrack").addEventListener("click", (e) => {
+  if (!playAudio.duration) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  playAudio.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * playAudio.duration;
+});
+
 function render(s) {
   if (qaFilePath !== undefined && s.filePath !== qaFilePath) clearQa();
   qaFilePath = s.filePath;
@@ -276,6 +329,7 @@ window.addEventListener("message", (e) => {
   const m = e.data;
   if (!m) return;
   if (m.type === "state") { render(m); return; }
+  if (m.type === "audio") { showPlayer(m.mime, m.base64); return; }
   if (m.type === "micState") {
     mic.recording = !!m.recording;
     mic.starting = !!m.starting;

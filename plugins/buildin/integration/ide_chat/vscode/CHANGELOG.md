@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.71 (2026-12-21)
+
+- **A thin replay bar appears under the text field once a Voice Summary (or a spoken answer) finishes** - a small
+  play/pause button and a 3px progress line, nothing wider (user feedback 2026-12-21: "ein kleiner Mediaplayer mit
+  sehr dünnen Formen unter dem Textfeld, damit User sich die Voice Summary nochmal anhören können"). It replays the
+  exact clip that was already spoken aloud - no second text-to-speech call - and the track is click-to-seek.
+
+
 ## 0.6.70 (2026-12-22)
 
 - **One main editor area** (docs/ADR-0036). CorvinOS tabs (Decision, Voice Summary, console pages, ...) now open beside your files

@@ -1247,14 +1247,18 @@ class ChatController {
    * Summary panel's own Generate button and by its embedded Q&A answers, which must be heard regardless of
    * whether the chat view happens to be open.
    */
+  /** Returns the clip it spoke ({data, mime}, data a Buffer), or undefined if nothing was spoken - so a caller
+   * (the Voice Summary panel's replay bar, user feedback 2026-12-21) can offer the SAME audio again without a
+   * second TTS call, instead of only firing the one native playback and discarding the bytes. */
   async speakStandalone(text) {
-    if (!text || !text.trim() || !this.client || !this.voiceOut || cfg().get("voice.autoplay") === false) return;
+    if (!text || !text.trim() || !this.client || !this.voiceOut || cfg().get("voice.autoplay") === false) return undefined;
     try {
       const heard = await this.client.tts(text.trim(), "auto", this.sid, undefined, voiceLang());
-      if (!heard) return;
+      if (!heard) return undefined;
       await this.player.play(heard.data, heard.mime);
       await this.noteVoice(heard);
-    } catch { /* the panel already shows the text; a failed read-aloud is not itself an error */ }
+      return heard;
+    } catch { return undefined; }  /* the panel already shows the text; a failed read-aloud is not itself an error */
   }
 
   /** The first connection of a new installation is greeted aloud, with the chat in front and the keyboard in it. */
