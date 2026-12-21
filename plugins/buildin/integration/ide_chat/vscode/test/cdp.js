@@ -61,14 +61,15 @@ async function inWebviews(selector, fn, arg) {
   const out = [];
   for (const t of list) {
     if (!/^vscode-webview:/.test(t.url || "") || !t.webSocketDebuggerUrl) continue;
-    const expr = `(async () => { const f = document.querySelector('iframe#active-frame'); const d = f && f.contentDocument;
+    const expr = `(() => { if (typeof document === "undefined") return { skip: true }; const f = document.querySelector('iframe#active-frame'); const d = f && f.contentDocument;
       if (!d || !d.querySelector(${JSON.stringify(selector)})) return { skip: true };
-      return { value: await (${fn.toString()})(d, ${JSON.stringify(arg ?? null)}) }; })()`;
+      const v = (${fn.toString()})(d, ${JSON.stringify(arg ?? null)});
+      return v && typeof v.then === "function" ? v.then((x) => ({ value: x })) : { value: v }; })()`;
     const res = await new Promise((resolve) => {
       const ws = new WS(t.webSocketDebuggerUrl, { perMessageDeflate: false });
       const done = (v) => { try { ws.close(); } catch { /* closed */ } resolve(v); };
       ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: expr, awaitPromise: true, returnByValue: true } })));
-      ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) done(m.result?.result?.value ?? { error: m.result?.exceptionDetails?.text }); });
+      ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) done(m.result?.result?.value ?? { value: { error: String(m.result?.exceptionDetails?.exception?.description || m.result?.exceptionDetails?.text || JSON.stringify(m).slice(0, 300)) } }); });
       ws.on("error", () => done({ skip: true }));
       setTimeout(() => done({ skip: true }), 8000);
     });
@@ -88,4 +89,11 @@ async function inWebview(selector, fn, arg, ms = 20000) {
   }
 }
 
-module.exports = { workbench, shot, frameWith, inWebviews, inWebview };
+/** Every VS Code window page over CDP: the main workbench and each window an editor was moved into ("Move Editor into New Window"). */
+async function windows() {
+  const p = await workbench();
+  // a window an editor was moved into is an about:blank page the main window fills (VS Code's auxiliary windows)
+  return p.context().pages().filter((x) => /^vscode-file:|^about:blank/.test(x.url()));
+}
+
+module.exports = { workbench, shot, frameWith, inWebviews, inWebview, windows };

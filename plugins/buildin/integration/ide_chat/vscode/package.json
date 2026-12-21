@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.37",
+  "version": "0.6.38",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -430,6 +430,23 @@
         "title": "Close window",
         "category": "CorvinOS",
         "icon": "$(close)"
+      },
+      {
+        "command": "corvinos.windows.toWindow",
+        "title": "Open in own window",
+        "category": "CorvinOS",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "corvinos.windows.dock",
+        "title": "Dock (side bar or tab)",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "corvinos.openTaskManager",
+        "title": "Open Task Manager",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -514,6 +531,14 @@
         {
           "command": "corvinos.surface.close",
           "when": "false"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.windows.dock",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -529,6 +554,11 @@
         },
         {
           "command": "corvinos.surface.toSideBar",
+          "when": "activeWebviewPanelId == 'corvinos.surfaceTab'",
+          "group": "navigation"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
           "when": "activeWebviewPanelId == 'corvinos.surfaceTab'",
           "group": "navigation"
         }
@@ -563,9 +593,24 @@
           "command": "corvinos.surface.close",
           "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
           "group": "navigation@2"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "view == corvinos.windows && viewItem =~ /^(core|surface)/",
+          "group": "inline@0"
+        },
+        {
+          "command": "corvinos.windows.dock",
+          "when": "view == corvinos.windows && viewItem == core",
+          "group": "inline@1"
+        },
         {
           "command": "corvinos.surface.toSideBar",
           "when": "view == corvinos.windows && viewItem =~ /^surface/",
@@ -731,6 +776,19 @@
               "Never show it"
             ],
             "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
+          },
+          "corvinos.windows.openIn": {
+            "type": "string",
+            "enum": [
+              "window",
+              "docked"
+            ],
+            "default": "window",
+            "enumDescriptions": [
+              "A window you open from the CorvinOS \"Windows\" list (or a plugin window opened without a place) runs in its own VS Code window",
+              "It opens docked: in the side bar under the CorvinOS icon or as an editor tab"
+            ],
+            "markdownDescription": "Where CorvinOS windows open when you open them: in their own window (default) or docked. Nothing opens by itself at startup; every window can be moved back with its \"Dock\" button or VS Code's \"Move Editor back into Main Window\"."
           }
         }
       },

@@ -55,6 +55,8 @@ async function run() {
   await vscode.commands.executeCommand("corvinos.openChat");
   await waitFor(() => ctl.connState === "connected" && ctl.client, 40000, "the console connection");
   const host = ctl.surfaceHost;
+  // this suite tests the docked places (side bar, tab); a window of its own is own-window-suite.js (ADR-0023)
+  await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "docked", vscode.ConfigurationTarget.Global);
   const tree = ctl.windowsTree;
   assert.ok(tree, "the Windows list exists");
   const page = await cdp.workbench();
@@ -97,7 +99,7 @@ async function run() {
     assert.strictEqual(listed()[sketch], "editor tab");
     assert.ok(/^side bar \d$/.test(listed()[checklist]), `the checklist is listed in its slot: ${JSON.stringify(listed())}`);
     const core = tree.getChildren(tree.getChildren().find((g) => g.id === "group:core")).map((t) => t.label);
-    assert.deepStrictEqual(core, ["Chat", "Side chat", "Decision", "Voice Summary", "Settings"]);
+    assert.deepStrictEqual(core, ["Chat", "Task Manager", "Side chat", "Decision", "Voice Summary", "Settings"]);
 
     // the tab moves under the icon, out again and back - through the commands its buttons run
     await vscode.commands.executeCommand("corvinos.surface.toSideBar", sketch);

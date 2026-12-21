@@ -428,6 +428,8 @@ body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
 body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
+/* the Task Manager window (plugin ADR-0023): the same page without the chat - no Chat tab, none of the chat's header controls */
+body.panel-mode #tab-chat, body.panel-mode header > :not(#status):not(#conn-bar) { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }
@@ -10094,6 +10096,10 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (lastSid !== null) closePop();          // another chat: the list was opened for the old one
       lastSid = m.sid;
       post({ type: "wbContext" });
+    } else if (m.type === "panelMode" && typeof m.view === "string" && m.view in sections) {
+      // this page runs as the Task Manager window (plugin ADR-0023): the workbench without the chat
+      document.body.classList.add("panel-mode");
+      show(m.view);
     } else if (m.type === "showView" && typeof m.view === "string") {
       if (m.view === "newProject") { show("projects"); if (form.hidden) $("proj-new").click(); }
       else if (m.view in sections) show(m.view);

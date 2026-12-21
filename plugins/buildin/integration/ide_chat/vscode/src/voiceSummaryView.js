@@ -29,7 +29,8 @@ class VoiceSummaryViewProvider {
     view.onDidDispose(() => { if (this.view === view) this.view = null; });
   }
 
-  post(msg) { if (this.view) this.view.webview.postMessage(msg); }
+  // the view and, once detached into a window of its own (ownWindow.detachable, ADR-0023), its panel
+  post(msg) { for (const s of [this.view, this.panel]) if (s) s.webview.postMessage(msg); }
 
   /** { filePath, kind, profile, status: "idle"|"loading"|"ready"|"stale"|"error", sections?, error? } */
   show(state) {

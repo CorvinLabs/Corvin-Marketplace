@@ -1544,6 +1544,10 @@
       if (lastSid !== null) closePop();          // another chat: the list was opened for the old one
       lastSid = m.sid;
       post({ type: "wbContext" });
+    } else if (m.type === "panelMode" && typeof m.view === "string" && m.view in sections) {
+      // this page runs as the Task Manager window (plugin ADR-0023): the workbench without the chat
+      document.body.classList.add("panel-mode");
+      show(m.view);
     } else if (m.type === "showView" && typeof m.view === "string") {
       if (m.view === "newProject") { show("projects"); if (form.hidden) $("proj-new").click(); }
       else if (m.view in sections) show(m.view);

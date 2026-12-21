@@ -50,6 +50,8 @@ async function run() {
   await vscode.commands.executeCommand("corvinos.openChat");
   await waitFor(() => ctl.connState === "connected" && ctl.sid && ctl.conn, 40000, "a connected chat");
   const host = ctl.surfaceHost;
+  // this suite tests the docked places (side bar, tab); a window of its own is own-window-suite.js (ADR-0023)
+  await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "docked", vscode.ConfigurationTarget.Global);
   assert.ok(host, "the generic window host exists");
   const cmds = await vscode.commands.getCommands(true);
   for (const c of ["corvinos.openSurface", "corvinos.shareSurface", "corvinos.importSurface"]) assert.ok(cmds.includes(c), `${c} is registered`);

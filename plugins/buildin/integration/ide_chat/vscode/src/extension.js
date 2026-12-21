@@ -5,6 +5,9 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { AsyncLocalStorage } = require("async_hooks");
+// the webview a relayed request is answered in (ChatController.relayFrom; the Task Manager panel, plugin ADR-0023)
+const REPLY_TO = new AsyncLocalStorage();
 const os = require("os");
 
 /** An installer terminal starts in the home folder, never in the workspace VS Code would pick: cmd.exe and a shell look commands up in
@@ -28,6 +31,8 @@ const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
 const { register: registerWindows } = require("./windowsTree");
+const { openIn, intoOwnWindow, detachable } = require("./ownWindow");
+const { WorkbenchPanel, PANEL_TYPE: WORKBENCH_PANEL_TYPE } = require("./workbenchPanel");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
@@ -233,6 +238,7 @@ class ChatController {
     this._poll = null;
     this.panel = null;              // the editor-tab surface, when open
     this.surfaces = new Set();      // every webview that exists: the left view, the right view, the editor tab
+    this.extraSurfaces = new Set(); // webviews of the chat page that are not the chat (the Task Manager panel): they get the state, never the chat
     // Task state of every chat (the open chat fast, the others slowly), read while a surface is visible.
     this.tasks = new TaskWatcher({
       getClient: () => this.client,
@@ -252,6 +258,9 @@ class ChatController {
 
   /** To the live view; with no view, a word for the person (info, error) is shown as a notification instead of being lost. */
   post(msg) {
+    // a request relayed from a window of its own (the Task Manager panel, ADR-0023) is answered there, not in the chat
+    const replyTo = REPLY_TO.getStore();
+    if (replyTo) { replyTo.postMessage(msg); return; }
     if (this.view) { this.view.webview.postMessage(msg); return; }
     if (msg && msg.type === "transcript" && msg.text) { this._undelivered = msg; return; }      // the chat is between two places: kept for the next view
     if (msg && typeof msg.message === "string" && msg.message) {
@@ -267,9 +276,24 @@ class ChatController {
     this.sideChat.setMain(this.sid ? { sid: this.sid, title: s ? s.title : "", running: !!this.conn?.busy } : null);
   }
 
+  /**
+   * Runs one request of a window of its own (workbenchPanel.js) through this controller's handlers, every reply going to `webview`.
+   * The reply target travels with the async context of THIS request only; the caller relays a whitelist that never opens a connection
+   * (a socket opened inside would carry the context into its events).
+   */
+  relayFrom(webview, m) {
+    return REPLY_TO.run(webview, () => this.onMessage(m));
+  }
+
   postState(extra = {}) {
     this.publishMain();
-    this.post({
+    const msg = this.statePayload(extra);
+    this.post(msg);
+    for (const w of this.extraSurfaces || []) { try { w.postMessage(msg); } catch { /* closed */ } }
+  }
+
+  statePayload(extra = {}) {
+    return ({
       type: "state",
       conn: this.connState,
       sid: this.sid,
@@ -3107,14 +3131,34 @@ function activate(context) {
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   ctl.surfaceHost = surfaceHost;
-  // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
-  ctl.windowsTree = registerWindows(context, surfaceHost);
+  surfaceHost.openIn = openIn;
   // The side chat (CONCEPT-0150, T-0654): its own view and controller, bound to the main chat that is open (ctl.publishMain).
   const sideChat = new SideChatController({
     context, getClient: () => ctl.client, loadClient,
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   ctl.sideChat = sideChat;
+  // Every window can run in a window of its own (plugin ADR-0023): the side chat and the voice summary get a detachable panel of their page,
+  // the Task Manager becomes a panel of its own (before, it was only a tab inside the chat).
+  const icon = vscode.Uri.file(path.join(context.extensionPath, "media", "icon.png"));
+  detachable(sideChat, { type: "corvinos.sideChatPanel", title: "Side chat", iconPath: icon });
+  detachable(voiceSummaryView, { type: "corvinos.voiceSummaryPanel", title: "Voice Summary", iconPath: icon });
+  const tasksPanel = new WorkbenchPanel(context, ctl);
+  ctl.tasksPanel = tasksPanel;
+  const placesOf = {
+    chat: { window: async () => { ctl.openInEditor(); return intoOwnWindow(ctl.panel); }, docked: () => ctl.showChat() },
+    tasks: { window: () => tasksPanel.open({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.showTasks") },
+    side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus") },
+    decision: { window: () => decisionView.detach({ float: true }), docked: () => decisionView.dock() },
+    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.voiceSummary.focus") },
+    settings: { window: async () => { settingsView.open(); return intoOwnWindow(settingsView.panel); }, docked: () => settingsView.open() },
+  };
+  // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
+  ctl.windowsTree = registerWindows(context, surfaceHost, placesOf);
+  context.subscriptions.push(
+    vscode.commands.registerCommand("corvinos.openTaskManager", () => (openIn() === "window" ? placesOf.tasks.window() : tasksPanel.open())),
+    vscode.window.registerWebviewPanelSerializer(WORKBENCH_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { tasksPanel.adopt(panel); } }),
+  );
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.sideChat", sideChat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("corvinos.openSideChat", () => vscode.commands.executeCommand("corvinos.sideChat.focus")),

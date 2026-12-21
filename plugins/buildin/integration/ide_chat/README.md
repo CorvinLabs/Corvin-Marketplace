@@ -44,6 +44,7 @@ an hour. Turn it off with `corvinos.install.auto` (VS Code) or *Set CorvinOS up 
 | Find All References on an id | yes | not yet |
 | A knowledge-base file's `commits:` entries open as one multi-file diff | yes | not yet |
 | Opening a decision, concept or task from the code renders it as Markdown next to the code, not the raw file (ADR-0017): a dockable Decision panel by default, or the chat's reader (`corvinos.decisionView`) | yes | no (opens the file, as before) |
+| Every window (chat, Task Manager, side chat, Decision, Voice Summary, Settings, plugin windows) can run in a VS Code window of its own; that is the default when you open one (`corvinos.windows.openIn`, ADR-0023) | yes | not yet |
 | Every CorvinOS window under one CorvinOS icon in the activity bar (ADR-0022): a "Windows" list with each window and its place; plugin windows move between the side bar and an editor tab | yes | not yet |
 | A side chat next to the main chat (ADR-0021): its own session per main chat, questions there never reach the agent; a pinned idea board; "To agent (btw)" passes a note to the running answer only after a preview and an explicit click | yes | not yet |
 | Task cards show evidence chips (code, test, commit) that open where the work lives | yes | yes for code and test (no commit chip) |

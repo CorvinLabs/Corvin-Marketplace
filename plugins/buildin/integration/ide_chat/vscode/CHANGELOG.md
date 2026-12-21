@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.38 (2026-12-21)
+
+- **Task Manager in its own window.** "CorvinOS: Open Task Manager" (and "Task Manager" in the Windows list) opens the tasks - with
+  Projects, Knowledge and CorvinTV next to them - as a window of their own, apart from the chat. The Tasks tab in the chat stays.
+- **Every window can float.** Each entry in the Windows list has "Open in own window" and "Dock": chat, Task Manager, side chat, Decision,
+  Voice Summary, Settings and every plugin window. A floated window can also go back with VS Code's "Move Editor back into Main Window".
+- **Own window is the default** when you open a window (new setting `corvinos.windows.openIn`, `window` or `docked`). Nothing opens by
+  itself when VS Code starts.
+
 ## 0.6.37 (2026-12-21)
 
 - **Every CorvinOS window under one icon.** The CorvinOS icon is now always in the activity bar, wherever the chat sits. It opens

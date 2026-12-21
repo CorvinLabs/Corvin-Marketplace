@@ -15,6 +15,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { intoOwnWindow } = require("./ownWindow");
 
 const SLOTS = 6;
 const PANEL_TYPE = "corvinos.surfaceTab";
@@ -32,6 +33,8 @@ class SurfaceHost {
     this.slots = new Array(SLOTS).fill(null);   // slot index -> plugin_id
     this.slotViews = new Array(SLOTS).fill(null);
     this.listeners = new Set();  // told after every change of the list or of a window's place (the "Windows" list under the icon)
+    this.floating = new Set();   // plugin windows whose tab was moved into a window of their own (ADR-0023)
+    this.openIn = () => "docked"; // set by activate(): where a window opens without a place ("window" | "docked", corvinos.windows.openIn)
   }
 
   onChange(fn) { this.listeners.add(fn); return { dispose: () => this.listeners.delete(fn) }; }
@@ -41,7 +44,8 @@ class SurfaceHost {
   placeOf(pluginId) {
     const i = this.slots.indexOf(pluginId);
     if (i >= 0) return { place: "slot", slot: i + 1 };
-    return this.tabs.has(pluginId) ? { place: "tab" } : { place: "closed" };
+    if (this.tabs.has(pluginId)) return this.floating.has(pluginId) ? { place: "window" } : { place: "tab" };
+    return { place: "closed" };
   }
 
   /** The plugin window of the editor tab in front, if it is one. */
@@ -52,6 +56,7 @@ class SurfaceHost {
 
   /** Puts a window into a side-bar slot under the CorvinOS icon (closing its editor tab), whatever place it declared first. */
   async toSideBar(pluginId) {
+    this.floating.delete(pluginId);
     const tab = this.tabs.get(pluginId);
     if (tab) tab.dispose();
     if (!this.windows.has(pluginId)) await this.refresh();
@@ -60,8 +65,19 @@ class SurfaceHost {
     return r;
   }
 
+  /** A window of its own (ADR-0023): an editor tab moved out with VS Code's "Move Editor into New Window". */
+  async toWindow(pluginId) {
+    await this.toTab(pluginId);
+    const tab = this.tabs.get(pluginId);
+    const floated = tab ? await intoOwnWindow(tab) : false;
+    if (floated) this.floating.add(pluginId);
+    this.changed();
+    return { plugin: pluginId, place: floated ? "window" : "tab" };
+  }
+
   /** Takes a window out of its slot into an editor tab. */
   async toTab(pluginId) {
+    this.floating.delete(pluginId);
     const i = this.slots.indexOf(pluginId);
     if (i >= 0) await this.clearSlot(i);
     if (!this.windows.has(pluginId)) await this.refresh();
@@ -137,6 +153,8 @@ class SurfaceHost {
     if (!this.windows.has(pluginId)) await this.refresh();
     const w = this.windows.get(pluginId);
     if (!w) throw new Error(`no plugin window ${pluginId}`);
+    // opened without a place: a window of its own when that is the person's choice (the default), else the place it declared
+    if (!place && this.openIn() === "window" && (w.places || []).includes("tab")) return this.toWindow(pluginId);
     const where = place || w.default_place || "tab";
     if (!(w.places || []).includes(where)) throw new Error(`${pluginId} may appear in: ${(w.places || []).join(", ")}`);
     if (where === "slot") return this.openInSlot(pluginId);
@@ -153,7 +171,7 @@ class SurfaceHost {
       { enableScripts: true, retainContextWhenHidden: true });
     panel.webview.html = this.html(panel.webview);
     this.wire(panel.webview, () => pluginId);
-    panel.onDidDispose(() => { if (this.tabs.get(pluginId) === panel) { this.tabs.delete(pluginId); this.changed(); } });
+    panel.onDidDispose(() => { if (this.tabs.get(pluginId) === panel) { this.tabs.delete(pluginId); this.floating.delete(pluginId); this.changed(); } });
     this.tabs.set(pluginId, panel);
     this.changed();
     return panel;

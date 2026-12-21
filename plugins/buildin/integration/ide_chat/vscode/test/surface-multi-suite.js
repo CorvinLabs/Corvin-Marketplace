@@ -152,6 +152,8 @@ async function run() {
   await vscode.commands.executeCommand("corvinos.openChat");
   await waitFor(() => ctl.connState === "connected" && ctl.client, 40000, "the console connection");
   const host = ctl.surfaceHost;
+  // this suite tests the docked places (side bar, tab); a window of its own is own-window-suite.js (ADR-0023)
+  await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "docked", vscode.ConfigurationTarget.Global);
   const client = ctl.client;
 
   // three files: the shipped sketch window, a different checklist window, a second sketch instance - all under e2e- ids

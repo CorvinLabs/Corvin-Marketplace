@@ -48,7 +48,8 @@ class SideChatController {
     view.onDidDispose(() => { if (this.view === view) this.view = null; });
   }
 
-  post(m) { if (this.view) this.view.webview.postMessage(m); }
+  // the view and, once detached into a window of its own (ownWindow.detachable, ADR-0023), its panel: both show the same side chat
+  post(m) { for (const s of [this.view, this.panel]) if (s) s.webview.postMessage(m); }
 
   postState() {
     this.post({ type: "state", main: this.main, side: this.sideSid ? { sid: this.sideSid } : null });
