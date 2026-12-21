@@ -34,9 +34,11 @@ function host(t, conf = {}) {
   return { ext, ctl, posts, ran, conf, vscode, dir };
 }
 
-test("the manifest puts the chat on the right; the CorvinOS icon is always in the activity bar with every window under it (ADR-0022)", () => {
-  assert.equal(DEFAULT, "right");
-  assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && !v.when));
+test("the manifest puts the chat with the Windows menu (ADR-0036): chat on top, menu folded under it; the right view only when chosen; the icon always there (ADR-0022)", () => {
+  assert.equal(DEFAULT, "left");
+  assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && v.when === "config.corvinos.chat.location == 'right'"), "the chat exists once");
+  assert.deepEqual(pkg.contributes.views.corvinos.slice(0, 2).map((v) => v.id), ["corvinos.chat", "corvinos.windows"]);
+  assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.windows").visibility, "collapsed");
   assert.ok(!pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel no longer stands with the chat (ADR-0033)");
   const left = pkg.contributes.views.corvinos;
   // the "Windows" list has no `when`: the container always has a visible view, so VS Code always shows its icon
@@ -48,36 +50,46 @@ test("the manifest puts the chat on the right; the CorvinOS icon is always in th
   }
 });
 
-test("the chat opens on the right without a choice; a chosen place is kept; choosing left makes the left view exist first", async (t) => {
-  const a = host(t);
+test("the chat opens with the Windows menu without a choice; a chosen place is kept; choosing a place makes its view exist first", async (t) => {
+  const a = host(t, { "chat.location": "left" });
+  a.vscode.commands.executeCommand = async (cmd) => { a.ran.push([cmd]); a.ctl.surfaces.add((a.ctl.view = { viewType: "corvinos.chat" })); };
   await a.ctl.showChat();
-  assert.deepEqual(a.ran.map((r) => r[0]), ["corvinos.chatRight.focus"]);
-  const b = host(t);
+  assert.deepEqual(a.ran.map((r) => r[0]), ["corvinos.chat.focus"]);
+  const r = host(t, { "chat.location": "right" });
+  await r.ctl.showChat();
+  assert.deepEqual(r.ran.map((x) => x[0]), ["corvinos.chatRight.focus"], "a chosen right place is kept");
+  const b = host(t, { "chat.location": "right" });
   b.vscode.commands.executeCommand = async (cmd) => { b.ran.push([cmd, b.conf["chat.location"]]); if (b.ran.length === 2) b.ctl.surfaces.add((b.ctl.view = { viewType: "corvinos.chat" })); };
   await b.ctl.showChat("left");
   assert.deepEqual(b.ran, [["corvinos.chat.focus", "left"], ["corvinos.chat.focus", "left"]], "the setting first, then the focus until the view is there");
 });
 
-test("the first time a folder is opened the chat is shown on the right, once, without taking the keyboard", async (t) => {
+test("the first time a folder is opened the chat is shown at its place, once, without taking the keyboard", async (t) => {
   const a = host(t);
   const mem = new Map();
   const context = { workspaceState: { get: (k) => mem.get(k), update: async (k, v) => { mem.set(k, v); } } };
   assert.equal(await a.ext.showRightOnce(context), true);
   assert.equal(await a.ext.showRightOnce(context), false);
-  assert.deepEqual(a.ran, [["corvinos.chatRight.open", { preserveFocus: true }]]);
+  assert.deepEqual(a.ran, [["corvinos.chat.open", { preserveFocus: true }]], "the default place: with the Windows menu");
+  const r = host(t, { "chat.location": "right" });
+  assert.equal(await r.ext.showRightOnce({ workspaceState: { get: () => undefined, update: async () => {} } }), true);
+  assert.deepEqual(r.ran, [["corvinos.chatRight.open", { preserveFocus: true }]]);
   const b = host(t, { "chat.location": "editor" });
   assert.equal(await b.ext.showRightOnce({ workspaceState: { get: () => undefined, update: async () => {} } }), false);
   assert.deepEqual(b.ran, []);
 });
 
 test("a chat that VS Code keeps hidden is brought back to the right bar; a visible chat, another place or the off switch leave it alone", async (t) => {
-  const a = host(t);
+  const a = host(t, { "chat.location": "right" });
   assert.equal(await a.ctl.revealRightIfMissing(), true);
   assert.deepEqual(a.ran, [["corvinos.chatRight.open", { preserveFocus: true }]], "shown again, without taking the keyboard");
-  const b = host(t);
+  const l = host(t);
+  assert.equal(await l.ctl.revealRightIfMissing(), true);
+  assert.deepEqual(l.ran, [["corvinos.chat.open", { preserveFocus: true }]], "the default place: the view with the Windows menu");
+  const b = host(t, { "chat.location": "right" });
   b.ctl.surfaces.add({ viewType: "corvinos.chatRight", visible: true });
   assert.equal(await b.ctl.revealRightIfMissing(), false);
-  const c = host(t);
+  const c = host(t, { "chat.location": "right" });
   c.ctl.surfaces.add({ viewType: "corvinos.chatRight", visible: false });
   assert.equal(await c.ctl.revealRightIfMissing(), true, "resolved once, hidden since: still brought back");
   const d = host(t, { "chat.location": "editor" });

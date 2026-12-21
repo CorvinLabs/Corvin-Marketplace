@@ -432,17 +432,17 @@ class ChatController {
 
   /** Shows the chat where the person wants it: the right side bar (the default), the left one or an editor tab. */
   async showChat(where) {
-    const place = where || cfg().get("chat.location") || "right";
+    const place = where || cfg().get("chat.location") || "left";
     if (place === "editor") {
       this.openInEditor();
       return;
     }
     const type = place === "left" ? "corvinos.chat" : "corvinos.chatRight";
-    if (place === "left" && cfg().get("chat.location") !== "left") {
-      await cfg().update("chat.location", "left", vscode.ConfigurationTarget.Global);      // the left view exists only with this choice
-    }
+    // each view exists only with its choice (ADR-0036: the chat is in ONE place - with the Windows menu by default, or on the right)
+    const changed = (cfg().get("chat.location") || "left") !== place;
+    if (changed) await cfg().update("chat.location", place, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand(`${type}.focus`);
-    if (type === "corvinos.chat") {
+    if (changed || type === "corvinos.chat") {
       // VS Code adds the view a moment after the setting changed, and a focus before that does nothing
       for (let i = 0; i < 10 && ![...this.surfaces].some((s) => s.viewType === type); i++) {
         await new Promise((r) => setTimeout(r, 100));
@@ -464,10 +464,11 @@ class ChatController {
    * Setting `corvinos.chat.revealOnStart` (default on) turns it off. Returns whether it asked VS Code to show the chat.
    */
   async revealRightIfMissing(delayMs = 0) {
-    if ((cfg().get("chat.location") || "right") !== "right" || cfg().get("chat.revealOnStart") === false) return false;
+    const view = chatViewOf();
+    if (!view || cfg().get("chat.revealOnStart") === false) return false;
     if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));      // a view that is visible resolves within moments of startup
     if ([...this.surfaces].some((s) => s.visible)) return false;
-    await vscode.commands.executeCommand("corvinos.chatRight.open", { preserveFocus: true });
+    await vscode.commands.executeCommand(`${view}.open`, { preserveFocus: true });
     return true;
   }
 
@@ -2019,7 +2020,7 @@ class ChatController {
       } catch { /* shown as "none" */ }
     }
     this.nav?.setChatProject(project && project.id);
-    this.post({ type: "settings", location: cfg().get("chat.location") || "right", canPlace: true, project,
+    this.post({ type: "settings", location: cfg().get("chat.location") || "left", canPlace: true, project,
       folderIsProject: !!this.project, hasFolder: !!this.workspaceFolder() });
   }
 
@@ -3312,12 +3313,22 @@ class ChatWindows {
 const KEY_SHOWN = "corvinos.shownRight";
 
 /**
+ * The chat's side-bar view at the place the person chose: "left" (the default since 0.6.67, plugin ADR-0036) is the CorvinOS side bar
+ * together with the Windows menu, "right" the secondary side bar; "editor" has no view (null).
+ */
+function chatViewOf() {
+  const place = cfg().get("chat.location") || "left";
+  return place === "left" ? "corvinos.chat" : place === "right" ? "corvinos.chatRight" : null;
+}
+
+/**
  * The chat stands in the right side bar from the first time a folder is opened with the extension; after that VS Code itself remembers whether
  * the person keeps the bar open. It never takes the keyboard, and it stays out of the way of someone who chose another place.
  */
 async function showRightOnce(context) {
-  if (!context.workspaceState || context.workspaceState.get(KEY_SHOWN) || (cfg().get("chat.location") || "right") !== "right") return false;
-  await vscode.commands.executeCommand("corvinos.chatRight.open", { preserveFocus: true });
+  const view = chatViewOf();
+  if (!context.workspaceState || context.workspaceState.get(KEY_SHOWN) || !view) return false;
+  await vscode.commands.executeCommand(`${view}.open`, { preserveFocus: true });
   await context.workspaceState.update(KEY_SHOWN, true);
   return true;
 }

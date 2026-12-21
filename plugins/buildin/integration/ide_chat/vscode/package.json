@@ -106,7 +106,8 @@
           "type": "webview",
           "id": "corvinos.chatRight",
           "name": "Chat",
-          "icon": "media/activity.svg"
+          "icon": "media/activity.svg",
+          "when": "config.corvinos.chat.location == 'right'"
         }
       ],
       "corvinosVoiceSummaryPanel": [
@@ -119,17 +120,18 @@
       ],
       "corvinos": [
         {
-          "id": "corvinos.windows",
-          "name": "Windows",
-          "icon": "media/activity.svg",
-          "contextualTitle": "CorvinOS"
-        },
-        {
           "type": "webview",
           "id": "corvinos.chat",
           "name": "Chat",
           "icon": "media/activity.svg",
           "when": "config.corvinos.chat.location == 'left'"
+        },
+        {
+          "id": "corvinos.windows",
+          "name": "Windows",
+          "icon": "media/activity.svg",
+          "contextualTitle": "CorvinOS",
+          "visibility": "collapsed"
         },
         {
           "type": "webview",
@@ -781,14 +783,14 @@
               "right",
               "editor"
             ],
-            "default": "right",
+            "default": "left",
             "scope": "machine",
             "enumDescriptions": [
-              "The chat in the left side bar, under the CorvinOS icon with every other CorvinOS window",
-              "The CorvinOS view in the right (secondary) side bar, where it always is unless you choose otherwise",
+              "With the Windows menu in the CorvinOS side bar (where VS Code's side bar is - set workbench.sideBar.location to put it right or left): the chat on top, the menu folded under it",
+              "Apart from the Windows menu, in the secondary side bar",
               "An editor tab beside the current one"
             ],
-            "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
+            "markdownDescription": "Where the chat lives. Default: together with the Windows menu in the CorvinOS side bar, one place for both. You can also drag the view to any side bar yourself."
           },
           "corvinos.chat.revealOnStart": {
             "type": "boolean",

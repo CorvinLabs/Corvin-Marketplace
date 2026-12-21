@@ -40,24 +40,50 @@ async function run() {
     for (const arg of ["core:decision", "core:voice"]) { await vscode.commands.executeCommand("corvinos.windows.open", arg); await sleep(1500); }
     await vscode.commands.executeCommand("corvinos.consolePanel.openVsLook", "initiatives");
     await sleep(4000);
-    await vscode.commands.executeCommand("corvinos.windows.focus");
+    const expect = process.env.CORVIN_E2E_EXPECT === "one-area";
+    // the person's starting point: the chat in front (in the new layout: the chat section open, the Windows menu folded under it)
+    await vscode.commands.executeCommand(expect ? "corvinos.chat.focus" : "corvinos.windows.focus");
     await sleep(1500);
     const groups = vscode.window.tabGroups.all.map((g) => `column ${g.viewColumn}: ${g.tabs.map((t) => t.label).join(", ")}`);
-    const parts = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const vis = (sel) => { const e = document.querySelector(sel); return !!(e && e.offsetParent !== null && e.getBoundingClientRect().width > 0); };
       const box = (sel) => { const e = document.querySelector(sel); if (!e || e.offsetParent === null) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; };
-      const titles = (sel) => [...document.querySelectorAll(`${sel} .pane-header .title, ${sel} .composite.title h2`)].map((e) => e.textContent.trim()).filter(Boolean);
-      return { sidebar: vis(".part.sidebar") ? { ...box(".part.sidebar"), views: titles(".part.sidebar") } : null,
-        auxiliarybar: vis(".part.auxiliarybar") ? { ...box(".part.auxiliarybar"), views: titles(".part.auxiliarybar") } : null,
+      const panes = (sel) => [...document.querySelectorAll(`${sel} .pane-header`)].map((h) => ({ title: ((h.querySelector(".title") || {}).textContent || "").trim(), open: h.getAttribute("aria-expanded") === "true" })).filter((p) => p.title);
+      const head = (sel) => ((document.querySelector(`${sel} .composite.title h2`) || {}).textContent || "").trim();
+      return { sidebar: vis(".part.sidebar") ? { ...box(".part.sidebar"), title: head(".part.sidebar"), panes: panes(".part.sidebar") } : null,
+        auxiliarybar: vis(".part.auxiliarybar") ? { ...box(".part.auxiliarybar"), title: head(".part.auxiliarybar"), panes: panes(".part.auxiliarybar") } : null,
         editor: box(".part.editor") };
     });
+    const parts = await measure();
     const windows = (await cdp.windows()).length;
     console.log(`[ld-e2e] settings: ${process.env.CORVIN_E2E_SETTINGS || "defaults"}`);
     console.log(`[ld-e2e] OS windows: ${windows}; editor columns: ${groups.length} -> ${groups.join(" | ")}`);
     console.log(`[ld-e2e] parts: ${JSON.stringify(parts)}`);
-    const cmds = (await vscode.commands.getCommands(true)).filter((c) => /^(workbench|views?)\./.test(c) && /(collapse|expand|maximi|toggleView|moveView|pane)/i.test(c));
-    console.log(`[ld-e2e] commands: ${cmds.join(", ")}`);
-    if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
+    if (expect) {
+      // ONE main area, ONE window, the chat and the Windows menu in ONE side bar (plugin ADR-0036)
+      assert.strictEqual(windows, 1, "one VS Code window");
+      assert.strictEqual(groups.length, 1, `one main editor area: ${groups.join(" | ")}`);
+      const sb = parts.sidebar;
+      assert.ok(sb && /corvinos/i.test(sb.title), `the CorvinOS side bar is shown: ${JSON.stringify(sb)}`);
+      const pane = (t) => sb.panes.find((p) => p.title === t);
+      assert.ok(pane("Chat") && pane("Chat").open, "the chat section is open");
+      assert.ok(pane("Windows") && !pane("Windows").open, "the Windows menu is folded to its header under the chat");
+      assert.ok(!parts.auxiliarybar || !parts.auxiliarybar.panes.some((p) => /chat/i.test(p.title) && !/side/i.test(p.title)), "no second chat in the other side bar");
+      if (/"right"/.test(process.env.CORVIN_E2E_SETTINGS || "")) assert.ok(sb.x > parts.editor.x, "the side bar with chat and menu is on the right");
+      console.log(`[ld-e2e] one area: 1 window, 1 editor column; the side bar "${sb.title}" at x=${sb.x} holds ${sb.panes.map((p) => `${p.title}${p.open ? " (open)" : " (folded)"}`).join(", ")}`);
+      if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
+      // the person opens the menu with a real click on its header, and a row works
+      await page.locator(".part.sidebar .pane-header", { hasText: "Windows" }).first().click();
+      await waitFor(async () => { const m = await measure(); return m.sidebar.panes.find((p) => p.title === "Windows").open; }, 10000, "the Windows menu opened by a click on its header");
+      await sleep(800);
+      await page.locator('.part.sidebar .monaco-list-row[aria-label^="Projects "]').first().click();
+      await waitFor(() => [...ctl.consolePanels.open.entries()].some(([k, o]) => (o.id || k) === "projects"), 20000, "Projects opened from the menu");
+      await sleep(2500);
+      const g2 = vscode.window.tabGroups.all;
+      assert.strictEqual(g2.length, 1, "still one main editor area after opening from the menu");
+      console.log(`[ld-e2e] a click on the "Windows" header opened the menu; Projects opened from it into the same editor area (${g2[0].tabs.map((t) => t.label).join(", ")})`);
+      if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME.replace(/\.png$/, "-menu-open.png")); }
+    } else if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
   } finally {
     for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) await vscode.window.tabGroups.close(t).catch(() => {});
     for (const [, o] of [...ctl.consolePanels.open]) { try { o.panel.dispose(); } catch { /* gone */ } }
