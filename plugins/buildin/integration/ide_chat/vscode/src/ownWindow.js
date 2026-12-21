@@ -41,16 +41,17 @@ function placeOfPanel(panel) {
 }
 
 /**
- * The editor group of the docked CorvinOS panels (one block beside the code). With none open yet: the second column - beside the code in
- * the MAIN window - or the first when the main window shows no editor. A fixed column, never "Beside"/"Active": those follow the active
- * window, which may be a floating one (and switching windows by command depends on the window manager's focus).
+ * The editor group of the docked CorvinOS panels: ONE main editor area (plugin ADR-0036, operator 2026-12-22: "there should always be one
+ * main window - right now there are two in the middle"). The column a docked CorvinOS panel already stands in (the person may have
+ * dragged them), else the first column - the code's own, as tabs beside the files. Until 0.6.66 a second column was opened beside the
+ * code, which split the middle into two main areas. A fixed column, never "Beside"/"Active": those follow the active window, which may
+ * be a floating one.
  */
 function dockColumn() {
   for (const p of panels) {
     if (!p.__corvinFloating && typeof p.viewColumn === "number") return p.viewColumn;
   }
-  const first = vscode.window.tabGroups && vscode.window.tabGroups.all.find((g) => g.viewColumn === vscode.ViewColumn.One);
-  return first && first.tabs.length ? vscode.ViewColumn.Two : vscode.ViewColumn.One;
+  return vscode.ViewColumn.One;
 }
 
 /** Moves `panel` into a new VS Code window of its own. Returns false where VS Code has no floating windows (the tab stays). */
