@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.56 (2026-12-21)
+
+- **The Voice Summary popup is now a minimal input box, not a QuickPick with a list.** Just the text field, a mic
+  button, and a send button - nothing else (user feedback 2026-12-21: "nur ein Textfeld und ein Sende-Button und ein
+  Mikrofon. mehr nicht."). Default popup style is now **quickpick** (this minimal one). Neither this nor the window
+  option can open pinned to the status bar button itself - VS Code has no API that reports a status bar item's
+  screen position, so no extension-built popup can anchor to one; this is a platform limit, not a missing feature.
+
+
 ## 0.6.54 (2026-12-21)
 
 - **The status bar's Voice Summary button no longer opens the sidebar panel.** Two choices instead

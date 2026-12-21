@@ -3323,41 +3323,38 @@ async function showRightOnce(context) {
 }
 
 /**
- * Option A (user feedback 2026-12-21): a quick, ephemeral popup instead of a persistent panel - VS Code's own
- * QuickPick, the closest the API gets to a small floating window (centered, closes itself). Typing and pressing
- * Enter asks a question about the active file; an empty Enter generates a fresh summary. The mic button uses the
- * SAME standalone recording pipeline the panel's own mic does (ChatController.standaloneStart/StopRecording).
- * No persistent chat log here on purpose - that is what Option B (the floating window) is for.
+ * Option A (user feedback 2026-12-21: "nur ein Textfeld und ein Sende-Button und ein Mikrofon. mehr nicht."):
+ * VS Code's own InputBox, not QuickPick - no item list underneath, just the field and two buttons, the smallest
+ * popup the API has. Still appears at VS Code's fixed quick-input position (top-center) - there is no API that
+ * reports a status bar item's screen coordinates, so nothing an extension builds can open "directly above" it;
+ * see the chat reply this shipped with for why that is a hard platform wall, not an effort question.
+ * Empty input + accept/send = a fresh summary; typed/dictated text + accept/send = a question about the file.
+ * The mic button uses the SAME standalone recording pipeline the panel's own mic does.
  */
 async function openVoiceSummaryQuickPick(ctl, engine) {
   const target = engine.activeTarget();
   if (!target) { vscode.window.showInformationMessage("Open a file to use Voice Summary."); return; }
-  const qp = vscode.window.createQuickPick();
-  qp.title = `Voice Summary - ${path.basename(target.filePath)}`;
-  qp.placeholder = "Ask about this file, or press Enter for a fresh summary";
+  const box = vscode.window.createInputBox();
+  box.title = `Voice Summary - ${path.basename(target.filePath)}`;
+  box.placeholder = "Ask about this file, or leave empty for a fresh summary";
   const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click to speak, click again to stop)" };
-  qp.buttons = [micButton];
-  qp.items = [{ label: "$(megaphone) Generate a fresh Voice Summary", alwaysShow: true }];
+  const sendButton = { iconPath: new vscode.ThemeIcon("send"), tooltip: "Send" };
+  box.buttons = [micButton, sendButton];
   let recording = false;
   const poster = (msg) => {
-    if (msg.type === "micTranscript") { qp.value = (qp.value.trim() ? qp.value.trim() + " " : "") + msg.text; return; }
+    if (msg.type === "micTranscript") { box.value = (box.value.trim() ? box.value.trim() + " " : "") + msg.text; return; }
     if (msg.type === "micState") {
       recording = !!(msg.recording || msg.starting);
-      qp.busy = !!msg.transcribing;
+      box.busy = !!msg.transcribing;
       micButton.tooltip = recording ? "Stop recording" : "Voice input (click to speak, click again to stop)";
-      qp.buttons = [micButton];
+      box.buttons = [micButton, sendButton];
       return;
     }
-    if (msg.type === "error") { qp.busy = false; vscode.window.showErrorMessage(msg.message); }
+    if (msg.type === "error") { box.busy = false; vscode.window.showErrorMessage(msg.message); }
   };
-  qp.onDidTriggerButton(async (btn) => {
-    if (btn !== micButton) return;
-    if (recording) await ctl.standaloneStopRecording(poster);
-    else await ctl.standaloneStartRecording(poster);
-  });
-  qp.onDidAccept(async () => {
-    const text = qp.value.trim();
-    qp.busy = true;
+  async function send() {
+    const text = box.value.trim();
+    box.busy = true;
     try {
       if (!text) await engine.generateForActive({ force: true, speakStandalone: true });
       else {
@@ -3365,11 +3362,18 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
         vscode.window.showInformationMessage(answer.length > 300 ? `${answer.slice(0, 300)}...` : answer);
       }
     } catch (e) { vscode.window.showErrorMessage(String((e && e.message) || e)); }
-    qp.busy = false;
-    qp.value = "";
+    box.busy = false;
+    box.value = "";
+  }
+  box.onDidTriggerButton(async (btn) => {
+    if (btn === sendButton) { await send(); return; }
+    if (btn !== micButton) return;
+    if (recording) await ctl.standaloneStopRecording(poster);
+    else await ctl.standaloneStartRecording(poster);
   });
-  qp.onDidHide(() => { if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {}); qp.dispose(); });
-  qp.show();
+  box.onDidAccept(() => send());
+  box.onDidHide(() => { if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {}); box.dispose(); });
+  box.show();
 }
 
 /** Option B (user feedback 2026-12-21): the full mic + text mini chat in a window of its own (ownWindow.js's existing
