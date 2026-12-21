@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.67 (2026-12-21)
+
+- **Space now works as the mic shortcut in the quickpick popup too** (user feedback 2026-12-21: "space muss im
+  quickpick fenster funktionieren... überall wo ein mic ist"). VS Code's InputBox gives extensions no keydown/keyup
+  at all (only the resulting text value), so a true hold-to-talk is not possible there - instead, every Space
+  keypress toggles recording on/off and is never inserted as a literal space character in this field. Dictated text
+  still gets normal spaces between words from the transcription itself; only keyboard-typed spaces are repurposed.
+  The panel style keeps real hold-to-talk, since it's a full webview.
+
+
 ## 0.6.66 (2026-12-22)
 
 - **A click on an entry of the Windows list never opens a second window** (docs/ADR-0035).
