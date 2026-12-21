@@ -70,7 +70,7 @@ class DecisionViewProvider {
     if (this.panel) {
       this.panel.reveal(undefined, false);
     } else {
-      const panel = vscode.window.createWebviewPanel(PANEL_TYPE, "Decision", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      const panel = vscode.window.createWebviewPanel(PANEL_TYPE, "Decision", { viewColumn: this.dockColumn ? this.dockColumn() : vscode.ViewColumn.Beside, preserveFocus: false },
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
       const icon = path.join(this.context.extensionPath, "media", "icon.png");
       if (vscode.Uri && vscode.Uri.file) panel.iconPath = vscode.Uri.file(icon);

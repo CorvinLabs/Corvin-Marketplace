@@ -35,7 +35,7 @@ never side-bar views.
 ## Decision
 
 1. **One mechanism for all:** a window that runs on its own is an editor panel moved into a new VS Code window with VS Code's own
-   "Move Editor into New Window" (`ownWindow.intoOwnWindow`). Docking back is VS Code's "Move Editor back into Main Window" or the
+   "Move Editor into New Window" (`ownWindow.intoOwnWindow`). Docking back is the
    entry's "Dock" button.
 2. **The Task Manager becomes a panel** (`workbenchPanel.js`): the chat page in panel mode (the Chat tab and the chat's header hidden;
    Tasks first, Projects / Knowledge / CorvinTV next to it). It is not a second chat - the ChatController keeps one live chat surface. The

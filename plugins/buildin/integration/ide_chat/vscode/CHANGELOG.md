@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.40 (2026-12-21)
+
+- **Your arrangement is kept.** Where each CorvinOS window is - in its own window, a tab or the side bar - every open chat window with its
+  chat, and every plugin window are saved whenever you change them and come back when VS Code starts (Settings > Windows & Layout >
+  Restore Layout). Quitting VS Code does not count as closing your windows.
+- **Ready-made layouts:** Focus (only the chat), Workbench (Task Manager and Knowledge as tabs beside the chat), Detached (Task Manager,
+  Knowledge and the side chat each in a window of their own) - in the settings or with "CorvinOS: Apply window layout". Whatever you change
+  afterwards is kept as your own.
+- **Docked windows stay together:** CorvinOS tabs open as one block beside your code in the main window, never in a window that floats.
+- **The Windows list:** choose the order of its groups (Settings > Windows & Layout > List Order); chat windows are sorted and show where
+  they are.
+- **Fix:** "Dock" now really brings a floating window back into the main window (it reopens there; a chat window keeps its conversation).
+
 ## 0.6.39 (2026-12-21)
 
 - **Several chats at once.** "New chat window" (in the Windows list, its title bar, or "CorvinOS: New chat window") opens another chat

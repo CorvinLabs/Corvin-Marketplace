@@ -15,7 +15,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { intoOwnWindow } = require("./ownWindow");
+const { intoOwnWindow, intoMainWindow, track, dockColumn, focusMain } = require("./ownWindow");
 
 const SLOTS = 6;
 const PANEL_TYPE = "corvinos.surfaceTab";
@@ -78,6 +78,8 @@ class SurfaceHost {
   /** Takes a window out of its slot into an editor tab. */
   async toTab(pluginId) {
     this.floating.delete(pluginId);
+    const floated = this.tabs.get(pluginId);
+    if (floated && floated.__corvinFloating) { floated.dispose(); this.tabs.delete(pluginId); }      // from its own window back: opened anew in the main window below
     const i = this.slots.indexOf(pluginId);
     if (i >= 0) await this.clearSlot(i);
     if (!this.windows.has(pluginId)) await this.refresh();
@@ -167,11 +169,13 @@ class SurfaceHost {
     const existing = this.tabs.get(pluginId);
     if (existing) { existing.reveal(existing.viewColumn, false); return existing; }
     const w = this.windows.get(pluginId);
-    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, w.title || pluginId, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+    await focusMain();
+    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, w.title || pluginId, { viewColumn: dockColumn(), preserveFocus: false },
       { enableScripts: true, retainContextWhenHidden: true });
     panel.webview.html = this.html(panel.webview);
     this.wire(panel.webview, () => pluginId);
     panel.onDidDispose(() => { if (this.tabs.get(pluginId) === panel) { this.tabs.delete(pluginId); this.floating.delete(pluginId); this.changed(); } });
+    track(panel);
     this.tabs.set(pluginId, panel);
     this.changed();
     return panel;

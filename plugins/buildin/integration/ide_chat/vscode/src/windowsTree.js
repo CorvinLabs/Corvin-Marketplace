@@ -7,7 +7,7 @@
 // VS Code gives an extension no way to add activity-bar icons at runtime, and one container keeps every window in one place.
 "use strict";
 const vscode = require("vscode");
-const { openIn, intoOwnWindow } = require("./ownWindow");
+const { openIn, intoOwnWindow, intoMainWindow, placeOfPanel } = require("./ownWindow");
 
 const BUILT_IN = [
   { id: "chat", label: "Chat", description: "the conversation with the agent", icon: "comment-discussion" },
@@ -48,7 +48,11 @@ class WindowsTree {
       chats.id = "group:chats";
       const k = this.chats ? this.chats.list.length : 0;
       chats.description = k ? `${k} chat window${k === 1 ? "" : "s"} open` : "several chats at once";
-      return [core, chats, plugins];
+      // the order of the three groups is the person's (setting corvinos.windows.listOrder, ADR-0025)
+      const order = vscode.workspace.getConfiguration("corvinos").get("windows.listOrder") || "corvinos-chats-plugins";
+      const byName = { corvinos: core, chats, plugins };
+      const seq = order.split("-").map((k) => byName[k]).filter(Boolean);
+      return seq.length === 3 ? seq : [core, chats, plugins];
     }
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
@@ -56,10 +60,10 @@ class WindowsTree {
       add.description = "a new chat, beside the others";
       add.iconPath = new vscode.ThemeIcon("add");
       add.command = { command: "corvinos.openChatWindow", title: "New chat window" };
-      const items = (this.chats ? this.chats.list : []).map((c) => {
+      const items = (this.chats ? this.chats.list : []).slice().sort((a, b) => a.ctl.title().localeCompare(b.ctl.title())).map((c) => {
         const t = new vscode.TreeItem(c.ctl.title(), vscode.TreeItemCollapsibleState.None);
         t.id = `chatwin:${c.id}`;
-        t.description = c.ctl.connState === "connected" ? "chat window" : c.ctl.connState;
+        t.description = c.ctl.connState !== "connected" ? c.ctl.connState : placeOfPanel(c.panel) === "window" ? "own window" : "tab";
         t.iconPath = new vscode.ThemeIcon("comment-discussion");
         t.command = { command: "corvinos.windows.open", title: "Show", arguments: [`chatwin:${c.id}`] };
         t.contextValue = "chatwin";
@@ -122,10 +126,7 @@ function register(context, host, places = {}, chats = null) {
     if (!c) return undefined;
     if (how === "window") return intoOwnWindow(c.panel);
     if (how === "dock") {
-      c.panel.reveal(undefined, false);
-      // back into the main VS Code window, when it floats (VS Code's own command; no-op otherwise)
-      try { await vscode.commands.executeCommand("workbench.action.moveEditorToMainWindow"); } catch { /* older VS Code */ }
-      return true;
+      return chats.dock(c);
     }
     if (how === "close") { c.panel.dispose(); return true; }
     c.panel.reveal(undefined, false);
@@ -142,7 +143,7 @@ function register(context, host, places = {}, chats = null) {
   };
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider("corvinos.windows", tree),
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.windows.openIn")) tree.refresh(); }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.windows.openIn") || e.affectsConfiguration("corvinos.windows.listOrder")) tree.refresh(); }),
     vscode.commands.registerCommand("corvinos.windows.refresh", () => host.refresh()),
     // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: a window of its own)
     vscode.commands.registerCommand("corvinos.windows.open", async (arg) => {

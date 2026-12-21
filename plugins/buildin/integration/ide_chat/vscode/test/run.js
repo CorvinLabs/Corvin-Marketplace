@@ -23,7 +23,11 @@ if (process.env.CORVIN_E2E_SUITE !== "nav" && process.env.CORVIN_E2E_SUITE !== "
 }
 
 const bin = process.env.VSCODE_BIN || "code";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
+// CORVIN_E2E_PROFILE_DIR: a profile that outlives the run (a second start of VS Code finds what the first one saved - the layout suite);
+// the caller removes it. Without it every run gets a fresh throw-away profile.
+const keep = process.env.CORVIN_E2E_PROFILE_DIR ? path.resolve(process.env.CORVIN_E2E_PROFILE_DIR) : null;
+if (keep) fs.mkdirSync(keep, { recursive: true });
+const tmp = keep || fs.mkdtempSync(path.join(os.tmpdir(), "corvinos-vscode-e2e-"));
 // CORVIN_URL points the extension at another console (its machine-scoped setting is written into the throw-away profile);
 // CORVIN_E2E_FOLDER opens a folder as the workspace, which the project flow of the suite works on.
 // The links suite needs no console: whatever CORVIN_URL says (it may name the operator's live console), the extension is pointed at a port where
@@ -36,7 +40,11 @@ if (consoleUrl) {
   // CORVIN_E2E_SETTINGS: extra settings as JSON (the screenshot suites ask for VS Code's own dialogs, which a CDP screenshot can see and click)
   let extra = {};
   try { extra = process.env.CORVIN_E2E_SETTINGS ? JSON.parse(process.env.CORVIN_E2E_SETTINGS) : {}; } catch { console.error("[run] CORVIN_E2E_SETTINGS is not JSON"); }
-  fs.writeFileSync(path.join(tmp, "user", "User", "settings.json"), JSON.stringify({ "corvinos.consoleUrl": consoleUrl, ...trustCase, ...extra }));
+  // a kept profile keeps what the first start changed in its settings (the run's own keys are written over it)
+  const file = path.join(tmp, "user", "User", "settings.json");
+  let prior = {};
+  if (keep && fs.existsSync(file)) { try { prior = JSON.parse(fs.readFileSync(file, "utf8")); } catch { prior = {}; } }
+  fs.writeFileSync(file, JSON.stringify({ ...prior, "corvinos.consoleUrl": consoleUrl, ...trustCase, ...extra }));
 }
 // VSIX=<path to the packaged .vsix>: install THAT package into the throw-away extensions folder and test it, instead of the source
 // folder. What a person gets from the store is the package, so a file missing from it (a view that never resolves) shows only here.
@@ -64,7 +72,7 @@ const args = [
   // CORVIN_E2E_SUITE=nav: the navigation suite (nav-suite.js, started by nav-e2e.sh against a sandbox console; it creates no chat)
   // CORVIN_E2E_SUITE=links: links-suite.js (a click on a linked document opens the file; needs no console, see links-e2e.sh)
   // CORVIN_E2E_SUITE=sketch: sketch-suite.js (a sketch's PNG and corvin.drawing file reach the console's attachments; needs CORVIN_URL)
-  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : process.env.CORVIN_E2E_SUITE === "sketch" ? "sketch-suite.js" : process.env.CORVIN_E2E_SUITE === "surface" ? "surface-suite.js" : process.env.CORVIN_E2E_SUITE === "surface-multi" ? "surface-multi-suite.js" : process.env.CORVIN_E2E_SUITE === "side-chat" ? "side-chat-suite.js" : process.env.CORVIN_E2E_SUITE === "windows" ? "windows-suite.js" : process.env.CORVIN_E2E_SUITE === "own-window" ? "own-window-suite.js" : process.env.CORVIN_E2E_SUITE === "chat-windows" ? "chat-windows-suite.js" : "suite.js"),
+  "--extensionTestsPath", path.join(__dirname, process.env.CORVIN_E2E_SUITE === "nav" ? "nav-suite.js" : process.env.CORVIN_E2E_SUITE === "links" ? "links-suite.js" : process.env.CORVIN_E2E_SUITE === "sketch" ? "sketch-suite.js" : process.env.CORVIN_E2E_SUITE === "surface" ? "surface-suite.js" : process.env.CORVIN_E2E_SUITE === "surface-multi" ? "surface-multi-suite.js" : process.env.CORVIN_E2E_SUITE === "side-chat" ? "side-chat-suite.js" : process.env.CORVIN_E2E_SUITE === "windows" ? "windows-suite.js" : process.env.CORVIN_E2E_SUITE === "own-window" ? "own-window-suite.js" : process.env.CORVIN_E2E_SUITE === "chat-windows" ? "chat-windows-suite.js" : process.env.CORVIN_E2E_SUITE === "layout" ? "layout-suite.js" : "suite.js"),
   "--user-data-dir", path.join(tmp, "user"),
   "--extensions-dir", path.join(tmp, "ext"),
   ...(vsix ? [] : ["--disable-extensions"]),
@@ -76,5 +84,5 @@ const args = [
 if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && process.platform === "linux") args.push("--ozone-platform=headless");
 // NAV_USER_DATA_DIR tells the navigation suite which profile the running window uses (a second `--open-url` start must name it)
 const r = run(bin, args, { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NAV_USER_DATA_DIR: path.join(tmp, "user"), NAV_EXTENSIONS_DIR: path.join(tmp, "ext") } });
-fs.rmSync(tmp, { recursive: true, force: true });
+if (!keep) fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(r.status ?? 1);

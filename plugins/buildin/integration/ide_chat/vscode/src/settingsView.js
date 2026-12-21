@@ -100,7 +100,7 @@ class SettingsPanelProvider {
       this.push();
       return;
     }
-    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, "CorvinOS Settings", vscode.ViewColumn.Active,
+    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, "CorvinOS Settings", this.dockColumn ? this.dockColumn() : vscode.ViewColumn.Active,   // dockColumn: set by activate (ADR-0025)
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
     const icon = path.join(this.context.extensionPath, "media", "icon.png");
     if (vscode.Uri && vscode.Uri.file) panel.iconPath = vscode.Uri.file(icon);

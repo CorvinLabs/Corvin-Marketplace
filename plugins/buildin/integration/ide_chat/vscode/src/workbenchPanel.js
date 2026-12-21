@@ -12,7 +12,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { intoOwnWindow } = require("./ownWindow");
+const { intoOwnWindow, track, dockColumn, focusMain } = require("./ownWindow");
 
 const PANEL_TYPE = "corvinos.tasksPanel";
 const VIEWS = {
@@ -46,6 +46,7 @@ class WorkbenchPanel {
   adopt(panel) {
     if (this.panel && this.panel !== panel) { try { this.panel.dispose(); } catch { /* gone */ } }
     this.panel = panel;
+    track(panel);
     panel.webview.options = { enableScripts: true, localResourceRoots: [] };
     panel.webview.html = this.html();
     panel.iconPath = vscode.Uri.file(path.join(this.context.extensionPath, "media", "icon.png"));
@@ -61,7 +62,8 @@ class WorkbenchPanel {
   async open({ float = false, view } = {}) {
     if (view && !this.spec.single) this.view = view;
     if (!this.panel) {
-      const panel = vscode.window.createWebviewPanel(this.spec.type, this.spec.title, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      await focusMain();                              // a docked panel opens in the main window, not a floating one
+      const panel = vscode.window.createWebviewPanel(this.spec.type, this.spec.title, { viewColumn: dockColumn(), preserveFocus: false },
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
       this.adopt(panel);
     } else {

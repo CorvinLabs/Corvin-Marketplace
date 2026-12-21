@@ -31,8 +31,9 @@ const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
 const { register: registerWindows } = require("./windowsTree");
-const { openIn, intoOwnWindow, detachable } = require("./ownWindow");
+const { openIn, intoOwnWindow, intoMainWindow, redock, focusMain, detachable, track, placeOfPanel, dockColumn, onPlacesChange } = require("./ownWindow");
 const { WorkbenchPanel, PANEL_TYPE: WORKBENCH_PANEL_TYPE } = require("./workbenchPanel");
+const { Layout } = require("./layout");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
@@ -420,7 +421,7 @@ class ChatController {
     }
     const panel = vscode.window.createWebviewPanel(
       "corvinos.chatEditor", "CorvinOS Chat",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      { viewColumn: dockColumn(), preserveFocus: false },     // the CorvinOS block of the main window (ADR-0025)
       { enableScripts: true, retainContextWhenHidden: true });
     panel.iconPath = vscode.Uri.file(path.join(this.context.extensionPath, "media", "icon.png"));
     this.panel = panel;
@@ -3161,21 +3162,50 @@ class ChatWindows {
   /** A new chat window: `sid` opens that chat, without one a new chat is created. `float`: in a VS Code window of its own. */
   async open({ sid = null, float = false } = {}) {
     const ctl = new ChatWindowController(this.context, { sid, onChange: () => this.changed() });
-    const panel = vscode.window.createWebviewPanel("corvinos.chatWindow", "Chat", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+    await focusMain();
+    const panel = vscode.window.createWebviewPanel("corvinos.chatWindow", "Chat", { viewColumn: dockColumn(), preserveFocus: false },
       { enableScripts: true, retainContextWhenHidden: true });
     panel.iconPath = vscode.Uri.file(path.join(this.context.extensionPath, "media", "icon.png"));
+    track(panel);
     ctl.panel = panel;
     ctl.adopt(panel);
     const entry = { id: crypto.randomUUID(), ctl, panel };
     this.list.push(entry);
+    this.watch(entry, panel);
+    this.changed();
+    if (float) await intoOwnWindow(panel);
+    return entry;
+  }
+
+  /** The chat window ends with ITS panel - not when the panel is replaced on docking (`dock`). */
+  watch(entry, panel) {
     panel.onDidDispose(() => {
-      clearTimeout(ctl._retry);
-      ctl.dropConnection();
+      if (entry.panel !== panel) return;
+      clearTimeout(entry.ctl._retry);
+      entry.ctl.dropConnection();
       this.list = this.list.filter((x) => x !== entry);
       this.changed();
     });
+  }
+
+  /**
+   * Docks a floating chat window into the main window's CorvinOS block: a new panel for the SAME controller (its chat, history and
+   * connection go on), then the floating one closes. (VS Code's "Restore Editors into Main Window" acts on the focused window only.)
+   */
+  async dock(entry) {
+    const old = entry.panel;
+    if (!old.__corvinFloating) { old.reveal(dockColumn(), false); return entry; }
+    const panel = vscode.window.createWebviewPanel("corvinos.chatWindow", old.title || "Chat", { viewColumn: dockColumn(), preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: true });
+    panel.iconPath = old.iconPath;
+    track(panel);
+    entry.panel = panel;
+    entry.ctl.panel = panel;
+    this.watch(entry, panel);
+    entry.ctl.adopt(panel);
+    entry.ctl.takeOver(panel);
+    try { old.dispose(); } catch { /* gone */ }
     this.changed();
-    if (float) await intoOwnWindow(panel);
     return entry;
   }
 
@@ -3203,6 +3233,9 @@ function activate(context) {
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
   const settingsView = new SettingsPanelProvider(context);
+  // docked CorvinOS panels open as one block in the main window (ADR-0025)
+  decisionView.dockColumn = dockColumn;
+  settingsView.dockColumn = dockColumn;
   // Voice Summary (Corvin-Knowledge CONCEPT-0149): a profile-driven didactic summary of the active file or ADR, next to the
   // code. Thin client: every summary is an ordinary chat turn through ctl.client, so it inherits the console's own model
   // routing, L34 gate and audit trail - see voiceSummary.js's header for the full rationale.
@@ -3249,15 +3282,26 @@ function activate(context) {
   const chatWindows = new ChatWindows(context);
   ctl.chatWindows = chatWindows;
   const placesOf = {
-    chat: { window: async () => { ctl.openInEditor(); return intoOwnWindow(ctl.panel); }, docked: () => ctl.showChat() },
-    tasks: { window: () => tasksPanel.open({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.showTasks") },
-    projects: { window: () => viewPanels.projects.open({ float: true }), docked: dockInChat(viewPanels.projects, "projects") },
-    kb: { window: () => viewPanels.kb.open({ float: true }), docked: dockInChat(viewPanels.kb, "kb") },
-    video: { window: () => viewPanels.video.open({ float: true }), docked: dockInChat(viewPanels.video, "video") },
-    side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus") },
-    decision: { window: () => decisionView.detach({ float: true }), docked: () => decisionView.dock() },
-    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.voiceSummary.focus") },
-    settings: { window: async () => { settingsView.open(); return intoOwnWindow(settingsView.panel); }, docked: () => settingsView.open() },
+    // window(): in a window of its own; docked(): its home in the side bar / the chat; tab(): a tab in the main window's CorvinOS block;
+    // panel(): its editor panel now (null when it is only in its view) - what the saved layout (layout.js, ADR-0025) reads and restores
+    chat: { window: async () => { await focusMain(); ctl.openInEditor(); track(ctl.panel); return intoOwnWindow(ctl.panel); }, docked: () => ctl.showChat(),
+      tab: () => redock(ctl.panel, async () => { ctl.panel = null; ctl.openInEditor(); return track(ctl.panel); }), panel: () => ctl.panel },
+    tasks: { window: () => tasksPanel.open({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.showTasks"),
+      tab: () => redock(tasksPanel.panel, () => { tasksPanel.panel = null; return tasksPanel.open(); }), panel: () => tasksPanel.panel, close: () => tasksPanel.close() },
+    projects: { window: () => viewPanels.projects.open({ float: true }), docked: dockInChat(viewPanels.projects, "projects"),
+      tab: () => redock(viewPanels.projects.panel, () => { viewPanels.projects.panel = null; return viewPanels.projects.open(); }), panel: () => viewPanels.projects.panel, close: () => viewPanels.projects.close() },
+    kb: { window: () => viewPanels.kb.open({ float: true }), docked: dockInChat(viewPanels.kb, "kb"),
+      tab: () => redock(viewPanels.kb.panel, () => { viewPanels.kb.panel = null; return viewPanels.kb.open(); }), panel: () => viewPanels.kb.panel, close: () => viewPanels.kb.close() },
+    video: { window: () => viewPanels.video.open({ float: true }), docked: dockInChat(viewPanels.video, "video"),
+      tab: () => redock(viewPanels.video.panel, () => { viewPanels.video.panel = null; return viewPanels.video.open(); }), panel: () => viewPanels.video.panel, close: () => viewPanels.video.close() },
+    side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus"),
+      tab: () => redock(sideChat.panel, () => { sideChat.panel = null; return sideChat.detach(); }), panel: () => sideChat.panel, close: () => sideChat.panel && sideChat.panel.dispose() },
+    decision: { window: async () => { await focusMain(); await decisionView.detach(); track(decisionView.panel); return intoOwnWindow(decisionView.panel); }, docked: () => decisionView.dock(),
+      tab: () => redock(decisionView.panel, async () => { decisionView.panel = null; await decisionView.detach(); return track(decisionView.panel); }), panel: () => decisionView.panel, close: () => decisionView.panel && decisionView.dock() },
+    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.voiceSummary.focus"),
+      tab: () => redock(voiceSummaryView.panel, () => { voiceSummaryView.panel = null; return voiceSummaryView.detach(); }), panel: () => voiceSummaryView.panel, close: () => voiceSummaryView.panel && voiceSummaryView.panel.dispose() },
+    settings: { window: async () => { await focusMain(); settingsView.open(); track(settingsView.panel); return intoOwnWindow(settingsView.panel); }, docked: async () => { await focusMain(); settingsView.open(); },
+      tab: () => redock(settingsView.panel, async () => { settingsView.panel = null; settingsView.open(); return track(settingsView.panel); }), panel: () => settingsView.panel, close: () => settingsView.panel && settingsView.panel.dispose() },
   };
   // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
   ctl.windowsTree = registerWindows(context, surfaceHost, placesOf, chatWindows);
@@ -3265,13 +3309,41 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("corvinos.openTaskManager", () => (openIn() === "window" ? placesOf.tasks.window() : tasksPanel.open())),
     vscode.commands.registerCommand("corvinos.openChatWindow", () => chatWindows.open({ float: openIn() === "window" })),
-    vscode.window.registerWebviewPanelSerializer(WORKBENCH_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { tasksPanel.adopt(panel); } }),
   );
-  for (const p of Object.values(viewPanels)) {
-    context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(p.spec.type, { deserializeWebviewPanel: async (panel) => { p.adopt(panel); } }));
+  // The saved layout (ADR-0025) puts the Task Manager, Projects, Knowledge, CorvinTV and the chat windows back - in their place and, for a
+  // chat window, with its chat. VS Code's own copy of such a panel after a restart is closed, so there is one source and nothing twice.
+  for (const type of [WORKBENCH_PANEL_TYPE, ...Object.values(viewPanels).map((p) => p.spec.type), "corvinos.chatWindow"]) {
+    context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(type, { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }));
   }
-  // a chat window VS Code restores after a reload is closed: its controller is not there any more, and an empty chat page is no use
-  context.subscriptions.push(vscode.window.registerWebviewPanelSerializer("corvinos.chatWindow", { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }));
+  const layout = new Layout({ context, places: placesOf, chats: chatWindows, host: surfaceHost });
+  ctl.layout = layout;
+  context.subscriptions.push(
+    onPlacesChange(() => { layout.changed(); ctl.windowsTree.refresh(); }),
+    chatWindows.onChange(() => layout.changed()),
+    surfaceHost.onChange(() => {
+      layout.changed();
+      if (layout.pendingSurfaces && surfaceHost.windows.size) layout.restoreSurfaces().catch(() => {});
+    }),
+    { dispose: () => layout.stop() },
+    vscode.commands.registerCommand("corvinos.applyLayout", async (name) => {
+      const pick = typeof name === "string" ? name : (await vscode.window.showQuickPick([
+        { label: "Focus", description: "only the chat", id: "focus" },
+        { label: "Workbench", description: "Task Manager and Knowledge as tabs beside the chat", id: "workbench" },
+        { label: "Detached", description: "Task Manager, Knowledge and the side chat each in a window of its own", id: "detached" },
+      ], { placeHolder: "Arrange the CorvinOS windows" }))?.id;
+      return pick ? layout.apply(pick) : false;
+    }),
+    vscode.commands.registerCommand("corvinos.saveLayout", () => layout.saveNow({ force: true })),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("corvinos.windows.layoutPreset")) return;
+      const v = cfg().get("windows.layoutPreset");
+      if (v && v !== "custom") layout.apply(v).catch(() => {});
+    }),
+  );
+  ctl.layoutRestored = new Promise((resolve) => {
+    // after the views are up: the saved arrangement comes back (plugin windows once the console lists them)
+    setTimeout(() => { layout.restore().catch(() => null).then(resolve); }, 1500);
+  });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.sideChat", sideChat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("corvinos.openSideChat", () => vscode.commands.executeCommand("corvinos.sideChat.focus")),
@@ -3366,7 +3438,7 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.floatDecisionPanel", () => decisionView.detach({ float: true })),
     vscode.commands.registerCommand("corvinos.dockDecisionPanel", () => decisionView.dock()),
     vscode.window.registerWebviewPanelSerializer(DECISION_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { decisionView.adopt(panel); } }),
-    vscode.commands.registerCommand("corvinos.openSettings", () => settingsView.open()),
+    vscode.commands.registerCommand("corvinos.openSettings", async () => { await focusMain(); settingsView.open(); track(settingsView.panel); }),
     vscode.window.registerWebviewPanelSerializer(SETTINGS_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { settingsView.adopt(panel); } }),
     vscode.commands.registerCommand("corvinos.openChat", () => ctl.showChat()),
     vscode.commands.registerCommand("corvinos.openChatLeft", () => ctl.showChat("left")),

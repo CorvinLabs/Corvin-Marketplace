@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.39",
+  "version": "0.6.40",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -459,6 +459,17 @@
         "title": "Close chat window",
         "category": "CorvinOS",
         "icon": "$(close)"
+      },
+      {
+        "command": "corvinos.applyLayout",
+        "title": "Apply window layout",
+        "category": "CorvinOS",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "corvinos.saveLayout",
+        "title": "Save window layout now",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -619,6 +630,11 @@
           "command": "corvinos.openChatWindow",
           "when": "view == corvinos.windows",
           "group": "navigation@0"
+        },
+        {
+          "command": "corvinos.applyLayout",
+          "when": "view == corvinos.windows",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -802,19 +818,6 @@
               "Never show it"
             ],
             "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
-          },
-          "corvinos.windows.openIn": {
-            "type": "string",
-            "enum": [
-              "window",
-              "docked"
-            ],
-            "default": "window",
-            "enumDescriptions": [
-              "A window you open from the CorvinOS \"Windows\" list (or a plugin window opened without a place) runs in its own VS Code window",
-              "It opens docked: in the side bar under the CorvinOS icon or as an editor tab"
-            ],
-            "markdownDescription": "Where CorvinOS windows open when you open them: in their own window (default) or docked. Nothing opens by itself at startup; every window can be moved back with its \"Dock\" button or VS Code's \"Move Editor back into Main Window\"."
           }
         }
       },
@@ -877,6 +880,61 @@
               "Assumes familiarity with the language; focuses on what a change must respect."
             ],
             "markdownDescription": "Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Windows & Layout",
+        "properties": {
+          "corvinos.windows.openIn": {
+            "type": "string",
+            "enum": [
+              "window",
+              "docked"
+            ],
+            "default": "window",
+            "enumDescriptions": [
+              "A window you open from the CorvinOS \"Windows\" list (or a plugin window opened without a place) runs in its own VS Code window",
+              "It opens docked: in the side bar under the CorvinOS icon or as an editor tab"
+            ],
+            "markdownDescription": "Where CorvinOS windows open when you open them: in their own window (default) or docked. Nothing opens by itself at startup; every window goes back with its \"Dock\" button in the CorvinOS \"Windows\" list."
+          },
+          "corvinos.windows.restoreLayout": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Keep your window arrangement: where each CorvinOS window is (its own window, a tab, the side bar), every open chat window with its chat and every plugin window are saved whenever you change them and come back when VS Code starts."
+          },
+          "corvinos.windows.layoutPreset": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "focus",
+              "workbench",
+              "detached"
+            ],
+            "default": "custom",
+            "enumDescriptions": [
+              "Your own arrangement, as you left it (nothing is moved)",
+              "Focus: only the chat; the other CorvinOS windows close",
+              "Workbench: the Task Manager and Knowledge as tabs beside the chat",
+              "Detached: the Task Manager, Knowledge and the side chat each in a window of its own"
+            ],
+            "markdownDescription": "A ready-made arrangement. Choosing one arranges the windows once; whatever you change afterwards is kept as your own. Also: \"CorvinOS: Apply window layout\"."
+          },
+          "corvinos.windows.listOrder": {
+            "type": "string",
+            "enum": [
+              "corvinos-chats-plugins",
+              "chats-corvinos-plugins",
+              "plugins-corvinos-chats"
+            ],
+            "default": "corvinos-chats-plugins",
+            "enumDescriptions": [
+              "CorvinOS windows, then chats, then plugin windows",
+              "Chats first, then CorvinOS windows, then plugin windows",
+              "Plugin windows first, then CorvinOS windows, then chats"
+            ],
+            "markdownDescription": "The order of the groups in the CorvinOS \"Windows\" list."
           }
         }
       }
