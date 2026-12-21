@@ -225,9 +225,13 @@ public final class CorvinClient {
     }
 
     private HttpRequest.Builder request(String path, String cookie) {
+        // corvin-client.mjs (the VS Code port) sends the byte-identical User-Agent, so the
+        // console cannot tell the two plugins apart from that alone - this header is what
+        // the stats page's per-IDE adoption numbers (corvin-labs.com/stats) are keyed on.
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(120))
-                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION)
+                .header("X-Corvin-IDE-Kind", "jetbrains");
         if (cookie != null) {
             b.header("Cookie", COOKIE + "=" + cookie);
         }
@@ -813,7 +817,8 @@ public final class CorvinClient {
         };
         WebSocket.Builder b = http.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
-                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION)
+                .header("X-Corvin-IDE-Kind", "jetbrains");
         Session sess = session;
         if (sess != null) {
             b.header("Cookie", COOKIE + "=" + sess.cookie());

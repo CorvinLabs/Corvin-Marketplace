@@ -286,7 +286,10 @@ export class CorvinClient {
   }
 
   _headers(extra = {}) {
-    const h = { "user-agent": `${CLIENT_NAME}/${CLIENT_VERSION}`, ...extra };
+    // CorvinClient.java sends the byte-identical user-agent, so the console cannot tell VS
+    // Code and JetBrains apart from that alone - this header is what the stats page's
+    // per-IDE adoption numbers (corvin-labs.com/stats) are keyed on.
+    const h = { "user-agent": `${CLIENT_NAME}/${CLIENT_VERSION}`, "x-corvin-ide-kind": "vscode", ...extra };
     if (this.cookie) h.cookie = `${COOKIE}=${this.cookie}`;
     return h;
   }
@@ -910,11 +913,19 @@ export class ChatConnection {
     return this._send({ type: "ide_hello", host: this.ide.host ?? "ide", ...(this.ide.window ? { window: this.ide.window } : {}), actions: this.ide.actions() });
   }
 
+  /** Autonomous control was armed or ended (ADR-2369): the console records it in the audit chain. False when not connected. */
+  ideAutonomy(msg) {
+    if (!this.ide) return false;
+    return this._send({ type: "ide_autonomy", event: msg.event, level: msg.level, ...(msg.minutes ? { minutes: msg.minutes } : {}), ...(msg.reason ? { reason: msg.reason } : {}) });
+  }
+
   async _ide(req) {
     if (!this.ide) return;                       // this window never said hello: not its request
     const ws = this.ws;
     let res;
-    try { res = await this.ide.handle(req, this.sid, { alive: () => this.ws === ws && this.connected }); }
+    // origin (ADR-2369): whether the person wrote this turn in THIS window - only then may an armed autonomy level skip the question
+    const origin = req?.origin === "this_window" ? "this_window" : "other";
+    try { res = await this.ide.handle(req, this.sid, { alive: () => this.ws === ws && this.connected, origin }); }
     catch (e) { res = { id: String(req?.id ?? ""), ok: false, error: `failed: ${String(e?.message ?? e).slice(0, 200)}` }; }
     if (JSON.stringify(res).length > 1_000_000) res = { id: res.id, ok: false, error: "the answer is larger than 1 MB" };
     if (this.ws === ws) this._send({ type: "ide_result", ...res });      // a new socket never asked
