@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.69 (2026-12-21)
+
+- **Ctrl+M is now the mic shortcut everywhere a mic exists, Space is free again** (user feedback 2026-12-21: "gibts
+  keine andere Taste die frei ist und passt und nicht die Space Taste. wie Strg+M"). The panel's mini chat and the
+  quickpick popup both toggle recording on Ctrl+M; the quickpick popup now also has a real keybinding
+  (`corvinos.voiceSummary.quickPickMicToggle`, `ctrl+m` / `cmd+alt+m` on macOS, scoped to `when: inQuickOpen`)
+  instead of intercepting typed Space characters - typing a literal space works normally again everywhere.
+
+
 ## 0.6.68 (2026-12-21)
 
 - **The hold-Space timer in the panel's mini chat is gone - Space now toggles the mic immediately**, same simple

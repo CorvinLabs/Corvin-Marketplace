@@ -3331,23 +3331,24 @@ async function showRightOnce(context) {
  * Empty input + accept/send = a fresh summary; typed/dictated text + accept/send = a question about the file.
  * The mic button uses the SAME standalone recording pipeline the panel's own mic does.
  */
+/** The currently-open quickpick's mic toggle, if any - set/cleared by openVoiceSummaryQuickPick itself, called by
+ * the corvinos.voiceSummary.quickPickMicToggle command (contributes.keybindings: ctrl+m, when: inQuickOpen). A
+ * dedicated chord instead of Space (user feedback 2026-12-21: "gibts keine andere Taste die frei ist... wie
+ * Strg+M") - Space inside InputBox can only be made to work by intercepting ordinary typing (onDidChangeValue sees
+ * the character only after it landed), which is exactly the awkwardness that prompted the request. A real
+ * keybinding never touches typed text at all. */
+let activeQuickPickMicToggle = null;
+
 async function openVoiceSummaryQuickPick(ctl, engine) {
   const target = engine.activeTarget();
   if (!target) { vscode.window.showInformationMessage("Open a file to use Voice Summary."); return; }
   const box = vscode.window.createInputBox();
   box.title = `Voice Summary - ${path.basename(target.filePath)}`;
-  box.placeholder = "Ask about this file, or leave empty for a fresh summary - Space toggles the mic";
-  const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click or press Space to toggle)" };
+  box.placeholder = "Ask about this file, or leave empty for a fresh summary - Ctrl+M toggles the mic";
+  const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click or press Ctrl+M to toggle)" };
   const sendButton = { iconPath: new vscode.ThemeIcon("send"), tooltip: "Send" };
   box.buttons = [micButton, sendButton];
   let recording = false;
-  // VS Code's InputBox exposes no keydown/keyup (onDidChangeValue only sees the resulting string, after the fact),
-  // so a true hold-to-talk ("Space down records, Space up stops") is not implementable here at all - unlike the
-  // panel's real webview. The best equivalent (user feedback 2026-12-21: "space muss im quickpick fenster
-  // funktionieren"): treat every typed Space as a TOGGLE and never let it become a literal character in this field -
-  // detected as "exactly one char was appended, and it's a space" so paste/backspace are left alone.
-  let lastValue = "";
-  let suppressChange = false;
   async function toggleRecording() {
     if (recording) await ctl.standaloneStopRecording(poster);
     else await ctl.standaloneStartRecording(poster);
@@ -3355,28 +3356,18 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
   const poster = (msg) => {
     if (msg.type === "micTranscript") {
       box.value = (box.value.trim() ? box.value.trim() + " " : "") + msg.text;
-      lastValue = box.value;
       return;
     }
     if (msg.type === "micState") {
       recording = !!(msg.recording || msg.starting);
       box.busy = !!msg.transcribing;
-      micButton.tooltip = recording ? "Stop recording (Space)" : "Voice input (click or press Space to toggle)";
+      micButton.tooltip = recording ? "Stop recording (Ctrl+M)" : "Voice input (click or press Ctrl+M to toggle)";
       box.buttons = [micButton, sendButton];
       return;
     }
     if (msg.type === "error") { box.busy = false; vscode.window.showErrorMessage(msg.message); }
   };
-  box.onDidChangeValue((value) => {
-    if (suppressChange) { suppressChange = false; lastValue = value; return; }
-    if (value.length === lastValue.length + 1 && value.endsWith(" ") && value.slice(0, -1) === lastValue) {
-      suppressChange = true;
-      box.value = lastValue;              // the space is the mic shortcut here, never a typed character
-      toggleRecording();
-      return;
-    }
-    lastValue = value;
-  });
+  activeQuickPickMicToggle = toggleRecording;
   async function send() {
     const text = box.value.trim();
     box.busy = true;
@@ -3389,14 +3380,17 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
     } catch (e) { vscode.window.showErrorMessage(String((e && e.message) || e)); }
     box.busy = false;
     box.value = "";
-    lastValue = "";
   }
   box.onDidTriggerButton(async (btn) => {
     if (btn === sendButton) { await send(); return; }
     if (btn === micButton) await toggleRecording();
   });
   box.onDidAccept(() => send());
-  box.onDidHide(() => { if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {}); box.dispose(); });
+  box.onDidHide(() => {
+    if (activeQuickPickMicToggle === toggleRecording) activeQuickPickMicToggle = null;
+    if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {});
+    box.dispose();
+  });
   box.show();
 }
 
@@ -3712,6 +3706,8 @@ function activate(context) {
       else if (style === "window") await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
       else await openVoiceSummaryPanel(voiceSummaryEngine);
     }),
+    // Ctrl+M inside the quickpick popup (contributes.keybindings, when: inQuickOpen) - see activeQuickPickMicToggle above.
+    vscode.commands.registerCommand("corvinos.voiceSummary.quickPickMicToggle", async () => { if (activeQuickPickMicToggle) await activeQuickPickMicToggle(); }),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },
     // A status bar item (CONCEPT-0149, 2026-12-21 feedback: "ich kann das Symbol einfach nicht finden") - the CodeLens above
