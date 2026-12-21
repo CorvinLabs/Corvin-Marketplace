@@ -3561,7 +3561,7 @@ function activate(context) {
       voiceSummaryBar.name = "CorvinOS Voice Summary";
       voiceSummaryBar.text = "$(megaphone) Voice Summary";
       voiceSummaryBar.tooltip = "Read a spoken summary of the active file or ADR aloud (always a fresh one)";
-      voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+      if (vscode.ThemeColor) voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");     // (a host without ThemeColor: plain)
       voiceSummaryBar.command = { title: "Voice Summary", command: "corvinos.voiceSummary.generateForActive", arguments: [{ speakStandalone: true, force: true }] };
       const sync = () => (voiceSummaryEngine.activeTarget() ? voiceSummaryBar.show() : voiceSummaryBar.hide());
       sync();
