@@ -654,6 +654,14 @@ window with `agent_control: false`; a field with `sensitive: true` is written bu
   {family, size}}` to its page (ADR-0008's message plus two fields). The injected `console-theme.js` sets `html[data-ide-look]`; "vscode"
   adds a scoped stylesheet. The window's bar switch flips it and tells the extension `{type:"look", look}`. A classic window is keyed
   `<id>#classic`.
+- Element control (0.6.52, docs/ADR-0031; Corvin-Knowledge ADR-2370): `surface.open|read|fill|press` with `plugin: "console:<panel-id>"`.
+  Only the catalog's build-time `elements` of that panel (`{id: "<panel>.<element>", kind: field|button, label, safe}`) exist.
+  - Extension -> webview -> page: `{type:"corvin-ide-control", id, op: read|fill|press, element?, value?, elements}`.
+  - Page -> webview -> extension: `{type:"corvin-ide-control-result", id, ok, result|error}`. The webview forwards requests to the page
+    and only answers back.
+  - The page acts on exactly one element React rendered with that `data-ide-el`; a fill or press is sent once.
+  - Sensitive panels (`bound: sensitive`) and the console chat (`bound: chat_send`) are refused before anything else.
+  - Questions, grants, autonomy levels and bounds are those of plugin windows. The audit trigger is `console:<panel>/<element>`.
 
 ### Autonomous control (0.6.43, docs/ADR-0027; Corvin-Knowledge ADR-2369 + Amendment 1, CONCEPT-0153)
 

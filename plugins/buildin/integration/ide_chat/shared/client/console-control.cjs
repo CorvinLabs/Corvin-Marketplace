@@ -48,16 +48,32 @@
     } catch { /* cosmetic */ }
   }
 
+  /** What the page shows of the declared elements now. */
+  function stateOf(doc, declared) {
+    return [...declared.values()].map((d) => {
+      const at = locate(doc, d);
+      if (!at.el) return { ...d, present: false, note: at.error };
+      return { ...d, present: true, enabled: !at.el.disabled, ...(secret(at.el) ? { sensitive: true } : {}), ...(d.kind === "field" ? valueOf(at.el) : {}) };
+    });
+  }
+  /** A short digest of that state: what the person was asked about must still be what is there when the action runs (review finding 4). */
+  function stampOf(state) {
+    const s = JSON.stringify(state.map((e) => [e.id, e.present, e.enabled, e.value === undefined ? null : e.value, !!e.filled]));
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h.toString(16);
+  }
+
   function handle(win, req) {
     const doc = win.document;
+    // the page must still be the panel it was opened as - an in-page link to another page (e.g. a sensitive one) ends control (finding 6)
+    const route = typeof req.route === "string" ? req.route : "";
+    const here = String((win.location && win.location.pathname) || "");
+    if (!route || !(here === `/console${route}` || here.startsWith(`/console${route}/`))) throw new Error(`the window shows another page now (${here.slice(0, 80)}) - refused`);
     const declared = new Map((Array.isArray(req.elements) ? req.elements : []).filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
-    if (req.op === "read") {
-      return { elements: [...declared.values()].map((d) => {
-        const at = locate(doc, d);
-        if (!at.el) return { ...d, present: false, note: at.error };
-        return { ...d, present: true, enabled: !at.el.disabled, ...(d.kind === "field" ? valueOf(at.el) : {}) };
-      }) };
-    }
+    const state = stateOf(doc, declared);
+    if (req.op === "read") return { elements: state, stamp: stampOf(state) };
+    if (typeof req.expect !== "string" || req.expect !== stampOf(state)) throw new Error("the page changed since the question was asked - nothing was done; read it again");
     const d = declared.get(req.element);
     if (!d) throw new Error("not a declared element of this panel");
     const at = locate(doc, d);
@@ -66,10 +82,11 @@
     if (el.disabled) throw new Error(`"${d.label}" is disabled now`);
     if (req.op === "fill") {
       if (d.kind !== "field" || !("value" in el) || el.type === "file") throw new Error(`"${d.label}" is not a field`);
+      if (secret(el)) throw new Error(`"${d.label}" is a password field: Corvin never fills it in a console window (finding 5)`);
       if (el.type === "checkbox" || el.type === "radio") throw new Error(`"${d.label}" is a switch: press it instead`);
       setValue(win, el, req.value);
       flash(el);
-      return secret(el) ? { element: d.id, filled: true } : { element: d.id, value_after: String(el.value).slice(0, 2000) };
+      return { element: d.id, value_after: String(el.value).slice(0, 2000) };
     }
     if (req.op === "press") {
       if (d.kind !== "button") throw new Error(`"${d.label}" is not a button`);

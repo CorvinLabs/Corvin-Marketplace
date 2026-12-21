@@ -121,8 +121,9 @@ class ConsolePanels {
     const title = key === base ? p.title : `${p.title} (${lk === "classic" ? "classic" : "VS Code look"})`;
     const panel = vscode.window.createWebviewPanel(PANEL_TYPE, title, column ?? this.dockColumn(), { enableScripts: true, retainContextWhenHidden: false });
     panel.__corvinConsolePanel = key;
-    panel.webview.html = this.consoleHtml(crypto.randomBytes(16).toString("base64"), `${ext.scheme}://${ext.authority}`, ext.toString(true), lk);
-    const entry = { panel, shownAt: Date.now(), look: lk, id: base };
+    const secret = crypto.randomBytes(24).toString("base64url");          // this window's element-request secret (review finding 1)
+    panel.webview.html = this.consoleHtml(crypto.randomBytes(16).toString("base64"), `${ext.scheme}://${ext.authority}`, ext.toString(true), lk, secret);
+    const entry = { panel, shownAt: Date.now(), look: lk, id: base, key, secret };
     this.open.set(key, entry);
     panel.webview.onDidReceiveMessage((m) => {
       if (m && (m.look === "vscode" || m.look === "classic") && m.type === "look") { entry.look = m.look; this.changed(); }
@@ -180,7 +181,9 @@ class ConsolePanels {
           const id = crypto.randomBytes(8).toString("hex");
           const timer = setTimeout(() => { this.requests.delete(id); reject(Object.assign(new Error("the page did not answer in time"), { timeout: true })); }, once ? 8000 : 2500);
           this.requests.set(id, { panel: entry.panel, resolve, reject, timer });
-          entry.panel.webview.postMessage({ type: "corvin-ide-control", id, ...req });
+          // the window's secret (only its relay forwards it) and the route the page must still be on (findings 1 and 6)
+          const p = this.catalog.find((x) => x.id === entry.id);
+          entry.panel.webview.postMessage({ type: "corvin-ide-control", id, ...req, secret: entry.secret, route: p ? p.route : "" });
         });
       } catch (e) {
         if (once || !e.timeout || Date.now() - t0 > 15000) {
@@ -211,16 +214,24 @@ class ConsolePanels {
     const now = (snap.elements || []).find((e) => e.id === d.id);
     if (!now || !now.present) throw new Error(now && now.note ? now.note : `"${d.label}" is not on the page now`);
     if (now.enabled === false) throw new Error(`"${d.label}" is disabled now`);
+    if (op === "fill" && now.sensitive) throw new Error(`"${d.label}" is a password field: Corvin never fills it in a console window`);
     const w = { plugin_id: `console:${p.id}`, title: p.title, origin: "builtin" };
-    const el = { id: d.id, action: d.id, label: d.label, kind: d.kind, controllable: true, sensitive: false, input: "text", max_length: 2000 };
-    return { w, el, snap: { elements: snap.elements }, decl: { id: d.id, kind: "none", label: d.label, safe: d.safe === true } };
+    const el = { id: d.id, action: d.id, label: d.label, kind: d.kind, controllable: true, sensitive: now.sensitive === true, input: "text", max_length: 2000 };
+    // the question of a press lists every value on the page (finding 2): the page's `kind` as the `type` the question reads
+    const shown = (snap.elements || []).filter((e) => e.present).map((e) => ({ ...e, type: e.kind }));
+    // the action runs in THIS window against THIS page state, or not at all (findings 3 and 4)
+    return { w, el, snap: { elements: shown }, decl: { id: d.id, kind: "none", label: d.label, safe: d.safe === true },
+      window: { key: entry.key, panel: entry.panel }, stamp: snap.stamp };
   }
 
-  /** The agent's operation, after the person allowed it (or the armed level did). */
-  async control(plugin, op, args) { return this._control(plugin, op, args).catch(asAnswer); }
-  async _control(plugin, op, args) {
-    const { entry, elements } = await this.consoleTarget(plugin, args, { change: true });
-    return this.ask(entry, { op, element: op === "press" ? args.action : args.element, value: args.value, elements });
+  /** The agent's operation, after the person allowed it (or the armed level did): in the window and on the page state that was asked about. */
+  async control(plugin, op, args, opts = {}) { return this._control(plugin, op, args, opts).catch(asAnswer); }
+  async _control(plugin, op, args, { plan } = {}) {
+    const { elements } = await this.consoleTarget(plugin, args, { change: true });
+    if (!plan || !plan.window || typeof plan.stamp !== "string") throw new Error("no plan for this action - nothing was done");
+    const entry = this.open.get(plan.window.key);
+    if (!entry || entry.panel !== plan.window.panel) throw new Error("the console window the question was about is gone - nothing was done");
+    return this.ask(entry, { op, element: op === "press" ? args.action : args.element, value: args.value, elements, expect: plan.stamp });
   }
 
   /** The open windows of one panel (its default-look window and its other-look window), for the Windows list. */

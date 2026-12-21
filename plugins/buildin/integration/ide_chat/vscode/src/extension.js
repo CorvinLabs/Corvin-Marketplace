@@ -3099,7 +3099,10 @@ class ChatController {
 ChatController.CONSOLE_URL_SETTLE_MS = 600;
 
 /** The page of the console tab: a thin bar (reload, open in the browser) over the console in an iframe. */
-function consoleHtml(nonce, frameOrigin, src, look) {
+function consoleHtml(nonce, frameOrigin, src, look, secret) {
+  // secret (ADR-2370, review 2026-12-21 finding 1): per console window, known only to the extension and this HTML - the relay forwards an
+  // element request ONLY when it carries it, so a frame embedded in the console page (which can post to this window) can never inject one
+  const SECRET = typeof secret === "string" && /^[A-Za-z0-9_-]{16,}$/.test(secret) ? secret : "";
   // look (console windows, plugin ADR-0030): "vscode" | "classic" - a switch in the bar flips it live; the plain console tab passes none
   const lookOn = look === "vscode" || look === "classic";
   const csp = `default-src 'none'; frame-src ${frameOrigin}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
@@ -3118,12 +3121,12 @@ document.getElementById("reload").onclick=()=>{f.src=f.src;};document.getElement
 // The console takes the IDE's colours: the webview's own theme variables are sent to it (console-theme.js maps them to the console's tokens), at the start and on every theme change.
 const NAMES={background:"--vscode-editor-background",foreground:"--vscode-editor-foreground",muted:"--vscode-descriptionForeground",border:"--vscode-panel-border",accent:"--vscode-button-background",accentForeground:"--vscode-button-foreground",error:"--vscode-errorForeground",input:"--vscode-input-background"};
 const colors=()=>{const cs=getComputedStyle(document.documentElement);const o={};for(const k in NAMES)o[k]=cs.getPropertyValue(NAMES[k]).trim();return o;};
-let LOOK=${JSON.stringify(lookOn ? look : null)};const font=()=>{const cs=getComputedStyle(document.documentElement);return{family:cs.getPropertyValue("--vscode-font-family").trim(),size:cs.getPropertyValue("--vscode-font-size").trim()};};
+const SECRET=${JSON.stringify(SECRET)};let LOOK=${JSON.stringify(lookOn ? look : null)};const font=()=>{const cs=getComputedStyle(document.documentElement);return{family:cs.getPropertyValue("--vscode-font-family").trim(),size:cs.getPropertyValue("--vscode-font-size").trim()};};
 const send=()=>{if(f.contentWindow)f.contentWindow.postMessage(Object.assign({type:"corvin-ide-colors",colors:colors()},LOOK?{look:LOOK,font:font()}:{}),ORIGIN);};
 const lb=document.getElementById("look");if(lb)lb.onclick=()=>{LOOK=LOOK==="vscode"?"classic":"vscode";lb.textContent=LOOK==="vscode"?"VS Code look":"Classic";send();api.postMessage({type:"look",look:LOOK});};
 window.addEventListener("message",(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.type==="corvin-ide-colors-request")send();});
 // element control (ADR-2370): a request from the extension goes to the page; ONLY the page's answer goes back - the page can never send a request
-window.addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object")return;if(e.source===f.contentWindow){if(d.type==="corvin-ide-control-result")api.postMessage(d);return;}if(d.type==="corvin-ide-control"&&f.contentWindow)f.contentWindow.postMessage(d,ORIGIN);});
+window.addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object")return;if(e.source===f.contentWindow){if(d.type==="corvin-ide-control-result")api.postMessage(d);return;}if(d.type==="corvin-ide-control"&&SECRET&&d.secret===SECRET&&f.contentWindow){const q=Object.assign({},d);delete q.secret;f.contentWindow.postMessage(q,ORIGIN);}});
 f.addEventListener("load",send);
 const mo=new MutationObserver(send);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});mo.observe(document.body,{attributes:true,attributeFilter:["class"]});</script>
 </body></html>`;

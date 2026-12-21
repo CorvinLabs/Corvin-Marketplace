@@ -299,7 +299,8 @@ class IdeControl {
     });
     def("surface.read", "read", async (a) => surfaces(a.plugin).controlRead(str(a.plugin, "plugin", 80)));
 
-    def("surface.fill", "change", async (a) => surfaces(a.plugin).control(a.plugin, "fill", { element: a.element, value: a.value, rev: a.rev }));
+    // `asked` is the checked plan: a console window acts in exactly that window and page state (ADR-2370, review findings 3-4)
+    def("surface.fill", "change", async (a, asked) => surfaces(a.plugin).control(a.plugin, "fill", { element: a.element, value: a.value, rev: a.rev }, { plan: asked }));
     T["surface.fill"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.element, "element", 48); str(a.rev, "rev", 64);
       if (typeof a.value === "string" && HIDDEN_CHARS.test(a.value.replace(/[\t\r\n]/g, ""))) throw err("value must not contain invisible characters");
@@ -317,7 +318,7 @@ class IdeControl {
     // filling a field - so it is a danger action: asked every time, never for the chat, with every value it sends shown in the question.
     // An agent's press never takes the keyboard focus and never overwrites the person's draft in the chat box (review 2026-12-21
     // finding 2: a focused input holding Corvin's prompt would be sent by the person's next Enter, or by dictation's auto-send).
-    def("surface.press", "danger", async (a) => surfaces(a.plugin).control(a.plugin, "press", { action: a.action, rev: a.rev }, { quiet: true }));
+    def("surface.press", "danger", async (a, asked) => surfaces(a.plugin).control(a.plugin, "press", { action: a.action, rev: a.rev }, { quiet: true, plan: asked }));
     T["surface.press"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.action, "action", 48); str(a.rev, "rev", 64);
       const plan = await surfaces(a.plugin).controlPlan(a.plugin, "press", a);

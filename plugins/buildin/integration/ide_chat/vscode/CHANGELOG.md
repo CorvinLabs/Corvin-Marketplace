@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.52 (2026-12-21)
+
+- **Corvin can operate console windows, as far as the console allows it.** In a console panel window (e.g. Workflows), Corvin can read,
+  fill and press the fields and buttons the console marks for it, with the same questions as in plugin windows: a fill shows the value,
+  and a press is asked every time. With autonomous control armed, the levels apply as usual (fill: fields; press: only buttons marked
+  harmless, such as opening or cancelling a dialog).
+- **Never:** sensitive pages (backup, API keys, audit, users, licence, consent) even when you show them, the console's chat, anything
+  the console did not mark, and anything that only looks like a marked element.
+
 ## 0.6.51 (2026-12-21)
 
 - **Voice Summary now also has a status bar item**, not just the CodeLens above line 1 - the CodeLens is small, theme-colored
