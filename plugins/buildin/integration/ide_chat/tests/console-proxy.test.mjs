@@ -340,9 +340,9 @@ test("frame rule: every HTML page gets frame-src 'self' + the catalogued loopbac
   t.after(async () => { await ruled.close(); await plain.close(); html.close(); });
   const csp = String((await get(rp, "/console/app/trading-agent?embed=1", { cookie: cap(ruled) })).headers["content-security-policy"]);
   assert.match(csp, /default-src 'self'/, "the console's own policy stays");
-  assert.match(csp, /frame-src 'self' http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
+  assert.match(csp, /frame-src 'self' https: http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
   assert.doesNotMatch(csp, /evil\.example|10\.0\.0\.5/, "only loopback origins are ever allowed");
   list = [];
-  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self'; child-src 'self'/, "read per response: an empty catalog frames nothing else");
+  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self' https:; child-src 'self' https:/, "read per response: an empty catalog frames nothing else");
   assert.doesNotMatch(String((await get(pp, "/console/", { cookie: cap(plain) })).headers["content-security-policy"]), /frame-src/, "the plain console tab has no rule");
 });

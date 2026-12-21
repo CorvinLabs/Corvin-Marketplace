@@ -646,6 +646,10 @@ window with `agent_control: false`; a field with `sensitive: true` is written bu
 - `ide: false` -> never listed; `sensitive: true` -> listed only when its id is in `corvinos.consolePanels.allow`. Hidden tabs keep no page;
   at most 6 windows (the 7th closes the one hidden longest). Not reachable by element control.
 - The CorvinOS Settings window receives `{type:"schema", groups, console: {core, plugins}}` and sends `{type:"openConsolePanel", id}`.
+- Each catalog entry carries `frame_origins` (loopback only). Every HTML page the window's pass-through serves gets a second CSP,
+  `frame-src 'self' https: <frame_origins of the offered panels>; child-src ...`, so a console page in VS Code can frame no other
+  server on this computer (0.6.45).
+- The chat's popup sends `{type:"openSettings"}` (its only way to settings); it no longer carries `setLocation` controls.
 
 ### Autonomous control (0.6.43, docs/ADR-0027; Corvin-Knowledge ADR-2369 + Amendment 1, CONCEPT-0153)
 

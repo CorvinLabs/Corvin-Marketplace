@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.45 (2026-12-21)
+
+- **Trading Agent and other plugin servers in console windows:** a console window may frame only the local servers its panel is listed
+  with (the Trading Agent's on port 8780). Any other server on your computer is refused; https embeds such as CorvinTV's videos work
+  as before.
+- **Really one place for settings:** the chat's settings popup now holds only what concerns this chat (its project, delete it) and a
+  link to CorvinOS Settings. "Where the chat opens" is set there, with everything else.
+- Console windows come back in their places after VS Code restarts (now proven with two real starts).
+
 ## 0.6.44 (2026-12-21)
 
 - **Every console panel is a VS Code window.** The Windows list under the CorvinOS icon has a new group, "Console panels": Workflows,

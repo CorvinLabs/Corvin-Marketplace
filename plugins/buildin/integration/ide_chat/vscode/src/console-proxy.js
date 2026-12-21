@@ -55,7 +55,8 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
     let list = [];
     try { list = frameOrigins() || []; } catch { list = []; }
     const ok = [...new Set(list.filter((o) => typeof o === "string" && /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(o)))];
-    const src = ["'self'", ...ok].join(" ");
+    // https: stays open (a video embed, a map - as in the browser); plain http - every server on this computer - only where catalogued
+    const src = ["'self'", "https:", ...ok].join(" ");
     return `frame-src ${src}; child-src ${src}`;
   };
   const t = new URL(target);

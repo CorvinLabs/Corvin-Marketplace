@@ -37,7 +37,7 @@ async function inConsolePage(route, fn) {
     const res = await new Promise((resolve) => {
       const ws = new WS(t.webSocketDebuggerUrl, { perMessageDeflate: false });
       const done = (v) => { try { ws.close(); } catch { /* closed */ } resolve(v); };
-      ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(${fn.toString()})()`, returnByValue: true } })));
+      ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(${fn.toString()})()`, returnByValue: true, awaitPromise: true } })));
       ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) done(m.result && m.result.result ? m.result.result.value : null); });
       ws.on("error", () => done(null));
       setTimeout(() => done(null), 8000);
@@ -118,6 +118,43 @@ async function run() {
     assert.ok(pr.embed, JSON.stringify(pr));
     console.log(`[cp-e2e] plugin panel "${plugin.title}" embedded: "${pr.text.replace(/\s+/g, " ").slice(0, 50)}"${pr.frames.length ? `; inner frames: ${pr.frames.join(", ")}` : ""}`);
 
+    // the TRADING AGENT as its own window, with its nested iframe on its own server (127.0.0.1:8780) - allowed because the catalog
+    // names it; an uncatalogued loopback frame in the same page is refused by the pass-through's frame-src
+    const trading = cp.catalog.find((p) => p.id === "plugin-trading_agent");
+    assert.ok(trading && (trading.frame_origins || []).includes("http://127.0.0.1:8780"), `the catalog names the trading server: ${JSON.stringify(trading)}`);
+    await vscode.commands.executeCommand("corvinos.consolePanel.open", trading.id);
+    const tradingFrame = await waitFor(async () => {
+      const list = await (await fetch(`http://127.0.0.1:${process.env.CORVIN_E2E_CDP_PORT}/json/list`)).json();
+      const t = list.find((x) => /^http:\/\/127\.0\.0\.1:8780\//.test(x.url || ""));
+      if (!t) return null;
+      const r = await inConsolePage(trading.route, () => ({ frames: [...document.querySelectorAll("iframe")].map((f) => f.src) }));
+      return r[0] && r[0].frames.some((s) => s.startsWith("http://127.0.0.1:8780")) ? { url: t.url, frames: r[0].frames } : null;
+    }, 40000, "the trading server's iframe loaded inside the console window");
+    const inner = await waitFor(async () => {
+      const list = await (await fetch(`http://127.0.0.1:${process.env.CORVIN_E2E_CDP_PORT}/json/list`)).json();
+      const t = list.find((x) => /^http:\/\/127\.0\.0\.1:8780\//.test(x.url || "") && x.webSocketDebuggerUrl);
+      if (!t) return null;
+      const WS = require(path.join(__dirname, "..", "..", "node_modules", "ws"));
+      return new Promise((resolve) => {
+        const ws = new WS(t.webSocketDebuggerUrl, { perMessageDeflate: false });
+        ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "(document.body && document.body.innerText || '').slice(0, 120)", returnByValue: true } })));
+        ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) { ws.close(); resolve((m.result && m.result.result && m.result.result.value) || null); } });
+        ws.on("error", () => resolve(null));
+        setTimeout(() => resolve(null), 8000);
+      });
+    }, 30000, "the trading page's own content");
+    const blocked = (await inConsolePage(trading.route, () => new Promise((resolve) => {
+      const seen = [];
+      document.addEventListener("securitypolicyviolation", (e) => seen.push(`${e.effectiveDirective} ${e.blockedURI}`));
+      const f = document.createElement("iframe");
+      f.src = "http://127.0.0.1:8765/console/";
+      document.body.appendChild(f);
+      setTimeout(() => { f.remove(); resolve({ seen }); }, 2500);
+    })))[0];
+    assert.ok(blocked && blocked.seen.some((s) => /frame-src http:\/\/127\.0\.0\.1:8765/.test(s)), `an uncatalogued loopback frame is refused: ${JSON.stringify(blocked)}`);
+    console.log(`[cp-e2e] Trading Agent window: nested iframe ${tradingFrame.frames.find((s) => s.startsWith("http://127.0.0.1:8780")).replace(/([?&]t=)[^&]+/, "$1...")} loaded, content: "${String(inner).replace(/\s+/g, " ").slice(0, 60)}"; an uncatalogued frame (127.0.0.1:8765) was refused: ${blocked.seen[0]}`);
+    if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-trading-agent-as-vscode-window.png"); }
+
     // allow a sensitive one, then take the allow back
     await conf().update("consolePanels.allow", ["api-keys"], vscode.ConfigurationTarget.Global);
     await waitFor(() => cp.visible().panels.some((p) => p.id === "api-keys"), 10000, "API Keys offered after the allow");
@@ -156,6 +193,23 @@ async function run() {
     await cdp.inWebview("#openNative", (d) => { [...d.querySelectorAll("nav.cats button.console-link")].find((x) => x.dataset.consoleId === "models").click(); return true; });
     await waitFor(() => cp.open.has("models"), 15000, "Models opened from the settings menu");
     console.log("[cp-e2e] a click on Models in the settings menu opened the console's Models page as a window");
+
+    // the chat's popup holds no setting of its own any more - only this chat's actions and the way to the one menu
+    const settingsTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === "CorvinOS Settings");
+    await vscode.window.tabGroups.close(settingsTabs());
+    await vscode.commands.executeCommand("corvinos.openChat");
+    await sleep(1500);
+    await cdp.inWebview("#open-settings", (d) => { d.getElementById("open-settings").click(); return true; });     // the person opens the popup
+    await waitFor(async () => (await cdp.inWebview("#set-open-settings", (d) => !d.getElementById("set-place-row").hidden)), 10000, "the popup filled");
+    const popup = await cdp.inWebview("#set-open-settings", (d) => ({ place: d.querySelectorAll("#settings [data-place]").length,
+      rows: [...d.querySelectorAll("#settings .set-label")].map((x) => x.textContent), shown: !d.getElementById("set-place-row").hidden }));
+    assert.strictEqual(popup.place, 0, "no 'Chat opens in' switch in the popup");
+    assert.deepStrictEqual(popup.rows, ["Settings", "Project", "Chat"]);
+    assert.ok(popup.shown, "the way to the settings is shown in VS Code");
+    assert.strictEqual(settingsTabs().length, 0, "no settings tab before the click");
+    await cdp.inWebview("#set-open-settings", (d) => { d.getElementById("set-open-settings").click(); return true; });
+    await waitFor(() => settingsTabs().length === 1, 10000, "CorvinOS Settings opened from the popup");
+    console.log(`[cp-e2e] chat popup: rows ${popup.rows.join(" / ")}, no setting switch; its link opened CorvinOS Settings`);
   } finally {
     for (const o of [...cp.open.values()]) o.panel.dispose();
     await conf().update("consolePanels.allow", undefined, vscode.ConfigurationTarget.Global).catch(() => {});

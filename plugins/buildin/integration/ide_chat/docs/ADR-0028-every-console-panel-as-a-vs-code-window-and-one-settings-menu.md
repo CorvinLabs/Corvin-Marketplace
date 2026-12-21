@@ -44,10 +44,14 @@ Accepted (2026-12-21). This is the extension's realisation of Corvin-Knowledge A
 
    Nothing is copied, and the tree is derived. `settings.html` is built from `shared/webview/settings.html.tpl` (the chat.html trap).
 
-## Consequences and open points
+## Consequences
 
 - A new console page or plugin panel appears in VS Code without a release of the extension.
-- A plugin panel that frames its own loopback server (the trading bot on 127.0.0.1:8780) is shown inside the console page as in
-  the browser. The pass-through rule that forwards catalog-declared loopback origins is not built. It is needed only if a plugin
-  server's frame-ancestors refuse the pass-through origin, and that has not been observed so far.
-- The chat's own settings popup still has its controls; moving them into the one menu is open.
+- **Only catalogued loopback servers may be framed (0.6.45).** A catalog entry carries `frame_origins`: what a panel declares, its
+  iframe `src`, or the core's entry for a bundled page (TradingAgentPage -> `http://127.0.0.1:8780`). The pass-through adds a second
+  CSP to every console page it serves: `frame-src 'self' https: <catalogued loopback origins>` (same for `child-src`). External
+  https embeds keep working (CorvinTV's video, as in the browser); any other server on this computer is refused. The rule is proven
+  with the Trading Agent window itself: its nested 8780 iframe loads, and an injected frame to 127.0.0.1:8765 is blocked.
+- **One settings place (0.6.45):** the chat's popup keeps only what acts on this chat (its project, delete) and a link to CorvinOS
+  Settings. Its "Chat opens in" switch is gone; that setting lives in the settings window.
+- Window places survive a real restart: proven by two VS Code starts with one profile (`vscode/test/console-restart-suite.js`).
