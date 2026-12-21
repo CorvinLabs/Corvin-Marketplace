@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.58",
+  "version": "0.6.60",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -944,9 +944,9 @@
             ],
             "enumDescriptions": [
               "A one-line input box with just a mic and a send button - the smallest popup VS Code has, no item list, no chat log.",
-              "A small window of its own (draggable, resizable) with the full mic + text mini chat, persistent across questions."
+              "The full mic + text mini chat, opened as a tab beside your code in this window - never a separate OS window."
             ],
-            "markdownDescription": "What the status bar's Voice Summary button opens. VS Code has no API to anchor a custom popup to a status bar item's screen position, so neither option appears directly above the button - both open at VS Code's own fixed popup location (quickpick: top-center)."
+            "markdownDescription": "What the status bar's Voice Summary button opens. VS Code has no API to anchor a custom popup to a status bar item's screen position, so neither option appears directly above the button - both open at VS Code's own fixed popup location (quickpick: top-center; window: a tab beside the code)."
           }
         }
       },

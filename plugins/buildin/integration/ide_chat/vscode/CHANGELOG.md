@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.60 (2026-12-21)
+
+- **The status bar's Voice Summary "window" style no longer opens a separate OS window.** It now reveals the mic +
+  text mini chat as a tab beside your code in the SAME VS Code window (user feedback 2026-12-21: "es geht immer
+  noch ein neues Fenster auf... ich will das es aufklappt wie ein chat window"). The quickpick style is unchanged.
+
+
 ## 0.6.58 (2026-12-21)
 
 - **The status bar's Voice Summary button opens the small chat window again by default** (`corvinos.voiceSummary.popupStyle`

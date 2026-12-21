@@ -3379,7 +3379,11 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
 /** Option B (user feedback 2026-12-21): the full mic + text mini chat in a window of its own (ownWindow.js's existing
  * float mechanism), not the sidebar - a persistent small window rather than a one-shot popup. */
 async function openVoiceSummaryWindow(voiceSummaryView, engine) {
-  await voiceSummaryView.detach({ float: true });
+  // Not float:true (user feedback 2026-12-21: "es geht immer noch ein neues Fenster auf... ich will das es
+  // aufklappt wie ein chat window") - float:true moves the panel into a whole separate OS window
+  // (workbench.action.moveEditorToNewWindow, ownWindow.js). Without it, detach() just reveals the panel as a tab
+  // beside the code in THIS window, same as the main chat's own panel - no new window ever opens.
+  await voiceSummaryView.detach();
   await engine.generateForActive({ force: true, speakStandalone: true });
 }
 
