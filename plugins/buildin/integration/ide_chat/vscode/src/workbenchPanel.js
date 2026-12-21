@@ -12,7 +12,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { intoOwnWindow, track, dockColumn, focusMain } = require("./ownWindow");
+const { intoOwnWindow, track, dockColumn, focusMain, once } = require("./ownWindow");
 
 const PANEL_TYPE = "corvinos.tasksPanel";
 const VIEWS = {
@@ -62,10 +62,15 @@ class WorkbenchPanel {
   async open({ float = false, view } = {}) {
     if (view && !this.spec.single) this.view = view;
     if (!this.panel) {
-      await focusMain();                              // a docked panel opens in the main window, not a floating one
-      const panel = vscode.window.createWebviewPanel(this.spec.type, this.spec.title, { viewColumn: dockColumn(), preserveFocus: false },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
-      this.adopt(panel);
+      // one panel, also for a double click (plugin ADR-0035): a second call while this one awaits focusMain joins it
+      await once(this, "_creating", async () => {
+        await focusMain();                              // a docked panel opens in the main window, not a floating one
+        if (this.panel) return;
+        const panel = vscode.window.createWebviewPanel(this.spec.type, this.spec.title, { viewColumn: dockColumn(), preserveFocus: false },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
+        this.adopt(panel);
+      });
+      if (!this.panel) return null;
     } else {
       this.panel.webview.postMessage(this.mode());
     }

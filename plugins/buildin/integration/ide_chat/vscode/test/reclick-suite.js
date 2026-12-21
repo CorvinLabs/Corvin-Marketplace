@@ -47,7 +47,9 @@ async function run() {
     await waitFor(async () => (await ctl.consolePanels.refresh()).length > 0, 20000, "the console's catalog");
     const tree = ctl.windowsTree;
     const roots = () => Object.fromEntries(tree.getChildren().map((g) => [g.id, g]));
-    const row = (label) => page.locator(".monaco-list-row").filter({ has: page.getByText(label, { exact: true }) }).first();
+    // rows of the Windows list only ("Chat" is also a row of VS Code's own lists)
+    // (the side bar holds the Windows list; a row's aria-label is its label, then its description or tooltip)
+    const row = (label) => page.locator(`.part.sidebar .monaco-list-row[aria-label^="${label} "]`).first();
     const focusList = async () => { await vscode.commands.executeCommand("corvinos.windows.focus"); await sleep(700); };
     // every group open, so every row is drawn
     await focusList();
@@ -64,18 +66,43 @@ async function run() {
       roots()["core:settings"],
     ].filter((t) => t && t.collapsibleState === LEAF).map((t) => String(t.label));
     console.log(`[rc-e2e] openIn=${mode}; rows clicked twice: ${targets.join(", ")}`);
+    console.log(`[rc-e2e] rows drawn: ${JSON.stringify(await page.$$eval(".monaco-list-row", (rs) => rs.map((r) => r.getAttribute("aria-label") || r.innerText).slice(0, 60)))}`);
+    // the list draws only the rows in view: scroll it (mouse wheel over the list, as a person does) until the row is there
+    // (the list has the keyboard after corvinos.windows.focus: Home goes to its top, PageDown walks it)
+    const into = async (label) => {
+      if (!(await row(label).count())) { await page.keyboard.press("Home"); await sleep(300); }
+      for (let i = 0; i < 12 && !(await row(label).count()); i++) { await page.keyboard.press("PageDown"); await sleep(300); }
+      if (!(await row(label).count())) console.log(`[rc-e2e] no row for "${label}": ${JSON.stringify(await page.$$eval(".part.sidebar .monaco-list-row", (rs) => rs.map((r) => r.getAttribute("aria-label")).slice(0, 6)))}`);
+      return row(label);
+    };
     for (const label of targets) {
       await focusList();
-      await row(label).click();
+      await (await into(label)).click();
       await sleep(3500);
       const first = { tabs: tabs().length, windows: (await cdp.windows()).length };
       await focusList();
-      await row(label).click();
+      await (await into(label)).click();
       await sleep(3500);
       const second = { tabs: tabs().length, windows: (await cdp.windows()).length };
       const ok = second.tabs <= first.tabs && second.windows <= first.windows;
       results.push({ label, first, second, ok });
       console.log(`[rc-e2e] ${ok ? "same" : "DUPLICATE"}: "${label}" - after click 1: ${first.tabs} tabs / ${first.windows} windows; after click 2: ${second.tabs} tabs / ${second.windows} windows`);
+    }
+    // a double click (two clicks while the first one is still opening) on rows whose window is closed: still ONE window
+    for (const [, o] of [...ctl.consolePanels.open]) { try { o.panel.dispose(); } catch { /* gone */ } }
+    for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) await vscode.window.tabGroups.close(t).catch(() => {});
+    await sleep(2500);
+    for (const label of targets.filter((l) => l !== "Chat")) {
+      await focusList();
+      const r0 = await into(label);
+      const before = { tabs: tabs().length, windows: (await cdp.windows()).length };
+      await r0.dblclick();
+      await sleep(5000);
+      const after = { tabs: tabs().length, windows: (await cdp.windows()).length };
+      const grew = after.tabs - before.tabs + (after.windows - before.windows);
+      const ok = after.tabs - before.tabs <= 1 && after.windows - before.windows <= 1 && grew <= 1 + (mode === "window" ? 1 : 0);
+      results.push({ label: `${label} (double click)`, ok });
+      console.log(`[rc-e2e] ${ok ? "one" : "DUPLICATE"}: double click on "${label}" - ${before.tabs} -> ${after.tabs} tabs, ${before.windows} -> ${after.windows} windows`);
     }
     if (process.env.CORVIN_E2E_SHOT_DIR && mode === "docked") { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot("corvin-windows-list-reclick-no-duplicates.png"); }
   } finally {

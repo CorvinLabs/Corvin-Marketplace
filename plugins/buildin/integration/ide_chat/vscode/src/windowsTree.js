@@ -331,6 +331,30 @@ function register(context, host, places = {}, chats = null, consolePanels = null
     const p = await vscode.window.showQuickPick(all.map((w) => ({ label: w.title, description: host.placeOf(w.plugin_id).place, pid: w.plugin_id })), { placeHolder: `${verb} which window?` });
     return p ? p.pid : null;
   };
+  /** The window a list argument names: a string id, or a row's pluginId / coreId / chatWindowId. */
+  const keyOf = (arg) => (typeof arg === "string" ? arg : arg && (arg.pluginId || (arg.coreId && `core:${arg.coreId}`) || (arg.chatWindowId && `chatwin:${arg.chatWindowId}`))) || "?";
+  const opening = new Map();
+  /** One open per window at a time: a call while the same window is still opening gets that open's promise (plugin ADR-0035). */
+  const joined = (arg, run) => {
+    const k = keyOf(arg);
+    if (opening.has(k)) return opening.get(k);
+    const p = Promise.resolve().then(run).finally(() => { if (opening.get(k) === p) opening.delete(k); });
+    opening.set(k, p);
+    return p;
+  };
+  // a click in the list: where the person wants windows to open (corvinos.windows.openIn); an open window is brought to the front
+  const openRow = async (arg) => {
+    if (chatOf(chats, arg)) return chatWindow(arg, "show");
+    const core = coreOf(arg);
+    // already open somewhere (also in a window of its own, if chosen): brought to the front where it is
+    if (core && places[core] && places[core].panel && places[core].panel()) { places[core].panel().reveal(undefined, false); return places[core].panel(); }
+    // embedded (the default): a view of its own as a tab in the CorvinOS block of THIS window; the chat goes to its side-bar place
+    if (core && places[core]) return openIn() === "window" ? places[core].window() : core !== "chat" && places[core].tab ? places[core].tab() : places[core].docked();
+    const pid = targetOf(host, arg);
+    if (!pid) return null;
+    if (host.placeOf(pid).place !== "closed") return host.focus(pid);
+    return openIn() === "window" ? host.toWindow(pid) : host.toSideBar(pid);
+  };
   context.subscriptions.push(
     // a tree VIEW (not only a data provider): it tells which group the person opened or closed - remembered across restarts (ADR-0029)
     ...(vscode.window.createTreeView ? (() => { const view = vscode.window.createTreeView("corvinos.windows", { treeDataProvider: tree, showCollapseAll: true }); tree.view = view;
@@ -339,18 +363,8 @@ function register(context, host, places = {}, chats = null, consolePanels = null
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.windows.openIn") || e.affectsConfiguration("corvinos.windows.listOrder")) tree.refresh(); }),
     vscode.commands.registerCommand("corvinos.windows.refresh", () => host.refresh()),
     // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: a window of its own)
-    vscode.commands.registerCommand("corvinos.windows.open", async (arg) => {
-      if (chatOf(chats, arg)) return chatWindow(arg, "show");
-      const core = coreOf(arg);
-      // already open somewhere (also in a window of its own, if chosen): brought to the front where it is
-      if (core && places[core] && places[core].panel && places[core].panel()) { places[core].panel().reveal(undefined, false); return places[core].panel(); }
-      // embedded (the default): a view of its own as a tab in the CorvinOS block of THIS window; the chat goes to its side-bar place
-      if (core && places[core]) return openIn() === "window" ? places[core].window() : core !== "chat" && places[core].tab ? places[core].tab() : places[core].docked();
-      const pid = targetOf(host, arg);
-      if (!pid) return null;
-      if (host.placeOf(pid).place !== "closed") return host.focus(pid);
-      return openIn() === "window" ? host.toWindow(pid) : host.toSideBar(pid);
-    }),
+    // a click on a row whose window is still opening (a double click) joins that open - never a second window (plugin ADR-0035)
+    vscode.commands.registerCommand("corvinos.windows.open", (arg) => joined(arg, () => openRow(arg))),
     vscode.commands.registerCommand("corvinos.windows.toWindow", async (arg) => {
       if (chatOf(chats, arg)) return chatWindow(arg, "window");
       const core = coreOf(arg);

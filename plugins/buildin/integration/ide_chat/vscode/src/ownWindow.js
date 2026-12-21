@@ -103,14 +103,28 @@ async function redock(panel, reopen) {
 }
 
 /**
+ * Runs `make` at most once at a time per `owner[slot]`: a call while one is still running gets that same promise (plugin ADR-0035). An
+ * open that awaits anything before it creates its panel (switching to the main window, starting the console pass-through) would
+ * otherwise create TWO when the person double-clicks a list row - VS Code runs a row's command on every click.
+ */
+function once(owner, slot, make) {
+  if (owner[slot]) return owner[slot];
+  const p = Promise.resolve().then(make).finally(() => { if (owner[slot] === p) owner[slot] = null; });
+  owner[slot] = p;
+  return p;
+}
+
+/**
  * Gives a webview-view provider a detached panel of the same page (`html()` + `onMessage(m)` of the provider): `post()` reaches the view
  * and the panel alike, so both show the same state. Used by the side chat and the voice summary.
  */
 function detachable(provider, { type, title, iconPath }) {
   provider.panel = null;
   provider.detach = async ({ float = false } = {}) => {
-    if (!provider.panel) {
+    // one panel, also for a double click: a second call while the first is still creating it joins that creation (plugin ADR-0035)
+    if (!provider.panel) await once(provider, "_creating", async () => {
       await focusMain();
+      if (provider.panel) return;
       const panel = vscode.window.createWebviewPanel(type, title, { viewColumn: dockColumn(), preserveFocus: false },
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
       if (iconPath) panel.iconPath = iconPath;
@@ -119,7 +133,8 @@ function detachable(provider, { type, title, iconPath }) {
       panel.webview.onDidReceiveMessage((m) => { Promise.resolve(provider.onMessage(m)).catch(() => {}); });
       panel.onDidDispose(() => { if (provider.panel === panel) provider.panel = null; });
       provider.panel = track(panel);
-    }
+    });
+    if (!provider.panel) return null;
     if (float) await intoOwnWindow(provider.panel);
     else provider.panel.reveal(undefined, false);
     return provider.panel;
@@ -127,4 +142,4 @@ function detachable(provider, { type, title, iconPath }) {
   return provider;
 }
 
-module.exports = { openIn, intoOwnWindow, intoMainWindow, redock, focusMain, detachable, track, placeOfPanel, dockColumn, onPlacesChange };
+module.exports = { openIn, intoOwnWindow, intoMainWindow, redock, focusMain, detachable, track, placeOfPanel, dockColumn, onPlacesChange, once };

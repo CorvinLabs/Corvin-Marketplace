@@ -97,7 +97,22 @@ class ConsolePanels {
    * console as it always looked). The two are separate windows, so the old and the new look can be compared side by side: a classic window
    * is keyed `<id>#classic`. Returns { id, key, look, opened }.
    */
-  async openPanel(id, { column, look } = {}) {
+  /**
+   * Opens (or brings to the front) a console window. A call while the same window is still being opened - a double click on its row;
+   * the open awaits the catalog and the pass-through before it creates the panel - joins that open instead of creating a second
+   * window (plugin ADR-0035).
+   */
+  async openPanel(id, opts = {}) {
+    const k = `${String(id)}|${opts.look || ""}`;
+    if (!this._opening) this._opening = new Map();
+    const running = this._opening.get(k);
+    if (running) { const r = await running; return r ? { ...r, opened: false } : r; }
+    const p = this._openPanel(id, opts).finally(() => { if (this._opening.get(k) === p) this._opening.delete(k); });
+    this._opening.set(k, p);
+    return p;
+  }
+
+  async _openPanel(id, { column, look } = {}) {
     if (!this.catalog.length) await this.refresh();
     const base = String(id).replace(/#(classic|vscode)$/, "");
     const suffix = (/#(classic|vscode)$/.exec(String(id)) || [])[1];
