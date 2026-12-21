@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.53 (2026-12-21)
+
+- **Voice input in the Voice Summary panel.** The embedded mini chat is open by default now (not collapsed) and has its
+  own microphone button, plus the same hold-Space-to-dictate gesture the main chat uses - a small, always-present voice
+  assistant for asking about the active file or ADR, not just a text box.
+
+
 ## 0.6.52 (2026-12-21)
 
 - **Corvin can operate console windows, as far as the console allows it.** In a console panel window (e.g. Workflows), Corvin can read,
