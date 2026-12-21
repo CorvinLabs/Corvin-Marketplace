@@ -3122,6 +3122,8 @@ let LOOK=${JSON.stringify(lookOn ? look : null)};const font=()=>{const cs=getCom
 const send=()=>{if(f.contentWindow)f.contentWindow.postMessage(Object.assign({type:"corvin-ide-colors",colors:colors()},LOOK?{look:LOOK,font:font()}:{}),ORIGIN);};
 const lb=document.getElementById("look");if(lb)lb.onclick=()=>{LOOK=LOOK==="vscode"?"classic":"vscode";lb.textContent=LOOK==="vscode"?"VS Code look":"Classic";send();api.postMessage({type:"look",look:LOOK});};
 window.addEventListener("message",(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.type==="corvin-ide-colors-request")send();});
+// element control (ADR-2370): a request from the extension goes to the page; ONLY the page's answer goes back - the page can never send a request
+window.addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object")return;if(e.source===f.contentWindow){if(d.type==="corvin-ide-control-result")api.postMessage(d);return;}if(d.type==="corvin-ide-control"&&f.contentWindow)f.contentWindow.postMessage(d,ORIGIN);});
 f.addEventListener("load",send);
 const mo=new MutationObserver(send);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});mo.observe(document.body,{attributes:true,attributeFilter:["class"]});</script>
 </body></html>`;
@@ -3478,6 +3480,7 @@ function activate(context) {
     browser: browserView,
     surfaces: surfaceHost,
     autonomy: ctl.autonomy,
+    consoles: consolePanels,          // ADR-2370: console windows as console:<panel-id>
   });
   context.subscriptions.push(browserView);
   if (ideLog) context.subscriptions.push(ideLog);

@@ -88,6 +88,7 @@ class IdeControl {
     this.browser = deps.browser || null;
     this.surfaces = deps.surfaces || null;
     this.autonomy = deps.autonomy || null;      // ADR-2369: the armed level (autonomy.js); null = every change is asked
+    this.consoles = deps.consoles || null;      // ADR-2370: console windows (consolePanels.js), addressed as console:<panel-id>
     this.now = deps.now || Date.now;
     this.asking = false;
     this.table = this.buildTable();
@@ -256,6 +257,12 @@ class IdeControl {
     // A Corvin plugin's own window (CONCEPT-0152, ADR-2365): open it at a place it declared, focus it, close it. Only windows the console
     // lists for this tenant exist here; the host (surfaceHost.js) checks the place against the window's declaration.
     def("surface.open", "layout", async (a) => {
+      // a console window (ADR-2370): opened like a click in the Windows list - a sensitive one only after the person allowed it
+      if (typeof a.plugin === "string" && a.plugin.startsWith("console:")) {
+        if (!this.consoles) throw err("console windows are not available");
+        const r = await this.consoles.openPanel(a.plugin.slice(8));
+        return { plugin: a.plugin, opened: r.opened, look: r.look };
+      }
       if (!this.surfaces) throw err("plugin windows are not available");
       const place = a.place == null ? undefined : str(a.place, "place", 20);
       return this.surfaces.open(str(a.plugin, "plugin", 80), place);
@@ -273,7 +280,12 @@ class IdeControl {
     // which refuses frame windows, windows or elements their author excluded, closed windows and a stale `rev`. Every change is asked;
     // a window of a community plugin (every imported file) is asked every time, never "for this chat". The rating, the AI notice,
     // dialogs and the chat's input/send are not declared elements of any window, so no address reaches them.
-    const surfaces = () => { if (!this.surfaces) throw err("plugin windows are not available"); return this.surfaces; };
+    // a console window (ADR-2370) is addressed as console:<panel-id> and served by ConsolePanels; everything else by the plugin-window host
+    const surfaces = (plugin) => {
+      if (typeof plugin === "string" && plugin.startsWith("console:")) { if (!this.consoles) throw err("console windows are not available"); return this.consoles; }
+      if (!this.surfaces) throw err("plugin windows are not available");
+      return this.surfaces;
+    };
     const show = (v) => {
       const s = typeof v === "string" ? v : JSON.stringify(v);
       return s.length > MAX_PREVIEW_CHARS ? `${s.slice(0, MAX_PREVIEW_CHARS)}\n... and ${s.length - MAX_PREVIEW_CHARS} more characters that are not shown here` : s;
@@ -283,13 +295,13 @@ class IdeControl {
       noGrant: !["builtin", "vetted"].includes(plan.w.origin),       // community / imported: asked every time
       title: `CorvinOS wants to operate the window "${plan.w.title}"`,
     });
-    def("surface.read", "read", async (a) => surfaces().controlRead(str(a.plugin, "plugin", 80)));
+    def("surface.read", "read", async (a) => surfaces(a.plugin).controlRead(str(a.plugin, "plugin", 80)));
 
-    def("surface.fill", "change", async (a) => surfaces().control(a.plugin, "fill", { element: a.element, value: a.value, rev: a.rev }));
+    def("surface.fill", "change", async (a) => surfaces(a.plugin).control(a.plugin, "fill", { element: a.element, value: a.value, rev: a.rev }));
     T["surface.fill"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.element, "element", 48); str(a.rev, "rev", 64);
       if (typeof a.value === "string" && HIDDEN_CHARS.test(a.value.replace(/[\t\r\n]/g, ""))) throw err("value must not contain invisible characters");
-      const plan = await surfaces().controlPlan(a.plugin, "fill", a);
+      const plan = await surfaces(a.plugin).controlPlan(a.plugin, "fill", a);
       const v = plan.el.input === "number" ? Number(a.value) : a.value;
       if (plan.el.input === "number" && !Number.isFinite(v)) throw err("the field takes a number");
       if (plan.el.input === "select" && !(plan.el.options || []).includes(v)) throw err(`the field takes one of: ${(plan.el.options || []).join(", ")}`);
@@ -303,11 +315,11 @@ class IdeControl {
     // filling a field - so it is a danger action: asked every time, never for the chat, with every value it sends shown in the question.
     // An agent's press never takes the keyboard focus and never overwrites the person's draft in the chat box (review 2026-12-21
     // finding 2: a focused input holding Corvin's prompt would be sent by the person's next Enter, or by dictation's auto-send).
-    def("surface.press", "danger", async (a) => surfaces().control(a.plugin, "press", { action: a.action, rev: a.rev }, { quiet: true }));
+    def("surface.press", "danger", async (a) => surfaces(a.plugin).control(a.plugin, "press", { action: a.action, rev: a.rev }, { quiet: true }));
     T["surface.press"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.action, "action", 48); str(a.rev, "rev", 64);
-      const plan = await surfaces().controlPlan(a.plugin, "press", a);
-      const decl = ((plan.w.actions || []).find((x) => x.id === plan.el.action)) || {};
+      const plan = await surfaces(a.plugin).controlPlan(a.plugin, "press", a);
+      const decl = plan.decl || ((plan.w.actions || []).find((x) => x.id === plan.el.action)) || {};      // a console window gives its own (ADR-2370)
       buttonBound(plan.el.action, plan.el.label, decl.label);            // the label the person sees counts too
       return { ...plan, decl, grant: { ...grantFor(plan), noGrant: true } };
     };
@@ -321,7 +333,7 @@ class IdeControl {
     };
 
     // A host tool's operation (T-0666): `get` reads; load/clear/undo change and are asked like a fill.
-    def("surface.tool", "read", async (a) => surfaces().control(a.plugin, "tool", { element: a.element, op: a.op, args: a.args || {}, rev: a.rev }));
+    def("surface.tool", "read", async (a) => surfaces(a.plugin).control(a.plugin, "tool", { element: a.element, op: a.op, args: a.args || {}, rev: a.rev }));
     T["surface.tool"].tierOf = (a) => (a && a.op === "get" ? "read" : "change");
     T["surface.tool"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.element, "element", 48); str(a.op, "op", 20); str(a.rev, "rev", 64);
@@ -331,7 +343,7 @@ class IdeControl {
         const r = F.validate(a.args && a.args.drawing);
         if (!r.ok) throw err(`the drawing is not a valid corvin.drawing: ${r.errors.slice(0, 3).join("; ")}`);
       }
-      const plan = await surfaces().controlPlan(a.plugin, "tool", a);
+      const plan = await surfaces(a.plugin).controlPlan(a.plugin, "tool", a);
       return { ...plan, grant: grantFor(plan) };
     };
     T["surface.tool"].describe = (a, c) => {
@@ -432,6 +444,15 @@ class IdeControl {
     if (!String(action).startsWith("surface.")) return;
     const plugin = typeof args.plugin === "string" ? args.plugin : "";
     if (CHAT_TARGET.test(plugin)) throw refuse("chat_send", "Corvin never operates the chat itself - its input, its send button or its rating: the person sends (ADR-2369)");
+    if (plugin.startsWith("console:")) {
+      // ADR-2370: the console's chat is never a console window; a sensitive panel is never operated - refused before anything else
+      const pid = plugin.slice(8);
+      if (pid === "chat" || pid.startsWith("chat/")) throw refuse("chat_send", "Corvin never operates the chat itself - the person sends (ADR-2369)");
+      const entry = this.consoles && this.consoles.catalog.find((p) => p.id === pid);
+      if (entry && entry.sensitive && action !== "surface.open") throw refuse("sensitive", `"${entry.title}" is a sensitive panel: Corvin never operates it (ADR-2370)`);
+      if (action === "surface.press") buttonBound(args.action);
+      return;
+    }
     const w = this.surfaces && this.surfaces.windows && this.surfaces.windows.get(plugin);
     if (w && w.content && w.content.kind !== "spec" && w.content.kind !== "tool") throw refuse("frame", `a ${w.content.kind || "unknown"} window cannot be controlled (only declared spec and tool windows)`);
     if (action === "surface.press") buttonBound(args.action);

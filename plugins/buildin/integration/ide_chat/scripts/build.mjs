@@ -99,6 +99,7 @@ copy("shared/nav/kb-walk.cjs", "vscode/lib/kb-walk.js");
 copy("shared/nav/walk-skip.json", "vscode/lib/kb-walk-skip.json");
 copy("shared/nav/walk-skip.json", "jetbrains/src/main/resources/kbnav/walk-skip.json");
 copy("shared/client/console-theme.cjs", "vscode/media/console-theme.js");
+copy("shared/client/console-control.cjs", "vscode/media/console-control.js");      // ADR-2370: element control in console windows
 copy("shared/client/console-theme.cjs", "jetbrains/src/main/resources/webview/console-theme.js");
 copy("shared/icon/corvinos-chat-mono.svg", "vscode/media/activity.svg");
 

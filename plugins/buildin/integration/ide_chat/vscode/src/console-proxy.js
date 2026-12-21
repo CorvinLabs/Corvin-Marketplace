@@ -48,7 +48,8 @@ function parseSetCookie(line) {
  *   (default: the IDE's webview origins; a test passes the origin of the page that plays the webview)
  * @returns {{ listen(): Promise<number>, close(): Promise<void>, entryUrl(path?: string): string, token: string, stats: object, jar: Map<string,string>, port: number|null }}
  */
-function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT_FRAME_ANCESTORS, frameOrigins = null }) {
+function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT_FRAME_ANCESTORS, frameOrigins = null, controlScript = "" }) {
+  // controlScript (ADR-2370): console-control.js, served with the theme script - only console WINDOWS pass it, never the plain console tab
   /** `frameOrigins()`: the loopback origins the served pages may frame (the console's panel catalog), or null for no rule. */
   const frameSrcPolicy = () => {
     if (typeof frameOrigins !== "function") return null;
@@ -85,7 +86,9 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
     try { navigator.sendBeacon("${"/__ide/applied"}?theme=" + encodeURIComponent(h.getAttribute("data-theme")) + "&bg=" + encodeURIComponent(h.style.getPropertyValue("--background"))); } catch (e) { /* nothing to report to */ }
   }).observe(document.documentElement, { attributes: true });
 })();
-`;
+${controlScript ? `${controlScript}
+;(function () { var C = window.CorvinConsoleControl; if (C) C.listen(window); })();
+` : ""}`;
   const TAG = `<script src="${BRIDGE_PATH}"></script>`;
   const sockets = new Set();
   let port = null;

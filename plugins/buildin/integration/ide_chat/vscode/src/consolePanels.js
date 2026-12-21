@@ -34,6 +34,7 @@ class ConsolePanels {
     this.proxy = null;            // { target, p }
     this.listeners = new Set();
     this.pending = null;          // places to restore once the catalog is known (layout.js)
+    this.requests = new Map();    // element requests waiting for a page's answer (ADR-2370): id -> { panel, resolve, reject, timer }
   }
 
   onChange(fn) { this.listeners.add(fn); return { dispose: () => this.listeners.delete(fn) }; }
@@ -70,7 +71,10 @@ class ConsolePanels {
     let themeScript = "";
     try { themeScript = fs.readFileSync(path.join(this.context.extensionPath, "media", "console-theme.js"), "utf8"); } catch { /* own colours */ }
     // only the catalogued loopback servers may be framed by these pages (T-0669): read per response, so a catalog change applies at once
-    const p = createConsoleProxy({ target: base, themeScript, frameOrigins: () => this.frameOrigins() });
+    // only the catalogued loopback servers may be framed by these pages (T-0669); console-control.js answers element requests (ADR-2370)
+    let controlScript = "";
+    try { controlScript = fs.readFileSync(path.join(this.context.extensionPath, "media", "console-control.js"), "utf8"); } catch { /* no element control */ }
+    const p = createConsoleProxy({ target: base, themeScript, frameOrigins: () => this.frameOrigins(), controlScript });
     await p.listen();
     this.proxy = { target: base, p };
     return p;
@@ -118,7 +122,11 @@ class ConsolePanels {
     panel.webview.html = this.consoleHtml(crypto.randomBytes(16).toString("base64"), `${ext.scheme}://${ext.authority}`, ext.toString(true), lk);
     const entry = { panel, shownAt: Date.now(), look: lk, id: base };
     this.open.set(key, entry);
-    panel.webview.onDidReceiveMessage((m) => { if (m && (m.look === "vscode" || m.look === "classic") && m.type === "look") { entry.look = m.look; this.changed(); } });
+    panel.webview.onDidReceiveMessage((m) => {
+      if (m && (m.look === "vscode" || m.look === "classic") && m.type === "look") { entry.look = m.look; this.changed(); }
+      // a page's answer to an element request (ADR-2370) - only for a request THIS window has open
+      if (m && m.type === "corvin-ide-control-result" && typeof m.id === "string") { const p = this.requests.get(m.id); if (p && p.panel === panel) { this.requests.delete(m.id); clearTimeout(p.timer); if (m.ok) p.resolve(m.result || {}); else p.reject(new Error(String(m.error || "the page refused"))); } }
+    });
     panel.onDidChangeViewState(() => { if (panel.visible) entry.shownAt = Date.now(); this.changed(); });
     panel.onDidDispose(() => {
       if (this.open.get(key) === entry) this.open.delete(key);
@@ -134,6 +142,75 @@ class ConsolePanels {
     const a = await this.openPanel(id, { look: "vscode" });
     const b = await this.openPanel(id, { look: "classic", column: vscode.ViewColumn.Beside });
     return { vscode: a.key, classic: b.key };
+  }
+
+  // ---- element control (ADR-2370, plugin ADR-0031) ------------------------------------------------------------------------------------
+  // A console window is addressed as `console:<panel-id>`. Only the panel's build-time declared elements (catalog `elements`) exist; a
+  // sensitive panel has none and is refused outright; the page script (console-control.js) acts only on React-rendered matches of them.
+
+  /** The checks before anything is asked or done. Returns { p, entry, rev }. */
+  async consoleTarget(plugin, args, { change }) {
+    const id = String(plugin).replace(/^console:/, "");
+    if (!this.catalog.length) await this.refresh();
+    const p = this.catalog.find((x) => x.id === id);
+    if (!p) throw new Error(`no console panel "${id.slice(0, 60)}" for this session`);
+    if (p.sensitive) { const e = new Error(`"${p.title}" is a sensitive panel: Corvin never operates it (ADR-2370)`); e.ide = true; e.bound = "sensitive"; throw e; }
+    const elements = Array.isArray(p.elements) ? p.elements : [];
+    if (!elements.length) throw new Error(`"${p.title}" declares no elements Corvin may operate`);
+    const wins = this.windowsOf(id).sort((a, b) => b[1].shownAt - a[1].shownAt);
+    if (!wins.length) throw new Error(`the console window "${p.title}" is not open: surface.open it first`);
+    const entry = wins[0][1];
+    const rev = crypto.createHash("sha256").update(JSON.stringify({ id, elements })).digest("hex").slice(0, 16);
+    if (change && args.rev !== rev) throw new Error("the window changed since it was read (rev): read it again");
+    return { p, entry, rev, elements };
+  }
+
+  /** One request to the window's page; a hidden window is shown first (a hidden console window holds no page). */
+  async ask(entry, req) {
+    if (!entry.panel.visible) { entry.panel.reveal(entry.panel.viewColumn, true); }
+    const t0 = Date.now();
+    for (;;) {
+      try {
+        return await new Promise((resolve, reject) => {
+          const id = crypto.randomBytes(8).toString("hex");
+          const timer = setTimeout(() => { this.requests.delete(id); reject(Object.assign(new Error("the page did not answer in time"), { timeout: true })); }, 2500);
+          this.requests.set(id, { panel: entry.panel, resolve, reject, timer });
+          entry.panel.webview.postMessage({ type: "corvin-ide-control", id, ...req });
+        });
+      } catch (e) {
+        if (!e.timeout || Date.now() - t0 > 15000) throw e.timeout ? new Error("the console window did not confirm in time: nothing is known to have changed") : e;
+      }
+    }
+  }
+
+  /** `surface.read` on a console window: its declared elements, their state on the page, and the rev to address them with. */
+  async controlRead(plugin) {
+    const { p, entry, rev, elements } = await this.consoleTarget(plugin, {}, { change: false });
+    const snap = await this.ask(entry, { op: "read", elements });
+    return { plugin: `console:${p.id}`, title: p.title, origin: "builtin", rev, elements: snap.elements };
+  }
+
+  /** Before the question: the element exists in the catalog AND on the page now. Same shape as SurfaceHost.controlPlan. */
+  async controlPlan(plugin, op, args) {
+    const { p, entry, elements } = await this.consoleTarget(plugin, args, { change: true });
+    const name = op === "press" ? args.action : args.element;
+    const d = elements.find((e) => e.id === name);
+    if (!d) throw new Error(`no declared ${op === "press" ? "button" : "field"} "${String(name).slice(0, 60)}" in "${p.title}" (only declared elements can be operated)`);
+    if (op === "press" ? d.kind !== "button" : d.kind !== "field") throw new Error(`"${d.label}" is a ${d.kind}, not a ${op === "press" ? "button" : "field"}`);
+    if (op === "tool") throw new Error("console windows have no tools");
+    const snap = await this.ask(entry, { op: "read", elements });
+    const now = (snap.elements || []).find((e) => e.id === d.id);
+    if (!now || !now.present) throw new Error(now && now.note ? now.note : `"${d.label}" is not on the page now`);
+    if (now.enabled === false) throw new Error(`"${d.label}" is disabled now`);
+    const w = { plugin_id: `console:${p.id}`, title: p.title, origin: "builtin" };
+    const el = { id: d.id, action: d.id, label: d.label, kind: d.kind, controllable: true, sensitive: false, input: "text", max_length: 2000 };
+    return { w, el, snap: { elements: snap.elements }, decl: { id: d.id, kind: "none", label: d.label, safe: d.safe === true } };
+  }
+
+  /** The agent's operation, after the person allowed it (or the armed level did). */
+  async control(plugin, op, args) {
+    const { entry, elements } = await this.consoleTarget(plugin, args, { change: true });
+    return this.ask(entry, { op, element: op === "press" ? args.action : args.element, value: args.value, elements });
   }
 
   /** The open windows of one panel (its default-look window and its other-look window), for the Windows list. */
