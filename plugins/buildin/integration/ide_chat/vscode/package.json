@@ -913,7 +913,7 @@
           },
           "corvinos.voiceSummary.popupStyle": {
             "type": "string",
-            "default": "window",
+            "default": "quickpick",
             "enum": [
               "quickpick",
               "window"

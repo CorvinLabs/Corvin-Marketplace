@@ -2,6 +2,13 @@
 
 ## 0.6.61 (2026-12-21)
 
+- **The status bar's Voice Summary button defaults to the minimal input box again** (`corvinos.voiceSummary.popupStyle`
+  back to **quickpick**) - just the text field, mic and send button, nothing else. The tab/window style stays available
+  by switching the setting to `window`.
+
+
+## 0.6.61 (2026-12-21)
+
 - **The chat's side bar holds the chat only** (docs/ADR-0033). Decision and Voice Summary are no longer views stacked beside the
   chat.
 - Both are editor windows now, like every other Workspace window:
