@@ -76,9 +76,19 @@ details#qa summary:hover { color: var(--fg); }
 .msg.assistant .body.thinking { min-width: 44px; min-height: 10px; }
 .msg.assistant .body.thinking::before { content: ""; display: block; width: 6px; height: 6px; margin: 5px 0; border-radius: 50%; background: var(--muted); animation: pulse 1s infinite; }
 
-#qaInputRow { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: flex-end; }
-#questionText { flex: 1; resize: none; min-height: 30px; max-height: 120px; font: inherit; color: var(--input-fg); background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+/* One line (user feedback 2026-12-21: "mach das Textfeld mit dem Mic und Senden Button auf eine Zeile") - min-width: 0
+   is the fix: a flex child's default min-width is its content's intrinsic width, which forces the row to wrap in a
+   narrow bottom panel instead of letting the textarea shrink. */
+#qaInputRow { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: center; }
+#questionText { flex: 1; min-width: 0; resize: none; min-height: 30px; max-height: 120px; font: inherit; color: var(--input-fg); background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 #questionText:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+/* Small status dot (user feedback 2026-12-21: "ein kleiner Status Symbol wie der Stand ist") - idle/recording/
+   transcribing/thinking feedback without taking up a second line. */
+#micStatus { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); }
+#micStatus[data-state="recording"] { background: var(--error); border-color: var(--error); animation: pulse 1s infinite; }
+#micStatus[data-state="transcribing"] { background: var(--accent); border-color: var(--accent); animation: pulse 1s infinite; }
+#micStatus[data-state="thinking"] { background: var(--accent); border-color: var(--accent); animation: pulse 1s infinite; }
+#micStatus[data-state="ready"] { background: var(--add); border-color: var(--add); }
 #ask { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
 #ask:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
 #ask:disabled { opacity: 0.5; cursor: default; }
@@ -108,11 +118,12 @@ details#qa summary:hover { color: var(--fg); }
 <details id="qa" open>
   <summary><span class="svg" data-icon="chat"></span>Question or comment</summary>
   <div id="qaLog">
-    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Hold Space or click the mic to speak instead of typing.</div>
+    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Hold Space (a little longer than a keypress) or click the mic to speak instead of typing.</div>
     <div id="qaMessages"></div>
   </div>
   <div id="qaInputRow">
     <textarea id="questionText" placeholder="Ask about this file or ADR..." rows="1"></textarea>
+    <span id="micStatus" data-state="idle" title="Idle"></span>
     <button id="mic" type="button" title="Voice input (hold Space)"><span class="svg" data-icon="mic"></span></button>
     <button id="ask" type="button" title="Send"><span class="svg" data-icon="send"></span></button>
   </div>
@@ -154,6 +165,7 @@ function bubble(role, text, opts) {
 
 let qaSeq = 0;
 let qaFilePath = undefined;
+let answering = false;
 const pendingAsk = new Map();
 function appendQa(role, text, opts) {
   el("qaEmpty").style.display = "none";
@@ -176,19 +188,32 @@ function sendQuestion() {
   const thinking = appendQa("assistant", "", { thinking: true });
   pendingAsk.set(token, thinking);
   el("questionText").value = "";
-  mic.dictated = "";
   el("ask").disabled = true;
+  answering = true;
+  updateStatusDot();
   vscode.postMessage({ type: "ask", text: text.trim(), token });
 }
 el("ask").addEventListener("click", sendQuestion);
 el("questionText").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
 });
-el("questionText").addEventListener("input", () => {
-  if (!el("questionText").value.trim()) mic.dictated = "";
-});
 
-const mic = { recording: false, starting: false, transcribing: false, dictated: "", spaceHeld: false };
+// Mic + status feedback (user feedback 2026-12-21: "ein kleiner Status Symbol wie der Stand ist... Feedback an den
+// User"): one small dot reflects whatever is currently happening - recording, transcribing, or waiting for an answer.
+const mic = { recording: false, starting: false, transcribing: false, spaceHeld: false };
+function micStatusState() {
+  if (mic.recording || mic.starting) return "recording";
+  if (mic.transcribing) return "transcribing";
+  if (answering) return "thinking";
+  return "idle";
+}
+function updateStatusDot() {
+  const dot = el("micStatus");
+  const s = micStatusState();
+  const label = { idle: "Idle", recording: "Recording...", transcribing: "Transcribing...", thinking: "Thinking..." }[s];
+  dot.dataset.state = s;
+  dot.title = label;
+}
 function updateMic() {
   const btn = el("mic");
   const busy = mic.recording || mic.starting;
@@ -196,6 +221,7 @@ function updateMic() {
   btn.classList.toggle("transcribing", mic.transcribing && !busy);
   btn.disabled = mic.transcribing && !busy;
   btn.title = busy ? "Stop recording (Space)" : mic.transcribing ? "Transcribing..." : "Voice input (hold Space)";
+  updateStatusDot();
 }
 function startDictation() {
   if (mic.transcribing || mic.recording || mic.starting) return;
@@ -213,21 +239,55 @@ function toggleDictation() {
   else startDictation();
 }
 el("mic").addEventListener("click", () => toggleDictation());
+
+// Hold Space a little longer to start recording (user feedback 2026-12-21: "wenn ich im Textfeld bin und Space
+// drücke rutscht der Cursor weiter... mach es wie im Chat in der Console, da muss man etwas länger drücken") - a
+// short press always types a normal space (inserted here manually, since the keydown below prevents the default
+// so a too-early recording-start never eats the character); only a press held past HOLD_MS becomes a recording.
+const SPACE_HOLD_MS = 350;
+let spaceTimer = null;
+let spaceIsRecording = false;
+function insertSpaceAtCursor() {
+  const ta = el("questionText");
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, start) + " " + ta.value.slice(end);
+  ta.selectionStart = ta.selectionEnd = start + 1;
+}
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.key !== " ") return;
   const ta = el("questionText");
+  if (e.target !== ta && e.target !== document.body && e.target !== document.documentElement) return;
+  if (e.repeat) { e.preventDefault(); return; }       // key-repeat while held: our own timer drives this, not the OS repeat
   const dictating = mic.recording || mic.starting || mic.transcribing;
-  if (e.target === ta) { if (!dictating && ta.value !== "" && ta.value !== mic.dictated) return; }
-  else if (e.target !== document.body && e.target !== document.documentElement) return;
+  if (dictating) { e.preventDefault(); return; }       // already recording (or past that): keyup below stops it
   e.preventDefault();
-  if (!e.repeat && !dictating) { mic.spaceHeld = true; startDictation(); }
+  mic.spaceHeld = true;
+  spaceIsRecording = false;
+  spaceTimer = setTimeout(() => {
+    spaceTimer = null;
+    spaceIsRecording = true;
+    startDictation();
+  }, SPACE_HOLD_MS);
 });
 document.addEventListener("keyup", (e) => {
   if (e.key !== " " || !mic.spaceHeld) return;
   mic.spaceHeld = false;
-  stopDictation();
+  if (spaceTimer) {
+    clearTimeout(spaceTimer);
+    spaceTimer = null;
+    insertSpaceAtCursor();                             // released early: that was a normal space, not a hold
+    return;
+  }
+  if (spaceIsRecording) { spaceIsRecording = false; stopDictation(); }
 });
-window.addEventListener("blur", () => { if (mic.spaceHeld) { mic.spaceHeld = false; stopDictation(); } });
+window.addEventListener("blur", () => {
+  if (spaceTimer) { clearTimeout(spaceTimer); spaceTimer = null; }
+  if (mic.spaceHeld) {
+    mic.spaceHeld = false;
+    if (spaceIsRecording) { spaceIsRecording = false; stopDictation(); }
+  }
+});
 
 function render(s) {
   if (qaFilePath !== undefined && s.filePath !== qaFilePath) clearQa();
@@ -270,7 +330,6 @@ window.addEventListener("message", (e) => {
     const ta = el("questionText");
     const sep = ta.value && !ta.value.endsWith(" ") ? " " : "";
     ta.value = (ta.value || "") + sep + String(m.text || "");
-    mic.dictated = ta.value;
     ta.focus();
     return;
   }
@@ -280,6 +339,8 @@ window.addEventListener("message", (e) => {
   }
   if (m.type === "qaAnswer") {
     el("ask").disabled = false;
+    answering = false;
+    updateStatusDot();
     const thinking = pendingAsk.get(String(m.token));
     pendingAsk.delete(String(m.token));
     if (!thinking) return;

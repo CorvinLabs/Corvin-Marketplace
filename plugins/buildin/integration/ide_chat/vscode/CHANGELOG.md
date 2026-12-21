@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.65 (2026-12-21)
+
+- **Voice Summary's mini chat input is one line again** (text field, status dot, mic, send) - a flexbox fix
+  (`min-width: 0` on the text field) that was wrapping onto two lines in the narrower bottom panel.
+- **A small status dot gives feedback on what's happening**: grey/idle, red/pulsing while recording, accent/pulsing
+  while transcribing or while an answer is being generated.
+- **Hold Space a little longer to record, like the console's own chat** - a quick tap now always types a normal
+  space; only a press held past ~350ms starts recording (release stops it, pressing again resumes), so typing a
+  sentence with spaces in it is never interrupted.
+
+
 ## 0.6.64 (2026-12-21)
 
 - **Voice Summary's "panel" style (the new default) is now fully wired up**: the status bar button reveals the
