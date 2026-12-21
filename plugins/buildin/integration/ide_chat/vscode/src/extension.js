@@ -3407,6 +3407,7 @@ function activate(context) {
   voiceSummaryEngine.lens = voiceSummaryLens;
   voiceSummaryView.engine = voiceSummaryEngine;
   ctl.voiceSummary = voiceSummaryEngine;
+  ctl.voiceSummaryView = voiceSummaryView;
   // The console may steer this window (setting corvinos.ide.control: off | view (default) | ask), see src/ideactions.js.
   const ideLog = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("CorvinOS IDE control") : null;
   ctl.ideWindow = crypto.randomUUID();       // two windows can show one chat: the console steers the one the person wrote from
@@ -3460,7 +3461,7 @@ function activate(context) {
       tab: () => redock(sideChat.panel, () => { sideChat.panel = null; return sideChat.detach(); }), panel: () => sideChat.panel, close: () => sideChat.panel && sideChat.panel.dispose() },
     decision: { window: async () => { await focusMain(); await decisionView.detach(); track(decisionView.panel); return intoOwnWindow(decisionView.panel); }, docked: () => decisionView.dock(),
       tab: () => redock(decisionView.panel, async () => { decisionView.panel = null; await decisionView.detach(); return track(decisionView.panel); }), panel: () => decisionView.panel, close: () => decisionView.panel && decisionView.panel.dispose() },
-    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => voiceSummaryView.detach(),
+    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => redock(voiceSummaryView.panel, () => { voiceSummaryView.panel = null; return voiceSummaryView.detach(); }),
       tab: () => redock(voiceSummaryView.panel, () => { voiceSummaryView.panel = null; return voiceSummaryView.detach(); }), panel: () => voiceSummaryView.panel, close: () => voiceSummaryView.panel && voiceSummaryView.panel.dispose() },
     settings: { window: async () => { await focusMain(); settingsView.open(); track(settingsView.panel); return intoOwnWindow(settingsView.panel); }, docked: async () => { await focusMain(); settingsView.open(); },
       tab: () => redock(settingsView.panel, async () => { settingsView.panel = null; settingsView.open(); return track(settingsView.panel); }), panel: () => settingsView.panel, close: () => settingsView.panel && settingsView.panel.dispose() },
