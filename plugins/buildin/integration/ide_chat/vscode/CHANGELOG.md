@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.72 (2026-12-21)
+
+- **A chosen voice language now always wins for the Voice Summary mic and spoken clips** (user feedback 2026-12-21:
+  "mach das die Sprache für mic und voice summary immer aus der Sprache in den Settings genommen wird... jetzt ist
+  mic schlecht weil er falsche Sprachen nutzt, oder autodetect"). `speakStandalone` passed "auto" unconditionally,
+  which lets the console pick the voice from the ANSWER TEXT's own language - silently overriding an explicit
+  `corvinos.voice.language`. Setting the language in Settings now always wins for both the mic and the spoken
+  summary; choose **Auto-detect** to keep the previous behaviour.
+- **`corvinos.voice.language` is a dropdown now**, listing every language the speech pipeline supports well
+  (Auto-detect plus ~57 languages), instead of a free-text field.
+
+
 ## 0.6.71 (2026-12-21)
 
 - **A thin replay bar appears under the text field once a Voice Summary (or a spoken answer) finishes** - a small

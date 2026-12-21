@@ -157,6 +157,12 @@ function speechInputLang() {
   return String(cfg().get("voice.language") || "").trim().split("-")[0].toLowerCase() || undefined;
 }
 
+/** Empty string ("" = the dropdown's "Auto-detect" choice) when nothing explicit is configured, else the chosen
+ * code - the one place that tells "the person picked a language" apart from "use whatever the text/audio implies". */
+function configuredVoiceLang() {
+  return String(cfg().get("voice.language") || "").trim().split("-")[0].toLowerCase();
+}
+
 function machineLang() {
   const set = String(cfg().get("voice.language") || "").trim();
   return (set || Intl.DateTimeFormat().resolvedOptions().locale || vscode.env.language || "en").split("-")[0].toLowerCase();
@@ -1253,7 +1259,13 @@ class ChatController {
   async speakStandalone(text) {
     if (!text || !text.trim() || !this.client || !this.voiceOut || cfg().get("voice.autoplay") === false) return undefined;
     try {
-      const heard = await this.client.tts(text.trim(), "auto", this.sid, undefined, voiceLang());
+      // A chosen corvinos.voice.language ALWAYS wins here (user feedback 2026-12-21: "mach das die Sprache... immer
+      // aus der Sprache in den Settings genommen wird... jetzt ist mic schlecht weil er falsche Sprachen nutzt,
+      // oder autodetect"): passing "auto" unconditionally let the console pick the voice from the ANSWER TEXT's own
+      // language (corvin-client.mjs's tts() docs), silently overriding an explicit setting. Empty ("Auto-detect" in
+      // the dropdown) keeps exactly that previous behaviour.
+      const lang = configuredVoiceLang() || "auto";
+      const heard = await this.client.tts(text.trim(), lang, this.sid, undefined, voiceLang());
       if (!heard) return undefined;
       await this.player.play(heard.data, heard.mime);
       await this.noteVoice(heard);
