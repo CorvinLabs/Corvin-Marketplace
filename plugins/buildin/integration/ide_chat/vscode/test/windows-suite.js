@@ -99,7 +99,7 @@ async function run() {
     assert.strictEqual(listed()[sketch], "editor tab");
     assert.ok(/^side bar \d$/.test(listed()[checklist]), `the checklist is listed in its slot: ${JSON.stringify(listed())}`);
     const core = tree.getChildren(tree.getChildren().find((g) => g.id === "group:core")).map((t) => t.label);
-    assert.deepStrictEqual(core, ["Chat", "Task Manager", "Side chat", "Decision", "Voice Summary", "Settings"]);
+    assert.deepStrictEqual(core, ["Chat", "Task Manager", "Projects", "Knowledge", "CorvinTV", "Side chat", "Decision", "Voice Summary", "Settings"]);
 
     // the tab moves under the icon, out again and back - through the commands its buttons run
     await vscode.commands.executeCommand("corvinos.surface.toSideBar", sketch);

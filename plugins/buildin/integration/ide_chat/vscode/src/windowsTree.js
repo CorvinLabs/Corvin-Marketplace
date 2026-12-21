@@ -7,11 +7,14 @@
 // VS Code gives an extension no way to add activity-bar icons at runtime, and one container keeps every window in one place.
 "use strict";
 const vscode = require("vscode");
-const { openIn } = require("./ownWindow");
+const { openIn, intoOwnWindow } = require("./ownWindow");
 
 const BUILT_IN = [
   { id: "chat", label: "Chat", description: "the conversation with the agent", icon: "comment-discussion" },
   { id: "tasks", label: "Task Manager", description: "tasks, projects, knowledge", icon: "checklist" },
+  { id: "projects", label: "Projects", description: "switch, open, create", icon: "folder-library" },
+  { id: "kb", label: "Knowledge", description: "decisions, concepts, plans, graph", icon: "type-hierarchy" },
+  { id: "video", label: "CorvinTV", description: "short narrated videos", icon: "device-camera-video" },
   { id: "side", label: "Side chat", description: "ask on the side, idea board", icon: "comment" },
   { id: "decision", label: "Decision", description: "decisions next to the code", icon: "law" },
   { id: "voice", label: "Voice Summary", description: "spoken summaries", icon: "unmute" },
@@ -19,11 +22,13 @@ const BUILT_IN = [
 ];
 
 class WindowsTree {
-  constructor(host) {
+  constructor(host, chats) {
     this.host = host;
+    this.chats = chats || null;      // the open chat windows (extension.js ChatWindows, ADR-0024)
     this._emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._emitter.event;
     host.onChange(() => this._emitter.fire());
+    if (this.chats) this.chats.onChange(() => this._emitter.fire());
   }
 
   refresh() { this._emitter.fire(); }
@@ -39,7 +44,29 @@ class WindowsTree {
       plugins.id = "group:plugins";
       const n = this.host.windows.size;
       plugins.description = n ? `${n} installed` : "none installed - CorvinOS: Import surface...";
-      return [core, plugins];
+      const chats = new vscode.TreeItem("Chats", vscode.TreeItemCollapsibleState.Expanded);
+      chats.id = "group:chats";
+      const k = this.chats ? this.chats.list.length : 0;
+      chats.description = k ? `${k} chat window${k === 1 ? "" : "s"} open` : "several chats at once";
+      return [core, chats, plugins];
+    }
+    if (el.id === "group:chats") {
+      const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
+      add.id = "chats:new";
+      add.description = "a new chat, beside the others";
+      add.iconPath = new vscode.ThemeIcon("add");
+      add.command = { command: "corvinos.openChatWindow", title: "New chat window" };
+      const items = (this.chats ? this.chats.list : []).map((c) => {
+        const t = new vscode.TreeItem(c.ctl.title(), vscode.TreeItemCollapsibleState.None);
+        t.id = `chatwin:${c.id}`;
+        t.description = c.ctl.connState === "connected" ? "chat window" : c.ctl.connState;
+        t.iconPath = new vscode.ThemeIcon("comment-discussion");
+        t.command = { command: "corvinos.windows.open", title: "Show", arguments: [`chatwin:${c.id}`] };
+        t.contextValue = "chatwin";
+        t.chatWindowId = c.id;
+        return t;
+      });
+      return [add, ...items];
     }
     if (el.id === "group:core") {
       return BUILT_IN.map((b) => {
@@ -79,9 +106,31 @@ function targetOf(host, arg) {
 }
 const coreOf = (arg) => (typeof arg === "string" && arg.startsWith("core:") ? arg.slice(5) : arg && typeof arg.coreId === "string" ? arg.coreId : null);
 
-/** `places`: { <core id>: { window(), docked() } } from extension.js - how each CorvinOS window goes into its own window or docks. */
-function register(context, host, places = {}) {
-  const tree = new WindowsTree(host);
+const chatOf = (chats, arg) => {
+  const id = typeof arg === "string" && arg.startsWith("chatwin:") ? arg.slice(8) : arg && typeof arg.chatWindowId === "string" ? arg.chatWindowId : null;
+  return id && chats ? chats.find(id) : null;
+};
+
+/**
+ * `places`: { <core id>: { window(), docked() } } from extension.js - how each CorvinOS window goes into its own window or docks.
+ * `chats`: the open chat windows (ChatWindows) - each one floats, docks (its tab in the main window) or closes on its own.
+ */
+function register(context, host, places = {}, chats = null) {
+  const tree = new WindowsTree(host, chats);
+  const chatWindow = async (arg, how) => {
+    const c = chatOf(chats, arg);
+    if (!c) return undefined;
+    if (how === "window") return intoOwnWindow(c.panel);
+    if (how === "dock") {
+      c.panel.reveal(undefined, false);
+      // back into the main VS Code window, when it floats (VS Code's own command; no-op otherwise)
+      try { await vscode.commands.executeCommand("workbench.action.moveEditorToMainWindow"); } catch { /* older VS Code */ }
+      return true;
+    }
+    if (how === "close") { c.panel.dispose(); return true; }
+    c.panel.reveal(undefined, false);
+    return true;
+  };
   const pick = async (arg, verb) => {
     const pid = targetOf(host, arg);
     if (pid) return pid;
@@ -97,6 +146,7 @@ function register(context, host, places = {}) {
     vscode.commands.registerCommand("corvinos.windows.refresh", () => host.refresh()),
     // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: a window of its own)
     vscode.commands.registerCommand("corvinos.windows.open", async (arg) => {
+      if (chatOf(chats, arg)) return chatWindow(arg, "show");
       const core = coreOf(arg);
       if (core && places[core]) return openIn() === "window" ? places[core].window() : places[core].docked();
       const pid = targetOf(host, arg);
@@ -105,12 +155,14 @@ function register(context, host, places = {}) {
       return openIn() === "window" ? host.toWindow(pid) : host.toSideBar(pid);
     }),
     vscode.commands.registerCommand("corvinos.windows.toWindow", async (arg) => {
+      if (chatOf(chats, arg)) return chatWindow(arg, "window");
       const core = coreOf(arg);
       if (core && places[core]) return places[core].window();
       const pid = await pick(arg, "Open in its own window");
       return pid ? host.toWindow(pid) : null;
     }),
     vscode.commands.registerCommand("corvinos.windows.dock", async (arg) => {
+      if (chatOf(chats, arg)) return chatWindow(arg, "dock");
       const core = coreOf(arg);
       if (core && places[core]) return places[core].docked();
       const pid = await pick(arg, "Dock");
@@ -118,6 +170,7 @@ function register(context, host, places = {}) {
     }),
     vscode.commands.registerCommand("corvinos.surface.toSideBar", async (arg) => { const pid = await pick(arg, "Move"); return pid ? host.toSideBar(pid) : null; }),
     vscode.commands.registerCommand("corvinos.surface.toTab", async (arg) => { const pid = await pick(arg, "Open as tab"); return pid ? host.toTab(pid) : null; }),
+    vscode.commands.registerCommand("corvinos.windows.closeChat", (arg) => chatWindow(arg, "close")),
     vscode.commands.registerCommand("corvinos.surface.close", async (arg) => { const pid = await pick(arg, "Close"); return pid ? host.close(pid) : null; }),
   );
   return tree;

@@ -553,7 +553,7 @@ class ChatController {
       clearInterval(this._poll);
       this._poll = null;
     }
-    const remembered = this.context.globalState.get(KEY_SID);
+    const remembered = this.rememberedSid();
     let sid = this.sessions.some((s) => s.sid === remembered) ? remembered : null;
     try {
       if (!sid && this.chatCount() >= AUTO_CREATE_BELOW) {
@@ -621,6 +621,10 @@ class ChatController {
     this.armRecheck();                      // no Retry button: the window looks again by itself
   }
 
+  /** The chat this controller opens first. The main chat remembers it across restarts; a chat window (ChatWindowController) keeps its own. */
+  rememberedSid() { return this.context.globalState.get(KEY_SID); }
+  rememberSid(sid) { return this.context.globalState.update(KEY_SID, sid); }
+
   /** Chats the console holds as far as this window knows: the listed ones plus every create still running (it will be one more). */
   chatCount() { return (this.sessions?.length ?? 0) + (this._creating ?? 0); }
 
@@ -677,7 +681,7 @@ class ChatController {
     const { ChatConnection } = await loadClient();
     if (myGen !== this._gen) return;
     this.sid = sid;
-    await this.context.globalState.update(KEY_SID, sid);
+    await this.rememberSid(sid);
     this.postState();
     let turns = [];
     let histErr = null;
@@ -3090,6 +3094,94 @@ ${probe.repair ? '<button id="repair" type="button">Repair CorvinOS</button> ' :
 <script nonce="${nonce}">const api=acquireVsCodeApi();const rp=document.getElementById("repair");if(rp)rp.onclick=()=>api.postMessage({type:"repair"});</script></body></html>`;
 }
 
+/**
+ * One more chat, on its own (plugin ADR-0024): the same ChatController - its own console session (`sid`), connection, history, recording
+ * and chat switcher - in an editor panel of its own, so several chats are open at once, each docked as a tab or in a window of its own.
+ * What belongs to the window as a whole stays with the MAIN chat: the remembered chat, setting up / starting / repairing CorvinOS (a chat
+ * window that finds no console says so and looks again by itself, it never starts or installs anything), the chat place setting, full
+ * screen, IDE control, the side chat and the greeting.
+ */
+class ChatWindowController extends ChatController {
+  constructor(context, { sid = null, onChange } = {}) {
+    super(context);
+    this.ownSid = sid;              // null: a new chat is created on the first connect
+    this.secondary = true;
+    this.onChange = onChange || (() => {});
+  }
+
+  rememberedSid() { return this.ownSid; }
+  async rememberSid(sid) { this.ownSid = sid; this.onChange(); }
+
+  async goOffline() {
+    this.connState = "offline";
+    this.setup = null;
+    this.postState();
+    this.post({ type: "info", message: "CorvinOS does not answer. This chat window connects again by itself; the main chat can start CorvinOS." });
+    clearTimeout(this._retry);
+    this._retry = setTimeout(() => { this.init().catch(() => {}); }, 15_000);
+  }
+
+  async greetOnce() {}
+  askForReviewOnce() {}
+  armRecheck() {}
+
+  /** The chat's title, for the panel and the Windows list. */
+  title() {
+    const s = this.sid ? (this.sessions || []).find((x) => x.sid === this.sid) : null;
+    return (s && s.title) || "New chat";
+  }
+
+  postState(extra = {}) {
+    super.postState(extra);
+    if (this.panel) this.panel.title = `Chat: ${this.title()}`;
+    this.onChange();
+  }
+
+  async onMessage(m) {
+    // the window-wide things are the main chat's (see above)
+    if (m && ["fullscreen", "tvFullscreen", "setLocation", "installCorvin", "showInstaller", "fix", "checkSetup"].includes(m.type)) {
+      this.post({ type: "info", message: "That is done in the main CorvinOS chat." });
+      return;
+    }
+    return super.onMessage(m);
+  }
+}
+
+/** Every chat window that is open (ADR-0024): "New chat window" adds one; each is listed in "Windows" with its chat's title. */
+class ChatWindows {
+  constructor(context) {
+    this.context = context;
+    this.list = [];
+    this.listeners = new Set();
+  }
+
+  onChange(fn) { this.listeners.add(fn); return { dispose: () => this.listeners.delete(fn) }; }
+  changed() { for (const fn of this.listeners) { try { fn(); } catch { /* the listener's own problem */ } } }
+
+  /** A new chat window: `sid` opens that chat, without one a new chat is created. `float`: in a VS Code window of its own. */
+  async open({ sid = null, float = false } = {}) {
+    const ctl = new ChatWindowController(this.context, { sid, onChange: () => this.changed() });
+    const panel = vscode.window.createWebviewPanel("corvinos.chatWindow", "Chat", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: true });
+    panel.iconPath = vscode.Uri.file(path.join(this.context.extensionPath, "media", "icon.png"));
+    ctl.panel = panel;
+    ctl.adopt(panel);
+    const entry = { id: crypto.randomUUID(), ctl, panel };
+    this.list.push(entry);
+    panel.onDidDispose(() => {
+      clearTimeout(ctl._retry);
+      ctl.dropConnection();
+      this.list = this.list.filter((x) => x !== entry);
+      this.changed();
+    });
+    this.changed();
+    if (float) await intoOwnWindow(panel);
+    return entry;
+  }
+
+  find(id) { return this.list.find((x) => x.id === id) || null; }
+}
+
 const KEY_SHOWN = "corvinos.shownRight";
 
 /**
@@ -3143,22 +3235,43 @@ function activate(context) {
   const icon = vscode.Uri.file(path.join(context.extensionPath, "media", "icon.png"));
   detachable(sideChat, { type: "corvinos.sideChatPanel", title: "Side chat", iconPath: icon });
   detachable(voiceSummaryView, { type: "corvinos.voiceSummaryPanel", title: "Voice Summary", iconPath: icon });
-  const tasksPanel = new WorkbenchPanel(context, ctl);
+  const tasksPanel = new WorkbenchPanel(context, ctl, "tasks");
   ctl.tasksPanel = tasksPanel;
+  // Projects, Knowledge and CorvinTV on their own too (ADR-0024); docked, each goes back to its tab in the chat
+  const viewPanels = { projects: new WorkbenchPanel(context, ctl, "projects"), kb: new WorkbenchPanel(context, ctl, "kb"), video: new WorkbenchPanel(context, ctl, "video") };
+  ctl.viewPanels = viewPanels;
+  const dockInChat = (panel, view) => async () => {
+    panel.close();
+    await ctl.showChat();
+    setTimeout(() => ctl.post({ type: "showView", view }), 300);
+  };
+  // more chats at once (ADR-0024): each chat window is its own ChatController in a panel of its own
+  const chatWindows = new ChatWindows(context);
+  ctl.chatWindows = chatWindows;
   const placesOf = {
     chat: { window: async () => { ctl.openInEditor(); return intoOwnWindow(ctl.panel); }, docked: () => ctl.showChat() },
     tasks: { window: () => tasksPanel.open({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.showTasks") },
+    projects: { window: () => viewPanels.projects.open({ float: true }), docked: dockInChat(viewPanels.projects, "projects") },
+    kb: { window: () => viewPanels.kb.open({ float: true }), docked: dockInChat(viewPanels.kb, "kb") },
+    video: { window: () => viewPanels.video.open({ float: true }), docked: dockInChat(viewPanels.video, "video") },
     side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus") },
     decision: { window: () => decisionView.detach({ float: true }), docked: () => decisionView.dock() },
     voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.voiceSummary.focus") },
     settings: { window: async () => { settingsView.open(); return intoOwnWindow(settingsView.panel); }, docked: () => settingsView.open() },
   };
   // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
-  ctl.windowsTree = registerWindows(context, surfaceHost, placesOf);
+  ctl.windowsTree = registerWindows(context, surfaceHost, placesOf, chatWindows);
+  for (const p of [tasksPanel, ...Object.values(viewPanels)]) p.onChange = () => ctl.windowsTree.refresh();
   context.subscriptions.push(
     vscode.commands.registerCommand("corvinos.openTaskManager", () => (openIn() === "window" ? placesOf.tasks.window() : tasksPanel.open())),
+    vscode.commands.registerCommand("corvinos.openChatWindow", () => chatWindows.open({ float: openIn() === "window" })),
     vscode.window.registerWebviewPanelSerializer(WORKBENCH_PANEL_TYPE, { deserializeWebviewPanel: async (panel) => { tasksPanel.adopt(panel); } }),
   );
+  for (const p of Object.values(viewPanels)) {
+    context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(p.spec.type, { deserializeWebviewPanel: async (panel) => { p.adopt(panel); } }));
+  }
+  // a chat window VS Code restores after a reload is closed: its controller is not there any more, and an empty chat page is no use
+  context.subscriptions.push(vscode.window.registerWebviewPanelSerializer("corvinos.chatWindow", { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }));
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.sideChat", sideChat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("corvinos.openSideChat", () => vscode.commands.executeCommand("corvinos.sideChat.focus")),

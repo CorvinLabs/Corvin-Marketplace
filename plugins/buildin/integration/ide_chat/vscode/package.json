@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.38",
+  "version": "0.6.39",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -447,6 +447,18 @@
         "command": "corvinos.openTaskManager",
         "title": "Open Task Manager",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openChatWindow",
+        "title": "New chat window",
+        "category": "CorvinOS",
+        "icon": "$(add)"
+      },
+      {
+        "command": "corvinos.windows.closeChat",
+        "title": "Close chat window",
+        "category": "CorvinOS",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -539,6 +551,10 @@
         {
           "command": "corvinos.windows.dock",
           "when": "false"
+        },
+        {
+          "command": "corvinos.windows.closeChat",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -598,17 +614,22 @@
           "command": "corvinos.windows.toWindow",
           "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
           "group": "navigation@0"
+        },
+        {
+          "command": "corvinos.openChatWindow",
+          "when": "view == corvinos.windows",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
         {
           "command": "corvinos.windows.toWindow",
-          "when": "view == corvinos.windows && viewItem =~ /^(core|surface)/",
+          "when": "view == corvinos.windows && viewItem =~ /^(core|surface|chatwin)/",
           "group": "inline@0"
         },
         {
           "command": "corvinos.windows.dock",
-          "when": "view == corvinos.windows && viewItem == core",
+          "when": "view == corvinos.windows && viewItem =~ /^(core|chatwin)$/",
           "group": "inline@1"
         },
         {
@@ -624,6 +645,11 @@
         {
           "command": "corvinos.surface.close",
           "when": "view == corvinos.windows && viewItem == surface-open",
+          "group": "inline@3"
+        },
+        {
+          "command": "corvinos.windows.closeChat",
+          "when": "view == corvinos.windows && viewItem == chatwin",
           "group": "inline@3"
         }
       ]

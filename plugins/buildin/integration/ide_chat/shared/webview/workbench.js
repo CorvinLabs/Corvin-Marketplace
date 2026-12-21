@@ -1547,6 +1547,8 @@
     } else if (m.type === "panelMode" && typeof m.view === "string" && m.view in sections) {
       // this page runs as the Task Manager window (plugin ADR-0023): the workbench without the chat
       document.body.classList.add("panel-mode");
+      // a window of ONE view (Projects, Knowledge or CorvinTV on its own, ADR-0024) has no tab row
+      document.body.classList.toggle("panel-single", m.single === true);
       show(m.view);
     } else if (m.type === "showView" && typeof m.view === "string") {
       if (m.view === "newProject") { show("projects"); if (form.hidden) $("proj-new").click(); }

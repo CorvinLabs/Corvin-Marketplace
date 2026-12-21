@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.39 (2026-12-21)
+
+- **Several chats at once.** "New chat window" (in the Windows list, its title bar, or "CorvinOS: New chat window") opens another chat
+  beside the ones you have - its own conversation, history, voice and recording - in a window of its own or as a tab. Every chat window
+  is listed under "Chats" and can float, dock or close on its own. The chat switcher stays in every chat for moving between chats in
+  that window.
+- **Projects, Knowledge and CorvinTV on their own.** Each opens as a window of its own from the Windows list ("Open in own window"), and
+  "Dock" puts it back as its tab in the chat. The Task Manager keeps its tabs.
+
 ## 0.6.38 (2026-12-21)
 
 - **Task Manager in its own window.** "CorvinOS: Open Task Manager" (and "Task Manager" in the Windows list) opens the tasks - with
