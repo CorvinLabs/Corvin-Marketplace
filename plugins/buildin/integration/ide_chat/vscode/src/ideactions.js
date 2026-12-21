@@ -469,12 +469,19 @@ class IdeControl {
       if (!this.allowed(tier, ctl)) throw err(ctl === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${tier} actions need the setting corvinos.ide.control = "ask"`);
       if ((tier === "change" || tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
       let asked;
+      let busy = false;
+      if (tier === "change" || tier === "danger") {
+        this.inflight = (this.inflight || 0) + 1;            // changes between their check and their run (re-review finding C)
+        busy = true;
+      }
+      try {
       if (tier === "change" || tier === "danger") {
         asked = await a.check(args);
         what = a.describe(args, asked);
         const need = asked && asked.always ? null : this.autonomyNeed(action, args, asked, origin);
-        // never unasked while a question is open: a parallel fill could change what the person is approving (review finding 5)
-        const free = need && !this.asking ? this.autonomy.permits(chatKey, need) : { ok: false };
+        // never unasked while a question is open or another change is under way: a parallel fill could change what the person is
+        // approving, or what an approved press sends (review findings 5 and C)
+        const free = need && !this.asking && this.inflight === 1 ? this.autonomy.permits(chatKey, need) : { ok: false };
         if (free.ok) {
           mode = "autonomous";                          // not individually confirmed: the person armed this level for this chat
         } else {
@@ -493,6 +500,9 @@ class IdeControl {
       }
       const result = await a.fn(args, asked);
       return done(true, { result });
+      } finally {
+        if (busy) this.inflight -= 1;
+      }
     } catch (e) {
       if (e && e.bound) mode = "refused";
       return done(false, { error: e && e.ide ? e.message : `failed: ${e && e.message ? String(e.message).slice(0, 300) : "unknown error"}`, ...(e && e.bound ? { bound: e.bound } : {}) });

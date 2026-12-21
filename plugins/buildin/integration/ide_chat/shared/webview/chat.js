@@ -1116,6 +1116,8 @@
     if (e.key === "Enter") {
       if (!nowhere) return;                               // the message box handles its own Enter; buttons stay buttons
       e.preventDefault();
+      // Enter on the page never sends text Corvin prepared: the person sends it from the box itself (re-review finding B)
+      if (state.corvinPrefill && c.input === input) { input.focus(); return; }
       if (!sendRecording() && c.input.value.trim()) c.send();
       return;
     }

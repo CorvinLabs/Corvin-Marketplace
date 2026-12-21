@@ -759,8 +759,10 @@ class ChatController {
     // Every chat is attached to the project on its own: a new or switched chat would otherwise run without the project.
     this.ensureAttached();
     if (this.pendingPrefill) {
-      this.post({ type: "prefill", text: this.pendingPrefill });
+      // a prompt Corvin's press queued stays quiet when it is delivered later (re-review 2026-12-21 finding A)
+      this.post({ type: "prefill", text: this.pendingPrefill, ...(this.pendingQuiet ? { quiet: true } : {}) });
       this.pendingPrefill = null;
+      this.pendingQuiet = false;
     }
   }
 
@@ -3036,11 +3038,11 @@ class ChatController {
   async prefillQuietly(text) {
     if (!text) return;
     if (this.conn && this.view) this.post({ type: "prefill", text, quiet: true });
-    else this.pendingPrefill = text;
+    else { this.pendingPrefill = text; this.pendingQuiet = true; }
   }
 
   async reveal(prefill) {
-    if (prefill) this.pendingPrefill = prefill;
+    if (prefill) { this.pendingPrefill = prefill; this.pendingQuiet = false; }
     await this.showChat();
     if (prefill && this.conn) {
       this.post({ type: "prefill", text: prefill });
