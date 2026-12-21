@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.58 (2026-12-21)
+
+- **The status bar's Voice Summary button opens the small chat window again by default** (`corvinos.voiceSummary.popupStyle`
+  now defaults to **window**, not the minimal input-box popup) - user feedback 2026-12-21: "als kleiner Chat geöffnet
+  wird". The input-box popup is still available by switching the setting to `quickpick`.
+
+
 ## 0.6.57 (2026-12-21)
 
 - **One Windows menu, nothing twice** (docs/ADR-0032). The list under the CorvinOS icon is now **Chats · Workspace · Plugins ·
