@@ -423,6 +423,18 @@
         "category": "CorvinOS"
       },
       {
+        "command": "corvinos.consolePanel.compare",
+        "title": "Compare a console panel: VS Code look beside the classic look",
+        "category": "CorvinOS",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "corvinos.consolePanel.openClassic",
+        "title": "Open in the classic console look",
+        "category": "CorvinOS",
+        "icon": "$(history)"
+      },
+      {
         "command": "corvinos.consolePanel.allow",
         "title": "Allow a sensitive console panel in VS Code",
         "category": "CorvinOS"
@@ -663,6 +675,16 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "corvinos.consolePanel.compare",
+          "when": "view == corvinos.windows && viewItem =~ /^consolepanel/",
+          "group": "inline@1"
+        },
+        {
+          "command": "corvinos.consolePanel.openClassic",
+          "when": "view == corvinos.windows && viewItem =~ /^consolepanel/",
+          "group": "inline@2"
+        },
         {
           "command": "corvinos.windows.toWindow",
           "when": "view == corvinos.windows && viewItem =~ /^(core|surface|chatwin)/",
@@ -972,6 +994,20 @@
       {
         "title": "CorvinOS > Console Panels",
         "properties": {
+          "corvinos.consolePanels.look": {
+            "type": "string",
+            "enum": [
+              "vscode",
+              "classic"
+            ],
+            "default": "vscode",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The console's pages restyled to VS Code: its font and size, square corners, flat cards, tighter spacing - the same pages and features.",
+              "The console's pages as they always looked (in VS Code's colours)."
+            ],
+            "markdownDescription": "How a console panel looks when it opens as a VS Code window. The other look stays one click away: the switch in the window's bar, **Open classic look** and **Compare** in the Windows list (both side by side)."
+          },
           "corvinos.consolePanels.allow": {
             "type": "array",
             "items": { "type": "string" },

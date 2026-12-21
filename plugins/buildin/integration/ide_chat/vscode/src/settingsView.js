@@ -32,8 +32,27 @@ function humanize(key) {
     .trim();
 }
 
-/** Builds the schema the webview renders: package.json's declared properties + this window's current values. */
+/**
+ * The pages of the one settings window (operator 2026-12-21: "users always look in the settings first - divide them, not one long page"). A
+ * setting lands on the first page whose test matches its key; whatever no page claims lands on "Advanced", so a new setting is never lost.
+ */
+const SECTIONS = [
+  ["General", "The connection to CorvinOS, setting it up, the status bar.", (k) => /^(consoleUrl|install\.|autoInstall|statusBar|reviewPrompt|console\.)/.test(k)],
+  ["Chat & Voice", "Where the chat opens, speech input, spoken summaries.", (k) => /^(chat\.|voice\.|voiceSummary\.)/.test(k)],
+  ["Windows & Layout", "Where windows open, the saved layout, the Windows list, console panels.", (k) => /^(windows\.|consolePanels\.)/.test(k)],
+  ["IDE control & Autonomy", "What Corvin may do in this VS Code, and how far without asking.", (k) => /^ide\./.test(k)],
+  ["Knowledge & Navigation", "Links into the knowledge base, the decisions behind your code.", (k) => /^(kbNavigation|kbStatusBar|decisionView)/.test(k)],
+  ["Advanced", "Everything else.", () => true],
+];
+
+/** Builds the schema the webview renders: package.json's declared properties + this window's current values, on the pages of SECTIONS. */
 function buildGroups(context) {
+  const pages = SECTIONS.map(([title, description]) => ({ title, description, properties: [] }));
+  for (const row of buildGroupsByBlock(context).flatMap((g) => g.properties)) pages[SECTIONS.findIndex(([, , test]) => test(row.key))].properties.push(row);
+  return pages.filter((p) => p.properties.length);
+}
+
+function buildGroupsByBlock(context) {
   const pkg = context.extension && context.extension.packageJSON;
   const blocks = (pkg && pkg.contributes && pkg.contributes.configuration) || [];
   const list = Array.isArray(blocks) ? blocks : [blocks];

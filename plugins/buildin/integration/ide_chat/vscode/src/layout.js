@@ -181,7 +181,7 @@ class Layout {
       this.pendingSurfaces = s.surfaces && typeof s.surfaces === "object" ? s.surfaces : null;
       // console panels come back once the console's catalog is known (ConsolePanels.refresh -> restorePending)
       if (this.consolePanels && s.console && typeof s.console === "object") {
-        this.consolePanels.pending = Object.fromEntries(Object.entries(s.console).filter(([k, v]) => /^[A-Za-z0-9_-]{1,80}$/.test(k) && (v === "tab" || v === "window")));
+        this.consolePanels.pending = Object.fromEntries(Object.entries(s.console).filter(([k, v]) => /^[A-Za-z0-9_-]{1,80}(#(classic|vscode))?$/.test(k) && (v === "tab" || v === "window")));
         this.consolePanels.restorePending().catch(() => {});
       }
     } finally {

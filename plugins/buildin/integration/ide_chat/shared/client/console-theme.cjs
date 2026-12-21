@@ -112,16 +112,63 @@
     return true;
   }
 
+  /**
+   * The "VS Code look" (plugin ADR-0030): the SAME React components, restyled to feel native in the editor - the IDE's font and size, no serif
+   * headings, square corners, flat cards, tighter spacing, VS Code-like buttons, inputs and scrollbars. Only CSS on the page's own classes,
+   * scoped to html[data-ide-look="vscode"]; "classic" removes it and the console looks as it always did (still in the IDE's colours).
+   */
+  const LOOK_CSS = [
+    'html[data-ide-look="vscode"]{font-family:var(--ide-font-family,system-ui)!important;font-size:var(--ide-font-size,13px)!important;--radius:3px}',
+    'html[data-ide-look="vscode"] body,html[data-ide-look="vscode"] button,html[data-ide-look="vscode"] input,html[data-ide-look="vscode"] select,html[data-ide-look="vscode"] textarea{font-family:inherit!important;letter-spacing:0!important}',
+    'html[data-ide-look="vscode"] .font-serif,html[data-ide-look="vscode"] h1,html[data-ide-look="vscode"] h2,html[data-ide-look="vscode"] h3{font-family:inherit!important;letter-spacing:0!important}',
+    'html[data-ide-look="vscode"] h1,html[data-ide-look="vscode"] [class*="text-4xl"],html[data-ide-look="vscode"] [class*="text-3xl"]{font-size:20px!important;line-height:1.3!important;font-weight:600!important}',
+    'html[data-ide-look="vscode"] h2,html[data-ide-look="vscode"] [class*="text-2xl"]{font-size:16px!important;font-weight:600!important}',
+    'html[data-ide-look="vscode"] h3,html[data-ide-look="vscode"] [class*="text-xl"],html[data-ide-look="vscode"] [class*="text-lg"]{font-size:14px!important;font-weight:600!important}',
+    'html[data-ide-look="vscode"] [class*="text-sm"]{font-size:13px!important}html[data-ide-look="vscode"] [class*="text-xs"]{font-size:12px!important}',
+    'html[data-ide-look="vscode"] [class*="shadow"]{box-shadow:none!important}',
+    'html[data-ide-look="vscode"] [class*="rounded-xl"],html[data-ide-look="vscode"] [class*="rounded-2xl"],html[data-ide-look="vscode"] [class*="rounded-lg"],html[data-ide-look="vscode"] [class*="rounded-md"]{border-radius:3px!important}',
+    'html[data-ide-look="vscode"] [class*="backdrop-blur"]{backdrop-filter:none!important}',
+    'html[data-ide-look="vscode"] [class*="animate-"]{animation:none!important}',
+    'html[data-ide-look="vscode"] main[data-embed]{padding:12px 16px!important}',
+    'html[data-ide-look="vscode"] [class*="p-6"]{padding:12px!important}html[data-ide-look="vscode"] [class*="p-8"]{padding:16px!important}',
+    'html[data-ide-look="vscode"] [class*="gap-6"]{gap:12px!important}html[data-ide-look="vscode"] [class*="gap-8"]{gap:16px!important}',
+    'html[data-ide-look="vscode"] [class*="space-y-6"]>*+*{margin-top:12px!important}html[data-ide-look="vscode"] [class*="space-y-8"]>*+*{margin-top:16px!important}',
+    'html[data-ide-look="vscode"] button{border-radius:2px!important}',
+    'html[data-ide-look="vscode"] input,html[data-ide-look="vscode"] select,html[data-ide-look="vscode"] textarea{border-radius:2px!important;min-height:26px}',
+    'html[data-ide-look="vscode"] [role="tablist"]{border-radius:0!important;background:transparent!important;border-bottom:1px solid hsl(var(--border));padding:0!important}',
+    'html[data-ide-look="vscode"] [role="tab"]{border-radius:0!important;box-shadow:none!important}',
+    'html[data-ide-look="vscode"] [role="tab"][data-state="active"],html[data-ide-look="vscode"] [role="tab"][aria-selected="true"]{background:transparent!important;border-bottom:2px solid hsl(var(--primary))!important}',
+    'html[data-ide-look="vscode"] ::-webkit-scrollbar{width:10px;height:10px}html[data-ide-look="vscode"] ::-webkit-scrollbar-thumb{background:hsl(var(--muted-foreground)/.35)}html[data-ide-look="vscode"] ::-webkit-scrollbar-track{background:transparent}',
+  ].join("\n");
+
+  /** Switches the look ("vscode" | "classic") and the IDE's font. Returns the look now in effect. */
+  function look(doc, which, font) {
+    const el = doc.documentElement;
+    const on = which === "vscode";
+    el.setAttribute("data-ide-look", on ? "vscode" : "classic");
+    let style = doc.getElementById("corvin-ide-look");
+    if (on && !style) {
+      style = doc.createElement("style");
+      style.id = "corvin-ide-look";
+      style.textContent = LOOK_CSS;
+      (doc.head || el).appendChild(style);
+    }
+    if (font && typeof font.family === "string" && font.family.length < 300 && !/[;{}<>]/.test(font.family)) el.style.setProperty("--ide-font-family", font.family);
+    if (font && /^\d{1,2}(\.\d+)?px$/.test(String(font.size || ""))) el.style.setProperty("--ide-font-size", font.size);
+    return on ? "vscode" : "classic";
+  }
+
   /** In the page: apply what the parent (the IDE's webview) sends, and ask for it once at the start. */
   function listen(win) {
     win.addEventListener("message", (e) => {
       if (e.source !== win.parent || !e.data || e.data.type !== "corvin-ide-colors") return;
       apply(win.document, e.data.colors);
+      if (e.data.look === "vscode" || e.data.look === "classic") look(win.document, e.data.look, e.data.font);
     });
     try { win.parent.postMessage({ type: "corvin-ide-colors-request" }, "*"); } catch { /* not framed */ }
   }
 
-  const api = { parseColor, consoleTokens, apply, listen, contrast, luminance };
+  const api = { parseColor, consoleTokens, apply, look, listen, contrast, luminance, LOOK_CSS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.CorvinConsoleTheme = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -3081,15 +3081,17 @@ class ChatController {
 ChatController.CONSOLE_URL_SETTLE_MS = 600;
 
 /** The page of the console tab: a thin bar (reload, open in the browser) over the console in an iframe. */
-function consoleHtml(nonce, frameOrigin, src) {
+function consoleHtml(nonce, frameOrigin, src, look) {
+  // look (console windows, plugin ADR-0030): "vscode" | "classic" - a switch in the bar flips it live; the plain console tab passes none
+  const lookOn = look === "vscode" || look === "classic";
   const csp = `default-src 'none'; frame-src ${frameOrigin}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
   const svg = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">
 <style nonce="${nonce}">html,body{height:100%;margin:0;padding:0;overflow:hidden;background:var(--vscode-editor-background)}body{display:flex;flex-direction:column}
 .bar{display:flex;gap:4px;align-items:center;padding:3px 8px;border-bottom:1px solid var(--vscode-panel-border);font:12px var(--vscode-font-family);color:var(--vscode-descriptionForeground)}
 .bar span{flex:1}.bar button{background:transparent;color:var(--vscode-foreground);border:1px solid transparent;border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-.bar button:hover{background:var(--vscode-toolbar-hoverBackground)}iframe{flex:1;border:0;width:100%;background:#0b0f19}</style></head>
-<body><div class="bar"><span>CorvinOS Console</span>
+.bar button:hover{background:var(--vscode-toolbar-hoverBackground)}.bar button.look{width:auto;padding:0 8px;font:12px var(--vscode-font-family);border-color:var(--vscode-panel-border)}iframe{flex:1;border:0;width:100%;background:#0b0f19}</style></head>
+<body><div class="bar"><span>CorvinOS Console</span>${lookOn ? `<button id="look" class="look" title="Switch between the classic console look and the VS Code look" aria-label="Switch the look">${look === "vscode" ? "VS Code look" : "Classic"}</button>` : ""}
 <button id="reload" title="Reload the console" aria-label="Reload the console">${svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>')}</button>
 <button id="browser" title="Open the console in the browser" aria-label="Open the console in the browser">${svg('<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>')}</button></div>
 <iframe id="c" src="${src}" title="CorvinOS Console"></iframe>
@@ -3098,7 +3100,9 @@ document.getElementById("reload").onclick=()=>{f.src=f.src;};document.getElement
 // The console takes the IDE's colours: the webview's own theme variables are sent to it (console-theme.js maps them to the console's tokens), at the start and on every theme change.
 const NAMES={background:"--vscode-editor-background",foreground:"--vscode-editor-foreground",muted:"--vscode-descriptionForeground",border:"--vscode-panel-border",accent:"--vscode-button-background",accentForeground:"--vscode-button-foreground",error:"--vscode-errorForeground",input:"--vscode-input-background"};
 const colors=()=>{const cs=getComputedStyle(document.documentElement);const o={};for(const k in NAMES)o[k]=cs.getPropertyValue(NAMES[k]).trim();return o;};
-const send=()=>{if(f.contentWindow)f.contentWindow.postMessage({type:"corvin-ide-colors",colors:colors()},ORIGIN);};
+let LOOK=${JSON.stringify(lookOn ? look : null)};const font=()=>{const cs=getComputedStyle(document.documentElement);return{family:cs.getPropertyValue("--vscode-font-family").trim(),size:cs.getPropertyValue("--vscode-font-size").trim()};};
+const send=()=>{if(f.contentWindow)f.contentWindow.postMessage(Object.assign({type:"corvin-ide-colors",colors:colors()},LOOK?{look:LOOK,font:font()}:{}),ORIGIN);};
+const lb=document.getElementById("look");if(lb)lb.onclick=()=>{LOOK=LOOK==="vscode"?"classic":"vscode";lb.textContent=LOOK==="vscode"?"VS Code look":"Classic";send();api.postMessage({type:"look",look:LOOK});};
 window.addEventListener("message",(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.type==="corvin-ide-colors-request")send();});
 f.addEventListener("load",send);
 const mo=new MutationObserver(send);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});mo.observe(document.body,{attributes:true,attributeFilter:["class"]});</script>
@@ -3349,6 +3353,25 @@ function activate(context) {
           id = pick.id;
         }
         return await consolePanels.openPanel(id);
+      } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+    }),
+    // old and new side by side (plugin ADR-0030): the classic console look stays reachable next to the VS Code look
+    vscode.commands.registerCommand("corvinos.consolePanel.openClassic", async (arg) => {
+      const id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
+      if (!id) return null;
+      try { return await consolePanels.openPanel(id, { look: "classic" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+    }),
+    vscode.commands.registerCommand("corvinos.consolePanel.compare", async (arg) => {
+      try {
+        let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
+        if (!id) {
+          await consolePanels.refresh();
+          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
+            { title: "Compare a console panel: VS Code look beside the classic look" });
+          if (!pick) return null;
+          id = pick.id;
+        }
+        return await consolePanels.compare(id);
       } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
     }),
     vscode.commands.registerCommand("corvinos.consolePanel.allow", async (arg) => {

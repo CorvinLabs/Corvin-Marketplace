@@ -107,9 +107,10 @@ class WindowsTree {
     const v = this.consolePanels.visible();
     const items = v.panels.filter((p) => area === null || areaOf(p) === area).map((p) => {
       const t = new vscode.TreeItem(p.title, vscode.TreeItemCollapsibleState.None);
-      const o = this.consolePanels.open.get(p.id);
+      const o = this.consolePanels.open.get(p.id) || (this.consolePanels.windowsOf ? (this.consolePanels.windowsOf(p.id)[0] || [])[1] : null);
       t.id = `console:${p.id}`;
-      t.description = o ? (o.panel.__corvinFloating ? "own window" : "editor tab") : p.source === "plugin" ? "plugin panel" : p.group || "";
+      const looks = this.consolePanels.windowsOf ? this.consolePanels.windowsOf(p.id).map(([, w]) => (w.look === "classic" ? "classic" : "VS Code look")) : [];
+      t.description = looks.length ? `open: ${looks.join(" + ")}` : p.source === "plugin" ? "plugin panel" : p.group || "";
       t.tooltip = `${p.route}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
       t.iconPath = new vscode.ThemeIcon(o ? "pass-filled" : p.sensitive ? "lock" : "browser");
       t.command = { command: "corvinos.consolePanel.open", title: "Open", arguments: [p.id] };

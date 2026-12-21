@@ -80,6 +80,9 @@ section.console-area button { font-family: inherit; font-size: 12.5px; padding: 
 section.console-area button:hover { background: var(--list-hover); }
 main.content { flex: 1 1 auto; overflow-y: auto; padding: 18px 28px 60px; }
 main.content section { margin-bottom: 30px; scroll-margin-top: 8px; }
+main.content section.off-page { display: none; }
+main.content .sec-desc { color: var(--muted); font-size: 12px; margin: -6px 0 14px; }
+.links .hidden { display: none; }
 main.content section h2 {
   font-size: 15px; font-weight: 700; margin: 0 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
 }
@@ -196,7 +199,7 @@ function render() {
   const content = document.getElementById("content");
   cats.innerHTML = groups.map((g) => `<button data-target="${slug(g.title)}"><span>${escapeHtml(g.title)}</span><span class="count">${g.properties.length}</span></button>`).join("")
     || `<div class="empty">No settings</div>`;
-  content.innerHTML = groups.map((g) => `<section id="${slug(g.title)}"><h2>${escapeHtml(g.title)}</h2>${g.properties.map(rowHtml).join("")}</section>`).join("");
+  content.innerHTML = groups.map((g) => `<section id="${slug(g.title)}"><h2>${escapeHtml(g.title)}</h2>${g.description ? `<p class="sec-desc">${escapeHtml(g.description)}</p>` : ""}${g.properties.map(rowHtml).join("")}</section>`).join("");
 
   for (const row of content.querySelectorAll(".row")) {
     const key = row.dataset.key;
@@ -211,14 +214,27 @@ function render() {
     const resetBtn = row.querySelector(".reset-btn");
     if (resetBtn) resetBtn.addEventListener("click", () => vscode.postMessage({ type: "reset", key }));
   }
-  for (const btn of cats.querySelectorAll("button[data-target]")) {
-    btn.addEventListener("click", () => {
-      const el = document.getElementById(btn.dataset.target);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
-  setupScrollspy();
+  wirePages();
   applyFilter(document.getElementById("search").value);
+}
+
+// Pages, not one long scroll (operator 2026-12-21): a section of the nav shows ITS settings alone; a search looks through every page.
+let activePage = ((vscode.getState && vscode.getState()) || {}).page || null;
+function wirePages() {
+  for (const btn of document.querySelectorAll("nav.cats button[data-target]")) {
+    if (btn.__wired) continue;
+    btn.__wired = true;
+    btn.addEventListener("click", () => { document.getElementById("search").value = ""; showPage(btn.dataset.target); applyFilter(""); });
+  }
+}
+function showPage(id) {
+  const sections = [...document.querySelectorAll("main.content section")];
+  if (!sections.some((s) => s.id === id)) id = sections.length ? sections[0].id : null;
+  activePage = id;
+  if (vscode.setState) vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), page: id });
+  for (const s of sections) s.classList.toggle("off-page", s.id !== id);
+  for (const b of document.querySelectorAll("nav.cats button[data-target]")) b.classList.toggle("active", b.dataset.target === id);
+  document.getElementById("content").scrollTop = 0;
 }
 
 function setupScrollspy() {
@@ -240,12 +256,21 @@ function setupScrollspy() {
 function applyFilter(raw) {
   const q = (raw || "").trim().toLowerCase();
   const sections = document.querySelectorAll("main.content section");
+  // no search: one page at a time; a search: every page's matches together
+  if (!q) showPage(activePage);
+  else for (const s of sections) s.classList.remove("off-page");
   let anyVisible = false;
   for (const section of sections) {
     let visibleInSection = 0;
     for (const row of section.querySelectorAll(".row")) {
       const match = !q || row.dataset.search.includes(q) || section.querySelector("h2").textContent.toLowerCase().includes(q);
       row.classList.toggle("hidden", !match);
+      if (match) visibleInSection++;
+    }
+    // the console's pages (CorvinOS, Plugins) are links, not rows: found by their names
+    for (const link of section.querySelectorAll(".links [data-console-id]")) {
+      const match = !q || link.textContent.toLowerCase().includes(q) || section.querySelector("h2").textContent.toLowerCase().includes(q);
+      link.classList.toggle("hidden", !match);
       if (match) visibleInSection++;
     }
     section.classList.toggle("hidden", visibleInSection === 0);
@@ -281,13 +306,14 @@ function renderConsoleAreas() {
     ["Plugins", "plugins", consoleAreas && consoleAreas.plugins, "Each installed plugin's page from the console, as a window."]];
   for (const [title, id, list, text] of areas) {
     const items = Array.isArray(list) ? list : [];
-    cats.insertAdjacentHTML("beforeend", `<div class="root">${escapeHtml(title)}</div>` + (items.length
-      ? items.map((p) => `<button class="console-link" data-console-id="${escapeHtml(p.id)}"><span>${escapeHtml(p.title)}</span><span class="count">${p.held ? "allow" : "open"}</span></button>`).join("")
-      : `<div class="empty">${consoleAreas ? "none" : "connect the chat to list them"}</div>`));
+    // one page per area in the nav (not one button per console page - that made the nav as long as the list it replaced)
+    cats.insertAdjacentHTML("beforeend", `<div class="root">${escapeHtml(title)}</div><button data-target="area-${id}"><span>${escapeHtml(id === "corvinos" ? "Console settings" : "Plugin pages")}</span><span class="count">${items.length || (consoleAreas ? 0 : "-")}</span></button>`);
     content.insertAdjacentHTML("beforeend", `<section id="area-${id}" class="console-area"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p><div class="links">`
-      + items.map((p) => `<button data-console-id="${escapeHtml(p.id)}">${escapeHtml(p.title)}${p.held ? " (sensitive - allow in VS Code)" : ""}</button>`).join("") + `</div></section>`);
+      + (items.length ? items.map((p) => `<button data-console-id="${escapeHtml(p.id)}">${escapeHtml(p.title)}${p.held ? " (sensitive - allow in VS Code)" : ""}</button>`).join("")
+        : `<span class="empty">${consoleAreas ? "none" : "connect the chat to list them"}</span>`) + `</div></section>`);
   }
   for (const b of document.querySelectorAll("[data-console-id]")) b.addEventListener("click", () => vscode.postMessage({ type: "openConsolePanel", id: b.dataset.consoleId }));
+  wirePages();
 }
 
 window.addEventListener("message", (event) => {
