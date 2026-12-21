@@ -1,13 +1,6 @@
 # Changelog
 
-## 0.6.61 (2026-12-21)
-
-- **The status bar's Voice Summary button defaults to the minimal input box again** (`corvinos.voiceSummary.popupStyle`
-  back to **quickpick**) - just the text field, mic and send button, nothing else. The tab/window style stays available
-  by switching the setting to `window`.
-
-
-## 0.6.61 (2026-12-21)
+## 0.6.62 (2026-12-21)
 
 - **The chat's side bar holds the chat only** (docs/ADR-0033). Decision and Voice Summary are no longer views stacked beside the
   chat.
@@ -16,7 +9,16 @@
   - "Dock" puts them back as a tab in the main window.
   - A click on a knowledge reference opens the Decision tab beside the code.
   - The Voice Summary CodeLens opens its tab. The chat's megaphone only reads aloud and leaves the editor alone.
+- Voice Summary as a tab keeps showing the file beside it. Opening it made it the active editor, so it read "No file open"; it now
+  falls back to the file editor still visible next to it.
 - The side chat is unchanged: it was never in the chat's side bar (it sits under the CorvinOS icon).
+
+## 0.6.61 (2026-12-21)
+
+- **The status bar's Voice Summary button defaults to the minimal input box again** (`corvinos.voiceSummary.popupStyle`
+  back to **quickpick**) - just the text field, mic and send button, nothing else. The tab/window style stays available
+  by switching the setting to `window`.
+
 
 ## 0.6.60 (2026-12-21)
 

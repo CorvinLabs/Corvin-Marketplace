@@ -40,8 +40,16 @@ class VoiceSummaryEngine {
   cacheKeyFor({ filePath, profile, content }) { return cacheKey({ filePath, profile, content }); }
 
   activeTarget() {
-    const ed = vscode.window.activeTextEditor;
+    // The file in front - or, while Voice Summary's own tab (or another webview) is the active editor, the file still visible beside
+    // it (0.6.62, ADR-0033: Voice Summary is a tab now, not a side-bar view, and opening it makes it the active editor; without this
+    // it showed "No file open"). The last file it showed wins among several visible ones.
+    let ed = vscode.window.activeTextEditor;
+    if (!ed || ed.document.uri.scheme !== "file") {
+      const visible = (vscode.window.visibleTextEditors || []).filter((e) => e && e.document && e.document.uri.scheme === "file");
+      ed = visible.find((e) => this._lastUri && e.document.uri.toString() === this._lastUri) || visible[0] || null;
+    }
     if (!ed || ed.document.uri.scheme !== "file") return null;
+    this._lastUri = ed.document.uri.toString();
     const filePath = ed.document.uri.fsPath;
     if (isExcluded(filePath)) return null;
     const content = ed.document.getText();

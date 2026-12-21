@@ -3647,7 +3647,7 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The same chat in the secondary (right) side bar: its place unless the person chose another one.
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
-    // The Decision panel (ADR-0017) and Voice Summary have no view beside the chat any more (0.6.61, plugin ADR-0033, operator
+    // The Decision panel (ADR-0017) and Voice Summary have no view beside the chat any more (0.6.62, plugin ADR-0033, operator
     // 2026-12-21: "take decisions and voice summary out of the chat's side bar"): both are editor panels - a tab in the main window or
     // a window of their own - opened from the Windows menu (Workspace) like every other CorvinOS window.
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),

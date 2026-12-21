@@ -86,10 +86,11 @@ async function run() {
     await row("Voice Summary").click();
     await waitFor(() => ctl.voiceSummaryView.panel, 15000, "the Voice Summary panel from its row");
     assert.ok(!ctl.voiceSummaryView.panel.__corvinFloating && tabOf("Voice Summary"), "Voice Summary opened as a tab in the main window");
+    let seen = [];
     const vsText = await waitFor(async () => {
-      const r = await cdp.inWebviews("#qa", (d) => `${(d.getElementById("file") || {}).innerText || ""} | ${(d.getElementById("status") || {}).innerText || ""}`);
-      return r.find((x) => x && /ADR-0033/.test(x)) || false;
-    }, 30000, "Voice Summary showing the active file");
+      seen = await cdp.inWebviews("#qa", (d) => `${(d.getElementById("file") || {}).innerText || ""} | ${(d.getElementById("status") || {}).innerText || ""}`);
+      return seen.find((x) => x && /ADR-0033/.test(x)) || false;
+    }, 30000, "Voice Summary showing the active file").catch((e) => { console.log(`[sb-e2e] Voice Summary page shows: ${JSON.stringify(seen)}; active target: ${JSON.stringify(ctl.voiceSummary.activeTarget() && ctl.voiceSummary.activeTarget().filePath)}`); throw e; });
     console.log(`[sb-e2e] Workspace > Voice Summary: a tab in the main window, showing the active file: "${vsText.replace(/\s+/g, " ").slice(0, 120)}"`);
     if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot("corvin-decision-voice-summary-as-tabs.png"); }
 

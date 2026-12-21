@@ -38,6 +38,8 @@ so the stacked views only duplicated them and took room from the chat.
    - The CodeLens opens its tab (or reveals the open one).
    - The chat's megaphone (`speak`) only reads the summary aloud and opens nothing.
    - The status-bar button keeps its own popup styles.
+   - The engine's `activeTarget()` falls back to the file editor still visible beside the tab, because opening the Voice Summary
+     tab makes it the active editor. The E2E found this: the tab read "No file open".
 5. The side chat is not touched: it is a view under the CorvinOS icon (`corvinos`), never in the chat's side bar.
 
 ## Evidence

@@ -1,4 +1,4 @@
-// The CorvinOS Decision panel (plugin ADR-0017): shows one decision, concept or task rendered as Markdown, next to the code. Since 0.6.61
+// The CorvinOS Decision panel (plugin ADR-0017): shows one decision, concept or task rendered as Markdown, next to the code. Since 0.6.62
 // (plugin ADR-0033) it is an editor panel only - a tab in the main window or a window of its own, opened from the Windows menu
 // (Workspace > Decision) or by a click on a knowledge reference; it no longer has a view stacked beside the chat. The view code below
 // (`resolveWebviewView`) stays for a host that still registers one (the unit tests). It never fetches anything itself - the host
@@ -85,7 +85,7 @@ class DecisionViewProvider {
   }
 
   /**
-   * Back into the main window as a tab (0.6.61, plugin ADR-0033: the panel no longer has a view beside the chat). A tab already in the
+   * Back into the main window as a tab (0.6.62, plugin ADR-0033: the panel no longer has a view beside the chat). A tab already in the
    * main window is only shown; one floating in a window of its own closes and opens again as a tab, with the same content.
    */
   async dock() {
@@ -129,7 +129,7 @@ class DecisionViewProvider {
       this.panel.webview.postMessage(this.pending);
       return;
     }
-    // no panel yet: it opens as a tab beside the code (0.6.61, ADR-0033 - no view beside the chat any more); the new page asks for
+    // no panel yet: it opens as a tab beside the code (0.6.62, ADR-0033 - no view beside the chat any more); the new page asks for
     // `pending` with its `ready`
     await this.detach();
   }
