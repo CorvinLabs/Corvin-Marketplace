@@ -328,3 +328,21 @@ test("the capability cookie is bound to the proxy's port: its name carries the p
   assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port + 1}=${proxy.token}` })).status, 403, "another port's name is not either");
   assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port}=${proxy.token}` })).status, 200);
 });
+
+// ADR-2368 (T-0669): a console window's pages may frame only themselves and the catalogued loopback servers.
+test("frame rule: every HTML page gets frame-src 'self' + the catalogued loopback origins only; no catalog, no rule", async (t) => {
+  const html = http.createServer((req, res) => { res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'self'" }); res.end("<html></html>"); });
+  await new Promise((r) => html.listen(0, "127.0.0.1", r));
+  let list = ["http://127.0.0.1:8780", "https://evil.example", "http://10.0.0.5:80", "http://localhost:9100"];
+  const ruled = createConsoleProxy({ target: `http://127.0.0.1:${html.address().port}`, frameOrigins: () => list });
+  const plain = createConsoleProxy({ target: `http://127.0.0.1:${html.address().port}` });
+  const [rp, pp] = [await ruled.listen(), await plain.listen()];
+  t.after(async () => { await ruled.close(); await plain.close(); html.close(); });
+  const csp = String((await get(rp, "/console/app/trading-agent?embed=1", { cookie: cap(ruled) })).headers["content-security-policy"]);
+  assert.match(csp, /default-src 'self'/, "the console's own policy stays");
+  assert.match(csp, /frame-src 'self' http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
+  assert.doesNotMatch(csp, /evil\.example|10\.0\.0\.5/, "only loopback origins are ever allowed");
+  list = [];
+  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self'; child-src 'self'/, "read per response: an empty catalog frames nothing else");
+  assert.doesNotMatch(String((await get(pp, "/console/", { cookie: cap(plain) })).headers["content-security-policy"]), /frame-src/, "the plain console tab has no rule");
+});

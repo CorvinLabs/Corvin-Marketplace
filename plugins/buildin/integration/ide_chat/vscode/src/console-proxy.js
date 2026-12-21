@@ -48,7 +48,16 @@ function parseSetCookie(line) {
  *   (default: the IDE's webview origins; a test passes the origin of the page that plays the webview)
  * @returns {{ listen(): Promise<number>, close(): Promise<void>, entryUrl(path?: string): string, token: string, stats: object, jar: Map<string,string>, port: number|null }}
  */
-function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT_FRAME_ANCESTORS }) {
+function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT_FRAME_ANCESTORS, frameOrigins = null }) {
+  /** `frameOrigins()`: the loopback origins the served pages may frame (the console's panel catalog), or null for no rule. */
+  const frameSrcPolicy = () => {
+    if (typeof frameOrigins !== "function") return null;
+    let list = [];
+    try { list = frameOrigins() || []; } catch { list = []; }
+    const ok = [...new Set(list.filter((o) => typeof o === "string" && /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(o)))];
+    const src = ["'self'", ...ok].join(" ");
+    return `frame-src ${src}; child-src ${src}`;
+  };
   const t = new URL(target);
   if (t.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]", "::1"].includes(t.hostname)) {
     throw new Error("The console proxy only fronts a console on this computer (http, loopback).");
@@ -161,7 +170,13 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
       const h = {};
       // the console's CORS answers are for its own clients; a page served by this proxy never needs them
       for (const [k, v] of Object.entries(r.headers)) if (!HOP.has(k) && k !== "set-cookie" && !k.startsWith("access-control-")) h[k] = v;
-      if (/^text\/html/i.test(String(r.headers["content-type"] || ""))) h["content-security-policy"] = withAncestors(r.headers["content-security-policy"]);
+      if (/^text\/html/i.test(String(r.headers["content-type"] || ""))) {
+        h["content-security-policy"] = withAncestors(r.headers["content-security-policy"]);
+        // ADR-2368 (T-0669): a console window's page may frame only itself and the catalogued loopback servers - a SECOND policy, so the
+        // browser enforces both (the console's own and this one); without a catalog (the plain console tab) nothing is added
+        const fs = frameSrcPolicy();
+        if (fs) h["content-security-policy"] = [h["content-security-policy"], fs];
+      }
       stats.byStatus[r.statusCode] = (stats.byStatus[r.statusCode] || 0) + 1;
       const isPage = themeScript && r.statusCode === 200 && /^text\/html/i.test(String(r.headers["content-type"] || "")) && req.url.startsWith("/console");
       if (!isPage) { res.writeHead(r.statusCode || 502, r.statusMessage, h); r.pipe(res); return; }

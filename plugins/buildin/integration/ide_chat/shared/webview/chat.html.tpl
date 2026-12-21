@@ -16,7 +16,7 @@
   <button id="new-chat" type="button" class="icon" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
   <button id="speak" type="button" class="icon" title="Voice summary: every answer is read to you as a short spoken summary" aria-label="Voice summary" aria-pressed="false"><span data-icon="speaker"></span></button>
   <button id="open-console" type="button" class="icon" title="Open the CorvinOS console in the browser" aria-label="Open the console"><span data-icon="external"></span></button>
-  <button id="open-settings" type="button" class="icon" title="Settings: where the chat opens, the attached project, delete the chat" aria-label="Settings" aria-expanded="false"><span data-icon="sliders"></span></button>
+  <button id="open-settings" type="button" class="icon" title="This chat: its project, delete it - and the way to CorvinOS Settings, where every setting is" aria-label="This chat" aria-expanded="false"><span data-icon="sliders"></span></button>
   <button id="fullscreen" type="button" class="icon" title="Full screen: the chat fills the window (press again to restore)" aria-label="Full screen" aria-pressed="false" hidden><span data-icon="maximize"></span></button>
   <button id="cost-chip" type="button" class="cost-chip" aria-haspopup="true" aria-expanded="false" aria-label="Cost and efficiency of this chat" hidden></button>
   <span id="conn-bar" role="group" aria-label="Connections"></span>
@@ -35,11 +35,10 @@
 </section>
 <section id="settings" hidden>
   <div class="set-row" id="set-place-row" hidden>
-    <span class="set-label">Chat opens in</span>
-    <span class="seg" role="group" aria-label="Where the chat opens">
-      <button type="button" class="icon" data-place="right" title="Right side bar" aria-label="Right side bar"><span data-icon="layout-right"></span></button>
-      <button type="button" class="icon" data-place="left" title="Left side bar" aria-label="Left side bar"><span data-icon="layout-left"></span></button>
-      <button type="button" class="icon" data-place="editor" title="Editor tab" aria-label="Editor tab"><span data-icon="layout-tab"></span></button>
+    <span class="set-label">Settings</span>
+    <span class="set-value">where the chat opens, voice, autonomy, console pages</span>
+    <span class="set-actions">
+      <button id="set-open-settings" type="button" class="icon" title="Open CorvinOS Settings - every setting is there, in one place" aria-label="Open CorvinOS Settings"><span data-icon="goto"></span></button>
     </span>
   </div>
   <div class="set-row">

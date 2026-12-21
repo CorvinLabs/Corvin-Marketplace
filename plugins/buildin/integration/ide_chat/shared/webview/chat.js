@@ -1167,13 +1167,13 @@
     if (open) post({ type: "settingsOpen" });
   }
   settingsBtn.addEventListener("click", () => showSettings(settingsBox.hidden));
-  for (const b of settingsBox.querySelectorAll("[data-place]")) b.addEventListener("click", () => post({ type: "setLocation", where: b.dataset.place }));
+  // ONE settings place (ADR-2368, T-0671): this popup only holds what acts on THIS chat (its project, delete); settings live in CorvinOS Settings
+  if ($("set-open-settings")) $("set-open-settings").addEventListener("click", () => { showSettings(false); post({ type: "openSettings" }); });
   $("set-attach").addEventListener("click", () => post({ type: "attachProjectPick" }));
   $("set-detach").addEventListener("click", () => post({ type: "detachProject" }));
   $("set-setup").addEventListener("click", () => { showSettings(false); if (window.CorvinOnboard) window.CorvinOnboard.openWizard(); else post({ type: "wizard" }); });
   function renderSettings(m) {
-    $("set-place-row").hidden = !m.canPlace;
-    for (const b of settingsBox.querySelectorAll("[data-place]")) b.classList.toggle("on", b.dataset.place === m.location);
+    $("set-place-row").hidden = !m.canPlace;          // a host that has the settings window (VS Code)
     const p = m.project && typeof m.project === "object" ? m.project : null;
     $("set-project").textContent = p ? String(p.title || p.id) : "none";
     $("set-project").classList.toggle("muted", !p);

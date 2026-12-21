@@ -836,6 +836,10 @@ class ChatController {
         if (typeof this.autonomyPost === "function") this.autonomyPost();      // the autonomous-control band (ADR-2369)
         await this.init();
         break;
+      case "openSettings":
+        // the chat popup's way to the one settings menu (ADR-2368, T-0671)
+        await vscode.commands.executeCommand("corvinos.openSettings");
+        break;
       case "autonomyStop":
         // the chat page may only STOP autonomous control - it shows Corvin's own text, so it never arms it (ADR-2369)
         if (this.autonomy) this.autonomy.disarm("stop");

@@ -69,10 +69,16 @@ class ConsolePanels {
     await this.closeProxy();
     let themeScript = "";
     try { themeScript = fs.readFileSync(path.join(this.context.extensionPath, "media", "console-theme.js"), "utf8"); } catch { /* own colours */ }
-    const p = createConsoleProxy({ target: base, themeScript });
+    // only the catalogued loopback servers may be framed by these pages (T-0669): read per response, so a catalog change applies at once
+    const p = createConsoleProxy({ target: base, themeScript, frameOrigins: () => this.frameOrigins() });
     await p.listen();
     this.proxy = { target: base, p };
     return p;
+  }
+
+  /** Every loopback server a catalogued, offered panel may frame (its `frame_origins`). */
+  frameOrigins() {
+    return [...new Set(this.catalog.filter((p) => this.offered(p)).flatMap((p) => (Array.isArray(p.frame_origins) ? p.frame_origins : [])))];
   }
 
   async closeProxy() { const old = this.proxy; this.proxy = null; if (old) await old.p.close().catch(() => {}); }
