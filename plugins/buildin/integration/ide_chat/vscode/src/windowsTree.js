@@ -21,11 +21,18 @@ const BUILT_IN = [
   { id: "settings", label: "Settings", description: "every CorvinOS setting", icon: "gear" },
 ];
 
+/** The memento key of which groups the person opened or closed (kept across restarts, like the window layout of ADR-0025). */
+const GROUP_STATE_KEY = "corvinos.windows.groupState";
+/** A console panel's area in the list: its sidebar group in the console, "General" for the unnamed first one, "Plugins" for plugin panels. */
+const areaOf = (p) => (p.source === "plugin" ? "Plugins" : !p.group || p.group === "primary" ? "General" : String(p.group));
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
 class WindowsTree {
-  constructor(host, chats, consolePanels = null) {
+  constructor(host, chats, consolePanels = null, memento = null) {
     this.host = host;
     this.chats = chats || null;      // the open chat windows (extension.js ChatWindows, ADR-0024)
     this.consolePanels = consolePanels;      // every console panel as a window (ADR-2368, plugin ADR-0028)
+    this.memento = memento;          // globalState: which group is open or closed (GROUP_STATE_KEY)
     this._emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._emitter.event;
     host.onChange(() => this._emitter.fire());
@@ -33,18 +40,50 @@ class WindowsTree {
     if (this.consolePanels) this.consolePanels.onChange(() => this._emitter.fire());
   }
 
+  groupState() { return (this.memento && this.memento.get(GROUP_STATE_KEY)) || {}; }
+  /** The person opened or closed a group: remembered, and never overridden by a refresh. */
+  async remember(id, open) {
+    if (!this.memento || typeof id !== "string" || !id.startsWith("group:")) return;
+    await this.memento.update(GROUP_STATE_KEY, { ...this.groupState(), [id]: open ? "open" : "closed" });
+  }
+  /**
+   * A collapsible group. Open or closed as the person left it; until then the default: open when it holds a window that is open right now
+   * (or `defaultOpen`), closed otherwise - so a long list starts short.
+   */
+  group(id, label, { active = false, defaultOpen = false } = {}) {
+    const st = this.groupState()[id];
+    const open = st ? st === "open" : active || defaultOpen;
+    const g = new vscode.TreeItem(label, open ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+    g.id = id;
+    g.contextValue = "windows-group";
+    return g;
+  }
+
   consoleGroup() {
-    const g = new vscode.TreeItem("Console panels", vscode.TreeItemCollapsibleState.Collapsed);
-    g.id = "group:console";
+    const g = this.group("group:console", "Console panels", { active: this.consolePanels.open.size > 0 });
     const v = this.consolePanels.visible();
     g.description = v.panels.length ? `${v.panels.length} from the console${v.held.length ? `, ${v.held.length} sensitive held back` : ""}`
       : this.consolePanels.reason || "connect the chat to list them";
     return g;
   }
 
-  consoleItems() {
+  /** The console panels by their area in the console (General, Agents, Data, System, Plugins, ...) - each area its own group. */
+  consoleAreas() {
     const v = this.consolePanels.visible();
-    const items = v.panels.map((p) => {
+    const areas = new Map();
+    for (const p of v.panels) { const a = areaOf(p); if (!areas.has(a)) areas.set(a, []); areas.get(a).push(p); }
+    const out = [...areas.entries()].map(([a, list]) => {
+      const g = this.group(`group:console:${slug(a)}`, a, { active: list.some((p) => this.consolePanels.open.has(p.id)) });
+      g.description = `${list.length}`;
+      g.consoleArea = a;
+      return g;
+    });
+    return [...out, ...this.consoleItems(null).filter((t) => t.id === "console:held")];
+  }
+
+  consoleItems(area) {
+    const v = this.consolePanels.visible();
+    const items = v.panels.filter((p) => area === null || areaOf(p) === area).map((p) => {
       const t = new vscode.TreeItem(p.title, vscode.TreeItemCollapsibleState.None);
       const o = this.consolePanels.open.get(p.id);
       t.id = `console:${p.id}`;
@@ -56,7 +95,7 @@ class WindowsTree {
       t.consolePanelId = p.id;
       return t;
     });
-    if (v.held.length) {
+    if (v.held.length && area === null) {
       const h = new vscode.TreeItem(`${v.held.length} sensitive panel${v.held.length === 1 ? "" : "s"} - allow...`, vscode.TreeItemCollapsibleState.None);
       h.id = "console:held";
       h.description = v.held.map((p) => p.title).join(", ");
@@ -74,16 +113,14 @@ class WindowsTree {
 
   getChildren(el) {
     if (!el) {
-      const core = new vscode.TreeItem("CorvinOS", vscode.TreeItemCollapsibleState.Expanded);
-      core.id = "group:core";
+      // every group closes and opens on its own (ADR-0029); the CorvinOS windows start open, the rest only when they hold an open window
+      const core = this.group("group:core", "CorvinOS", { defaultOpen: true });
       core.description = openIn() === "window" ? "open in their own window" : "open docked";
-      const plugins = new vscode.TreeItem("Plugin windows", vscode.TreeItemCollapsibleState.Expanded);
-      plugins.id = "group:plugins";
       const n = this.host.windows.size;
+      const plugins = this.group("group:plugins", "Plugin windows", { active: [...this.host.windows.keys()].some((pid) => this.host.placeOf(pid).place !== "closed") });
       plugins.description = n ? `${n} installed` : "none installed - CorvinOS: Import surface...";
-      const chats = new vscode.TreeItem("Chats", vscode.TreeItemCollapsibleState.Expanded);
-      chats.id = "group:chats";
       const k = this.chats ? this.chats.list.length : 0;
+      const chats = this.group("group:chats", "Chats", { active: k > 0 });
       chats.description = k ? `${k} chat window${k === 1 ? "" : "s"} open` : "several chats at once";
       // the order of the three groups is the person's (setting corvinos.windows.listOrder, ADR-0025)
       const order = vscode.workspace.getConfiguration("corvinos").get("windows.listOrder") || "corvinos-chats-plugins";
@@ -92,7 +129,8 @@ class WindowsTree {
       const out = seq.length === 3 ? seq : [core, chats, plugins];
       return this.consolePanels ? [...out, this.consoleGroup()] : out;
     }
-    if (el.id === "group:console" && this.consolePanels) return this.consoleItems();
+    if (el.id === "group:console" && this.consolePanels) return this.consoleAreas();
+    if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea);
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
       add.id = "chats:new";
@@ -159,7 +197,7 @@ const chatOf = (chats, arg) => {
  * `chats`: the open chat windows (ChatWindows) - each one floats, docks (its tab in the main window) or closes on its own.
  */
 function register(context, host, places = {}, chats = null, consolePanels = null) {
-  const tree = new WindowsTree(host, chats, consolePanels);
+  const tree = new WindowsTree(host, chats, consolePanels, context.globalState);
   const chatWindow = async (arg, how) => {
     const c = chatOf(chats, arg);
     if (!c) return undefined;
@@ -181,7 +219,10 @@ function register(context, host, places = {}, chats = null, consolePanels = null
     return p ? p.pid : null;
   };
   context.subscriptions.push(
-    vscode.window.registerTreeDataProvider("corvinos.windows", tree),
+    // a tree VIEW (not only a data provider): it tells which group the person opened or closed - remembered across restarts (ADR-0029)
+    ...(vscode.window.createTreeView ? (() => { const view = vscode.window.createTreeView("corvinos.windows", { treeDataProvider: tree, showCollapseAll: true }); tree.view = view;
+      return [view, view.onDidExpandElement((e) => tree.remember(e.element.id, true)), view.onDidCollapseElement((e) => tree.remember(e.element.id, false))]; })()
+      : [vscode.window.registerTreeDataProvider("corvinos.windows", tree)]),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.windows.openIn") || e.affectsConfiguration("corvinos.windows.listOrder")) tree.refresh(); }),
     vscode.commands.registerCommand("corvinos.windows.refresh", () => host.refresh()),
     // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: a window of its own)
@@ -219,4 +260,4 @@ function register(context, host, places = {}, chats = null, consolePanels = null
   return tree;
 }
 
-module.exports = { register, WindowsTree, BUILT_IN };
+module.exports = { register, WindowsTree, BUILT_IN, GROUP_STATE_KEY };
