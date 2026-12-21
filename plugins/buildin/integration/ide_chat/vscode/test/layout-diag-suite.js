@@ -79,7 +79,13 @@ async function run() {
       await page.locator(".part.sidebar .pane-header", { hasText: "Windows" }).first().click();
       await waitFor(async () => { const m = await measure(); return m.sidebar.panes.find((p) => p.title === "Windows").open; }, 10000, "the Windows menu opened by a click on its header");
       await sleep(800);
-      await page.locator('.part.sidebar .monaco-list-row[aria-label^="Projects "]').first().click();
+      // (the list draws only the rows in view, and the open section shares the side bar with the chat: walk it with the keyboard)
+      const projects = page.locator('.part.sidebar .monaco-list-row[aria-label^="Projects "]').first();
+      await vscode.commands.executeCommand("corvinos.windows.focus");
+      await sleep(600);
+      await page.keyboard.press("Home");
+      for (let i = 0; i < 20 && !(await projects.count()); i++) { await page.keyboard.press("ArrowDown"); await sleep(150); }
+      await projects.click();
       await waitFor(() => [...ctl.consolePanels.open.entries()].some(([k, o]) => (o.id || k) === "projects"), 20000, "Projects opened from the menu");
       await sleep(2500);
       const g2 = vscode.window.tabGroups.all;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.70 (2026-12-22)
+
+- **One main editor area** (docs/ADR-0036). CorvinOS tabs (Decision, Voice Summary, console pages, ...) now open beside your files
+  in the same editor area. Before, they opened in a second column next to the code, which split the middle into two main areas.
+- **The chat lives together with the Windows menu** in the CorvinOS side bar: the chat on top and open, the menu folded under it.
+  - A click on a section's header opens or folds it.
+  - That side bar is wherever VS Code's side bar is; set `workbench.sideBar.location` to `right` to have it on the right.
+  - The chat now exists in one place only.
+  - `corvinos.chat.location` = `right` still puts it apart, in the secondary side bar.
+- VS Code gives extensions no way to fold a section by itself, so "one opens, the other closes" stays a click on the header.
+
 ## 0.6.69 (2026-12-21)
 
 - **Ctrl+M is now the mic shortcut everywhere a mic exists, Space is free again** (user feedback 2026-12-21: "gibts
