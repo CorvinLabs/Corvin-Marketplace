@@ -28,11 +28,12 @@ const cfg = () => vscode.workspace.getConfiguration("corvinos");
 
 class Layout {
   /** deps: { context, places (extension.js placesOf), chats (ChatWindows), host (SurfaceHost) } */
-  constructor({ context, places, chats, host }) {
+  constructor({ context, places, chats, host, consolePanels = null }) {
     this.context = context;
     this.places = places;
     this.chats = chats;
     this.host = host;
+    this.consolePanels = consolePanels;      // console panels as windows (ADR-2368)
     this._timer = null;
     this.stopped = false;           // set on deactivate: panels VS Code disposes while it shuts down must not be saved as "closed"
     this.restoring = false;
@@ -54,7 +55,8 @@ class Layout {
         if (at.place !== "closed") surfaces[pid] = at.place;
       }
     }
-    return { version: 1, core, chats, surfaces };
+    const consolePages = this.consolePanels ? this.consolePanels.snapshot() : {};
+    return { version: 1, core, chats, surfaces, console: consolePages };
   }
 
   /**
@@ -95,7 +97,8 @@ class Layout {
   /** How many windows a snapshot has open (CorvinOS panels, chat windows, plugin windows). */
   static openCount(s) {
     if (!s) return 0;
-    return Object.values(s.core || {}).filter((p) => p !== "closed").length + (s.chats || []).length + Object.keys(s.surfaces || {}).length;
+    return Object.values(s.core || {}).filter((p) => p !== "closed").length + (s.chats || []).length + Object.keys(s.surfaces || {}).length
+      + Object.keys(s.console || {}).length;
   }
 
   /**
@@ -176,6 +179,11 @@ class Layout {
         await this.chats.open({ sid: c.sid, float: c.place === "window" }).catch(() => {});
       }
       this.pendingSurfaces = s.surfaces && typeof s.surfaces === "object" ? s.surfaces : null;
+      // console panels come back once the console's catalog is known (ConsolePanels.refresh -> restorePending)
+      if (this.consolePanels && s.console && typeof s.console === "object") {
+        this.consolePanels.pending = Object.fromEntries(Object.entries(s.console).filter(([k, v]) => /^[A-Za-z0-9_-]{1,80}$/.test(k) && (v === "tab" || v === "window")));
+        this.consolePanels.restorePending().catch(() => {});
+      }
     } finally {
       this.restoring = false;
     }

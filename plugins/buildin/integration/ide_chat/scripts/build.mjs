@@ -84,6 +84,8 @@ for (const [k, v] of Object.entries(parts)) sideHtml = sideHtml.split(`{{${k}}}`
 const sideLeft = [...sideHtml.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE");
 if (sideLeft.length) throw new Error(`side-chat.html: unfilled placeholders: ${sideLeft.join(", ")}`);
 write("vscode/media/sideChat.html", sideHtml);
+// The settings window (ADR-2368: one menu) - also kept as .html.tpl (the chat.html trap: a media/*.html edited in place vanished).
+write("vscode/media/settings.html", read("shared/webview/settings.html.tpl"));
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/lang-detect.mjs", "vscode/lib/lang-detect.mjs");

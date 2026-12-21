@@ -31,6 +31,7 @@ const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
 const { register: registerWindows } = require("./windowsTree");
+const { ConsolePanels, PANEL_TYPE: CONSOLE_PAGE_TYPE } = require("./consolePanels");
 const { openIn, intoOwnWindow, intoMainWindow, redock, focusMain, detachable, track, placeOfPanel, dockColumn, onPlacesChange } = require("./ownWindow");
 const { WorkbenchPanel, PANEL_TYPE: WORKBENCH_PANEL_TYPE } = require("./workbenchPanel");
 const { Layout } = require("./layout");
@@ -737,6 +738,7 @@ class ChatController {
         this.postState();
         // plugin windows (CONCEPT-0152): the list is read again whenever the console is reachable again
         if (st === "connected" && !wasConnected && this.surfaceHost) this.surfaceHost.refresh().catch(() => {});
+        if (st === "connected" && !wasConnected && this.consolePanels) this.consolePanels.refresh().catch(() => {});      // ADR-2368
       },
       onGone: () => {
         if (this.conn !== conn) return;
@@ -3322,7 +3324,45 @@ function activate(context) {
       tab: () => redock(settingsView.panel, async () => { settingsView.panel = null; settingsView.open(); return track(settingsView.panel); }), panel: () => settingsView.panel, close: () => settingsView.panel && settingsView.panel.dispose() },
   };
   // "Windows" under the CorvinOS activity-bar icon (plugin ADR-0022): every window reachable from one icon, always shown
-  ctl.windowsTree = registerWindows(context, surfaceHost, placesOf, chatWindows);
+  // Every console panel as a VS Code window (ADR-2368, plugin ADR-0028): the list comes from the running console's panels_catalog
+  const consolePanels = new ConsolePanels({
+    context, getClient: () => ctl.client, consoleBase: () => ctl.consoleBase(), consoleHtml, dockColumn,
+    log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
+  });
+  consolePanels.intoOwnWindow = intoOwnWindow;
+  ctl.consolePanels = consolePanels;
+  settingsView.consolePanels = consolePanels;
+  context.subscriptions.push({ dispose: () => consolePanels.dispose() },
+    vscode.window.registerWebviewPanelSerializer(CONSOLE_PAGE_TYPE, { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }),
+    vscode.commands.registerCommand("corvinos.consolePanel.open", async (arg) => {
+      try {
+        let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
+        if (!id) {
+          await consolePanels.refresh();
+          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
+            { title: "Open a console panel as a VS Code window" });
+          if (!pick) return null;
+          id = pick.id;
+        }
+        return await consolePanels.openPanel(id);
+      } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+    }),
+    vscode.commands.registerCommand("corvinos.consolePanel.allow", async (arg) => {
+      await consolePanels.refresh();
+      let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
+      if (!id) {
+        const pick = await vscode.window.showQuickPick(consolePanels.visible().held.map((p) => ({ label: p.title, description: "sensitive", id: p.id })),
+          { title: "Allow a sensitive console panel in VS Code" });
+        if (!pick) return null;
+        id = pick.id;
+      }
+      await consolePanels.allow(id);
+      return consolePanels.openPanel(id).catch((e) => { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; });
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.consolePanels.allow")) consolePanels.refresh().catch(() => {}); }),
+  );
+  ctl.windowsTree = registerWindows(context, surfaceHost, placesOf, chatWindows, consolePanels);
+  if (ctl.connState === "connected") consolePanels.refresh().catch(() => {});
   for (const p of [tasksPanel, ...Object.values(viewPanels)]) p.onChange = () => ctl.windowsTree.refresh();
   context.subscriptions.push(
     vscode.commands.registerCommand("corvinos.openTaskManager", () => (openIn() === "window" ? placesOf.tasks.window() : tasksPanel.open())),
@@ -3333,7 +3373,8 @@ function activate(context) {
   for (const type of [WORKBENCH_PANEL_TYPE, ...Object.values(viewPanels).map((p) => p.spec.type), "corvinos.chatWindow"]) {
     context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(type, { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }));
   }
-  const layout = new Layout({ context, places: placesOf, chats: chatWindows, host: surfaceHost });
+  const layout = new Layout({ context, places: placesOf, chats: chatWindows, host: surfaceHost, consolePanels });
+  consolePanels.onChange(() => { layout.changed(); settingsView.push(); });
   ctl.layout = layout;
   context.subscriptions.push(
     onPlacesChange(() => { layout.changed(); ctl.windowsTree.refresh(); }),

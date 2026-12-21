@@ -71,6 +71,13 @@ nav.cats button:hover { background: var(--list-hover); }
 nav.cats button.active { background: var(--list-active); font-weight: 600; }
 nav.cats button .count { color: var(--muted); font-size: 11px; }
 nav.cats .empty { padding: 10px 14px; color: var(--muted); font-size: 12px; }
+/* ADR-2368: one settings menu - Editor (this extension's settings), CorvinOS and Plugins (the console's own pages, opened as windows) */
+nav.cats .root { padding: 10px 14px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+nav.cats button.console-link .count { font-size: 10.5px; }
+section.console-area p { color: var(--muted); font-size: 12px; margin: 4px 0 10px; }
+section.console-area .links { display: flex; flex-wrap: wrap; gap: 8px; }
+section.console-area button { font-family: inherit; font-size: 12.5px; padding: 6px 12px; cursor: pointer; border: 1px solid var(--border); background: var(--sidebar-bg); color: var(--fg); border-radius: 4px; }
+section.console-area button:hover { background: var(--list-hover); }
 main.content { flex: 1 1 auto; overflow-y: auto; padding: 18px 28px 60px; }
 main.content section { margin-bottom: 30px; scroll-margin-top: 8px; }
 main.content section h2 {
@@ -263,13 +270,35 @@ function applyFilter(raw) {
 document.getElementById("search").addEventListener("input", (e) => applyFilter(e.target.value));
 document.getElementById("openNative").addEventListener("click", () => vscode.postMessage({ type: "openNative" }));
 
+// ADR-2368 (T-0671): ONE settings menu. "Editor" are this extension's settings (stored by VS Code, as above); "CorvinOS" and "Plugins" are the
+// console's own settings pages, opened as console windows - their values stay in the tenant, nothing is copied here.
+let consoleAreas = null;
+function renderConsoleAreas() {
+  const cats = document.getElementById("cats");
+  const content = document.getElementById("content");
+  if (!cats.querySelector(".root")) cats.insertAdjacentHTML("afterbegin", `<div class="root">Editor</div>`);
+  const areas = [["CorvinOS", "corvinos", consoleAreas && consoleAreas.core, "The console's own settings - engines, models, voices, channels, keys. They are stored by CorvinOS for this tenant and open here as console windows."],
+    ["Plugins", "plugins", consoleAreas && consoleAreas.plugins, "Each installed plugin's page from the console, as a window."]];
+  for (const [title, id, list, text] of areas) {
+    const items = Array.isArray(list) ? list : [];
+    cats.insertAdjacentHTML("beforeend", `<div class="root">${escapeHtml(title)}</div>` + (items.length
+      ? items.map((p) => `<button class="console-link" data-console-id="${escapeHtml(p.id)}"><span>${escapeHtml(p.title)}</span><span class="count">${p.held ? "allow" : "open"}</span></button>`).join("")
+      : `<div class="empty">${consoleAreas ? "none" : "connect the chat to list them"}</div>`));
+    content.insertAdjacentHTML("beforeend", `<section id="area-${id}" class="console-area"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p><div class="links">`
+      + items.map((p) => `<button data-console-id="${escapeHtml(p.id)}">${escapeHtml(p.title)}${p.held ? " (sensitive - allow in VS Code)" : ""}</button>`).join("") + `</div></section>`);
+  }
+  for (const b of document.querySelectorAll("[data-console-id]")) b.addEventListener("click", () => vscode.postMessage({ type: "openConsolePanel", id: b.dataset.consoleId }));
+}
+
 window.addEventListener("message", (event) => {
   const m = event.data;
   if (!m || typeof m !== "object") return;
   if (m.type === "schema") {
     const q = document.getElementById("search").value;
     groups = m.groups || [];
+    consoleAreas = m.console || null;
     render();
+    renderConsoleAreas();
     applyFilter(q);
   }
 });

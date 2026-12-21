@@ -22,13 +22,50 @@ const BUILT_IN = [
 ];
 
 class WindowsTree {
-  constructor(host, chats) {
+  constructor(host, chats, consolePanels = null) {
     this.host = host;
     this.chats = chats || null;      // the open chat windows (extension.js ChatWindows, ADR-0024)
+    this.consolePanels = consolePanels;      // every console panel as a window (ADR-2368, plugin ADR-0028)
     this._emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._emitter.event;
     host.onChange(() => this._emitter.fire());
     if (this.chats) this.chats.onChange(() => this._emitter.fire());
+    if (this.consolePanels) this.consolePanels.onChange(() => this._emitter.fire());
+  }
+
+  consoleGroup() {
+    const g = new vscode.TreeItem("Console panels", vscode.TreeItemCollapsibleState.Collapsed);
+    g.id = "group:console";
+    const v = this.consolePanels.visible();
+    g.description = v.panels.length ? `${v.panels.length} from the console${v.held.length ? `, ${v.held.length} sensitive held back` : ""}`
+      : this.consolePanels.reason || "connect the chat to list them";
+    return g;
+  }
+
+  consoleItems() {
+    const v = this.consolePanels.visible();
+    const items = v.panels.map((p) => {
+      const t = new vscode.TreeItem(p.title, vscode.TreeItemCollapsibleState.None);
+      const o = this.consolePanels.open.get(p.id);
+      t.id = `console:${p.id}`;
+      t.description = o ? (o.panel.__corvinFloating ? "own window" : "editor tab") : p.source === "plugin" ? "plugin panel" : p.group || "";
+      t.tooltip = `${p.route}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
+      t.iconPath = new vscode.ThemeIcon(o ? "pass-filled" : p.sensitive ? "lock" : "browser");
+      t.command = { command: "corvinos.consolePanel.open", title: "Open", arguments: [p.id] };
+      t.contextValue = o ? "consolepanel-open" : "consolepanel";
+      t.consolePanelId = p.id;
+      return t;
+    });
+    if (v.held.length) {
+      const h = new vscode.TreeItem(`${v.held.length} sensitive panel${v.held.length === 1 ? "" : "s"} - allow...`, vscode.TreeItemCollapsibleState.None);
+      h.id = "console:held";
+      h.description = v.held.map((p) => p.title).join(", ");
+      h.tooltip = "Backup, secrets, audit exports and the like are not shown in VS Code until you allow each one.";
+      h.iconPath = new vscode.ThemeIcon("lock");
+      h.command = { command: "corvinos.consolePanel.allow", title: "Allow a sensitive panel" };
+      items.push(h);
+    }
+    return items;
   }
 
   refresh() { this._emitter.fire(); }
@@ -52,8 +89,10 @@ class WindowsTree {
       const order = vscode.workspace.getConfiguration("corvinos").get("windows.listOrder") || "corvinos-chats-plugins";
       const byName = { corvinos: core, chats, plugins };
       const seq = order.split("-").map((k) => byName[k]).filter(Boolean);
-      return seq.length === 3 ? seq : [core, chats, plugins];
+      const out = seq.length === 3 ? seq : [core, chats, plugins];
+      return this.consolePanels ? [...out, this.consoleGroup()] : out;
     }
+    if (el.id === "group:console" && this.consolePanels) return this.consoleItems();
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
       add.id = "chats:new";
@@ -119,8 +158,8 @@ const chatOf = (chats, arg) => {
  * `places`: { <core id>: { window(), docked() } } from extension.js - how each CorvinOS window goes into its own window or docks.
  * `chats`: the open chat windows (ChatWindows) - each one floats, docks (its tab in the main window) or closes on its own.
  */
-function register(context, host, places = {}, chats = null) {
-  const tree = new WindowsTree(host, chats);
+function register(context, host, places = {}, chats = null, consolePanels = null) {
+  const tree = new WindowsTree(host, chats, consolePanels);
   const chatWindow = async (arg, how) => {
     const c = chatOf(chats, arg);
     if (!c) return undefined;

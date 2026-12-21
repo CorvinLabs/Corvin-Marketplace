@@ -12,6 +12,8 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PANEL_TYPE = "corvinos.settings";
+/** ADR-2368: which of the console's core pages are SETTINGS pages (the rest are tools, listed under "Console panels" in the Windows list). */
+const CONSOLE_SETTINGS_PAGES = new Set(["settings", "models", "voice", "bridges", "connectors", "custom-provider", "api-keys", "tenant-backup", "memory"]);
 const NS = "corvinos.";
 
 /** "CorvinOS > Voice" -> "Voice"; "CorvinOS" -> "General". Mirrors the nesting already declared in package.json. */
@@ -91,7 +93,23 @@ class SettingsPanelProvider {
 
   push() {
     if (!this.panel) return;
-    this.panel.webview.postMessage({ type: "schema", groups: buildGroups(this.context) });
+    this.panel.webview.postMessage({ type: "schema", groups: buildGroups(this.context), console: this.consoleAreas() });
+  }
+
+  /**
+   * ADR-2368 (T-0671): the CorvinOS and Plugins areas of the one settings menu - the console's settings pages and the plugin panels from the
+   * running console's catalog, opened as console windows. Derived, never hand-listed beyond which core pages ARE settings pages.
+   */
+  consoleAreas() {
+    const cp = this.consolePanels;
+    if (!cp || !cp.catalog.length) return null;
+    const held = new Set(cp.visible().held.map((p) => p.id));
+    const item = (p) => ({ id: p.id, title: p.title, held: held.has(p.id) });
+    const listed = cp.catalog.filter((p) => p.ide !== false);
+    return {
+      core: listed.filter((p) => p.source === "core" && CONSOLE_SETTINGS_PAGES.has(p.id)).map(item),
+      plugins: listed.filter((p) => p.source === "plugin").map(item),
+    };
   }
 
   open() {
@@ -126,6 +144,13 @@ class SettingsPanelProvider {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") { this.push(); return; }
     if (m.type === "openNative") { await vscode.commands.executeCommand("workbench.action.openSettings", "corvinos."); return; }
+    if (m.type === "openConsolePanel" && typeof m.id === "string" && this.consolePanels) {
+      // a sensitive page: this click is the person's allow (the settings window shows no text of Corvin's), then it opens
+      const held = this.consolePanels.visible().held.some((p) => p.id === m.id);
+      await vscode.commands.executeCommand(held ? "corvinos.consolePanel.allow" : "corvinos.consolePanel.open", m.id);
+      this.push();
+      return;
+    }
     if (m.type === "update" && typeof m.key === "string" && m.key.startsWith(NS) === false) {
       const full = NS + m.key;
       try {

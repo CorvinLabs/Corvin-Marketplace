@@ -418,6 +418,16 @@
         "category": "CorvinOS"
       },
       {
+        "command": "corvinos.consolePanel.open",
+        "title": "Open a console panel as a window",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.consolePanel.allow",
+        "title": "Allow a sensitive console panel in VS Code",
+        "category": "CorvinOS"
+      },
+      {
         "command": "corvinos.windows.open",
         "title": "Open",
         "category": "CorvinOS"
@@ -956,6 +966,18 @@
               "Plugin windows first, then CorvinOS windows, then chats"
             ],
             "markdownDescription": "The order of the groups in the CorvinOS \"Windows\" list."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Console Panels",
+        "properties": {
+          "corvinos.consolePanels.allow": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "Every panel of the CorvinOS console is also a VS Code window (Windows list > Console panels; the list comes from the running console). **Sensitive** panels - backup and restore, API keys and secrets, audit and compliance exports, users and roles, licence, consent - are not offered here until you allow each one: their ids go in this list (or use `CorvinOS: Allow a sensitive console panel in VS Code`). Removing an id closes its window."
           }
         }
       },
