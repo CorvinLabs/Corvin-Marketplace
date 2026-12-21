@@ -1,6 +1,7 @@
-// "Windows" - the list under the CorvinOS icon in the activity bar (plugin ADR-0022, ADR-0023). Every CorvinOS window is reachable from that
-// one icon: the chat, the Task Manager, the side chat, the Decision panel, the voice summary, the settings and every Corvin plugin window
-// (CONCEPT-0152) with the place it is in now. A click opens a window where `corvinos.windows.openIn` says - in a window of its own (the
+// "Windows" - the list under the CorvinOS icon in the activity bar (plugin ADR-0022, ADR-0023), one menu since 0.6.57 (ADR-0032):
+// Chats (chat, side chat, chat windows) · Workspace (Tasks, Projects, Knowledge, Decision, CorvinTV, Voice Summary) · Plugins (each plugin
+// once: its IDE window or its console page, and the Marketplace) · Console (the console's own pages by area, VS Code look) · Settings.
+// Nothing is offered twice: a console page a CorvinOS window already is (NATIVE_TWIN) is not listed. A click opens a window where `corvinos.windows.openIn` says - in a window of its own (the
 // default) or docked (side bar / tab); every entry also has "Open in own window" and a docked counterpart as inline actions.
 //
 // The list is always shown, so the icon is always in the activity bar - whatever `corvinos.chat.location` says. One icon for all windows:
@@ -11,22 +12,38 @@ const fs = require("fs");
 const path = require("path");
 const { openIn, intoOwnWindow, intoMainWindow, placeOfPanel } = require("./ownWindow");
 
+// One menu (plugin ADR-0032, operator 2026-12-21: "clean up the side bar ... many are redundant ... use the VS Code version of the console ...
+// one nice menu"). `home` says where a CorvinOS window sits: in Chats (the conversations), in Workspace (the IDE's own views) or as the last
+// entry of the list (Settings). The ids are the ones every other part of the extension uses (layout, places, `core:<id>`).
 const BUILT_IN = [
-  { id: "chat", label: "Chat", description: "the conversation with the agent", icon: "comment-discussion" },
-  { id: "tasks", label: "Task Manager", description: "tasks, projects, knowledge", icon: "checklist" },
-  { id: "projects", label: "Projects", description: "switch, open, create", icon: "folder-library" },
-  { id: "kb", label: "Knowledge", description: "decisions, concepts, plans, graph", icon: "type-hierarchy" },
-  { id: "video", label: "CorvinTV", description: "short narrated videos", icon: "device-camera-video" },
-  { id: "side", label: "Side chat", description: "ask on the side, idea board", icon: "comment" },
-  { id: "decision", label: "Decision", description: "decisions next to the code", icon: "law" },
-  { id: "voice", label: "Voice Summary", description: "spoken summaries", icon: "unmute" },
-  { id: "settings", label: "Settings", description: "every CorvinOS setting", icon: "gear" },
+  { id: "chat", label: "Chat", description: "the conversation with the agent", icon: "comment-discussion", home: "chats" },
+  { id: "side", label: "Side chat", description: "ask on the side, idea board", icon: "comment", home: "chats" },
+  { id: "tasks", label: "Tasks", description: "initiatives, epics, tasks", icon: "checklist", home: "workspace" },
+  { id: "projects", label: "Projects", description: "switch, open, create", icon: "folder-library", home: "workspace" },
+  { id: "kb", label: "Knowledge", description: "decisions, concepts, plans, graph", icon: "type-hierarchy", home: "workspace" },
+  { id: "decision", label: "Decision", description: "decisions next to the code", icon: "law", home: "workspace" },
+  { id: "video", label: "CorvinTV", description: "short narrated videos", icon: "device-camera-video", home: "workspace" },
+  { id: "voice", label: "Voice Summary", description: "spoken summaries", icon: "unmute", home: "workspace" },
+  { id: "settings", label: "Settings", description: "every CorvinOS setting", icon: "gear", home: "root" },
 ];
+
+/**
+ * Console pages the list does NOT show, because a CorvinOS window above does the same job inside the IDE (opening files, evidence, knowledge
+ * references): the console's Tasks, Projects, CorvinTV and Knowledge Graph pages, and its chat. They stay reachable through "CorvinOS: Open a
+ * console panel as a VS Code window" and the element control (`console:<id>`); the list just does not offer the same thing twice.
+ */
+const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-video_producer": "video", "plugin-corvin_knowledge": "kb" };
+/** Console pages whose own title would read like a CorvinOS window of the list: named after what they are. */
+const CONSOLE_LABEL = { settings: "Console settings", rag: "Knowledge (RAG)" };
 
 /** The memento key of which groups the person opened or closed (kept across restarts, like the window layout of ADR-0025). */
 const GROUP_STATE_KEY = "corvinos.windows.groupState";
-/** A console panel's area in the list: its sidebar group in the console, "General" for the unnamed first one, "Plugins" for plugin panels. */
-const areaOf = (p) => (p.source === "plugin" ? "Plugins" : !p.group || p.group === "primary" ? "General" : String(p.group));
+/**
+ * Where a console panel sits: plugin pages and the Marketplace in Plugins (beside the plugins' IDE windows), everything else in Console under
+ * its console sidebar group ("Overview" for the console's unnamed first one).
+ */
+const pluginSide = (p) => p.source === "plugin" || p.id === "marketplace";
+const areaOf = (p) => (pluginSide(p) ? "Plugins" : !p.group || p.group === "primary" ? "Overview" : String(p.group));
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 class WindowsTree {
@@ -81,97 +98,122 @@ class WindowsTree {
     return g;
   }
 
+  /** How many console windows of a panel are open (any look; with id null: of every panel). */
+  windowsIn(id) {
+    return this.consolePanels ? [...this.consolePanels.open.entries()].filter(([k, o]) => id === null || (o.id || k) === id).length : 0;
+  }
+
   /**
-   * Two equal root groups with the same panels in the same areas (operator 2026-12-21: "the new ones too, arranged the same, under another tab
-   * at the root"): "Console panels (VS Code look)" opens every panel restyled to VS Code, "Console panels (classic)" as the console always looked
-   * (plugin ADR-0030/0031). The VS Code look group starts OPEN so it is seen at the first glance; the classic one keeps its stored state.
+   * The console panels the list offers: every one the person may see, minus those a CorvinOS window already is (NATIVE_TWIN), and minus a
+   * plugin's console page when that plugin has an IDE window of its own (that window is the IDE's version of the same thing).
    */
-  consoleGroup(look) {
-    const vs = look === "vscode";
-    const g = this.group(vs ? "group:console-vscode" : "group:console", vs ? "Console panels (VS Code look)" : "Console panels (classic)",
-      { active: this.windowsIn(null, look) > 0, defaultOpen: vs });
+  offered() {
+    if (!this.consolePanels) return { panels: [], held: [] };
     const v = this.consolePanels.visible();
-    g.description = v.panels.length ? `${v.panels.length} from the console${vs ? " - restyled to VS Code" : " - as in the browser"}${v.held.length ? `, ${v.held.length} sensitive held back` : ""}`
-      : this.consolePanels.reason || "connect the chat to list them";
-    g.iconPath = new vscode.ThemeIcon(vs ? "sparkle" : "history");
-    g.consoleLook = look;
+    const surfaces = new Set([...this.host.windows.keys()].map((pid) => `plugin-${pid}`));
+    return { panels: v.panels.filter((p) => !NATIVE_TWIN[p.id] && !surfaces.has(p.id)), held: v.held };
+  }
+
+  /** Console: the console's own pages by their sidebar group - always opened in the VS Code look (plugin ADR-0032). */
+  consoleGroup() {
+    const v = this.offered();
+    const pages = v.panels.filter((p) => !pluginSide(p));
+    const g = this.group("group:console-vscode", "Console", { active: pages.some((p) => this.windowsIn(p.id) > 0) });
+    g.description = pages.length ? `${pages.length} pages${v.held.length ? `, ${v.held.length} sensitive held back` : ""}` : this.consolePanels.reason || "connect the chat to list them";
+    g.iconPath = new vscode.ThemeIcon("dashboard");
     return g;
   }
 
-  /** How many windows of this look are open (of one panel, or of all with id null). */
-  windowsIn(id, look) {
-    return [...this.consolePanels.open.entries()].filter(([k, o]) => (id === null || (o.id || k) === id) && (o.look || "vscode") === look).length;
-  }
-
-  /** The console panels by their area in the console (General, Agents, Data, System, Plugins, ...) - each area its own group, per look. */
-  consoleAreas(look) {
-    const v = this.consolePanels.visible();
+  /** The console's areas (Overview, Assistant, Build, Data, Messaging, System, ...) - each a group of its own - and the allow entry. */
+  consoleAreas() {
     const areas = new Map();
-    for (const p of v.panels) { const a = areaOf(p); if (!areas.has(a)) areas.set(a, []); areas.get(a).push(p); }
-    const prefix = look === "vscode" ? "group:console-vscode" : "group:console";
+    for (const p of this.offered().panels.filter((x) => !pluginSide(x))) { const a = areaOf(p); if (!areas.has(a)) areas.set(a, []); areas.get(a).push(p); }
     const out = [...areas.entries()].map(([a, list]) => {
-      const g = this.group(`${prefix}:${slug(a)}`, a, { active: list.some((p) => this.windowsIn(p.id, look) > 0) });
+      const g = this.group(`group:console-vscode:${slug(a)}`, a, { active: list.some((p) => this.windowsIn(p.id) > 0) });
       g.description = `${list.length}`;
       g.consoleArea = a;
-      g.consoleLook = look;
       return g;
     });
-    return [...out, ...this.consoleItems(null, look).filter((t) => t.contextValue === "consoleheld")];
+    const held = this.heldItem();
+    return held ? [...out, held] : out;
   }
 
-  consoleItems(area, look = "vscode") {
-    const v = this.consolePanels.visible();
-    const vs = look === "vscode";
-    const items = v.panels.filter((p) => area === null || areaOf(p) === area).map((p) => {
-      const t = new vscode.TreeItem(p.title, vscode.TreeItemCollapsibleState.None);
-      const open = this.windowsIn(p.id, look) > 0;
-      t.id = `${vs ? "consolevs" : "console"}:${p.id}`;
-      t.description = open ? "open" : p.source === "plugin" ? "plugin panel" : "";
-      t.tooltip = `${p.route} - ${vs ? "VS Code look" : "classic look"}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
-      t.iconPath = new vscode.ThemeIcon(open ? "pass-filled" : p.sensitive ? "lock" : vs ? "sparkle" : "browser");
-      t.command = { command: vs ? "corvinos.consolePanel.openVsLook" : "corvinos.consolePanel.openClassic", title: "Open", arguments: [p.id] };
-      t.contextValue = open ? "consolepanel-open" : "consolepanel";
-      t.consolePanelId = p.id;
-      t.consoleLook = look;
-      return t;
-    });
-    if (v.held.length && area === null) {
-      const h = new vscode.TreeItem(`${v.held.length} sensitive panel${v.held.length === 1 ? "" : "s"} - allow...`, vscode.TreeItemCollapsibleState.None);
-      h.id = `${vs ? "consolevs" : "console"}:held`;
-      h.contextValue = "consoleheld";
-      h.description = v.held.map((p) => p.title).join(", ");
-      h.tooltip = "Backup, secrets, audit exports and the like are not shown in VS Code until you allow each one.";
-      h.iconPath = new vscode.ThemeIcon("lock");
-      h.command = { command: "corvinos.consolePanel.allow", title: "Allow a sensitive panel" };
-      items.push(h);
-    }
-    return items;
+  /** One console page as a row: opened in the VS Code look (the classic look stays a per-window switch and a command, not a second list). */
+  consoleItem(p) {
+    const t = new vscode.TreeItem(CONSOLE_LABEL[p.id] || p.title, vscode.TreeItemCollapsibleState.None);
+    const open = this.windowsIn(p.id) > 0;
+    t.id = `console:${p.id}`;
+    t.description = open ? "open" : p.source === "plugin" ? "console page" : "";
+    t.tooltip = `${p.title} - the console's ${p.route}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
+    t.iconPath = new vscode.ThemeIcon(open ? "pass-filled" : p.sensitive ? "lock" : p.id === "marketplace" ? "extensions" : "window");
+    t.command = { command: "corvinos.consolePanel.openVsLook", title: "Open", arguments: [p.id] };
+    t.contextValue = open ? "consolepanel-open" : "consolepanel";
+    t.consolePanelId = p.id;
+    return t;
+  }
+
+  consoleItems(area) {
+    return this.offered().panels.filter((p) => !pluginSide(p) && areaOf(p) === area).map((p) => this.consoleItem(p));
+  }
+
+  heldItem() {
+    const held = this.offered().held;
+    if (!held.length) return null;
+    const h = new vscode.TreeItem(`${held.length} sensitive page${held.length === 1 ? "" : "s"} - allow...`, vscode.TreeItemCollapsibleState.None);
+    h.id = "console:held";
+    h.contextValue = "consoleheld";
+    h.description = held.map((p) => p.title).join(", ");
+    h.tooltip = "Backup, secrets, audit exports and the like are not shown in VS Code until you allow each one.";
+    h.iconPath = new vscode.ThemeIcon("lock");
+    h.command = { command: "corvinos.consolePanel.allow", title: "Allow a sensitive panel" };
+    return h;
+  }
+
+  /** A CorvinOS window as a row. */
+  coreItem(b) {
+    const t = new vscode.TreeItem(b.label, vscode.TreeItemCollapsibleState.None);
+    t.id = `core:${b.id}`;
+    t.description = b.description;
+    t.iconPath = new vscode.ThemeIcon(b.icon);
+    t.command = { command: "corvinos.windows.open", title: `Open ${b.label}`, arguments: [`core:${b.id}`] };
+    t.contextValue = "core";
+    t.coreId = b.id;
+    return t;
   }
 
   refresh() { this._emitter.fire(); }
 
   getTreeItem(el) { return el; }
 
+  /**
+   * The one menu (plugin ADR-0032): Chats · Workspace · Plugins · Console · Settings. Every group closes and opens on its own and remembers it
+   * (ADR-0029); Chats and Workspace start open, Plugins and Console only when they hold an open window. The person's order of the first three
+   * (setting corvinos.windows.listOrder, ADR-0025) still holds; Console and Settings always come last.
+   */
   getChildren(el) {
     if (!el) {
-      // every group closes and opens on its own (ADR-0029); the CorvinOS windows start open, the rest only when they hold an open window
-      const core = this.group("group:core", "CorvinOS", { defaultOpen: true });
-      core.description = openIn() === "window" ? "open in their own window" : "open docked";
-      const n = this.host.windows.size;
-      const plugins = this.group("group:plugins", "Plugin windows", { active: [...this.host.windows.keys()].some((pid) => this.host.placeOf(pid).place !== "closed") });
-      plugins.description = n ? `${n} installed` : "none installed - CorvinOS: Import surface...";
+      const workspace = this.group("group:core", "Workspace", { defaultOpen: true });
+      workspace.description = openIn() === "window" ? "opens in its own window" : "opens as a tab";
+      workspace.iconPath = new vscode.ThemeIcon("layout");
       const k = this.chats ? this.chats.list.length : 0;
-      const chats = this.group("group:chats", "Chats", { active: k > 0 });
-      chats.description = k ? `${k} chat window${k === 1 ? "" : "s"} open` : "several chats at once";
-      // the order of the three groups is the person's (setting corvinos.windows.listOrder, ADR-0025)
-      const order = vscode.workspace.getConfiguration("corvinos").get("windows.listOrder") || "corvinos-chats-plugins";
-      const byName = { corvinos: core, chats, plugins };
-      const seq = order.split("-").map((k) => byName[k]).filter(Boolean);
-      const out = seq.length === 3 ? seq : [core, chats, plugins];
-      return this.consolePanels ? [...out, this.consoleGroup("vscode"), this.consoleGroup("classic")] : out;
+      const chats = this.group("group:chats", "Chats", { defaultOpen: true });
+      chats.description = k ? `${k + 1} chats` : "the chat, the side chat, more at once";
+      chats.iconPath = new vscode.ThemeIcon("comment-discussion");
+      const pv = this.pluginRows();
+      const plugins = this.group("group:plugins", "Plugins", { active: pv.some((t) => /open$/.test(t.contextValue || "")) });
+      const nw = this.host.windows.size;
+      const np = pv.length - nw - (pv.some((t) => t.consolePanelId === "marketplace") ? 1 : 0);
+      plugins.description = nw + np ? [nw ? `${nw} IDE window${nw === 1 ? "" : "s"}` : "", np ? `${np} console page${np === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ") : "none installed - Marketplace";
+      plugins.iconPath = new vscode.ThemeIcon("extensions");
+      const order = vscode.workspace.getConfiguration("corvinos").get("windows.listOrder") || "chats-corvinos-plugins";
+      const byName = { corvinos: workspace, chats, plugins };
+      const seq = order.split("-").map((x) => byName[x]).filter(Boolean);
+      const out = seq.length === 3 ? seq : [chats, workspace, plugins];
+      const settings = BUILT_IN.filter((b) => b.home === "root").map((b) => this.coreItem(b));
+      return [...out, ...(this.consolePanels ? [this.consoleGroup()] : []), ...settings];
     }
-    if ((el.id === "group:console" || el.id === "group:console-vscode") && this.consolePanels) return this.consoleAreas(el.consoleLook);
-    if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea, el.consoleLook);
+    if (el.id === "group:console-vscode" && this.consolePanels) return this.consoleAreas();
+    if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea);
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
       add.id = "chats:new";
@@ -188,35 +230,32 @@ class WindowsTree {
         t.chatWindowId = c.id;
         return t;
       });
-      return [add, ...items];
+      return [...BUILT_IN.filter((b) => b.home === "chats").map((b) => this.coreItem(b)), ...items, add];
     }
-    if (el.id === "group:core") {
-      return BUILT_IN.map((b) => {
-        const t = new vscode.TreeItem(b.label, vscode.TreeItemCollapsibleState.None);
-        t.id = `core:${b.id}`;
-        t.description = b.description;
-        t.iconPath = new vscode.ThemeIcon(b.icon);
-        t.command = { command: "corvinos.windows.open", title: `Open ${b.label}`, arguments: [`core:${b.id}`] };
-        t.contextValue = "core";
-        t.coreId = b.id;
-        return t;
-      });
-    }
-    if (el.id === "group:plugins") {
-      return [...this.host.windows.values()].sort((a, b) => String(a.title).localeCompare(String(b.title))).map((w) => {
-        const t = new vscode.TreeItem(w.title || w.plugin_id, vscode.TreeItemCollapsibleState.None);
-        const at = this.host.placeOf(w.plugin_id);
-        t.id = `surface:${w.plugin_id}`;
-        t.description = { slot: `side bar ${at.slot}`, tab: "editor tab", window: "own window", closed: "closed" }[at.place];
-        t.tooltip = `${w.plugin_id} (${w.origin || "plugin"})`;
-        t.iconPath = new vscode.ThemeIcon(at.place === "closed" ? "window" : "pass-filled");
-        t.command = { command: "corvinos.windows.open", title: "Open", arguments: [w.plugin_id] };
-        t.contextValue = at.place === "closed" ? "surface-closed" : "surface-open";
-        t.pluginId = w.plugin_id;
-        return t;
-      });
-    }
+    if (el.id === "group:core") return BUILT_IN.filter((b) => b.home === "workspace").map((b) => this.coreItem(b));
+    if (el.id === "group:plugins") return this.pluginRows();
     return [];
+  }
+
+  /** Plugins: each plugin once - its IDE window if it has one, else its console page - by name, then the Marketplace. */
+  pluginRows() {
+    const surfaces = [...this.host.windows.values()].map((w) => {
+      const t = new vscode.TreeItem(w.title || w.plugin_id, vscode.TreeItemCollapsibleState.None);
+      const at = this.host.placeOf(w.plugin_id);
+      t.id = `surface:${w.plugin_id}`;
+      t.description = { slot: `side bar ${at.slot}`, tab: "editor tab", window: "own window", closed: "closed" }[at.place];
+      t.tooltip = `${w.plugin_id} (${w.origin || "plugin"})`;
+      t.iconPath = new vscode.ThemeIcon(at.place === "closed" ? "window" : "pass-filled");
+      t.command = { command: "corvinos.windows.open", title: "Open", arguments: [w.plugin_id] };
+      t.contextValue = at.place === "closed" ? "surface-closed" : "surface-open";
+      t.pluginId = w.plugin_id;
+      return t;
+    });
+    const pages = this.offered().panels.filter((p) => pluginSide(p));
+    const plugin = pages.filter((p) => p.id !== "marketplace").map((p) => this.consoleItem(p));
+    const market = pages.filter((p) => p.id === "marketplace").map((p) => this.consoleItem(p));
+    const byName = (a, b) => String(a.label).localeCompare(String(b.label));
+    return [...[...surfaces, ...plugin].sort(byName), ...market];
   }
 }
 

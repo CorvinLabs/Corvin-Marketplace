@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.56",
+  "version": "0.6.57",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -682,14 +682,9 @@
       ],
       "view/item/context": [
         {
-          "command": "corvinos.consolePanel.compare",
-          "when": "view == corvinos.windows && viewItem =~ /^consolepanel/",
-          "group": "inline@1"
-        },
-        {
           "command": "corvinos.consolePanel.openClassic",
           "when": "view == corvinos.windows && viewItem =~ /^consolepanel/",
-          "group": "inline@2"
+          "group": "z_classic@1"
         },
         {
           "command": "corvinos.windows.toWindow",
@@ -1000,13 +995,13 @@
               "chats-corvinos-plugins",
               "plugins-corvinos-chats"
             ],
-            "default": "corvinos-chats-plugins",
+            "default": "chats-corvinos-plugins",
             "enumDescriptions": [
-              "CorvinOS windows, then chats, then plugin windows",
-              "Chats first, then CorvinOS windows, then plugin windows",
-              "Plugin windows first, then CorvinOS windows, then chats"
+              "Workspace, then Chats, then Plugins",
+              "Chats first, then Workspace, then Plugins",
+              "Plugins first, then Workspace, then Chats"
             ],
-            "markdownDescription": "The order of the groups in the CorvinOS \"Windows\" list."
+            "markdownDescription": "The order of the first three groups in the CorvinOS \"Windows\" list (Console and Settings always come last)."
           }
         }
       },

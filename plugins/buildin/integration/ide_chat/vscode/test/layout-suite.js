@@ -95,7 +95,7 @@ async function run() {
     await waitFor(() => cw.ctl.connState === "connected" && cw.ctl.sid, 40000, "the chat window connected");
     assert.strictEqual(cw.ctl.sid, state.chatSid, "the chat window has its own chat again");
     assert.strictEqual(cw.panel.__corvinFloating, true, "in a window of its own again");
-    const groups = ctl.windowsTree.getChildren().map((g) => g.id);
+    const groups = ctl.windowsTree.getChildren().map((g) => g.id).filter((id) => ["group:chats", "group:core", "group:plugins"].includes(id));
     assert.deepStrictEqual(groups, ["group:chats", "group:core", "group:plugins"], "the Windows list keeps its order");
     // the tab is in the MAIN window (its tab strip), not in a floating one
     const mainTabs = async () => (await page.locator(".tabs-container .tab .label-name").allInnerTexts()).map((x) => x.trim());

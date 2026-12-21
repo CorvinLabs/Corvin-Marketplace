@@ -95,8 +95,8 @@ async function run() {
     await sleep(1500);
     const groups = ctl.windowsTree.getChildren();
     const listed = ctl.windowsTree.getChildren(groups.find((g) => g.id === "group:chats")).map((t) => t.label);
-    assert.strictEqual(listed[0], "New chat window");
-    assert.strictEqual(listed.length, 3, `both chat windows are listed: ${listed}`);
+    assert.deepStrictEqual([listed[0], listed[1], listed[listed.length - 1]], ["Chat", "Side chat", "New chat window"], listed.join(","));
+    assert.strictEqual(listed.length, 5, `both chat windows are listed: ${listed}`);
     console.log(`[chat-windows-e2e] Windows list, Chats: ${listed.join(" | ")}`);
 
     // 2. Knowledge and CorvinTV each on their own

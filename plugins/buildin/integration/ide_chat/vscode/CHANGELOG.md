@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.57 (2026-12-21)
+
+- **One Windows menu, nothing twice** (docs/ADR-0032). The list under the CorvinOS icon is now **Chats · Workspace · Plugins ·
+  Console · Settings**:
+  - **Chats:** the chat, the side chat, the chat windows and "New chat window".
+  - **Workspace:** Tasks (formerly "Task Manager"), Projects, Knowledge, Decision, CorvinTV and Voice Summary.
+  - **Plugins:** each plugin once (its IDE window, else its console page), with the Marketplace last.
+  - **Console:** the console's own pages in its sidebar areas, always in the VS Code look.
+  - **Settings** is the last row.
+- **Removed duplicates:**
+  - The second "Console panels (classic)" group is gone. The classic look stays as the switch in each console window's bar, the
+    setting, and "Open in the classic console look" in a row's context menu.
+  - The console's Tasks, Projects, Knowledge Graph, CorvinTV and Chat pages are no longer listed, because the Workspace and Chats
+    windows do the same inside the IDE. They are still reachable through "Open a console panel as a window".
+  - The console's Settings and Knowledge pages are now named "Console settings" and "Knowledge (RAG)".
+- `corvinos.windows.listOrder` defaults to Chats, Workspace, Plugins. Group open/closed states carry over.
+
 ## 0.6.56 (2026-12-21)
 
 - **The Voice Summary popup is now a minimal input box, not a QuickPick with a list.** Just the text field, a mic

@@ -1,10 +1,11 @@
 // Runs INSIDE a real VS Code, TWICE with one profile (test/run.js, CORVIN_E2E_SUITE=windows-groups, CORVIN_E2E_PROFILE_DIR, CORVIN_E2E_CDP_PORT
 // + PLAYWRIGHT_DIR) against the console CORVIN_URL names (8765 only with CORVIN_E2E_ALLOW_LIVE_CONSOLE=1). The Windows list in collapsible
-// groups (plugin ADR-0029):
-//   CORVIN_E2E_PHASE=arrange - defaults: CorvinOS open, Chats / Plugin windows / Console panels closed (nothing open in them); the console
-//     panels are grouped by their console area. Real clicks on the rows in the workbench: Console panels opened, CorvinOS closed - stored.
-//   CORVIN_E2E_PHASE=restore - VS Code starts again: CorvinOS is still closed and Console panels still open, as the person left them.
-// Cleanup: the empty chat of the first connect is removed in the restore phase (state file in the profile).
+// groups (plugin ADR-0029), one menu since 0.6.57 (ADR-0032):
+//   CORVIN_E2E_PHASE=arrange - Chats, Workspace, Plugins, Console, Settings in that order; no label twice in the whole menu; the console
+//     pages a CorvinOS window already is are not listed. Real clicks on the rows: Console and an area opened, Workflows opened from its row
+//     (VS Code look), Plugins opened, Chats closed - stored.
+//   CORVIN_E2E_PHASE=restore - VS Code starts again: Chats is still closed, Console / Plugins / the area still open.
+// Cleanup: the empty chat of the first connect is removed in the restore phase (state file in the profile); the opened console window is closed.
 "use strict";
 const vscode = require("vscode");
 const assert = require("assert");
@@ -24,6 +25,9 @@ async function waitFor(pred, ms, what) {
 }
 const OPEN = vscode.TreeItemCollapsibleState.Expanded;
 const CLOSED = vscode.TreeItemCollapsibleState.Collapsed;
+const LEAF = vscode.TreeItemCollapsibleState.None;
+// the console pages a CorvinOS window already is (windowsTree.js NATIVE_TWIN)
+const NATIVE_TWIN = ["chat", "initiatives", "projects", "plugin-video_producer", "plugin-corvin_knowledge"];
 
 async function run() {
   assert.ok(process.env.CORVIN_URL, "CORVIN_URL names the console (never the default)");
@@ -42,62 +46,90 @@ async function run() {
   await waitFor(async () => (await ctl.consolePanels.refresh()).length > 0, 20000, "the console's catalog");
   const tree = ctl.windowsTree;
   const roots = () => Object.fromEntries(tree.getChildren().map((g) => [g.id, g]));
+  const leaves = (el) => tree.getChildren(el).flatMap((c) => (c.collapsibleState === LEAF ? [c] : leaves(c)));
   const cdp = require("./cdp");
   const page = await cdp.workbench();
-  await page.setViewportSize({ width: 1600, height: 1400 });      // tall enough that both console groups are drawn (the tree draws only what is in view)
+  await page.setViewportSize({ width: 1600, height: 1400 });      // tall enough that the open groups are drawn (the tree draws only what is in view)
   await vscode.commands.executeCommand("corvinos.windows.focus");
   await sleep(1500);
-  const row = (label) => page.locator(".monaco-list-row", { hasText: label }).first();
+  // a row by its exact label ("Console" must not hit "Console settings")
+  const row = (label) => page.locator(".monaco-list-row").filter({ has: page.getByText(label, { exact: true }) }).first();
 
   if (phase === "arrange") {
+    // one menu (ADR-0032): Chats, Workspace, Plugins, Console, Settings - in that order on a fresh profile
     const r = roots();
-    assert.deepStrictEqual(Object.keys(r), ["group:core", "group:chats", "group:plugins", "group:console-vscode", "group:console"]);
-    assert.strictEqual(r["group:core"].collapsibleState, OPEN, "CorvinOS starts open");
-    assert.strictEqual(r["group:console-vscode"].collapsibleState, OPEN, "the VS Code look group starts open - seen at the first glance");
-    assert.strictEqual(r["group:console-vscode"].label, "Console panels (VS Code look)");
-    assert.strictEqual(r["group:console"].label, "Console panels (classic)");
-    for (const id of ["group:chats", "group:plugins", "group:console"]) assert.strictEqual(r[id].collapsibleState, CLOSED, `${id} starts closed`);
-    const areas = tree.getChildren(r["group:console-vscode"]).filter((g) => g.consoleArea);
-    const classicAreas = tree.getChildren(r["group:console"]).filter((g) => g.consoleArea);
-    assert.deepStrictEqual(areas.map((g) => `${g.label} ${g.description}`), classicAreas.map((g) => `${g.label} ${g.description}`), "the same areas with the same panels in both");
-    assert.ok(areas.length >= 4 && areas.every((g) => g.collapsibleState === CLOSED), areas.map((g) => g.label).join(","));
-    assert.ok(areas.some((g) => g.label === "Plugins"), "plugin panels have their own area");
-    console.log(`[wg-e2e] defaults: CorvinOS and "Console panels (VS Code look)" open; Chats, Plugin windows, "Console panels (classic)" closed; the same areas in both: ${areas.map((g) => `${g.label} (${g.description})`).join(", ")}`);
+    assert.deepStrictEqual(Object.keys(r), ["group:chats", "group:core", "group:plugins", "group:console-vscode", "core:settings"]);
+    assert.deepStrictEqual(Object.values(r).map((g) => g.label), ["Chats", "Workspace", "Plugins", "Console", "Settings"]);
+    assert.ok(!("group:console" in r), "no second (classic) console group any more");
+    assert.strictEqual(r["group:chats"].collapsibleState, OPEN, "Chats starts open");
+    assert.strictEqual(r["group:core"].collapsibleState, OPEN, "Workspace starts open");
+    for (const id of ["group:plugins", "group:console-vscode"]) assert.strictEqual(r[id].collapsibleState, CLOSED, `${id} starts closed`);
+    assert.deepStrictEqual(tree.getChildren(r["group:chats"]).map((t) => t.label).slice(0, 2), ["Chat", "Side chat"]);
+    assert.deepStrictEqual(tree.getChildren(r["group:core"]).map((t) => t.label), ["Tasks", "Projects", "Knowledge", "Decision", "CorvinTV", "Voice Summary"]);
 
-    // the person clicks: the classic group open, then one area of the VS Code look group open, CorvinOS closed
-    await row("Console panels (classic)").click();
-    await waitFor(() => tree.groupState()["group:console"] === "open", 10000, "Console panels (classic) opened by a click - remembered");
-    const first = areas.find((g) => g.label === "Plugins") || areas[0];
+    // nothing twice: every row of the whole menu, every area expanded
+    const all = Object.values(r).flatMap((g) => (g.collapsibleState === LEAF ? [g] : leaves(g))).filter((t) => t.id !== "chats:new" && !/^chatwin:/.test(t.id));
+    const labels = all.map((t) => String(t.label));
+    const twice = labels.filter((l, i) => labels.indexOf(l) !== i);
+    assert.deepStrictEqual(twice, [], `a label twice in the menu: ${twice.join(", ")}`);
+    const consoleIds = all.filter((t) => t.consolePanelId).map((t) => t.consolePanelId);
+    for (const id of NATIVE_TWIN) assert.ok(!consoleIds.includes(id), `the console page ${id} is not listed - a CorvinOS window does that`);
+    assert.ok(labels.includes("Console settings") && labels.includes("Knowledge (RAG)"), "console pages named after what they are");
+    const plugins = tree.getChildren(r["group:plugins"]);
+    assert.ok(plugins.length >= 2 && plugins[plugins.length - 1].consolePanelId === "marketplace", `Plugins ends with the Marketplace: ${plugins.map((t) => t.label)}`);
+    assert.ok(plugins.some((t) => /^plugin-/.test(t.consolePanelId || "")), "the plugins' console pages are in Plugins");
+    const areas = tree.getChildren(r["group:console-vscode"]).filter((g) => g.consoleArea);
+    assert.strictEqual(areas[0].label, "Overview");
+    assert.ok(!areas.some((g) => g.label === "Plugins"), "no Plugins area in Console - plugins have their own group");
+    assert.ok(all.every((t) => !t.command || t.command.command !== "corvinos.consolePanel.openClassic"), "every console row opens the VS Code look");
+    console.log(`[wg-e2e] one menu: ${Object.values(r).map((g) => `${g.label}${g.description ? ` (${g.description})` : ""}`).join(" | ")}`);
+    console.log(`[wg-e2e] Workspace: ${tree.getChildren(r["group:core"]).map((t) => t.label).join(", ")}; Plugins: ${plugins.map((t) => t.label).join(", ")}`);
+    console.log(`[wg-e2e] Console areas: ${areas.map((g) => `${g.label} (${g.description})`).join(", ")}; ${all.length} rows, none twice; not listed (a CorvinOS window does it): ${NATIVE_TWIN.join(", ")}`);
+
+    // the person clicks: Console open, its Build area open, Workflows opened from the list (VS Code look), Plugins open, Chats closed
+    await row("Console").click();
+    await waitFor(() => tree.groupState()["group:console-vscode"] === "open", 10000, "Console opened by a click - remembered");
     await sleep(600);
-    await row(first.label).click();
-    await waitFor(() => tree.groupState()[first.id] === "open", 10000, `${first.label} opened by a click`);
-    await row("CorvinOS").first().click();
-    await waitFor(() => tree.groupState()["group:core"] === "closed", 10000, "CorvinOS closed by a click - remembered");
+    const build = areas.find((g) => g.label === "Build") || areas[1];
+    await row(build.label).click();
+    await waitFor(() => tree.groupState()[build.id] === "open", 10000, `${build.label} opened by a click`);
+    await sleep(600);
+    await row("Workflows").click();
+    await waitFor(() => [...ctl.consolePanels.open.entries()].some(([k, o]) => (o.id || k) === "workflows" && (o.look || "vscode") === "vscode"), 20000, "Workflows opened from the list in the VS Code look");
+    await waitFor(() => leaves(roots()["group:console-vscode"]).find((t) => t.consolePanelId === "workflows").description === "open", 10000, "its row says open");
+    await vscode.commands.executeCommand("corvinos.windows.focus");
+    await sleep(800);
+    await row("Plugins").click();
+    await waitFor(() => tree.groupState()["group:plugins"] === "open", 10000, "Plugins opened by a click");
+    await sleep(600);
+    await row("Chats").click();
+    await waitFor(() => tree.groupState()["group:chats"] === "closed", 10000, "Chats closed by a click - remembered");
     tree.refresh();
     await sleep(1200);
     const r2 = roots();
-    assert.strictEqual(r2["group:core"].collapsibleState, CLOSED, "a refresh keeps what the person closed");
-    assert.strictEqual(r2["group:console"].collapsibleState, OPEN, "a refresh keeps what the person opened");
-    console.log(`[wg-e2e] clicks: "Console panels (classic)" and the VS Code look area "${first.label}" opened, CorvinOS closed; stored ${JSON.stringify(tree.groupState())}; a refresh keeps it`);
+    assert.strictEqual(r2["group:chats"].collapsibleState, CLOSED, "a refresh keeps what the person closed");
+    assert.strictEqual(r2["group:console-vscode"].collapsibleState, OPEN, "a refresh keeps what the person opened");
+    console.log(`[wg-e2e] clicks: Console and its area "${build.label}" opened, Workflows opened from its row (VS Code look, row "open"), Plugins opened, Chats closed; stored ${JSON.stringify(tree.groupState())}`);
     if (process.env.CORVIN_E2E_SHOT_DIR) {
       // a wider side bar, as a person drags it, so the screenshot shows the descriptions
-      await page.mouse.move(218, 400); await page.mouse.down(); await page.mouse.move(470, 400, { steps: 12 }); await page.mouse.up();
-      await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1000); await cdp.shot("corvin-windows-list-collapsible-groups.png");
+      await page.mouse.move(218, 400); await page.mouse.down(); await page.mouse.move(520, 400, { steps: 12 }); await page.mouse.up();
+      await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-windows-menu-cleaned-up.png");
     }
-    fs.writeFileSync(stateFile, JSON.stringify({ before: [...before], area: first.id }));
+    for (const [, o] of [...ctl.consolePanels.open]) o.panel.dispose();
+    fs.writeFileSync(stateFile, JSON.stringify({ before: [...before], area: build.id }));
     return;
   }
 
   // restore: a new start - the person's open/closed state is back
   const area = JSON.parse(fs.readFileSync(stateFile, "utf8")).area;
   const r = roots();
-  assert.strictEqual(r["group:core"].collapsibleState, CLOSED, "CorvinOS is still closed after the restart");
-  assert.strictEqual(r["group:console"].collapsibleState, OPEN, "Console panels is still open after the restart");
+  assert.strictEqual(r["group:chats"].collapsibleState, CLOSED, "Chats is still closed after the restart");
+  assert.strictEqual(r["group:console-vscode"].collapsibleState, OPEN, "Console is still open after the restart");
+  assert.strictEqual(r["group:plugins"].collapsibleState, OPEN, "Plugins is still open after the restart");
   const a = tree.getChildren(r["group:console-vscode"]).find((g) => g.id === area);
   assert.ok(a && a.collapsibleState === OPEN, `the area ${area} is still open`);
-  await waitFor(async () => (await row("Workflows").count()) === 0 || true, 1000, "");
-  console.log(`[wg-e2e] restore: after a real restart CorvinOS is still closed, "Console panels (classic)" and the VS Code look area "${a.label}" still open (${JSON.stringify(tree.groupState())})`);
-  if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(800); await cdp.shot("corvin-windows-list-after-restart.png"); }
+  console.log(`[wg-e2e] restore: after a real restart Chats is still closed, Console, Plugins and the area "${a.label}" still open (${JSON.stringify(tree.groupState())})`);
+  if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(800); await cdp.shot("corvin-windows-menu-after-restart.png"); }
   await sleep(500);
   for (const s of (await probe.listSessions({ includeSide: true })).filter((x) => !before.has(x.sid) && (x.turn_count ?? 0) === 0)) await probe.deleteSession(s.sid).catch(() => {});
   const left = (await probe.listSessions({ includeSide: true })).filter((x) => !before.has(x.sid));

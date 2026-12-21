@@ -21,6 +21,9 @@ docs:
 
 ## Status
 
+**Amended by ADR-0032 (0.6.57):** the comparison is decided, and the Windows list has one Console group in the VS Code look. The
+classic look stays a per-window switch, a setting and a context-menu command; it is no longer a second root group.
+
 Accepted (2026-12-21), at the operator's request. The request asked for three things:
 
 - console panels that look native in VS Code while keeping the React components;

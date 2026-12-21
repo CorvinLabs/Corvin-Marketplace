@@ -79,8 +79,8 @@ async function run() {
     // the Windows list
     const tree = ctl.windowsTree;
     const roots = tree.getChildren();
-    const group = roots.find((r) => r.id === "group:console");
-    assert.ok(group, "the Windows list has a Console panels group");
+    const group = roots.find((r) => r.id === "group:console-vscode");
+    assert.ok(group, "the Windows list has a Console group (ADR-0032)");
     const items = tree.getChildren(group).flatMap((g) => (g.consoleArea ? tree.getChildren(g) : [g]));     // the areas' panels (ADR-0029)
     const labels = items.map((i) => String(i.label));
     assert.ok(labels.includes("Workflows") && labels.includes("Forge") && !labels.includes("API Keys"), labels.join(","));
