@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.46 (2026-12-21)
+
+- **The Windows list in groups you can fold.** CorvinOS, Chats, Plugin windows and Console panels each open and close with a click.
+  Console panels is split into the console's own areas (General, Plugins, Messaging, Assistant, Build, Data, System), and each area
+  folds on its own; there is a Collapse All button too.
+- **Short by default, then as you left it:** CorvinOS starts open, the rest only when something in it is open. Whatever you fold or
+  unfold stays that way, through refreshes and VS Code restarts.
+
 ## 0.6.45 (2026-12-21)
 
 - **Trading Agent and other plugin servers in console windows:** a console window may frame only the local servers its panel is listed

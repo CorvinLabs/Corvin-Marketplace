@@ -7,6 +7,8 @@
 // VS Code gives an extension no way to add activity-bar icons at runtime, and one container keeps every window in one place.
 "use strict";
 const vscode = require("vscode");
+const fs = require("fs");
+const path = require("path");
 const { openIn, intoOwnWindow, intoMainWindow, placeOfPanel } = require("./ownWindow");
 
 const BUILT_IN = [
@@ -40,11 +42,31 @@ class WindowsTree {
     if (this.consolePanels) this.consolePanels.onChange(() => this._emitter.fire());
   }
 
-  groupState() { return (this.memento && this.memento.get(GROUP_STATE_KEY)) || {}; }
+  /**
+   * Which group is open or closed. Kept in a FILE (globalStorage/windows-groups.json, written at once and atomically) as the window layout
+   * is (ADR-0025): VS Code writes globalState lazily and loses it when the window ends - the restart test showed exactly that.
+   */
+  groupState() {
+    if (this._state) return this._state;
+    let s = null;
+    try { if (this.stateFile) s = JSON.parse(fs.readFileSync(this.stateFile, "utf8")); } catch { s = null; }
+    if (!s || typeof s !== "object") s = (this.memento && this.memento.get(GROUP_STATE_KEY)) || {};
+    this._state = s;
+    return s;
+  }
   /** The person opened or closed a group: remembered, and never overridden by a refresh. */
   async remember(id, open) {
-    if (!this.memento || typeof id !== "string" || !id.startsWith("group:")) return;
-    await this.memento.update(GROUP_STATE_KEY, { ...this.groupState(), [id]: open ? "open" : "closed" });
+    if (typeof id !== "string" || !id.startsWith("group:")) return;
+    this._state = { ...this.groupState(), [id]: open ? "open" : "closed" };
+    if (this.stateFile) {
+      try {
+        fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
+        const tmp = `${this.stateFile}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(this._state));
+        fs.renameSync(tmp, this.stateFile);
+      } catch { /* the memento below still has it */ }
+    }
+    if (this.memento) await this.memento.update(GROUP_STATE_KEY, this._state);
   }
   /**
    * A collapsible group. Open or closed as the person left it; until then the default: open when it holds a window that is open right now
@@ -198,6 +220,7 @@ const chatOf = (chats, arg) => {
  */
 function register(context, host, places = {}, chats = null, consolePanels = null) {
   const tree = new WindowsTree(host, chats, consolePanels, context.globalState);
+  if (context.globalStorageUri && context.globalStorageUri.fsPath) tree.stateFile = path.join(context.globalStorageUri.fsPath, "windows-groups.json");
   const chatWindow = async (arg, how) => {
     const c = chatOf(chats, arg);
     if (!c) return undefined;
