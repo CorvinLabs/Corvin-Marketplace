@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.54 (2026-12-21)
+
+- **The status bar's Voice Summary button no longer opens the sidebar panel.** Two choices instead
+  (`corvinos.voiceSummary.popupStyle`, default **window**): a small window of its own with the full mic + text mini
+  chat, or VS Code's own quick-input popup (lighter, closes after one question, has its own mic button). Neither
+  appears pinned to the button itself - VS Code has no API to anchor a custom popup to a status bar item's screen
+  position, so this is the closest real equivalent.
+
+
 ## 0.6.53 (2026-12-21)
 
 - **Voice input in the Voice Summary panel.** The embedded mini chat is open by default now (not collapsed) and has its

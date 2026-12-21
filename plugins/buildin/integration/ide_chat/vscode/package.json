@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.53",
+  "version": "0.6.54",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -939,6 +939,19 @@
               "Assumes familiarity with the language; focuses on what a change must respect."
             ],
             "markdownDescription": "Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
+          },
+          "corvinos.voiceSummary.popupStyle": {
+            "type": "string",
+            "default": "window",
+            "enum": [
+              "window",
+              "quickpick"
+            ],
+            "enumDescriptions": [
+              "A small window of its own (draggable, resizable) with the full mic + text mini chat.",
+              "VS Code's own quick-input popup (top-center, closes after one question) - lighter, with a mic button, no persistent chat log."
+            ],
+            "markdownDescription": "What the status bar's Voice Summary button opens. VS Code has no API to anchor a custom popup to a status bar item's screen position, so neither option appears directly above the button."
           }
         }
       },

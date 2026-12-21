@@ -3322,6 +3322,63 @@ async function showRightOnce(context) {
   return true;
 }
 
+/**
+ * Option A (user feedback 2026-12-21): a quick, ephemeral popup instead of a persistent panel - VS Code's own
+ * QuickPick, the closest the API gets to a small floating window (centered, closes itself). Typing and pressing
+ * Enter asks a question about the active file; an empty Enter generates a fresh summary. The mic button uses the
+ * SAME standalone recording pipeline the panel's own mic does (ChatController.standaloneStart/StopRecording).
+ * No persistent chat log here on purpose - that is what Option B (the floating window) is for.
+ */
+async function openVoiceSummaryQuickPick(ctl, engine) {
+  const target = engine.activeTarget();
+  if (!target) { vscode.window.showInformationMessage("Open a file to use Voice Summary."); return; }
+  const qp = vscode.window.createQuickPick();
+  qp.title = `Voice Summary - ${path.basename(target.filePath)}`;
+  qp.placeholder = "Ask about this file, or press Enter for a fresh summary";
+  const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click to speak, click again to stop)" };
+  qp.buttons = [micButton];
+  qp.items = [{ label: "$(megaphone) Generate a fresh Voice Summary", alwaysShow: true }];
+  let recording = false;
+  const poster = (msg) => {
+    if (msg.type === "micTranscript") { qp.value = (qp.value.trim() ? qp.value.trim() + " " : "") + msg.text; return; }
+    if (msg.type === "micState") {
+      recording = !!(msg.recording || msg.starting);
+      qp.busy = !!msg.transcribing;
+      micButton.tooltip = recording ? "Stop recording" : "Voice input (click to speak, click again to stop)";
+      qp.buttons = [micButton];
+      return;
+    }
+    if (msg.type === "error") { qp.busy = false; vscode.window.showErrorMessage(msg.message); }
+  };
+  qp.onDidTriggerButton(async (btn) => {
+    if (btn !== micButton) return;
+    if (recording) await ctl.standaloneStopRecording(poster);
+    else await ctl.standaloneStartRecording(poster);
+  });
+  qp.onDidAccept(async () => {
+    const text = qp.value.trim();
+    qp.busy = true;
+    try {
+      if (!text) await engine.generateForActive({ force: true, speakStandalone: true });
+      else {
+        const answer = await engine.askAboutActive(text, { speak: true });
+        vscode.window.showInformationMessage(answer.length > 300 ? `${answer.slice(0, 300)}...` : answer);
+      }
+    } catch (e) { vscode.window.showErrorMessage(String((e && e.message) || e)); }
+    qp.busy = false;
+    qp.value = "";
+  });
+  qp.onDidHide(() => { if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {}); qp.dispose(); });
+  qp.show();
+}
+
+/** Option B (user feedback 2026-12-21): the full mic + text mini chat in a window of its own (ownWindow.js's existing
+ * float mechanism), not the sidebar - a persistent small window rather than a one-shot popup. */
+async function openVoiceSummaryWindow(voiceSummaryView, engine) {
+  await voiceSummaryView.detach({ float: true });
+  await engine.generateForActive({ force: true, speakStandalone: true });
+}
+
 function activate(context) {
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(BEFORE_SCHEME, {
     provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
@@ -3594,6 +3651,12 @@ function activate(context) {
       await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak: !!(opts && opts.speak === true) });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
+    // The status bar button (user feedback 2026-12-21: not the sidebar panel): corvinos.voiceSummary.popupStyle picks
+    // Option A (QuickPick, ephemeral) or Option B (a window of its own, persistent) - see the two functions above.
+    vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async () => {
+      if (cfg().get("voiceSummary.popupStyle") === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
+      else await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
+    }),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },
     // A status bar item (CONCEPT-0149, 2026-12-21 feedback: "ich kann das Symbol einfach nicht finden") - the CodeLens above
@@ -3608,7 +3671,7 @@ function activate(context) {
       voiceSummaryBar.text = "$(megaphone) Voice Summary";
       voiceSummaryBar.tooltip = "Read a spoken summary of the active file or ADR aloud (always a fresh one)";
       if (vscode.ThemeColor) voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");     // (a host without ThemeColor: plain)
-      voiceSummaryBar.command = { title: "Voice Summary", command: "corvinos.voiceSummary.generateForActive", arguments: [{ speakStandalone: true, force: true }] };
+      voiceSummaryBar.command = "corvinos.voiceSummary.openFromStatusBar";
       const sync = () => (voiceSummaryEngine.activeTarget() ? voiceSummaryBar.show() : voiceSummaryBar.hide());
       sync();
       context.subscriptions.push(voiceSummaryBar, vscode.window.onDidChangeActiveTextEditor(sync));
