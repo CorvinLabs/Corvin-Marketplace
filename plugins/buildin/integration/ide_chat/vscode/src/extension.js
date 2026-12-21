@@ -3379,6 +3379,11 @@ function activate(context) {
       if (!id) return null;
       try { return await consolePanels.openPanel(id, { look: "classic" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
     }),
+    vscode.commands.registerCommand("corvinos.consolePanel.openVsLook", async (arg) => {
+      const id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
+      if (!id) return null;
+      try { return await consolePanels.openPanel(id, { look: "vscode" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+    }),
     vscode.commands.registerCommand("corvinos.consolePanel.compare", async (arg) => {
       try {
         let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;

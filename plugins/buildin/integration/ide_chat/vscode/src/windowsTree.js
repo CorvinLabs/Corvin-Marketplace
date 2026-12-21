@@ -81,46 +81,64 @@ class WindowsTree {
     return g;
   }
 
-  consoleGroup() {
-    const g = this.group("group:console", "Console panels", { active: this.consolePanels.open.size > 0 });
+  /**
+   * Two equal root groups with the same panels in the same areas (operator 2026-12-21: "the new ones too, arranged the same, under another tab
+   * at the root"): "Console panels (VS Code look)" opens every panel restyled to VS Code, "Console panels (classic)" as the console always looked
+   * (plugin ADR-0030/0031). The VS Code look group starts OPEN so it is seen at the first glance; the classic one keeps its stored state.
+   */
+  consoleGroup(look) {
+    const vs = look === "vscode";
+    const g = this.group(vs ? "group:console-vscode" : "group:console", vs ? "Console panels (VS Code look)" : "Console panels (classic)",
+      { active: this.windowsIn(null, look) > 0, defaultOpen: vs });
     const v = this.consolePanels.visible();
-    g.description = v.panels.length ? `${v.panels.length} from the console${v.held.length ? `, ${v.held.length} sensitive held back` : ""}`
+    g.description = v.panels.length ? `${v.panels.length} from the console${vs ? " - restyled to VS Code" : " - as in the browser"}${v.held.length ? `, ${v.held.length} sensitive held back` : ""}`
       : this.consolePanels.reason || "connect the chat to list them";
+    g.iconPath = new vscode.ThemeIcon(vs ? "sparkle" : "history");
+    g.consoleLook = look;
     return g;
   }
 
-  /** The console panels by their area in the console (General, Agents, Data, System, Plugins, ...) - each area its own group. */
-  consoleAreas() {
+  /** How many windows of this look are open (of one panel, or of all with id null). */
+  windowsIn(id, look) {
+    return [...this.consolePanels.open.entries()].filter(([k, o]) => (id === null || (o.id || k) === id) && (o.look || "vscode") === look).length;
+  }
+
+  /** The console panels by their area in the console (General, Agents, Data, System, Plugins, ...) - each area its own group, per look. */
+  consoleAreas(look) {
     const v = this.consolePanels.visible();
     const areas = new Map();
     for (const p of v.panels) { const a = areaOf(p); if (!areas.has(a)) areas.set(a, []); areas.get(a).push(p); }
+    const prefix = look === "vscode" ? "group:console-vscode" : "group:console";
     const out = [...areas.entries()].map(([a, list]) => {
-      const g = this.group(`group:console:${slug(a)}`, a, { active: list.some((p) => this.consolePanels.open.has(p.id)) });
+      const g = this.group(`${prefix}:${slug(a)}`, a, { active: list.some((p) => this.windowsIn(p.id, look) > 0) });
       g.description = `${list.length}`;
       g.consoleArea = a;
+      g.consoleLook = look;
       return g;
     });
-    return [...out, ...this.consoleItems(null).filter((t) => t.id === "console:held")];
+    return [...out, ...this.consoleItems(null, look).filter((t) => t.contextValue === "consoleheld")];
   }
 
-  consoleItems(area) {
+  consoleItems(area, look = "vscode") {
     const v = this.consolePanels.visible();
+    const vs = look === "vscode";
     const items = v.panels.filter((p) => area === null || areaOf(p) === area).map((p) => {
       const t = new vscode.TreeItem(p.title, vscode.TreeItemCollapsibleState.None);
-      const o = this.consolePanels.open.get(p.id) || (this.consolePanels.windowsOf ? (this.consolePanels.windowsOf(p.id)[0] || [])[1] : null);
-      t.id = `console:${p.id}`;
-      const looks = this.consolePanels.windowsOf ? this.consolePanels.windowsOf(p.id).map(([, w]) => (w.look === "classic" ? "classic" : "VS Code look")) : [];
-      t.description = looks.length ? `open: ${looks.join(" + ")}` : p.source === "plugin" ? "plugin panel" : p.group || "";
-      t.tooltip = `${p.route}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
-      t.iconPath = new vscode.ThemeIcon(o ? "pass-filled" : p.sensitive ? "lock" : "browser");
-      t.command = { command: "corvinos.consolePanel.open", title: "Open", arguments: [p.id] };
-      t.contextValue = o ? "consolepanel-open" : "consolepanel";
+      const open = this.windowsIn(p.id, look) > 0;
+      t.id = `${vs ? "consolevs" : "console"}:${p.id}`;
+      t.description = open ? "open" : p.source === "plugin" ? "plugin panel" : "";
+      t.tooltip = `${p.route} - ${vs ? "VS Code look" : "classic look"}${p.sensitive ? " (sensitive - allowed by you)" : ""}`;
+      t.iconPath = new vscode.ThemeIcon(open ? "pass-filled" : p.sensitive ? "lock" : vs ? "sparkle" : "browser");
+      t.command = { command: vs ? "corvinos.consolePanel.openVsLook" : "corvinos.consolePanel.openClassic", title: "Open", arguments: [p.id] };
+      t.contextValue = open ? "consolepanel-open" : "consolepanel";
       t.consolePanelId = p.id;
+      t.consoleLook = look;
       return t;
     });
     if (v.held.length && area === null) {
       const h = new vscode.TreeItem(`${v.held.length} sensitive panel${v.held.length === 1 ? "" : "s"} - allow...`, vscode.TreeItemCollapsibleState.None);
-      h.id = "console:held";
+      h.id = `${vs ? "consolevs" : "console"}:held`;
+      h.contextValue = "consoleheld";
       h.description = v.held.map((p) => p.title).join(", ");
       h.tooltip = "Backup, secrets, audit exports and the like are not shown in VS Code until you allow each one.";
       h.iconPath = new vscode.ThemeIcon("lock");
@@ -150,10 +168,10 @@ class WindowsTree {
       const byName = { corvinos: core, chats, plugins };
       const seq = order.split("-").map((k) => byName[k]).filter(Boolean);
       const out = seq.length === 3 ? seq : [core, chats, plugins];
-      return this.consolePanels ? [...out, this.consoleGroup()] : out;
+      return this.consolePanels ? [...out, this.consoleGroup("vscode"), this.consoleGroup("classic")] : out;
     }
-    if (el.id === "group:console" && this.consolePanels) return this.consoleAreas();
-    if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea);
+    if ((el.id === "group:console" || el.id === "group:console-vscode") && this.consolePanels) return this.consoleAreas(el.consoleLook);
+    if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea, el.consoleLook);
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);
       add.id = "chats:new";

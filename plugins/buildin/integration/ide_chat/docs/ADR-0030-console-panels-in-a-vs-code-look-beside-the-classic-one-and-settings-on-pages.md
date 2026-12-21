@@ -53,6 +53,21 @@ Accepted (2026-12-21), at the operator's request. The request asked for three th
    - A search looks through every page.
    - The last page shown is kept in the webview state.
 
+## Amendment 1 (0.6.49) - two root sections instead of hover icons
+
+The operator, testing live: "I only see the old panels; I want the new ones too, arranged the same, under another tab at the root."
+The cause had several parts:
+
+- The single "Console panels" section already opened in the VS Code look, but nothing in the list said so.
+- The other look was reachable only through two inline icons that appear on hover.
+- An already open VS Code window keeps running the previous extension version until it is reloaded.
+
+The Windows list therefore has two equal root sections, **Console panels (VS Code look)** (`group:console-vscode`) and **Console panels
+(classic)** (`group:console`). They hold the same panels in the same areas, and every entry opens in its section's look
+(`corvinos.consolePanel.openVsLook` / `.openClassic`). The VS Code look section starts open and shows sparkle icons. The hover icons and
+the bar switch stay. Evidence: `windows-groups-suite.js` (two starts, both sections with identical areas, the new one open by default),
+`console-look-suite.js`, `console-panels-suite.js`.
+
 ## Evidence
 
 `vscode/test/console-look-suite.js` runs in a real VS Code against the live console:

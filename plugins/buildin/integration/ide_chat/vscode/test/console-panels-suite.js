@@ -81,7 +81,7 @@ async function run() {
     const roots = tree.getChildren();
     const group = roots.find((r) => r.id === "group:console");
     assert.ok(group, "the Windows list has a Console panels group");
-    const items = tree.getChildren(group);
+    const items = tree.getChildren(group).flatMap((g) => (g.consoleArea ? tree.getChildren(g) : [g]));     // the areas' panels (ADR-0029)
     const labels = items.map((i) => String(i.label));
     assert.ok(labels.includes("Workflows") && labels.includes("Forge") && !labels.includes("API Keys"), labels.join(","));
     assert.ok(items.some((i) => i.id === "console:held" && /API Keys/.test(i.description)), "API Keys is held back and said so");
@@ -114,7 +114,8 @@ async function run() {
     // the plugin panel renders inside its window
     await vscode.commands.executeCommand("corvinos.consolePanel.open", plugin.id);
     const pr = await waitFor(async () => (await inConsolePage(plugin.route, () => ({ embed: !!document.querySelector('[data-embed="1"]'), text: (document.body.innerText || "").slice(0, 80),
-      frames: [...document.querySelectorAll("iframe")].map((f) => f.src).slice(0, 3) })))[0] || null, 30000, `the ${plugin.title} page`);
+      frames: [...document.querySelectorAll("iframe")].map((f) => f.src).slice(0, 3) }))).find((x) => x.embed) || null, 30000, `the ${plugin.title} page`);
+      // (plugin routes mount once the console's manifest is in: until then the console shows its own "Page not found" - wait for the page)
     assert.ok(pr.embed, JSON.stringify(pr));
     console.log(`[cp-e2e] plugin panel "${plugin.title}" embedded: "${pr.text.replace(/\s+/g, " ").slice(0, 50)}"${pr.frames.length ? `; inner frames: ${pr.frames.join(", ")}` : ""}`);
 
@@ -186,11 +187,10 @@ async function run() {
     assert.deepStrictEqual(menu.roots, ["Editor", "CorvinOS", "Plugins"]);
     assert.ok(menu.corvinos.includes("models") && menu.corvinos.includes("settings") && menu.plugins.includes(plugin.id), JSON.stringify(menu));
     console.log(`[cp-e2e] settings menu: ${menu.roots.join(" / ")}; CorvinOS pages: ${menu.corvinos.join(", ")}; plugins: ${menu.plugins.length}`);
-    await cdp.inWebview("#openNative", (d) => {
-      const b = [...d.querySelectorAll("nav.cats button.console-link")].find((x) => x.dataset.consoleId === "models"); b.scrollIntoView(); return true;
-    });
+    // the console's settings are one page of the menu since 0.6.47 (ADR-0030): open that page, then its "Models" link
+    await cdp.inWebview("#openNative", (d) => { d.querySelector('nav.cats button[data-target="area-corvinos"]').click(); return true; });
     if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(800); await cdp.shot("corvin-one-settings-menu.png"); }
-    await cdp.inWebview("#openNative", (d) => { [...d.querySelectorAll("nav.cats button.console-link")].find((x) => x.dataset.consoleId === "models").click(); return true; });
+    await cdp.inWebview("#openNative", (d) => { d.querySelector('#area-corvinos [data-console-id="models"]').click(); return true; });
     await waitFor(() => cp.open.has("models"), 15000, "Models opened from the settings menu");
     console.log("[cp-e2e] a click on Models in the settings menu opened the console's Models page as a window");
 

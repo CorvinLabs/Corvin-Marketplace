@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.49 (2026-12-21)
+
+- **Two console sections in the Windows list:** "Console panels (VS Code look)" and "Console panels (classic)". Both hold the same
+  panels in the same areas (General, Plugins, Messaging, Assistant, Build, Data, System), and each opens every panel in its look. The
+  VS Code look section is open the first time you look, and its entries carry a sparkle icon. Before this, both looks hid behind one
+  section and two small icons that only appeared on hover.
+
 ## 0.6.48 (2026-12-21)
 
 - **Voice Summary panel now speaks on its own, without the chat view needing to be open.** Its **Generate** button reads the

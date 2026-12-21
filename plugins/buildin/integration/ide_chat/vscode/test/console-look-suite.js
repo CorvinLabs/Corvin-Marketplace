@@ -80,10 +80,11 @@ async function run() {
     assert.ok(parseFloat(neu.headingSize) < parseFloat(old.headingSize), `the VS Code look's heading is smaller: ${neu.headingSize} vs ${old.headingSize}`);
     if (neu.radius && old.radius) assert.ok(parseFloat(neu.radius) <= 3 && parseFloat(old.radius) > 3, `corners: ${neu.radius} vs ${old.radius}`);
     console.log(`[look-e2e] compare: Workflows twice, side by side - VS Code look: font "${neu.heading.slice(0, 40)}" ${neu.headingSize}, corners ${neu.radius}; classic: font "${old.heading.slice(0, 40)}" ${old.headingSize}, corners ${old.radius}`);
-    const item = ctl.windowsTree.getChildren(ctl.windowsTree.getChildren().find((g) => g.id === "group:console"))
+    const entry = (gid) => ctl.windowsTree.getChildren(ctl.windowsTree.getChildren().find((g) => g.id === gid))
       .flatMap((g) => (g.consoleArea ? ctl.windowsTree.getChildren(g) : [g])).find((t) => t.consolePanelId === "workflows");
-    assert.ok(/VS Code look \+ classic/.test(item.description), item.description);
-    console.log(`[look-e2e] Windows list entry: "${item.label}" - ${item.description}`);
+    const [inVs, inClassic] = [entry("group:console-vscode"), entry("group:console")];
+    assert.ok(inVs.description === "open" && inClassic.description === "open", `${inVs.description} / ${inClassic.description}`);
+    console.log(`[look-e2e] Windows list: Workflows is "open" under "Console panels (VS Code look)" and under "Console panels (classic)"`);
     if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-console-panel-vscode-look-vs-classic.png"); }
 
     // the switch in the bar flips one window live
