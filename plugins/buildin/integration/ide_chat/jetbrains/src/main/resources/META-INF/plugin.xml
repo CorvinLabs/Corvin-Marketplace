@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.27</version>
+  <version>0.6.28</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,10 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.27: this package catches up with 0.6.21 through 0.6.26, which only ever shipped as a VS Code extension - the Decision panel, the new
+  <change-notes><![CDATA[<p>0.6.28: this build now says, at login, that it is the JetBrains plugin (not VS Code) - the two previously sent the
+identical User-Agent, so corvin-labs.com/stats could not tell them apart; its ecosystem-adoption numbers now count this IDE separately.
+No visible change in the plugin itself.</p>
+<p>0.6.27: this package catches up with 0.6.21 through 0.6.26, which only ever shipped as a VS Code extension - the Decision panel, the new
 CorvinTV, the right-side-bar default and everything else of those six releases is in this build too (IDE control and the assistant's
 browser view of 0.6.25/0.6.26 stay VS Code only). Space is now push-to-talk: holding it records, releasing it stops (as before, the
 transcript lands in the message box and holding it again continues); code shown in the chat is coloured like the editor.</p>
