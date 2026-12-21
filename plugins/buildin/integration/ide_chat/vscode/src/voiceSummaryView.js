@@ -42,7 +42,9 @@ class VoiceSummaryViewProvider {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") { if (this.pending) this.post(this.pending); return; }
     if (m.type === "setProfile" && this.engine && typeof m.profile === "string") { this.engine.setProfile(m.profile); return; }
-    if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force }); return; }
+    // speakStandalone (native player, no webview round-trip): the panel's own button must autoplay regardless of
+    // whether the chat view happens to be the currently resolved one (it usually isn't, while this panel is open).
+    if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force, speakStandalone: true }); return; }
     if (m.type === "ask" && typeof m.text === "string" && m.text.trim() && this.engine) {
       // The embedded mini chat (CONCEPT-0149 Abschnitt 6): answered right here, on the same hidden session as the file's
       // summary, instead of handing off to the main chat view. `token` just lets the webview match a reply to its request
@@ -50,7 +52,7 @@ class VoiceSummaryViewProvider {
       const question = m.text.trim();
       const token = m.token;
       try {
-        const answer = await this.engine.askAboutActive(question);
+        const answer = await this.engine.askAboutActive(question, { speak: true });
         this.post({ type: "qaAnswer", token, question, answer });
       } catch (e) {
         this.post({ type: "qaAnswer", token, question, error: String(e && e.message || e) });

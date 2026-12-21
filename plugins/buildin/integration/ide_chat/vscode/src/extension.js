@@ -1238,6 +1238,24 @@ class ChatController {
     if (started) this.post({ type: "nativePlaying", id, on: false });
   }
 
+  /**
+   * Speaks `text` straight through the native OS player, with no webview round-trip (CONCEPT-0149 Voice Summary
+   * sidebar panel): `speak()`'s audio goes to the chat webview's own <audio> element and only falls back to
+   * `this.player` once that webview reports a blocked autoplay, so it stays silent whenever the chat view is not
+   * the one currently resolved (e.g. the person has the Voice Summary panel open instead). Used by the Voice
+   * Summary panel's own Generate button and by its embedded Q&A answers, which must be heard regardless of
+   * whether the chat view happens to be open.
+   */
+  async speakStandalone(text) {
+    if (!text || !text.trim() || !this.client || !this.voiceOut || cfg().get("voice.autoplay") === false) return;
+    try {
+      const heard = await this.client.tts(text.trim(), "auto", this.sid, undefined, voiceLang());
+      if (!heard) return;
+      await this.player.play(heard.data, heard.mime);
+      await this.noteVoice(heard);
+    } catch { /* the panel already shows the text; a failed read-aloud is not itself an error */ }
+  }
+
   /** The first connection of a new installation is greeted aloud, with the chat in front and the keyboard in it. */
   async greetOnce() {
     if (this._greeting || !this.client?.greeting || !this.voiceOut || cfg().get("voice.autoplay") === false) return;

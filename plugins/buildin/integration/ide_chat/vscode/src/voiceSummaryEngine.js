@@ -96,28 +96,38 @@ class VoiceSummaryEngine {
     return entry;
   }
 
-  /** @param {{force?: boolean, speak?: boolean}} opts `speak`: read the (newly generated or cached) summary aloud through
-   * the chat's own TTS path (`ctl.speak`, the same one an answer's spoken summary uses) once it is ready. */
-  async generateForActive({ force = false, speak = false } = {}) {
+  /** @param {{force?: boolean, speak?: boolean, speakStandalone?: boolean}} opts `speak`: read the (newly generated or
+   * cached) summary aloud through the chat's own TTS path (`ctl.speak`) - only audible while the chat view is the one
+   * currently resolved. `speakStandalone`: the same text, through `ctl.speakStandalone` instead (native player, no
+   * webview dependency) - what the Voice Summary panel's own button uses, since it must not depend on the chat view
+   * being open. At most one of the two is meaningful per call. */
+  async generateForActive({ force = false, speak = false, speakStandalone = false } = {}) {
     const t = this.activeTarget();
     if (!t) { vscode.window.showInformationMessage("Open a file to generate a Voice Summary."); return; }
     try {
       const entry = await this.generate(t, { force });
-      if (speak && entry && entry.raw && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
+      if (entry && entry.raw) {
+        if (speak && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
+        else if (speakStandalone && typeof this.ctl.speakStandalone === "function") await this.ctl.speakStandalone(entry.raw);
+      }
     } catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
   }
 
-  /** A follow-up question about `target`, on the same hidden session as its summary (Abschnitt 6's embedded mini chat). Never cached. */
-  async askAbout(target, question) {
+  /** A follow-up question about `target`, on the same hidden session as its summary (Abschnitt 6's embedded mini chat). Never
+   * cached. `speak`: read the answer aloud via `ctl.speakStandalone` (fire-and-forget - the text answer is what the caller
+   * awaits; the spoken read-out runs alongside it, not before it). */
+  async askAbout(target, question, { speak = false } = {}) {
     const session = await this._ensureSession();
     const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question });
-    return session.ask(prompt);
+    const answer = await session.ask(prompt);
+    if (speak && answer && typeof this.ctl.speakStandalone === "function") this.ctl.speakStandalone(answer).catch(() => {});
+    return answer;
   }
 
-  async askAboutActive(question) {
+  async askAboutActive(question, opts) {
     const t = this.activeTarget();
     if (!t) throw new Error("Open a file to ask about it.");
-    return this.askAbout(t, question);
+    return this.askAbout(t, question, opts);
   }
 
   async dispose() { if (this.session) await this.session.dispose(); }

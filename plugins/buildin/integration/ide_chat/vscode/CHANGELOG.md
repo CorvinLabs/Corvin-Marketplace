@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.48 (2026-12-21)
+
+- **Voice Summary panel now speaks on its own, without the chat view needing to be open.** Its **Generate** button reads the
+  summary aloud immediately, and a typed question/comment is answered aloud too - both play through the native OS player
+  directly, so they are heard whether or not the chat view happens to be the currently open one.
+
 ## 0.6.47 (2026-12-21)
 
 - **Console panels in a VS Code look.** The console's pages now open restyled to VS Code: its font and size, plain headings, square
