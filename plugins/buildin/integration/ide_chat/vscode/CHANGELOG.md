@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.64 (2026-12-21)
+
+- **Voice Summary's "panel" style (the new default) is now fully wired up**: the status bar button reveals the
+  bottom-panel view (docked next to Terminal/Output - drag its tab to the right side of that area for something
+  close to "unten rechts") and generates + speaks a summary there. Hold Space to dictate, release to stop, press
+  again to keep going; Enter sends; ask as many questions as you like in the same session.
+
+
 ## 0.6.63 (2026-12-21)
 
 - **Tasks, Projects, Knowledge and CorvinTV open the console's own pages, in the VS Code look** (docs/ADR-0034).

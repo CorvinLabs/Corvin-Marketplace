@@ -3387,6 +3387,18 @@ async function openVoiceSummaryWindow(voiceSummaryView, engine) {
   await engine.generateForActive({ force: true, speakStandalone: true });
 }
 
+/**
+ * Default style (user feedback 2026-12-21: "unten rechts... kannst du es nicht andocken" + hold-Space-to-talk with
+ * multiple questions): reveals the SAME Voice Summary webview docked in the bottom panel area (next to Terminal/
+ * Output - the closest real docking VS Code offers outside the sidebar/editor-tab axis; drag the tab to the right
+ * side of that area for something close to "unten rechts"). Unlike QuickPick/InputBox, this is a full webview, so
+ * voiceSummary.html's existing hold-Space-to-dictate + Enter-to-send + multi-turn Q&A log all work here unchanged.
+ */
+async function openVoiceSummaryPanel(engine) {
+  try { await vscode.commands.executeCommand("corvinos.voiceSummaryBottomPanel.focus"); } catch { /* ignore: the view still resolves once the panel area is shown */ }
+  await engine.generateForActive({ force: true, speakStandalone: true });
+}
+
 function activate(context) {
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(BEFORE_SCHEME, {
     provideTextDocumentContent: (uri) => beforeDocs.get(uri.query) ?? "",
@@ -3650,6 +3662,11 @@ function activate(context) {
     // The Decision panel (ADR-0017) and Voice Summary have no view beside the chat any more (0.6.62, plugin ADR-0033, operator
     // 2026-12-21: "take decisions and voice summary out of the chat's side bar"): both are editor panels - a tab in the main window or
     // a window of their own - opened from the Windows menu (Workspace) like every other CorvinOS window.
+    // Option "panel" (user feedback 2026-12-21: "unten rechts... kannst du es nicht andocken" + hold-Space-to-talk with multiple
+    // questions): the SAME provider also resolves into a view in the bottom panel area (next to Terminal/Output) - the one place
+    // VS Code lets an extension genuinely dock a webview outside the sidebar/editor-tab axis. `post()` already fans out to every
+    // resolved surface (`this.view`/`this.panel`), so this needs no new state - whichever surface is open gets the same content.
+    vscode.window.registerWebviewViewProvider("corvinos.voiceSummaryBottomPanel", voiceSummaryView, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),
     { dispose: () => voiceSummaryLens.dispose() },
     vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async (opts) => {
@@ -3663,11 +3680,13 @@ function activate(context) {
       await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
-    // The status bar button (user feedback 2026-12-21: not the sidebar panel): corvinos.voiceSummary.popupStyle picks
-    // Option A (QuickPick, ephemeral) or Option B (a window of its own, persistent) - see the two functions above.
+    // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the bottom panel
+    // (default - hold-Space-to-talk, multiple questions, docked), the minimal QuickPick input box, or the tab/window.
     vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async () => {
-      if (cfg().get("voiceSummary.popupStyle") === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
-      else await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
+      const style = cfg().get("voiceSummary.popupStyle");
+      if (style === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
+      else if (style === "window") await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
+      else await openVoiceSummaryPanel(voiceSummaryEngine);
     }),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },
