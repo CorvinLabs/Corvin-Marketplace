@@ -21,6 +21,9 @@ docs:
 
 ## Status
 
+**Standing rule (ADR-0034, 0.6.63):** every panel taken over from the console appears in the VS Code look. A list row always opens
+it that way, and the classic look is only an explicit per-window switch.
+
 **Amended by ADR-0032 (0.6.57):** the comparison is decided, and the Windows list has one Console group in the VS Code look. The
 classic look stays a per-window switch, a setting and a context-menu command; it is no longer a second root group.
 

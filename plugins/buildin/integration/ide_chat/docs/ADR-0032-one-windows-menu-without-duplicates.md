@@ -19,6 +19,14 @@ docs:
 Accepted (2026-12-21), at the operator's request: "clean up the side bar where all the panels are - many are redundant. Use the
 VS Code version of the console. Then turn it all into one nice menu."
 
+**Amended by ADR-0034 (0.6.63):**
+
+- Tasks, Projects and Knowledge (Workspace) and CorvinTV (now under Plugins) open the console's own pages in the VS Code look,
+  instead of being hidden in favour of the IDE-built views.
+- The IDE-built views stay reachable (the chat's tabs, "Open Task Manager", layouts) and are the list's fallback when the console
+  offers no page.
+- `NATIVE_TWIN` now holds only the chat.
+
 It partly supersedes ADR-0030 (the two equal console groups) and amends ADR-0029 (which groups exist).
 
 ## Context

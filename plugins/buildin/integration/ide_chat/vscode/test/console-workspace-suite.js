@@ -94,7 +94,9 @@ async function run() {
       await sleep(700);
       await row(label).click();
       await waitFor(() => [...cp.open.entries()].some(([k, o]) => (o.id || k) === id && (o.look || "vscode") === "vscode"), 20000, `${label}: its console window`);
-      const seen = await waitFor(async () => (await pages(routeOf(id), lookOf)).find((x) => x.look === "vscode" && x.text.length > 30) || false, 40000, `${label}: the console page in the VS Code look`);
+      let last = [];
+      const seen = await waitFor(async () => { last = await pages(routeOf(id), lookOf); return last.find((x) => x.look === "vscode" && x.text.length > 30 && !/Page not found/i.test(x.text)) || false; },
+        40000, `${label}: the console page (not a 404) in the VS Code look`).catch((e) => { console.log(`[cw-e2e] ${label}: the page shows ${JSON.stringify(last)}`); throw e; });
       console.log(`[cw-e2e] click "${label}" -> console ${routeOf(id)} in the VS Code look (data-ide-look=${seen.look}): "${seen.text.slice(0, 110)}"`);
       if (label === "Tasks" && process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-workspace-tasks-console-page-vscode-look.png"); }
       if (label === "CorvinTV" && process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-plugins-corvintv-console-page-vscode-look.png"); }

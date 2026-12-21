@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.63 (2026-12-21)
+
+- **Tasks, Projects, Knowledge and CorvinTV open the console's own pages, in the VS Code look** (docs/ADR-0034).
+  - In the Windows menu, Workspace > Tasks / Projects / Knowledge open the console's Tasks, Projects and Knowledge Graph pages.
+  - CorvinTV moved to **Plugins** and opens the console's CorvinTV page.
+  - Decision and Voice Summary are unchanged.
+- **The IDE-built views stay** for what a console page cannot do: opening files, evidence and knowledge references in the editor.
+  - They are reachable through the chat's own tabs, "CorvinOS: Open Task Manager" and the layout presets.
+  - A row falls back to them when the console offers no such page.
+- **Standing rule:** every panel taken over from the console appears in the VS Code look. The classic look is only an explicit
+  per-window switch.
+
 ## 0.6.62 (2026-12-21)
 
 - **The chat's side bar holds the chat only** (docs/ADR-0033). Decision and Voice Summary are no longer views stacked beside the
