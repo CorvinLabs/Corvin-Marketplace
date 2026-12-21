@@ -610,6 +610,31 @@ client swallows exactly that, and the IDE then simply is not steered.
 | `edit.replace` | change | `path`, `startLine`, `endLine`, `text` (whole lines, 1-based, inclusive; not saved) |
 | `terminal.run` | danger | `command` (one line, at most 1000 characters) |
 | `command.run` | danger | `id`, `args?` (array, at most 1000 characters as JSON) |
+| `surface.read` | read | `plugin` - the declared elements of an OPEN plugin window and its `rev` (see "Element control" below) |
+| `surface.fill` | change | `plugin`, `element`, `value`, `rev` |
+| `surface.press` | danger | `plugin`, `action`, `rev` |
+| `surface.tool` | read for `get`, change otherwise | `plugin`, `element`, `op`, `args?`, `rev` |
+
+### Element control of plugin windows (ADR-2367)
+
+Corvin operates what a plugin window DECLARES - a field by its `id`, a button by its declared `action`, a tool element by its `id` and an
+operation its tool offers - never a selector or a coordinate, and never `frame` pages, the rating, the AI notice, dialogs or the chat's
+own input and send (none of them is a declared element of any window). An author excludes an element with `agent: false`, the whole
+window with `agent_control: false`; a field with `sensitive: true` is written but never read back (`surface.read` says only `filled`).
+
+- Host -> page `{type:"control", id, op:"read"|"fill"|"press"|"tool", args}`; page -> host `{type:"controlResult", id, ok, result|error}`.
+  The host answers the console only after the page confirmed (5 s; no confirmation = not applied). The page flashes the element and
+  shows "Corvin filled ..." in its status line.
+- `rev`: a hash of the window's current declaration from `surface.read`; a change with another `rev` is refused ("read it again").
+- Checked BEFORE the question: an open spec/tool window, not excluded, the element exists and is open to Corvin, the value fits the field
+  (text length, number, one of the options), a drawing to load is a valid `corvin.drawing`.
+- The question names the window, its plugin id and origin, and shows the full value; for `press` every value the action sends (a sensitive
+  field only as "sent, not shown"). A `community` window (every imported file) is asked every time; `builtin`/`vetted` windows may be
+  allowed "for this chat", per window and separate from file edits. A press is asked every time.
+- `press` runs the window's action exactly as a click (only the inputs the action declares are sent): the console audits
+  `ide.surface.invoke` before it runs, a `chat_prompt` lands in the chat's input box - sending stays with the person.
+- Host tools offer `controls()` (operations with their tier) and `control(op, args)`; the sketch: `get`, `load {drawing}`, `clear`, `undo`.
+- The console audits every element action as `ide.action` with `trigger` = `<plugin>/<element>` and the outcome - never a value.
 
 - read and layout need the setting `view` or `ask`; change and danger need `ask` and a trusted workspace, and the person's yes: a change may be
   allowed for the chat (except in files that make something run: `.vscode`, `.git`, `.github`, ...), a danger is asked every time.

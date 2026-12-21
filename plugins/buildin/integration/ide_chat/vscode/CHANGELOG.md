@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.42 (2026-12-21)
+
+- **Corvin can operate plugin windows.** With "CorvinOS: IDE control" set to `ask`, Corvin can read a plugin window, fill its fields,
+  press its buttons and use its tools (the sketch: load a drawing, clear, undo) - only the fields, buttons and tools the window declares,
+  and every change only after you allowed it in VS Code's question, which shows the window and the full value. A press is asked every
+  time and shows every value the button sends; a window from someone else (an imported file) is asked every time. The window flashes
+  what Corvin touched and says so in its status line. Never reachable for Corvin: the rating, the AI notice, dialogs, the chat's own
+  input and send, and fields or windows their author closed to it; a field marked sensitive is never read back.
+- **Fix:** a button in a window with more fields than its action uses works again (it sent every field and was refused).
+- **Fix:** what you type or draw in a plugin window is no longer wiped when CorvinOS refreshes its window list.
+
 ## 0.6.41 (2026-12-21)
 
 - **Further views open in the same window.** A second chat, the Task Manager, Knowledge, CorvinTV, the side chat and plugin windows now

@@ -87,6 +87,8 @@ write("vscode/media/sideChat.html", sideHtml);
 copy("shared/client/corvin-client.mjs", "vscode/lib/corvin-client.mjs");
 copy("shared/client/setup.mjs", "vscode/lib/setup.mjs");
 copy("shared/client/lang-detect.mjs", "vscode/lib/lang-detect.mjs");
+// the host checks a drawing Corvin wants to load into a sketch BEFORE it asks the person (ADR-2367, surface.tool load)
+copy("shared/webview/drawing-format.js", "vscode/lib/drawing-format.js");
 copy("shared/client/voice-check.mjs", "vscode/lib/voice-check.mjs");
 copy("shared/client/console-ready.mjs", "vscode/lib/console-ready.mjs");
 copy("shared/client/diffmodel.mjs", "vscode/lib/diffmodel.mjs");

@@ -63,11 +63,26 @@
     return card;
   }
 
-  /** Mounts a window. Returns { element, update(spec), getValues(), destroy() }. */
+  /** A short flash around an element Corvin just operated, so the person sees where it acted (ADR-2367). */
+  function flash(node) {
+    if (!node || !node.style) return;
+    const before = node.style.outline;
+    node.style.outline = "2px solid var(--accent, #3794ff)";
+    node.style.outlineOffset = "2px";
+    setTimeout(() => { node.style.outline = before; }, 1600);
+  }
+
+  /**
+   * Mounts a window. Returns { element, update(spec), getValues(), snapshot(), control(op, args), destroy() }.
+   * snapshot/control are the agent's element control (ADR-2367): only DECLARED elements - a field by its id, a button by its action, a
+   * tool element by its id and the operations its tool offers - and none an author excluded (`agent: false`). A `sensitive` field is
+   * never read back (only whether it is filled). Nothing else of the page is reachable this way.
+   */
   function mount(container, spec, opts = {}) {
     const tools = opts.tools || {};
     let mounted = [];               // host tools to destroy
     let fields = new Map();         // id -> () => value
+    let controls = new Map();       // element id / "action:<id>" -> { decl, node, set?, inst? }
     const wrap = css(el("div", "surface"), { display: "flex", flexDirection: "column", gap: "8px", width: "100%", height: "100%",
       minHeight: "0", boxSizing: "border-box", overflow: "auto" });
     container.append(wrap);
@@ -82,6 +97,7 @@
       for (const t of mounted) { try { t.destroy(); } catch { /* already gone */ } }
       mounted = [];
       fields = new Map();
+      controls = new Map();
       wrap.textContent = "";
       const errs = validate(next);
       if (errs.length) { errorCard(wrap, "This window sent data it cannot show", errs); return; }
@@ -128,6 +144,7 @@
           lab.append(input);
           wrap.append(lab);
           fields.set(s.id, () => (s.input === "number" ? (input.value === "" ? null : Number(input.value)) : input.value));
+          controls.set(s.id, { decl: s, node: input, set: (v) => { input.value = v == null ? "" : String(v); input.dispatchEvent(new Event("input", { bubbles: true })); } });
         } else if (s.type === "tool") {
           const box = css(el("div", "surface-tool"), { display: "flex", flexDirection: "column", gap: "4px", minHeight: "320px", height: "55vh" });
           box.dataset.tool = s.tool;
@@ -143,14 +160,81 @@
           const inst = impl.mount(slot, {});
           mounted.push(inst);
           fields.set(s.id, () => (typeof inst.getDrawing === "function" ? inst.getDrawing() : null));
+          controls.set(s.id, { decl: s, node: box, inst });
         } else if (s.type === "button") {
           const b = el("button", "surface-button", s.label || s.action);
           b.type = "button";
           b.dataset.action = s.action;
           b.addEventListener("click", () => { if (typeof opts.onInvoke === "function") opts.onInvoke({ action: s.action, values: getValues() }); });
           wrap.append(b);
+          if (!controls.has(`action:${s.action}`)) controls.set(`action:${s.action}`, { decl: s, node: b });
         }
       }
+    }
+
+    const toolOps = (inst) => (inst && typeof inst.controls === "function" ? inst.controls() : []);
+
+    /** The declared elements as the agent may see them (ADR-2367). */
+    function snapshot() {
+      const values = getValues();
+      const out = [];
+      for (const [key, c] of controls) {
+        const d = c.decl;
+        const controllable = d.agent !== false;
+        if (d.type === "field") {
+          const v = values[d.id];
+          out.push({ type: "field", id: d.id, label: d.label || d.id, input: d.input || "text", ...(d.options ? { options: d.options } : {}),
+            max_length: d.max_length || 500, controllable, sensitive: d.sensitive === true,
+            ...(d.sensitive === true ? { filled: v !== "" && v != null } : { value: typeof v === "string" ? v.slice(0, 2000) : v }) });
+        } else if (d.type === "button") {
+          out.push({ type: "button", action: d.action, label: d.label || d.action, controllable });
+        } else if (d.type === "tool") {
+          const ops = toolOps(c.inst);
+          out.push({ type: "tool", id: d.id, tool: d.tool, label: d.label || d.tool, controllable: controllable && ops.length > 0, ops });
+        }
+        void key;
+      }
+      return { elements: out };
+    }
+
+    /** One element operation of the agent, already allowed by the person in the host. Throws a plain message on anything not allowed. */
+    async function control(op, args = {}) {
+      const say = typeof opts.onControl === "function" ? opts.onControl : () => {};
+      if (op === "read") return snapshot();
+      if (op === "fill") {
+        const c = controls.get(String(args.element || ""));
+        if (!c || c.decl.type !== "field") throw new Error(`no field "${args.element}" in this window`);
+        if (c.decl.agent === false) throw new Error(`the field "${c.decl.label || c.decl.id}" is not open to Corvin`);
+        const d = c.decl;
+        let v = args.value;
+        if (d.input === "number") { if (v === "" || v == null || !Number.isFinite(Number(v))) throw new Error("the field takes a number"); v = Number(v); }
+        else if (d.input === "select") { if (!(d.options || []).includes(v)) throw new Error(`the field takes one of: ${(d.options || []).join(", ")}`); }
+        else if (typeof v !== "string" || v.length > (d.max_length || 500)) throw new Error(`the field takes text of at most ${d.max_length || 500} characters`);
+        c.set(v);
+        flash(c.node);
+        say(`Corvin filled "${d.label || d.id}".`);
+        const after = fields.get(d.id)();
+        return { element: d.id, ...(d.sensitive === true ? { filled: after !== "" && after != null } : { value_after: after }) };
+      }
+      if (op === "press") {
+        const c = controls.get(`action:${String(args.action || "")}`);
+        if (!c) throw new Error(`no button for the action "${args.action}" in this window`);
+        if (c.decl.agent === false) throw new Error(`the button "${c.decl.label || c.decl.action}" is not open to Corvin`);
+        flash(c.node);
+        say(`Corvin pressed "${c.decl.label || c.decl.action}".`);
+        return { action: c.decl.action, values: getValues() };      // the host runs the action, exactly as on a click
+      }
+      if (op === "tool") {
+        const c = controls.get(String(args.element || ""));
+        if (!c || c.decl.type !== "tool") throw new Error(`no tool element "${args.element}" in this window`);
+        if (c.decl.agent === false) throw new Error(`the tool "${c.decl.label || c.decl.id}" is not open to Corvin`);
+        const ops = toolOps(c.inst);
+        if (!ops.some((o) => o.op === args.op)) throw new Error(`the tool "${c.decl.tool}" offers ${ops.map((o) => o.op).join(", ") || "no operations"}`);
+        const result = await c.inst.control(args.op, args.args || {});
+        if (args.op !== "get") { flash(c.node); say(`Corvin used "${args.op}" on "${c.decl.label || c.decl.id}".`); }
+        return { element: c.decl.id, op: args.op, ...(result && typeof result === "object" ? { result } : {}) };
+      }
+      throw new Error(`unknown control "${op}"`);
     }
 
     draw(spec);
@@ -158,6 +242,8 @@
       element: wrap,
       update: draw,
       getValues,
+      snapshot,
+      control,
       destroy() { for (const t of mounted) { try { t.destroy(); } catch { /* gone */ } } wrap.remove(); },
     };
   }

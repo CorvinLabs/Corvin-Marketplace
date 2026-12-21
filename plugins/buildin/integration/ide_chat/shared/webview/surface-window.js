@@ -27,6 +27,10 @@
   }
 
   function show(w) {
+    // the host sends an open window's description again on every list refresh (a reconnect, a new window elsewhere): an unchanged
+    // window keeps what is typed and drawn in it - redrawing would wipe the person's (or Corvin's) input
+    const same = (a, b) => JSON.stringify([a.content, a.actions, a.title]) === JSON.stringify([b.content, b.actions, b.title]);
+    if (mounted && win && win.plugin_id === w.plugin_id && same(win, w)) { win = w; return; }
     win = w;
     lastRun = null;
     rating.hidden = true;
@@ -41,7 +45,20 @@
         say("Sending...", "info");
         post({ type: "invoke", plugin: w.plugin_id, action, values });
       },
+      onControl: (text) => say(text, "info"),        // "Corvin filled ..." - the person sees what Corvin did (ADR-2367)
     });
+  }
+
+  /** The host relays one element operation the person allowed (ADR-2367); the page answers what really happened. */
+  async function onControl(m) {
+    const id = String(m.id || "");
+    try {
+      if (!mounted) throw new Error("the window is not drawn yet");
+      const result = await mounted.control(String(m.op || ""), m.args || {});
+      post({ type: "controlResult", id, ok: true, result });
+    } catch (e) {
+      post({ type: "controlResult", id, ok: false, error: String((e && e.message) || e).slice(0, 300) });
+    }
   }
 
   for (const b of rating.querySelectorAll("button[data-rating]")) {
@@ -56,6 +73,7 @@
   window.addEventListener("message", (ev) => {
     const m = ev.data || {};
     if (m.type === "surface" && m.window) show(m.window);
+    else if (m.type === "control") onControl(m);
     else if (m.type === "invokeResult") {
       if (!m.ok) { say(m.error || "The window's action failed.", "error"); return; }
       say(m.kind === "chat_prompt" ? "The message is in the chat box - check it and press Enter to send." : "Done.", "ok");

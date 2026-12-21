@@ -20,6 +20,8 @@ const { intoOwnWindow, intoMainWindow, track, dockColumn, focusMain } = require(
 const SLOTS = 6;
 const PANEL_TYPE = "corvinos.surfaceTab";
 const SUPPORTED_PROTOCOL = 1;
+/** How long the host waits for a window page to confirm an element operation (ADR-2367). */
+const CONTROL_WAIT_MS = 5000;
 
 class SurfaceHost {
   /** deps: { context, getClient(): CorvinClient|null, chat: { reveal(prefill) }, log(msg) } */
@@ -34,6 +36,7 @@ class SurfaceHost {
     this.slotViews = new Array(SLOTS).fill(null);
     this.listeners = new Set();  // told after every change of the list or of a window's place (the "Windows" list under the icon)
     this.floating = new Set();   // plugin windows whose tab was moved into a window of their own (ADR-0023)
+    this.pending = new Map();    // element operations waiting for the page's confirmation (ADR-2367)
     this.openIn = () => "docked"; // set by activate(): where a window opens without a place ("window" | "docked", corvinos.windows.openIn)
   }
 
@@ -128,6 +131,100 @@ class SurfaceHost {
     webview.onDidReceiveMessage((m) => { this.onMessage(webview, getPluginId(), m).catch((e) => webview.postMessage({ type: "error", message: e.message })); });
   }
 
+  /** A window's action, from a click or from Corvin's `surface.press`: the console audits first, records a learning run, answers. */
+  async runAction(webview, pluginId, action, values) {
+    const client = this.getClient();
+    if (!client) { webview.postMessage({ type: "offline" }); throw new Error("CorvinOS is not connected"); }
+    try {
+      // only the inputs the action declares: a window may hold more fields than one action takes (the console refuses the rest)
+      const decl = ((this.windows.get(pluginId) || {}).actions || []).find((a) => a.id === action);
+      const wanted = decl && decl.inputs ? Object.keys(decl.inputs) : null;
+      const sent = wanted && values && typeof values === "object" ? Object.fromEntries(Object.entries(values).filter(([k]) => wanted.includes(k))) : values;
+      const r = await client.surfaceInvoke(pluginId, String(action || ""), sent);
+      const prompt = r.kind === "chat_prompt" && typeof r.prompt === "string";
+      if (prompt && this.chat) await this.chat.reveal(r.prompt);           // into the chat's input box - sending stays with the person
+      webview.postMessage({ type: "invokeResult", ok: true, kind: r.kind, run_id: r.run_id, learning_skill: r.learning_skill });
+      return { kind: r.kind, run_id: r.run_id, prompt_in_chat_box: prompt };
+    } catch (e) {
+      webview.postMessage({ type: "invokeResult", ok: false, error: e.message });
+      throw e;
+    }
+  }
+
+  // ---- element control by the agent (ADR-2367) ---------------------------------------------------------------------------------
+  /** The window's current declaration as a short hash: an element address is only valid for the declaration it was read from. */
+  revOf(w) {
+    const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(",")}]`
+      : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}` : JSON.stringify(v));
+    return crypto.createHash("sha256").update(canon({ content: w.content, actions: w.actions || [] })).digest("hex").slice(0, 16);
+  }
+
+  /** The webview of an OPEN window (a tab, a side-bar slot), or null. */
+  pageOf(pluginId) {
+    const tab = this.tabs.get(pluginId);
+    if (tab) return tab.webview;
+    const i = this.slots.indexOf(pluginId);
+    return i >= 0 && this.slotViews[i] ? this.slotViews[i].webview : null;
+  }
+
+  /** One request to the window's page; the answer is what the page really did. No answer in time: not applied. */
+  ask(webview, op, args) {
+    const id = crypto.randomBytes(8).toString("hex");
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("the window did not confirm in time: nothing is known to have changed")); }, CONTROL_WAIT_MS);
+      this.pending.set(id, { resolve, reject, timer });
+      webview.postMessage({ type: "control", id, op, args });
+    });
+  }
+
+  /**
+   * The checks before anything is asked or done: an open spec/tool window of this tenant that its author left open to Corvin, and - for
+   * a change - the same declaration (`rev`) the agent read. Returns { w, page, rev }.
+   */
+  async target(pluginId, args, { change }) {
+    if (typeof pluginId !== "string" || !pluginId) throw new Error("plugin must name a plugin window");
+    if (!this.windows.has(pluginId)) await this.refresh();
+    const w = this.windows.get(pluginId);
+    if (!w) throw new Error(`no plugin window ${JSON.stringify(pluginId.slice(0, 80))} (only plugin windows can be controlled; the chat, the rating and dialogs never)`);
+    const kind = w.content && w.content.kind;
+    if (kind !== "spec" && kind !== "tool") throw new Error(`a ${kind || "unknown"} window cannot be controlled (only declared spec and tool windows)`);
+    if (w.agent_control === false) throw new Error(`the window "${w.title}" is not open to Corvin (its author excluded it)`);
+    const page = this.pageOf(pluginId);
+    if (!page) throw new Error(`the window "${w.title}" is not open: surface.open it first`);
+    const rev = this.revOf(w);
+    if (change && args.rev !== rev) throw new Error("the window changed since it was read (rev): read it again");
+    return { w, page, rev };
+  }
+
+  /** `surface.read`: the declared elements and the rev to address them with. */
+  async controlRead(pluginId) {
+    const { w, page, rev } = await this.target(pluginId, {}, { change: false });
+    const snap = await this.ask(page, "read", {});
+    return { plugin: pluginId, title: w.title, origin: w.origin || "community", rev, elements: snap.elements };
+  }
+
+  /** Before the question: what exactly would happen, checked against the page's declared elements. */
+  async controlPlan(pluginId, op, args) {
+    const { w, page } = await this.target(pluginId, args, { change: true });
+    const snap = await this.ask(page, "read", {});
+    const els = snap.elements || [];
+    const name = op === "press" ? args.action : args.element;
+    const el = els.find((e) => (op === "press" ? e.type === "button" && e.action === name : e.id === name && e.type === (op === "fill" ? "field" : "tool")));
+    if (!el) throw new Error(`no ${op === "press" ? "button for the action" : op === "fill" ? "field" : "tool element"} "${String(name).slice(0, 60)}" in "${w.title}"`);
+    if (!el.controllable) throw new Error(`"${el.label}" in "${w.title}" is not open to Corvin`);
+    if (op === "tool" && !(el.ops || []).some((o) => o.op === args.op)) throw new Error(`the tool offers ${(el.ops || []).map((o) => o.op).join(", ")}`);
+    return { w, el, snap };
+  }
+
+  /** The agent's operation, after the person allowed it. */
+  async control(pluginId, op, args) {
+    const { page } = await this.target(pluginId, args, { change: op !== "tool" || args.op !== "get" });
+    const out = await this.ask(page, op, args);
+    if (op !== "press") return out;
+    const run = await this.runAction(page, pluginId, out.action, out.values);        // exactly the path of a click
+    return { action: out.action, ...run };
+  }
+
   async onMessage(webview, pluginId, m) {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
@@ -135,16 +232,18 @@ class SurfaceHost {
       if (w) webview.postMessage({ type: "surface", window: w });
       return;
     }
+    if (m.type === "controlResult" && typeof m.id === "string") {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      clearTimeout(p.timer);
+      if (m.ok) p.resolve(m.result || {}); else p.reject(new Error(String(m.error || "the window refused")));
+      return;
+    }
     const client = this.getClient();
     if (!client) { webview.postMessage({ type: "offline" }); return; }
     if (m.type === "invoke" && m.plugin === pluginId) {
-      try {
-        const r = await client.surfaceInvoke(pluginId, String(m.action || ""), m.values);
-        if (r.kind === "chat_prompt" && typeof r.prompt === "string" && this.chat) await this.chat.reveal(r.prompt);
-        webview.postMessage({ type: "invokeResult", ok: true, kind: r.kind, run_id: r.run_id, learning_skill: r.learning_skill });
-      } catch (e) {
-        webview.postMessage({ type: "invokeResult", ok: false, error: e.message });
-      }
+      await this.runAction(webview, pluginId, m.action, m.values).catch(() => {});
     } else if (m.type === "rate" && m.plugin === pluginId && m.run_id && m.skill) {
       try { await client.rateRun(m.skill, m.rating, m.run_id); } catch (e) { webview.postMessage({ type: "error", message: e.message }); }
     }
@@ -290,6 +389,7 @@ class SurfaceHost {
       `"${p.title}" (${p.plugin_id}) - shows: ${p.content_kind === "tool" ? `the ${p.tool} tool` : p.elements.join(", ")}`,
       ...p.actions.map((a) => `Action "${a.label || a.id}" (${a.kind})${a.template ? `: ${a.template}` : ""}`),
       `Reads from the editor: ${p.context.length ? p.context.join(", ") : "nothing"}. IDE actions: ${p.ide_actions.length ? p.ide_actions.join(", ") : "none"}.`,
+      p.agent_control === false ? "Corvin may not operate its fields and buttons." : "Corvin may operate its fields and buttons; each change is asked here first.",
       p.update_of ? `Replaces the installed version ${p.update_of}.` : "",
       `sha256 ${p.sha256.slice(0, 16)}...`,
     ].filter(Boolean);

@@ -44,6 +44,7 @@ an hour. Turn it off with `corvinos.install.auto` (VS Code) or *Set CorvinOS up 
 | Find All References on an id | yes | not yet |
 | A knowledge-base file's `commits:` entries open as one multi-file diff | yes | not yet |
 | Opening a decision, concept or task from the code renders it as Markdown next to the code, not the raw file (ADR-0017): a dockable Decision panel by default, or the chat's reader (`corvinos.decisionView`) | yes | no (opens the file, as before) |
+| Corvin operates plugin windows: reads them, fills declared fields, presses declared buttons, uses tools like the sketch - each change only after your yes in VS Code's question (ADR-0026, Corvin-Knowledge ADR-2367) | yes | not yet |
 | Your window arrangement is saved and restored at start (chat windows with their chats included); ready-made layouts Focus / Workbench / Detached; docked windows as one block; Settings > Windows & Layout (ADR-0025) | yes | not yet |
 | Several chats at once: "New chat window" opens an independent chat beside the others (own conversation, docked or in its own window); Projects, Knowledge and CorvinTV each in a window of their own (ADR-0024) | yes | not yet |
 | Every window (chat, Task Manager, side chat, Decision, Voice Summary, Settings, plugin windows) opens embedded in this window by default and can run in a VS Code window of its own on request (`corvinos.windows.openIn`, ADR-0023) | yes | not yet |

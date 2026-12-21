@@ -248,6 +248,73 @@ class IdeControl {
       return this.surfaces.close(str(a.plugin, "plugin", 80));
     });
 
+    // Elements INSIDE a plugin window (ADR-2367): declared fields, buttons and tool elements only, through the host (surfaceHost.js),
+    // which refuses frame windows, windows or elements their author excluded, closed windows and a stale `rev`. Every change is asked;
+    // a window of a community plugin (every imported file) is asked every time, never "for this chat". The rating, the AI notice,
+    // dialogs and the chat's input/send are not declared elements of any window, so no address reaches them.
+    const surfaces = () => { if (!this.surfaces) throw err("plugin windows are not available"); return this.surfaces; };
+    const show = (v) => {
+      const s = typeof v === "string" ? v : JSON.stringify(v);
+      return s.length > MAX_PREVIEW_CHARS ? `${s.slice(0, MAX_PREVIEW_CHARS)}\n... and ${s.length - MAX_PREVIEW_CHARS} more characters that are not shown here` : s;
+    };
+    const grantFor = (plan) => ({
+      grantKey: `surface:${plan.w.plugin_id}`,
+      noGrant: !["builtin", "vetted"].includes(plan.w.origin),       // community / imported: asked every time
+      title: `CorvinOS wants to operate the window "${plan.w.title}"`,
+    });
+    def("surface.read", "read", async (a) => surfaces().controlRead(str(a.plugin, "plugin", 80)));
+
+    def("surface.fill", "change", async (a) => surfaces().control(a.plugin, "fill", { element: a.element, value: a.value, rev: a.rev }));
+    T["surface.fill"].check = async (a) => {
+      str(a.plugin, "plugin", 80); str(a.element, "element", 48); str(a.rev, "rev", 64);
+      if (typeof a.value === "string" && HIDDEN_CHARS.test(a.value.replace(/[\t\r\n]/g, ""))) throw err("value must not contain invisible characters");
+      const plan = await surfaces().controlPlan(a.plugin, "fill", a);
+      const v = plan.el.input === "number" ? Number(a.value) : a.value;
+      if (plan.el.input === "number" && !Number.isFinite(v)) throw err("the field takes a number");
+      if (plan.el.input === "select" && !(plan.el.options || []).includes(v)) throw err(`the field takes one of: ${(plan.el.options || []).join(", ")}`);
+      if (plan.el.input !== "number" && plan.el.input !== "select" && (typeof v !== "string" || v.length > plan.el.max_length)) throw err(`the field takes text of at most ${plan.el.max_length} characters`);
+      return { ...plan, grant: grantFor(plan) };
+    };
+    T["surface.fill"].describe = (a, c) => `Fill the field "${c.el.label}" in the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}) with:\n\n${show(a.value)}`;
+
+    // Pressing runs the window's action exactly as a click: a run is recorded and audited, a prompt lands in the chat box. More than
+    // filling a field - so it is a danger action: asked every time, never for the chat, with every value it sends shown in the question.
+    def("surface.press", "danger", async (a) => surfaces().control(a.plugin, "press", { action: a.action, rev: a.rev }));
+    T["surface.press"].check = async (a) => {
+      str(a.plugin, "plugin", 80); str(a.action, "action", 48); str(a.rev, "rev", 64);
+      const plan = await surfaces().controlPlan(a.plugin, "press", a);
+      return { ...plan, grant: { ...grantFor(plan), noGrant: true } };
+    };
+    T["surface.press"].describe = (a, c) => {
+      const vals = (c.snap.elements || []).filter((e) => e.type === "field" || e.type === "tool").map((e) => {
+        if (e.type === "tool") return `- ${e.label}: the ${e.tool} as it is now`;
+        if (e.sensitive) return `- ${e.label}: (a sensitive field - its value is sent, not shown here)`;
+        return `- ${e.label}: ${show(e.value == null ? "" : e.value)}`;
+      });
+      return `Press "${c.el.label}" in the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}). The window's action runs as on a click, with:\n\n${vals.join("\n") || "(no values)"}`;
+    };
+
+    // A host tool's operation (T-0666): `get` reads; load/clear/undo change and are asked like a fill.
+    def("surface.tool", "read", async (a) => surfaces().control(a.plugin, "tool", { element: a.element, op: a.op, args: a.args || {}, rev: a.rev }));
+    T["surface.tool"].tierOf = (a) => (a && a.op === "get" ? "read" : "change");
+    T["surface.tool"].check = async (a) => {
+      str(a.plugin, "plugin", 80); str(a.element, "element", 48); str(a.op, "op", 20); str(a.rev, "rev", 64);
+      if (a.args !== undefined && (typeof a.args !== "object" || Array.isArray(a.args) || JSON.stringify(a.args).length > 400_000)) throw err("args must be an object");
+      if (a.op === "load") {
+        const F = require("../lib/drawing-format.js");
+        const r = F.validate(a.args && a.args.drawing);
+        if (!r.ok) throw err(`the drawing is not a valid corvin.drawing: ${r.errors.slice(0, 3).join("; ")}`);
+      }
+      const plan = await surfaces().controlPlan(a.plugin, "tool", a);
+      return { ...plan, grant: grantFor(plan) };
+    };
+    T["surface.tool"].describe = (a, c) => {
+      const d = a.args && a.args.drawing;
+      const what = a.op === "load" && d ? `load a drawing (${d.width}x${d.height}, ${(d.strokes || []).length} strokes) - it replaces what is drawn now`
+        : a.op === "clear" ? "clear the drawing" : a.op === "undo" ? "undo the last stroke" : a.op;
+      return `In the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}), ${c.el.label}: ${what}`;
+    };
+
     // The assistant's browser (the console's corvin-browser tool) shown live in an editor tab: it opens pages, reads, clicks and types there.
     def("browser.watch", "layout", async () => {
       if (!this.browser) throw err("the browser view is not available");
@@ -327,20 +394,23 @@ class IdeControl {
       if (!a) throw err(`unknown action ${JSON.stringify(String(action).slice(0, 60))}`);
       const args = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
       const mode = this.mode();
-      if (!this.allowed(a.tier, mode)) throw err(mode === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${a.tier} actions need the setting corvinos.ide.control = "ask"`);
-      if ((a.tier === "change" || a.tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
+      // an action may take its tier from its arguments (a tool's `get` reads, its `load` changes - ADR-2367)
+      const tier = typeof a.tierOf === "function" ? a.tierOf(args) : a.tier;
+      if (!this.allowed(tier, mode)) throw err(mode === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${tier} actions need the setting corvinos.ide.control = "ask"`);
+      if ((tier === "change" || tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
       if (typeof args.path === "string") what = args.path.slice(0, 300);
+      else if (typeof args.plugin === "string") what = `${args.plugin.slice(0, 80)}${typeof args.element === "string" ? `/${args.element.slice(0, 48)}` : typeof args.action === "string" ? `/${args.action.slice(0, 48)}` : ""}`;
       let asked;
-      if (a.tier === "change" || a.tier === "danger") {
+      if (tier === "change" || tier === "danger") {
         asked = await a.check(args);
         what = a.describe(args, asked);
         if (this.asking) throw err("another question is still open in VS Code: wait for its answer");
         this.asking = true;
         const since = this.now();
-        let yes; try { yes = await this.ask(asked && asked.always ? "danger" : a.tier, what, chatKey); } finally { this.asking = false; }
+        let yes; try { yes = await this.ask(asked && asked.always ? "danger" : tier, what, chatKey, (asked && asked.grant) || {}); } finally { this.asking = false; }
         if (!yes) throw err("the person declined");
         if (!alive() || this.now() - since > ANSWER_WITHIN_MS) throw err("the answer came too late: nothing was done");
-        if (!this.allowed(a.tier, this.mode()) || !vscode.workspace.isTrusted) throw err("IDE control was switched off while the question was open");
+        if (!this.allowed(tier, this.mode()) || !vscode.workspace.isTrusted) throw err("IDE control was switched off while the question was open");
       }
       const result = await a.fn(args, asked);
       return done(true, { result });
@@ -352,14 +422,20 @@ class IdeControl {
 
 /** The question for change and danger: modal, names the exact action; a change may be granted for the rest of the chat, a danger never. */
 function makeAsk(grants) {
-  return async (tier, text, chatKey) => {
-    if (tier === "change" && grants.has(chatKey)) return true;
+  /**
+   * `opts` (plugin-window elements, ADR-2367): `grantKey` - the grant is per window, so allowing a window's fields for the chat never
+   * allows file edits and the other way round; `noGrant` - asked every time (community windows, every press); `title` - names the window.
+   */
+  return async (tier, text, chatKey, opts = {}) => {
+    const key = opts.grantKey ? `${chatKey}::${opts.grantKey}` : chatKey;
+    const grantable = tier === "change" && !opts.noGrant;
+    if (grantable && grants.has(key)) return true;
     const once = "Allow once";
     const chat = "Allow for this chat";
-    const buttons = tier === "change" ? [once, chat] : [once];
-    const title = tier === "change" ? "CorvinOS wants to change a file" : "CorvinOS wants to do this in your VS Code";
+    const buttons = grantable ? [once, chat] : [once];
+    const title = opts.title || (tier === "change" ? "CorvinOS wants to change a file" : "CorvinOS wants to do this in your VS Code");
     const pick = await vscode.window.showWarningMessage(title, { modal: true, detail: text }, ...buttons);
-    if (pick === chat) grants.add(chatKey);
+    if (pick === chat && grantable) grants.add(key);
     return pick === once || pick === chat;
   };
 }

@@ -4811,6 +4811,23 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       },
       setTool, undo, redo: redoOne, clear,
       isEmpty: () => doc.strokes.length === 0,
+      /**
+       * The host-tool control contract (ADR-2367, T-0666): the operations Corvin may run on this sketch, each with its tier - the host
+       * asks the person before every one that is not a read. `load` takes a whole `corvin.drawing` document and validates it first.
+       */
+      controls: () => [
+        { op: "get", tier: "read" },
+        { op: "load", tier: "change", args: { drawing: "corvin.drawing v1" } },
+        { op: "clear", tier: "change" },
+        { op: "undo", tier: "change" },
+      ],
+      control(op, args = {}) {
+        if (op === "get") return { drawing: F.validate(doc).doc };
+        if (op === "load") { api.load(args.drawing); return { strokes: doc.strokes.length }; }
+        if (op === "clear") { clear(); return { strokes: doc.strokes.length }; }
+        if (op === "undo") { undo(); return { strokes: doc.strokes.length }; }
+        throw new Error(`the sketch offers get, load, clear and undo, not "${op}"`);
+      },
       /** Re-fits after a size change the observer cannot see (e.g. a host that moves the surface between windows). */
       resize: fit,
       /** The CSS pixels one drawing unit takes on screen now. */

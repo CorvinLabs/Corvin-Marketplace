@@ -271,3 +271,34 @@ test("a console from before IDE control says 'unknown type' to the hello: the ch
   h.onEvent({ type: "error", message: "unknown type: 'other'" });
   assert.deepEqual(events.map((e) => e.message), ["unknown type: 'other'"]);
 });
+
+test("element control (ADR-2367): view offers reading a window and a tool's get; filling and pressing need ask", async (t) => {
+  const { ide, mode } = setup(t);
+  const el = () => ide.actions().filter((a) => a.startsWith("surface.") && !/open|focus|close/.test(a)).sort();
+  assert.deepEqual(el(), ["surface.read", "surface.tool"]);
+  ide.surfaces = { controlPlan: async () => { throw new Error("must not be reached"); } };
+  const r = await call(ide, "surface.tool", { plugin: "p", element: "s", op: "load", rev: "r" });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /change actions need the setting corvinos\.ide\.control = "ask"/, "a tool's load is a change, refused under view");
+  mode.control = "ask";
+  assert.deepEqual(el(), ["surface.fill", "surface.press", "surface.read", "surface.tool"]);
+});
+
+test("element control: a window's grant is per window, never for community windows or a press, and never a file-edit grant", async (t) => {
+  const { ide, asked, grants } = setup(t);
+  const opts = { grantKey: "surface:surface-x", title: 'CorvinOS wants to operate the window "X"' };
+  assert.equal(await ide.ask("change", "Fill ...", "chat1", { ...opts, noGrant: true }), true);
+  assert.equal(asked.at(-1).length, 3, "community: only Allow once (title, options, one button)");
+  assert.equal(asked.at(-1)[0], 'CorvinOS wants to operate the window "X"');
+  await ide.ask("change", "Fill ...", "chat1", opts);
+  assert.equal(asked.at(-1).length, 4, "builtin/vetted: Allow once and Allow for this chat");
+  grants.add("chat1");                                         // a file-edit grant for the chat ...
+  const n = asked.length;
+  await ide.ask("change", "Fill ...", "chat1", opts);
+  assert.equal(asked.length, n + 1, "... does not cover a window: it is asked");
+  grants.add("chat1::surface:surface-x");                      // the window's own grant
+  assert.equal(await ide.ask("change", "Fill ...", "chat1", opts), true);
+  assert.equal(asked.length, n + 1, "the window's grant answers without a question");
+  await ide.ask("danger", "Press ...", "chat1", { ...opts, noGrant: true });
+  assert.equal(asked.length, n + 2, "a press is asked every time, whatever was granted");
+});
