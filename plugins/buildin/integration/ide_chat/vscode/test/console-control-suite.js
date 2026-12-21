@@ -85,7 +85,7 @@ async function run() {
 
     // press New (danger, asked), fill title + id (change, asked), press Cancel (asked)
     r = await call("surface.press", { plugin: P, action: "workflows.new", rev });
-    assert.ok(r.ok && r.mode === "asked" && asked.at(-1).tier === "danger" && /Press "New workflow" in the plugin window "Workflows"/.test(asked.at(-1).text), `${JSON.stringify(r)} ${asked.at(-1) && asked.at(-1).text}`);
+    assert.ok(r.ok && r.mode === "asked" && asked.at(-1).tier === "danger" && /Press "New workflow" in the console window "Workflows"/.test(asked.at(-1).text), `${JSON.stringify(r)} ${asked.at(-1) && asked.at(-1).text}`);
     await waitFor(async () => (await titleInPage()) !== "(closed)", 10000, "the dialog open");
     r = await call("surface.fill", { plugin: P, element: "workflows.new-title", value: "Corvin E2E digest", rev });
     assert.ok(r.ok && r.mode === "asked" && asked.at(-1).tier === "change" && asked.at(-1).text.includes("Corvin E2E digest"), JSON.stringify(r));

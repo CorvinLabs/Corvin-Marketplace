@@ -170,17 +170,22 @@ class ConsolePanels {
   /** One request to the window's page; a hidden window is shown first (a hidden console window holds no page). */
   async ask(entry, req) {
     if (!entry.panel.visible) { entry.panel.reveal(entry.panel.viewColumn, true); }
+    // only a READ is repeated (a page that is still loading answers nothing yet); a fill or a press is sent exactly ONCE - a slow answer
+    // must never turn into a second click (the caller always reads first, so the page is there by then)
+    const once = req.op !== "read";
     const t0 = Date.now();
     for (;;) {
       try {
         return await new Promise((resolve, reject) => {
           const id = crypto.randomBytes(8).toString("hex");
-          const timer = setTimeout(() => { this.requests.delete(id); reject(Object.assign(new Error("the page did not answer in time"), { timeout: true })); }, 2500);
+          const timer = setTimeout(() => { this.requests.delete(id); reject(Object.assign(new Error("the page did not answer in time"), { timeout: true })); }, once ? 8000 : 2500);
           this.requests.set(id, { panel: entry.panel, resolve, reject, timer });
           entry.panel.webview.postMessage({ type: "corvin-ide-control", id, ...req });
         });
       } catch (e) {
-        if (!e.timeout || Date.now() - t0 > 15000) throw e.timeout ? new Error("the console window did not confirm in time: nothing is known to have changed") : e;
+        if (once || !e.timeout || Date.now() - t0 > 15000) {
+          throw e.timeout ? new Error(once ? "the console window did not confirm in time: it is not known whether it acted - read it again" : "the console window did not answer in time") : e;
+        }
       }
     }
   }

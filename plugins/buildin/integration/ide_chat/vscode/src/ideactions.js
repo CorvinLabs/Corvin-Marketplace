@@ -290,6 +290,8 @@ class IdeControl {
       const s = typeof v === "string" ? v : JSON.stringify(v);
       return s.length > MAX_PREVIEW_CHARS ? `${s.slice(0, MAX_PREVIEW_CHARS)}\n... and ${s.length - MAX_PREVIEW_CHARS} more characters that are not shown here` : s;
     };
+    /** What the question calls the window: a console window (ADR-2370) or a plugin window. */
+    const kindOf = (w) => (String(w && w.plugin_id).startsWith("console:") ? "console window" : "plugin window");
     const grantFor = (plan) => ({
       grantKey: `surface:${plan.w.plugin_id}`,
       noGrant: !["builtin", "vetted"].includes(plan.w.origin),       // community / imported: asked every time
@@ -309,7 +311,7 @@ class IdeControl {
       // a sensitive field is asked EVERY time: "for this chat" never covers it (ADR-2369 decision 3; review 2026-12-21 finding 1)
       return { ...plan, grant: plan.el.sensitive ? { ...grantFor(plan), noGrant: true } : grantFor(plan) };
     };
-    T["surface.fill"].describe = (a, c) => `Fill the field "${c.el.label}" in the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}) with:\n\n${show(a.value)}`;
+    T["surface.fill"].describe = (a, c) => `Fill the field "${c.el.label}" in the ${kindOf(c.w)} "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}) with:\n\n${show(a.value)}`;
 
     // Pressing runs the window's action exactly as a click: a run is recorded and audited, a prompt lands in the chat box. More than
     // filling a field - so it is a danger action: asked every time, never for the chat, with every value it sends shown in the question.
@@ -329,7 +331,7 @@ class IdeControl {
         if (e.sensitive) return `- ${e.label}: (a sensitive field - its value is sent, not shown here)`;
         return `- ${e.label}: ${show(e.value == null ? "" : e.value)}`;
       });
-      return `Press "${c.el.label}" in the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}). The window's action runs as on a click, with:\n\n${vals.join("\n") || "(no values)"}`;
+      return `Press "${c.el.label}" in the ${kindOf(c.w)} "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}). The window's action runs as on a click, with:\n\n${vals.join("\n") || "(no values)"}`;
     };
 
     // A host tool's operation (T-0666): `get` reads; load/clear/undo change and are asked like a fill.
