@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.41 (2026-12-21)
+
+- **Further views open in the same window.** A second chat, the Task Manager, Knowledge, CorvinTV, the side chat and plugin windows now
+  open embedded in this VS Code window - as tabs beside your code or at their place in the side bar - instead of popping up as windows
+  of their own. A click in the Windows list opens a view as its own tab, or brings an open one to the front.
+- **Own windows stay possible:** "Open in own window" in the Windows list, the Detached layout, or Settings > Windows & Layout > Open In
+  > window.
+- **Your saved arrangement:** if you never chose "own window" yourself, windows the old default had floated come back as tabs in this
+  window from now on (once).
+
 ## 0.6.40 (2026-12-21)
 
 - **Your arrangement is kept.** Where each CorvinOS window is - in its own window, a tab or the side bar - every open chat window with its

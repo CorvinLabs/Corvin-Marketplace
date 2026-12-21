@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.40",
+  "version": "0.6.41",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -889,15 +889,15 @@
           "corvinos.windows.openIn": {
             "type": "string",
             "enum": [
-              "window",
-              "docked"
+              "docked",
+              "window"
             ],
-            "default": "window",
+            "default": "docked",
             "enumDescriptions": [
-              "A window you open from the CorvinOS \"Windows\" list (or a plugin window opened without a place) runs in its own VS Code window",
-              "It opens docked: in the side bar under the CorvinOS icon or as an editor tab"
+              "Embedded in this VS Code window: a tab in the CorvinOS block beside your code, or its place in the side bar (default)",
+              "In a VS Code window of its own"
             ],
-            "markdownDescription": "Where CorvinOS windows open when you open them: in their own window (default) or docked. Nothing opens by itself at startup; every window goes back with its \"Dock\" button in the CorvinOS \"Windows\" list."
+            "markdownDescription": "Where a CorvinOS window opens when you open it: embedded in this VS Code window (default) or in a window of its own. Any window can still go into its own window with \"Open in own window\" in the CorvinOS \"Windows\" list, and back with \"Dock\"."
           },
           "corvinos.windows.restoreLayout": {
             "type": "boolean",

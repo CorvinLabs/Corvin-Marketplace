@@ -46,7 +46,9 @@ async function run() {
   const made = [];
   try {
     // 1. two chat windows, each in its own VS Code window (the default place)
-    assert.strictEqual(vscode.workspace.getConfiguration("corvinos").get("windows.openIn"), "window");
+    // the default is embedded since 0.6.41; this suite tests windows of their own, so it chooses them, as a person would
+    assert.strictEqual(vscode.workspace.getConfiguration("corvinos").get("windows.openIn"), "docked");
+    await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "window", vscode.ConfigurationTarget.Global);
     const n0 = (await cdp.windows()).length;
     await vscode.commands.executeCommand("corvinos.openChatWindow");
     await vscode.commands.executeCommand("corvinos.openChatWindow");

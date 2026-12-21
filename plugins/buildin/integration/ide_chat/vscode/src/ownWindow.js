@@ -13,10 +13,13 @@ const vscode = require("vscode");
 const panels = new Set();
 const listeners = new Set();
 
-/** Where a window opens when it is opened without a place: "window" (its own window, the default) or "docked" (side bar or tab). */
+/**
+ * Where a window opens when it is opened without a place: "docked" (embedded in this VS Code window - a tab in the CorvinOS block or its
+ * side-bar place; the default since 0.6.41, operator correction) or "window" (a VS Code window of its own, only when chosen).
+ */
 function openIn() {
   const v = vscode.workspace.getConfiguration("corvinos").get("windows.openIn");
-  return v === "docked" ? "docked" : "window";
+  return v === "window" ? "window" : "docked";
 }
 
 function changed() { for (const fn of listeners) { try { fn(); } catch { /* a listener's own problem */ } } }

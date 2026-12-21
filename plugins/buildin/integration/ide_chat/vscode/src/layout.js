@@ -127,8 +127,34 @@ class Layout {
     else if (place === "closed" && p.close) await p.close();
   }
 
+  /**
+   * Once per installation (0.6.41): until then the default put new windows into windows of their own, which the operator corrected to
+   * "embedded". A saved layout made under the old default would bring those windows back floating at every start, so - unless the person
+   * set "own window" themselves - its floating places become tabs in this window, once. Returns whether it changed anything.
+   */
+  async migrateToDocked() {
+    const FLAG = "corvinos.windows.dockedDefault.v1";
+    if (this.context.globalState.get(FLAG)) return false;
+    await this.context.globalState.update(FLAG, true);
+    const i = cfg().inspect ? cfg().inspect("windows.openIn") : null;
+    const chosen = i && [i.globalValue, i.workspaceValue, i.workspaceFolderValue].includes("window");
+    const s = this.saved();
+    if (chosen || !s) return false;
+    const dock = (p) => (p === "window" ? "tab" : p);
+    const next = {
+      ...s,
+      core: Object.fromEntries(Object.entries(s.core || {}).map(([k, v]) => [k, dock(v)])),
+      chats: (s.chats || []).map((c) => ({ ...c, place: dock(c.place) })),
+      surfaces: Object.fromEntries(Object.entries(s.surfaces || {}).map(([k, v]) => [k, dock(v)])),
+    };
+    if (JSON.stringify(next) === JSON.stringify(s)) return false;
+    await this.write(next);
+    return true;
+  }
+
   /** Puts back what was saved: the CorvinOS windows, the chat windows with their chats, and - once the console lists them - the plugin windows. */
   async restore() {
+    await this.migrateToDocked().catch(() => false);
     const s = this.saved();
     if (!s || cfg().get("windows.restoreLayout") === false) return null;
     // once per start, and only while nothing was opened since: what the person did in the meantime wins over the saved state (Decision

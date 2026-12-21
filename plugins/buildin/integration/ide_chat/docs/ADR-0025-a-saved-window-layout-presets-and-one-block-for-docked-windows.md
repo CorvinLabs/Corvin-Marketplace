@@ -26,6 +26,11 @@ docs:
 Accepted (2026-12-21), operator request: "make the windows hang together and arrange well, but detachable into their own window; more
 settings so the user builds their own Corvin and everything is saved - own window design or layout".
 
+**Amendment 1 (0.6.41):** with the default turned to embedded (ADR-0023 Amendment 1), a layout saved under the old default would bring
+its windows back floating at every start. Once per installation (`corvinos.windows.dockedDefault.v1`), before the first restore: unless the
+person set `corvinos.windows.openIn` to `window` themselves, the saved layout's floating places become tabs in this window. Anyone who chose
+"own window" keeps their arrangement as it is.
+
 ## Decision
 
 "Build your own CorvinOS" is a kept ARRANGEMENT plus a few choices, not a free layout engine: VS Code already owns window positions,

@@ -149,7 +149,10 @@ function register(context, host, places = {}, chats = null) {
     vscode.commands.registerCommand("corvinos.windows.open", async (arg) => {
       if (chatOf(chats, arg)) return chatWindow(arg, "show");
       const core = coreOf(arg);
-      if (core && places[core]) return openIn() === "window" ? places[core].window() : places[core].docked();
+      // already open somewhere (also in a window of its own, if chosen): brought to the front where it is
+      if (core && places[core] && places[core].panel && places[core].panel()) { places[core].panel().reveal(undefined, false); return places[core].panel(); }
+      // embedded (the default): a view of its own as a tab in the CorvinOS block of THIS window; the chat goes to its side-bar place
+      if (core && places[core]) return openIn() === "window" ? places[core].window() : core !== "chat" && places[core].tab ? places[core].tab() : places[core].docked();
       const pid = targetOf(host, arg);
       if (!pid) return null;
       if (host.placeOf(pid).place !== "closed") return host.focus(pid);

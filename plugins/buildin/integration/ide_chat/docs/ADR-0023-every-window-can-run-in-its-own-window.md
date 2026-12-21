@@ -26,6 +26,13 @@ docs:
 Accepted (2026-12-21), operator request: "make the task manager detachable so it can run in its own window ... every window ... and by
 default all windows visible in their own window".
 
+**Amendment 1 (0.6.41, operator correction):** "when I choose a second view an extra window always opens; I want it embedded in the same
+window as all the others." Decision 4 is reversed: `corvinos.windows.openIn` defaults to `docked` - every further view (a second chat, the
+Task Manager, Knowledge, CorvinTV, the side chat, a plugin window opened without a place) opens embedded in this VS Code window, as a tab in
+the CorvinOS block (ADR-0025) or at its side-bar place; a click in the Windows list opens a view as its own tab there and brings one that is
+already open to the front where it is. "Open in own window" and the Detached preset stay, for whoever chooses them. A saved layout made
+under the old default is migrated once (ADR-0025 Amendment 1). Evidence: `vscode/test/embedded-suite.js`.
+
 ## Context
 
 Only the Decision panel could float (ADR-0017: an editor panel moved out with `workbench.action.moveEditorToNewWindow`). The Task

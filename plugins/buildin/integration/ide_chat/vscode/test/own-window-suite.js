@@ -53,7 +53,9 @@ async function run() {
   let pid = null;
   try {
     // 1. the default
-    assert.strictEqual(vscode.workspace.getConfiguration("corvinos").get("windows.openIn"), "window");
+    // the default is embedded since 0.6.41; this suite tests windows of their own, so it chooses them, as a person would
+    assert.strictEqual(vscode.workspace.getConfiguration("corvinos").get("windows.openIn"), "docked");
+    await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "window", vscode.ConfigurationTarget.Global);
     const n0 = (await cdp.windows()).length;
     console.log(`[own-window-e2e] VS Code windows at the start: ${n0}`);
 

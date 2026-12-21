@@ -46,6 +46,8 @@ async function run() {
   const page = await cdp.workbench();
   await page.setViewportSize({ width: 1400, height: 900 }).catch(() => {});
   const P = ctl.layout.places;
+  // this suite arranges windows of their own on purpose (the default is embedded since 0.6.41)
+  if (phase === "arrange") await vscode.workspace.getConfiguration("corvinos").update("windows.openIn", "window", vscode.ConfigurationTarget.Global);
   const placeOf = (id) => (P[id].panel() ? (P[id].panel().__corvinFloating ? "window" : "tab") : "closed");
 
   if (phase === "arrange") {
