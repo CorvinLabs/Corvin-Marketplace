@@ -908,6 +908,7 @@
     const text = input.value.trim();
     const hasAtt = !!(rich() && rich().hasPending());
     if (!text && !hasAtt) return;
+    state.corvinPrefill = false;       // the person sent it (submit runs on their key or click, never on dictation while the flag is set)
     if (rich() && rich().isUploading() && !state.busy) {
       line("muted", "Files are still being uploaded. Send again in a moment, so they go with this message.");
       return;
@@ -1137,6 +1138,7 @@
   });
   input.addEventListener("input", () => {
     autoGrow();
+    if (!input.value.trim()) state.corvinPrefill = false;      // the box no longer holds Corvin's prepared text
     slashSel = 0;                       // typing starts the choice over; only the arrow keys move the highlight
     updateSlash();
   });
@@ -1588,12 +1590,14 @@
           if (sendNow) into.send(); else if (front() === into) into.input.focus();
           break;
         }
-        if (!t) { line("muted", "Nothing was understood."); if (sendNow && input.value.trim()) submit(); break; }
+        if (!t) { line("muted", "Nothing was understood."); if (sendNow && input.value.trim() && !state.corvinPrefill) submit(); break; }
         hideSlash();
         input.value = input.value ? `${input.value.replace(/\s+$/, "")} ${t}` : t;
         state.dictated = input.value;                     // while the text is as dictated, Space records on
         autoGrow();
-        if (sendNow || (m.autoSend && !state.busy)) submit();
+        // text Corvin put into the box is never sent by dictation's auto-send: the person sends it with a key or a click
+        if (state.corvinPrefill && (sendNow || m.autoSend)) { line("muted", "Not sent: the box holds text Corvin prepared. Send it yourself."); input.focus(); }
+        else if (sendNow || (m.autoSend && !state.busy)) submit();
         else input.focus();
         break;
       }
@@ -1661,6 +1665,16 @@
         break;
       }
       case "prefill":
+        if (m.quiet) {
+          // Corvin's own press (ADR-2369, review 2026-12-21 finding 2): never over the person's draft, never with the focus, and marked
+          // as not yet confirmed - dictation's auto-send will not send it. The person reads it and sends it, or not.
+          if (input.value.trim()) { line("muted", "Corvin prepared a message for the chat; your draft was kept and nothing was replaced."); break; }
+          input.value = String(m.text ?? "");
+          autoGrow();
+          state.corvinPrefill = true;
+          line("muted", "Corvin put a message into the box below. Read it - only you can send it.");
+          break;
+        }
         hideSlash();
         input.value = String(m.text ?? "");
         autoGrow();

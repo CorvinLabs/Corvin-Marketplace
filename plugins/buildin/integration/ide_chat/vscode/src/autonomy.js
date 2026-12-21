@@ -15,6 +15,7 @@ const MAX_MINUTES = 480;
 /** Brakes: at most this many autonomous actions per minute (more are asked), and this many refused or failed ones in a row disarm. */
 const RATE_PER_MIN = 30;
 const BREAKER_AFTER = 3;
+const BREAKER_WINDOW_MS = 10 * 60_000;
 const LOG_KEEP = 200;
 
 const rank = (level) => Math.max(0, LEVELS.indexOf(level));
@@ -59,6 +60,7 @@ class Autonomy {
     if (this.armed) this.disarm("stop", { silent: true });
     this.armed = { chatKey, level, until: this.now() + m * 60_000, minutes: m };
     this.strikes = 0;
+    this.badTimes = [];
     this.recent = [];
     this.timer = this.setTimer(() => this.disarm("expiry"), m * 60_000);
     this.report({ event: "armed", level, minutes: m });
@@ -105,11 +107,17 @@ class Autonomy {
       try { this.onLog(e); } catch { /* the log's own problem */ }
     }
     if (!a) return;
-    const bad = entry.mode === "refused" || (entry.mode === "autonomous" && entry.outcome !== "ok");
-    if (!bad) { if (entry.mode === "autonomous") this.strikes = 0; return; }
-    if (++this.strikes >= BREAKER_AFTER) this.disarm("breaker");
+    // a refusal, a request that failed its checks, or an autonomous action that failed - within BREAKER_WINDOW_MS, however many successes
+    // lie between them (review 2026-12-21 finding 7: a success must not wipe the count, or refusal-success-refusal never trips it)
+    const bad = entry.mode === "refused" || entry.mode === "error" || (entry.mode === "autonomous" && entry.outcome !== "ok");
+    if (!bad) return;
+    const t = this.now();
+    this.badTimes = (this.badTimes || []).filter((x) => t - x < BREAKER_WINDOW_MS);
+    this.badTimes.push(t);
+    this.strikes = this.badTimes.length;
+    if (this.strikes >= BREAKER_AFTER) this.disarm("breaker");
     else this.changed();
   }
 }
 
-module.exports = { Autonomy, LEVELS, DURATIONS_MIN, MAX_MINUTES, RATE_PER_MIN, BREAKER_AFTER };
+module.exports = { Autonomy, LEVELS, DURATIONS_MIN, MAX_MINUTES, RATE_PER_MIN, BREAKER_AFTER, BREAKER_WINDOW_MS };

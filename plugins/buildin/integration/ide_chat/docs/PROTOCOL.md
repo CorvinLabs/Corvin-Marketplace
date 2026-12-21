@@ -636,6 +636,33 @@ window with `agent_control: false`; a field with `sensitive: true` is written bu
 - Host tools offer `controls()` (operations with their tier) and `control(op, args)`; the sketch: `get`, `load {drawing}`, `clear`, `undo`.
 - The console audits every element action as `ide.action` with `trigger` = `<plugin>/<element>` and the outcome - never a value.
 
+### Autonomous control (0.6.43, docs/ADR-0027; Corvin-Knowledge ADR-2369 + Amendment 1, CONCEPT-0153)
+
+`corvinos.ide.autonomy` (`off` default | `fill` | `press`) chooses a level; nothing runs without a question until the PERSON arms it with
+`corvinos.autonomy.arm` (status bar, palette; 15 min / 1 h / 4 h / 8 h, at most 480 min) for the chat of this window. Never armed by a
+message: the chat page can only send `{type:"autonomyStop"}`, and `command.run` refuses every `corvinos.*` command. In memory only - a
+restart, another chat, a change of `ide.autonomy` or `ide.control`, the end of the time, Stop (status bar, chat band, `Ctrl+Alt+Escape`)
+or three refused/failed actions in a row end it. Needs `ide.control` = `ask` and a trusted workspace.
+
+| Armed level | Runs without a question | Still asked |
+|---|---|---|
+| `fill` | `surface.fill` (not a sensitive field), `surface.tool` changes - in any declared window | every press, sensitive fields, file edits, terminal, commands |
+| `press` | the above, plus `surface.press` in a `builtin`/`vetted` window when the action is `chat_prompt` (fills the chat's input only) or declared `safe: true` | presses in `community` (imported) windows, any other action, as above |
+
+Absolute on every level, also unarmed - refused WITHOUT a question, with a `bound` code: the chat itself (`plugin` `corvinos*`, `chat`,
+`side-chat`: input, send, rating) and every chat send command (`corvinos.*`, `workbench.action.chat.*`, `workbench.panel.chat*`,
+`inlineChat.*`, `chat.*`, `interactive.*`) -> `chat_send`; a button whose action id or label holds a whole word of a rating (`rate`,
+`rating`, `feedback`, `thumbs`, `helpful`, `stars`, `upvote`, ...) -> `rating`, or of a consent (`consent`, `agree`, `license`/`licence`,
+`install`, `import`, `disclosure`) -> `consent`; a non-spec/tool window -> `frame`; `FORBIDDEN_COMMAND` -> `forbidden_command`.
+
+- Console -> IDE: every `{type:"ide"}` carries `origin: "this_window"` (the person wrote this turn in this window - recorded when the turn's
+  token is minted) or `"other"`; only `this_window` may skip the question.
+- IDE -> console: `ide_result` carries `mode` (`asked` | `autonomous` | `refused` | `direct`) and, for a refusal, `bound`; the console keeps
+  only these closed codes and records them on `ide.action` (`autonomous` = not individually confirmed) and a refusal as
+  `ide.autonomy.refused`. `{type:"ide_autonomy", event:"armed"|"disarmed", level, minutes|reason}` -> `ide.autonomy.armed` / `.disarmed`.
+- At most 30 autonomous actions a minute; more are asked. Every autonomous action and refusal is written to the output channel "CorvinOS
+  autonomous actions" (action, target ids, outcome - never a value).
+
 - read and layout need the setting `view` or `ask`; change and danger need `ask` and a trusted workspace, and the person's yes: a change may be
   allowed for the chat (except in files that make something run: `.vscode`, `.git`, `.github`, ...), a danger is asked every time.
 - A request is validated before the question; the question shows all of what will run, and what cannot be shown in full (too long, a newline,

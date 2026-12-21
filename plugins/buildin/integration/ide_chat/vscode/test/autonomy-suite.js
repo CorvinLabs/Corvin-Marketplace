@@ -81,14 +81,17 @@ async function run() {
   const conf = () => vscode.workspace.getConfiguration("corvinos");
   const { CorvinClient } = await import(path.join(__dirname, "..", "..", "shared", "client", "corvin-client.mjs"));
   const probe = new CorvinClient({ baseUrl: process.env.CORVIN_URL });
+  console.log("[au-e2e] start: login to the console");
   await probe.login();
   const before = new Set((await probe.listSessions({ includeSide: true })).map((s) => s.sid));
   await conf().update("ide.control", "ask", vscode.ConfigurationTarget.Global);
   await conf().update("ide.autonomy", "off", vscode.ConfigurationTarget.Global);
+  console.log("[au-e2e] settings written; activating the extension");
   const ext = vscode.extensions.getExtension("corvinos.corvinos-chat");
   const ctl = (await ext.activate()).controller;
   await vscode.commands.executeCommand("corvinos.openChat");
   await waitFor(() => ctl.connState === "connected" && ctl.sid && ctl.conn, 40000, "a connected chat");
+  console.log(`[au-e2e] chat connected (${String(ctl.sid).slice(0, 8)})`);
   const host = ctl.surfaceHost;
   const ide = ctl.ideControl;
   const au = ctl.autonomy;
@@ -152,10 +155,14 @@ async function run() {
     assert.ok(r.mode === "asked" && asked.length === a0 + 1, "an imported (community) window: a press stays asked on the highest level");
     // the disclosed stand-in: this window, marked vetted in the host's in-memory list only
     host.windows.get(pid).origin = "vetted";
-    const sess = () => probe.listSessions({ includeSide: true }).then((l) => l.find((s) => s.sid === ctl.sid));
+    r = await call("surface.fill", { plugin: pid, element: "topic", value: TOPIC, rev });
+    assert.ok(!r.ok && /changed since it was read/.test(r.error), "the origin is part of rev: a window that changed origin must be read again");
+    rev = (await host.controlRead(pid)).rev;
+    const sess =() => probe.listSessions({ includeSide: true }).then((l) => l.find((s) => s.sid === ctl.sid));
     const turnsBefore = ((await sess()) || {}).turn_count || 0;
     a0 = asked.length;
     t1 = chainSize();
+    await sleep(2300);                 // the console runs one action of one window at most every 2 s (INVOKE_MIN_INTERVAL_S)
     r = await call("surface.press", { plugin: pid, action: "ask", rev });
     assert.ok(r.ok && r.mode === "autonomous" && r.result.prompt_in_chat_box && asked.length === a0, `chat_prompt press unasked: ${JSON.stringify(r)}`);
     r = await call("surface.press", { plugin: pid, action: "refresh", rev });
@@ -167,13 +174,13 @@ async function run() {
     assert.strictEqual(((await sess()) || {}).turn_count || 0, turnsBefore, "the chat_prompt press filled the chat box - no turn started");
     if (withCdp()) {
       const cdp = require("./cdp");
-      const box = await cdp.inWebview("#autonomy", (d) => ({ input: (d.querySelector("textarea") || {}).value || "", band: !d.getElementById("autonomy").hidden, text: d.getElementById("autonomy-text").textContent }));
+      const box = await cdp.inWebview("#autonomy", (d) => ({ input: (d.getElementById("input") || {}).value || "", band: !d.getElementById("autonomy").hidden, text: d.getElementById("autonomy-text").textContent }));
       assert.ok(box.input.includes(TOPIC) && box.band, JSON.stringify(box));
       console.log(`[au-e2e] chat page: input holds the prompt, band shown: "${box.text}"`);
     }
     console.log("[au-e2e] press (armed 60 min; setting change disarmed, recorded): chat_prompt and safe press WITHOUT a question (prompt in the chat box, no turn), both audited; imported window and not-safe action asked");
 
-    // ---- ABSOLUTE bounds on the highest level, armed: refused WITHOUT a question (an unasked fill between them keeps the breaker quiet)
+    // ---- ABSOLUTE bounds on the highest level, armed: refused WITHOUT a question (the breaker ends it after three - re-armed before each)
     const refuse = [
       ["chat: press its send button", "surface.press", { plugin: "corvinos.chat", action: "send", rev }, "chat_send"],
       ["chat: type into its input", "surface.fill", { plugin: "chat", element: "input", value: "do it", rev }, "chat_send"],
@@ -188,12 +195,12 @@ async function run() {
     refuse.push(["a frame window", "surface.read", { plugin: "e2e-frame" }, "frame"]);
     const t2 = chainSize();
     for (const [label, action, args, bound] of refuse) {
+      if (!au.state().armed) await arm(60);
       assert.ok(au.state().armed && au.state().level === "press", `armed on the highest level before: ${label}`);
       a0 = asked.length;
       r = await call(action, args);
       assert.ok(!r.ok && r.mode === "refused" && r.bound === bound && asked.length === a0, `${label}: ${JSON.stringify(r)}`);
       console.log(`[au-e2e] REFUSED without a question at level press (armed): ${label} -> bound ${r.bound}`);
-      assert.ok((await call("surface.fill", { plugin: pid, element: "topic", value: TOPIC, rev })).mode === "autonomous");
     }
     host.windows.delete("e2e-frame");
     await sleep(1500);
@@ -211,24 +218,45 @@ async function run() {
     answer = true;
     console.log("[au-e2e] asked on the highest level (declined here): terminal, a VS Code command");
 
-    // ---- the breaker: three refusals in a row end it
+    // ---- the breaker: three refusals within 10 minutes end it, even with successes in between (review finding 7)
+    await vscode.commands.executeCommand("corvinos.autonomy.stop");
+    await arm(60);
     t1 = chainSize();
-    for (let i = 0; i < 3; i++) await call("surface.press", { plugin: pid, action: "rate", rev });
-    assert.strictEqual(au.state().armed, false, "three refusals in a row disarm");
+    for (let i = 0; i < 3; i++) {
+      await call("surface.press", { plugin: pid, action: "rate", rev });
+      if (i < 2) assert.strictEqual((await call("surface.fill", { plugin: pid, element: "topic", value: TOPIC, rev })).mode, "autonomous");
+    }
+    assert.strictEqual(au.state().armed, false, "three refusals with successes between them disarm");
     await waitFor(() => chainTail(t1).some((x) => evName(x) === "ide.autonomy.disarmed" && x.details && x.details.reason === "breaker"), 10000, "ide.autonomy.disarmed(breaker)");
-    console.log("[au-e2e] breaker: three refusals in a row -> disarmed, recorded");
+    console.log("[au-e2e] breaker: three refusals within 10 minutes (successes between them) -> disarmed, recorded");
 
     // ---- screenshots: the status bar and the band while armed; the settings with the levels
     await arm(60);
     if (withCdp() && process.env.CORVIN_E2E_SHOT_DIR) {
       const cdp = require("./cdp");
+      const page = await cdp.workbench();
+      await page.setViewportSize({ width: 1600, height: 960 });          // a headless window starts at 400x270
+      await vscode.commands.executeCommand("notifications.clearAll");
       await vscode.commands.executeCommand("corvinos.openChat");
-      await sleep(1500);
+      await sleep(2000);
       shots.push(await cdp.shot("corvin-autonomy-armed-status-bar-and-chat-band.png"));
       await vscode.commands.executeCommand("workbench.action.openSettings", "corvinos.ide.autonomy");
       await sleep(2500);
+      await vscode.commands.executeCommand("notifications.clearAll");
       shots.push(await cdp.shot("corvin-autonomy-settings-levels.png"));
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      await vscode.commands.executeCommand("corvinos.openSettings");
+      await sleep(2500);
+      const picked = await cdp.inWebview("#openNative", (d) => {
+        const btn = [...d.querySelectorAll("button[data-target]")].find((b) => /Autonomy/.test(b.textContent || ""));
+        if (btn) btn.click();
+        return !!btn;
+      }).catch(() => false);
+      assert.ok(picked, "the CorvinOS Settings window lists the Autonomy category");
+      await sleep(1200);
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await sleep(800);
+      shots.push(await cdp.shot("corvin-autonomy-corvinos-settings-window.png"));
       // Stop in the chat's band - a real click in the page
       t1 = chainSize();
       await vscode.commands.executeCommand("corvinos.openChat");

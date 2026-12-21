@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.43 (2026-12-21)
+
+- **Autonomous control, in levels you choose.** Settings > CorvinOS > Autonomy: `off` (default - everything is asked as before), `fill`
+  (Corvin fills fields and uses tools in plugin windows without asking each time) or `press` (also presses buttons in builtin or vetted
+  windows whose action only puts text into the chat box or is declared safe). Nothing happens until you arm it: click "Arm Corvin" in the
+  status bar (or run "CorvinOS: Arm autonomous control for this chat") and choose 15 minutes to 8 hours. It is for this chat only, needs
+  "IDE control" set to `ask` and a connected chat, and ends on Stop (status bar, the red band in the chat, `Ctrl+Alt+Escape`), at the end
+  of the time, on a restart, another chat, a change of the setting, or after three refused or failed actions within 10 minutes.
+- **What no level ever allows:** sending the chat or starting a turn, rating or feedback, consenting, installing, importing or accepting a
+  licence, terminal or VS Code commands, file edits, sensitive fields without asking, and web-page (frame) windows. Such requests are
+  refused without a question; terminal, commands and file edits are still asked every time.
+- **You see what happened.** A red status-bar item with the time left, a band in the chat, and the output channel "CorvinOS autonomous
+  actions"; the console records arming, its end, every action taken without a question ("not individually confirmed") and every refusal.
+- **Fix:** a sensitive field (an API key) is masked in plugin windows, and "Allow for this chat" no longer covers it - it is asked every time.
+- **Fix:** a prompt Corvin's press puts into the chat box no longer takes the keyboard focus or replaces your draft, and dictation's
+  automatic send never sends it - only you do.
+
 ## 0.6.42 (2026-12-21)
 
 - **Corvin can operate plugin windows.** With "CorvinOS: IDE control" set to `ask`, Corvin can read a plugin window, fill its fields,

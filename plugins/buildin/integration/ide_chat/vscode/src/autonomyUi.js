@@ -68,8 +68,14 @@ function wireAutonomy({ context, ctl, cfg }) {
     vscode.commands.registerCommand("corvinos.autonomy.arm", async (minutes) => {
       try {
         if (autonomy.setting() === "off") {
-          const pick = await vscode.window.showInformationMessage("Autonomous control is off. Choose a level first in Settings > CorvinOS > Autonomy.", "Open the setting");
-          if (pick) await vscode.commands.executeCommand("workbench.action.openSettings", "corvinos.ide.autonomy");
+          // the command answers at once; the notification's button acts whenever the person clicks it
+          Promise.resolve(vscode.window.showInformationMessage("Autonomous control is off. Choose a level first in Settings > CorvinOS > Autonomy.", "Open the setting"))
+            .then((pick) => { if (pick) vscode.commands.executeCommand("workbench.action.openSettings", "corvinos.ide.autonomy"); }).catch(() => {});
+          return null;
+        }
+        // only while connected: arming must reach the console's audit chain (review 2026-12-21 finding 6 - no unrecorded arming)
+        if (!(ctl.conn && ctl.connState === "connected")) {
+          vscode.window.showWarningMessage("Connect the chat to CorvinOS first: arming autonomous control is recorded by the console.");
           return null;
         }
         if ((cfg().get("ide.control") || "view") !== "ask") {

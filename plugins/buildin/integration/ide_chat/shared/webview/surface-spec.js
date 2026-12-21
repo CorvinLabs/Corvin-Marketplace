@@ -136,7 +136,8 @@
           let input;
           if (s.input === "textarea") { input = el("textarea"); input.rows = 3; }
           else if (s.input === "select") { input = el("select"); for (const o of s.options || []) { const op = el("option", null, o); op.value = o; input.append(op); } }
-          else { input = el("input"); input.type = s.input === "number" ? "number" : "text"; }
+          // a sensitive field (an API key, a password) is masked on screen as well: a shared screen or a screenshot must not show it
+          else { input = el("input"); input.type = s.input === "number" ? "number" : s.sensitive === true ? "password" : "text"; if (s.sensitive === true) input.autocomplete = "off"; }
           input.className = "surface-input";
           input.dataset.field = s.id;
           if (s.max_length && input.tagName !== "SELECT") input.maxLength = s.max_length;

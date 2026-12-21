@@ -3029,6 +3029,16 @@ class ChatController {
     }
   }
 
+  /**
+   * Corvin's own press put a prompt for the chat (review 2026-12-21 finding 2): into the input box WITHOUT taking the focus and never over
+   * the person's draft; the page marks it as not yet confirmed, so dictation's auto-send does not send it. The person sends it, or not.
+   */
+  async prefillQuietly(text) {
+    if (!text) return;
+    if (this.conn && this.view) this.post({ type: "prefill", text, quiet: true });
+    else this.pendingPrefill = text;
+  }
+
   async reveal(prefill) {
     if (prefill) this.pendingPrefill = prefill;
     await this.showChat();

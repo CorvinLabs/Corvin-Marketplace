@@ -294,13 +294,16 @@ class IdeControl {
       if (plan.el.input === "number" && !Number.isFinite(v)) throw err("the field takes a number");
       if (plan.el.input === "select" && !(plan.el.options || []).includes(v)) throw err(`the field takes one of: ${(plan.el.options || []).join(", ")}`);
       if (plan.el.input !== "number" && plan.el.input !== "select" && (typeof v !== "string" || v.length > plan.el.max_length)) throw err(`the field takes text of at most ${plan.el.max_length} characters`);
-      return { ...plan, grant: grantFor(plan) };
+      // a sensitive field is asked EVERY time: "for this chat" never covers it (ADR-2369 decision 3; review 2026-12-21 finding 1)
+      return { ...plan, grant: plan.el.sensitive ? { ...grantFor(plan), noGrant: true } : grantFor(plan) };
     };
     T["surface.fill"].describe = (a, c) => `Fill the field "${c.el.label}" in the plugin window "${c.w.title}" (${c.w.plugin_id}, ${c.w.origin || "community"}) with:\n\n${show(a.value)}`;
 
     // Pressing runs the window's action exactly as a click: a run is recorded and audited, a prompt lands in the chat box. More than
     // filling a field - so it is a danger action: asked every time, never for the chat, with every value it sends shown in the question.
-    def("surface.press", "danger", async (a) => surfaces().control(a.plugin, "press", { action: a.action, rev: a.rev }));
+    // An agent's press never takes the keyboard focus and never overwrites the person's draft in the chat box (review 2026-12-21
+    // finding 2: a focused input holding Corvin's prompt would be sent by the person's next Enter, or by dictation's auto-send).
+    def("surface.press", "danger", async (a) => surfaces().control(a.plugin, "press", { action: a.action, rev: a.rev }, { quiet: true }));
     T["surface.press"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.action, "action", 48); str(a.rev, "rev", 64);
       const plan = await surfaces().controlPlan(a.plugin, "press", a);
@@ -442,8 +445,10 @@ class IdeControl {
     const line = (s) => JSON.stringify(String(s)).slice(1, -1).slice(0, 1500);       // one line per entry, whatever the request holds
     const done = (ok, body) => {
       this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${mode && mode !== "direct" ? ` (${mode})` : ""}${what ? ` [${line(what)}]` : ""}${ok ? "" : ": " + line(body.error)}`);
-      if (this.autonomy && mode && mode !== "direct") {
-        this.autonomy.record(chatKey, { mode, action: String(req && req.action).slice(0, 60), target, outcome: ok ? "ok" : body.bound || "fail" });
+      // what the breaker counts: a request that failed its checks before any question counts as an "error" too (review finding 7)
+      const counted = mode || (ok ? null : "error");
+      if (this.autonomy && counted && counted !== "direct") {
+        this.autonomy.record(chatKey, { mode: counted, action: String(req && req.action).slice(0, 60), target, outcome: ok ? "ok" : body.bound || "fail" });
       }
       return { id, ok, ...(mode ? { mode } : {}), ...body };
     };
@@ -468,7 +473,8 @@ class IdeControl {
         asked = await a.check(args);
         what = a.describe(args, asked);
         const need = asked && asked.always ? null : this.autonomyNeed(action, args, asked, origin);
-        const free = need ? this.autonomy.permits(chatKey, need) : { ok: false };
+        // never unasked while a question is open: a parallel fill could change what the person is approving (review finding 5)
+        const free = need && !this.asking ? this.autonomy.permits(chatKey, need) : { ok: false };
         if (free.ok) {
           mode = "autonomous";                          // not individually confirmed: the person armed this level for this chat
         } else {

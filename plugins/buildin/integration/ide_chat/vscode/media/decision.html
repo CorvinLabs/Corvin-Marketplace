@@ -354,9 +354,9 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 #moved { display: flex; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; }
 #moved[hidden] { display: none; }
 /* Autonomous IDE control is armed (ADR-2369): impossible to overlook, one click to stop. */
-#autonomy { display: flex; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--vscode-statusBarItem-errorBackground, #c72e0f); border-radius: var(--radius); background: color-mix(in srgb, var(--vscode-statusBarItem-errorBackground, #c72e0f) 18%, transparent); font-size: 12px; font-weight: 600; }
+#autonomy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--vscode-statusBarItem-errorBackground, #c72e0f); border-radius: var(--radius); background: color-mix(in srgb, var(--vscode-statusBarItem-errorBackground, #c72e0f) 18%, transparent); font-size: 12px; font-weight: 600; }
 #autonomy[hidden] { display: none; }
-#autonomy span { flex: 1; }
+#autonomy span { flex: 1 1 180px; min-width: 0; }      /* narrow side bar: Stop wraps below the text, never cut off */
 #moved span { flex: 1; }
 body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, body.moved #activity { opacity: .35; pointer-events: none; }
 

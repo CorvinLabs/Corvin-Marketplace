@@ -30,10 +30,12 @@ const ELEMENTS = [
   { type: "button", action: "accept_license", label: "OK", controllable: true },
 ];
 
-function setup(t, { level = "press", trusted = true } = {}) {
+function setup(t, { level = "press", trusted = true, realAsk = null } = {}) {
   let clock = 1_000_000;
-  const asked = [], done = [], reports = [];
-  const vscode = { workspace: { isTrusted: trusted, workspaceFolders: [] }, window: {}, commands: { executeCommand: async () => {} } };
+  const asked = [], done = [], reports = [], dialogs = [];
+  // realAsk: VS Code's own question through the REAL makeAsk; the person picks `realAsk(buttons)` ("Allow once" / "Allow for this chat")
+  const vscode = { workspace: { isTrusted: trusted, workspaceFolders: [] }, commands: { executeCommand: async () => {} },
+    window: { showWarningMessage: async (title, opts, ...buttons) => { dialogs.push({ title, buttons }); return realAsk ? realAsk(buttons) : undefined; } } };
   const Module = require("node:module");
   const realLoad = Module._load;
   Module._load = function (r, ...rest) { return r === "vscode" ? vscode : realLoad.call(this, r, ...rest); };
@@ -60,9 +62,10 @@ function setup(t, { level = "press", trusted = true } = {}) {
   const timers = [];
   const autonomy = new au.Autonomy({ level: () => state.level, now: () => clock, report: (m) => reports.push(m),
     setTimer: (fn, ms) => { timers.push(fn); return timers.length; }, clearTimer: () => {} });
-  const ide = new ia.IdeControl({ control: () => "ask", ask: async (tier, text) => { asked.push({ tier, text }); return true; }, surfaces: host, autonomy, now: () => clock });
+  const ask = realAsk ? ia.makeAsk(new Set()) : async (tier, text) => { asked.push({ tier, text }); return true; };
+  const ide = new ia.IdeControl({ control: () => "ask", ask, surfaces: host, autonomy, now: () => clock });
   const call = (action, args, origin = "this_window", chat = "c1") => ide.handle({ id: `r${Math.random()}`, action, args }, chat, { origin });
-  return { ide, autonomy, call, asked, done, reports, state, tick: (ms) => { clock += ms; }, timers };
+  return { ide, autonomy, call, asked, done, reports, state, dialogs, tick: (ms) => { clock += ms; }, timers };
 }
 
 test("off: arming is impossible and every change is asked", async (t) => {
@@ -171,4 +174,42 @@ test("an untrusted workspace refuses changes before any level is consulted", asy
   s.autonomy.arm("c1", 15);
   const r = await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "x", rev: "r" });
   assert.equal(r.ok, false); assert.match(r.error, /not trusted/); assert.equal(s.done.length, 0);
+});
+
+// ---- review 2026-12-21 findings, through the REAL question (makeAsk) where it matters
+test("finding 1: 'Allow for this chat' on a window never covers its sensitive field - asked every time, no grant offered", async (t) => {
+  const s = setup(t, { level: "off", realAsk: (buttons) => buttons[buttons.length - 1] });     // always the widest answer offered
+  assert.equal((await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "x", rev: "r" })).ok, true);
+  assert.deepEqual(s.dialogs[0].buttons, ["Allow once", "Allow for this chat"], "a vetted window's normal field may be granted");
+  assert.equal((await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "y", rev: "r" })).ok, true);
+  assert.equal(s.dialogs.length, 1, "granted: the next normal fill is not asked");
+  for (let i = 0; i < 2; i++) assert.equal((await s.call("surface.fill", { plugin: "w-vetted", element: "token", value: "k", rev: "r" })).ok, true);
+  assert.equal(s.dialogs.length, 3, "the sensitive field is asked each time despite the grant");
+  assert.deepEqual(s.dialogs[2].buttons, ["Allow once"], "and never offers a grant");
+});
+
+test("finding 5: nothing runs unasked while a question is open", async (t) => {
+  let release;
+  const s = setup(t, { level: "fill", realAsk: () => new Promise((r) => { release = () => r("Allow once"); }) });
+  s.autonomy.arm("c1", 15);
+  const pending = s.call("surface.fill", { plugin: "w-vetted", element: "token", value: "k", rev: "r" });     // asked (sensitive): open
+  await new Promise((r) => setImmediate(r));
+  const r = await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "x", rev: "r" });
+  assert.equal(r.ok, false); assert.match(r.error, /another question is still open/);
+  release();
+  assert.equal((await pending).ok, true);
+  assert.equal((await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "x", rev: "r" })).mode, "autonomous");
+});
+
+test("finding 7: successes in between do not reset the breaker - three problems within 10 minutes disarm", async (t) => {
+  const s = setup(t, { level: "press" });
+  s.autonomy.arm("c1", 60);
+  for (let i = 0; i < 2; i++) {
+    await s.call("surface.press", { plugin: "w-vetted", action: "rate", rev: "r" });
+    assert.equal((await s.call("surface.fill", { plugin: "w-vetted", element: "topic", value: "x", rev: "r" })).mode, "autonomous");
+  }
+  assert.equal(s.autonomy.state().armed, true);
+  await s.call("surface.fill", { plugin: "w-vetted", element: "nosuch", value: "x", rev: "r" });            // a failed check counts too
+  assert.equal(s.autonomy.state().armed, false);
+  assert.equal(s.reports.at(-1).reason, "breaker");
 });

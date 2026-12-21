@@ -132,7 +132,7 @@ class SurfaceHost {
   }
 
   /** A window's action, from a click or from Corvin's `surface.press`: the console audits first, records a learning run, answers. */
-  async runAction(webview, pluginId, action, values) {
+  async runAction(webview, pluginId, action, values, { quiet = false } = {}) {
     const client = this.getClient();
     if (!client) { webview.postMessage({ type: "offline" }); throw new Error("CorvinOS is not connected"); }
     try {
@@ -142,7 +142,8 @@ class SurfaceHost {
       const sent = wanted && values && typeof values === "object" ? Object.fromEntries(Object.entries(values).filter(([k]) => wanted.includes(k))) : values;
       const r = await client.surfaceInvoke(pluginId, String(action || ""), sent);
       const prompt = r.kind === "chat_prompt" && typeof r.prompt === "string";
-      if (prompt && this.chat) await this.chat.reveal(r.prompt);           // into the chat's input box - sending stays with the person
+      // into the chat's input box - sending stays with the person. Corvin's press (quiet): no focus, a draft is never overwritten.
+      if (prompt && this.chat) await (quiet && typeof this.chat.prefillQuietly === "function" ? this.chat.prefillQuietly(r.prompt) : this.chat.reveal(r.prompt));
       webview.postMessage({ type: "invokeResult", ok: true, kind: r.kind, run_id: r.run_id, learning_skill: r.learning_skill });
       return { kind: r.kind, run_id: r.run_id, prompt_in_chat_box: prompt };
     } catch (e) {
@@ -156,7 +157,8 @@ class SurfaceHost {
   revOf(w) {
     const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(",")}]`
       : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}` : JSON.stringify(v));
-    return crypto.createHash("sha256").update(canon({ content: w.content, actions: w.actions || [] })).digest("hex").slice(0, 16);
+    // the origin counts too: a relist that turns a window from builtin into community invalidates what was read (review finding 9)
+    return crypto.createHash("sha256").update(canon({ content: w.content, actions: w.actions || [], origin: w.origin || "community" })).digest("hex").slice(0, 16);
   }
 
   /** The webview of an OPEN window (a tab, a side-bar slot), or null. */
@@ -217,11 +219,11 @@ class SurfaceHost {
   }
 
   /** The agent's operation, after the person allowed it. */
-  async control(pluginId, op, args) {
+  async control(pluginId, op, args, { quiet = false } = {}) {
     const { page } = await this.target(pluginId, args, { change: op !== "tool" || args.op !== "get" });
     const out = await this.ask(page, op, args);
     if (op !== "press") return out;
-    const run = await this.runAction(page, pluginId, out.action, out.values);        // exactly the path of a click
+    const run = await this.runAction(page, pluginId, out.action, out.values, { quiet });        // exactly the path of a click
     return { action: out.action, ...run };
   }
 
