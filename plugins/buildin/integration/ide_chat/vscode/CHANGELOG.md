@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.66 (2026-12-22)
+
+- **A click on an entry of the Windows list never opens a second window** (docs/ADR-0035).
+  - An entry that is open is brought to the front where it is: tab, side bar or own window.
+  - A double click, or two quick clicks while the entry is still opening, now joins that open.
+  - Before, Side chat, Voice Summary and every console page (Tasks, Projects, Knowledge, CorvinTV, the plugin and Console pages)
+    opened twice on a double click.
+
 ## 0.6.65 (2026-12-21)
 
 - **Voice Summary's mini chat input is one line again** (text field, status dot, mic, send) - a flexbox fix
