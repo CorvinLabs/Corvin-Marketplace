@@ -468,7 +468,9 @@ class IdeControl {
     let mode;                                                                       // asked | autonomous | refused | direct (ADR-2369)
     const line = (s) => JSON.stringify(String(s)).slice(1, -1).slice(0, 1500);       // one line per entry, whatever the request holds
     const done = (ok, body) => {
-      this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${mode && mode !== "direct" ? ` (${mode})` : ""}${what ? ` [${line(what)}]` : ""}${ok ? "" : ": " + line(body.error)}`);
+      // a window element action is logged by its ids only (target), never the question text with its values (review round 2, N1)
+      const logged = String(req && req.action).startsWith("surface.") ? target : what;
+      this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${mode && mode !== "direct" ? ` (${mode})` : ""}${logged ? ` [${line(logged)}]` : ""}${ok ? "" : ": " + line(body.error)}`);
       // what the breaker counts: a request that failed its checks before any question counts as an "error" too (review finding 7)
       const counted = mode || (ok ? null : "error");
       if (this.autonomy && counted && counted !== "direct") {

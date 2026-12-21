@@ -24,7 +24,9 @@
     return { el: real[0] };
   }
 
-  const secret = (el) => el.type === "password";
+  // a secret field: a password input - also one whose show/hide toggle made it type=text (its autocomplete still says so; review N2)
+  const SECRET_AUTOCOMPLETE = /\b(current-password|new-password|one-time-code)\b/i;
+  const secret = (el) => el.type === "password" || SECRET_AUTOCOMPLETE.test(String((el.getAttribute && el.getAttribute("autocomplete")) || ""));
   function valueOf(el) {
     if (secret(el)) return { filled: !!el.value };
     if (el.type === "checkbox" || el.type === "radio") return { value: !!el.checked };
@@ -49,19 +51,26 @@
   }
 
   /** What the page shows of the declared elements now. */
+  /** What the page shows of the declared elements now; `full` (the whole value, for the stamp) is never sent anywhere. */
   function stateOf(doc, declared) {
     return [...declared.values()].map((d) => {
       const at = locate(doc, d);
       if (!at.el) return { ...d, present: false, note: at.error };
-      return { ...d, present: true, enabled: !at.el.disabled, ...(secret(at.el) ? { sensitive: true } : {}), ...(d.kind === "field" ? valueOf(at.el) : {}) };
+      const full = d.kind === "field" && "value" in at.el ? String(at.el.value) : null;
+      return { ...d, present: true, enabled: !at.el.disabled, full, ...(secret(at.el) ? { sensitive: true } : {}), ...(d.kind === "field" ? valueOf(at.el) : {}) };
     });
   }
-  /** A short digest of that state: what the person was asked about must still be what is there when the action runs (review finding 4). */
+  const shown = (state) => state.map(({ full, ...e }) => e);
+  /** A digest of that state over the FULL values (review N4): what the person was asked about must still be there when the action runs. */
   function stampOf(state) {
-    const s = JSON.stringify(state.map((e) => [e.id, e.present, e.enabled, e.value === undefined ? null : e.value, !!e.filled]));
-    let h = 2166136261;
-    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-    return h.toString(16);
+    const s = JSON.stringify(state.map((e) => [e.id, e.present, e.enabled, e.full === undefined ? null : e.full, !!e.filled]));
+    let h1 = 2166136261, h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0; h2 ^= h2 >>> 13;
+    }
+    return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
   }
 
   function handle(win, req) {
@@ -72,7 +81,7 @@
     if (!route || !(here === `/console${route}` || here.startsWith(`/console${route}/`))) throw new Error(`the window shows another page now (${here.slice(0, 80)}) - refused`);
     const declared = new Map((Array.isArray(req.elements) ? req.elements : []).filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
     const state = stateOf(doc, declared);
-    if (req.op === "read") return { elements: state, stamp: stampOf(state) };
+    if (req.op === "read") return { elements: shown(state), stamp: stampOf(state) };
     if (typeof req.expect !== "string" || req.expect !== stampOf(state)) throw new Error("the page changed since the question was asked - nothing was done; read it again");
     const d = declared.get(req.element);
     if (!d) throw new Error("not a declared element of this panel");

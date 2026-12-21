@@ -170,10 +170,15 @@ class ConsolePanels {
 
   /** One request to the window's page; a hidden window is shown first (a hidden console window holds no page). */
   async ask(entry, req) {
-    if (!entry.panel.visible) { entry.panel.reveal(entry.panel.viewColumn, true); }
     // only a READ is repeated (a page that is still loading answers nothing yet); a fill or a press is sent exactly ONCE - a slow answer
-    // must never turn into a second click (the caller always reads first, so the page is there by then)
+    // must never turn into a second click
     const once = req.op !== "read";
+    if (!entry.panel.visible) {
+      entry.panel.reveal(entry.panel.viewColumn, true);
+      // a hidden window held no page: load it with a read before a fill or press goes out (review N5) - the page then shows the state
+      // it loads with, so an action planned on the old page is refused by its stamp instead of being lost
+      if (once) await this.ask(entry, { op: "read", elements: req.elements });
+    }
     const t0 = Date.now();
     for (;;) {
       try {
