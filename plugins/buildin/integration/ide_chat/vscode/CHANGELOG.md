@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.44 (2026-12-21)
+
+- **Every console panel is a VS Code window.** The Windows list under the CorvinOS icon has a new group, "Console panels": Workflows,
+  Forge, Models, Memory, Projects, the plugin panels (CorvinTV, Knowledge Graph, Trading Agent, ...) and every other page of your console.
+  Each one opens as a tab or a window of its own, showing just the page, without the console's sidebar. The list comes from the
+  running console, so a new page or plugin shows up without updating the extension.
+- **Sensitive pages wait for you:** Backup & Restore, API Keys, and Audit & Compliance appear only after you allow each one (the
+  "allow..." entry in the list, Settings > CorvinOS > Console Panels, or a click in the settings menu).
+- **Light on memory:** a hidden console window keeps no page, and at most six are open at once. Their places are saved with your
+  window layout.
+- **One settings menu:** CorvinOS Settings now has three areas. **Editor** holds this extension's settings. **CorvinOS** holds the
+  console's own settings pages (Models, Voice, Channels, Connectors, Memory, ...), opened as windows; their values stay in CorvinOS.
+  **Plugins** holds each plugin's page.
+
 ## 0.6.43 (2026-12-21)
 
 - **Autonomous control, in levels you choose.** Settings > CorvinOS > Autonomy: `off` (default - everything is asked as before), `fill`

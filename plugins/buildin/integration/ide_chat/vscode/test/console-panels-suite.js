@@ -1,0 +1,171 @@
+// Runs INSIDE a real VS Code (test/run.js, CORVIN_E2E_SUITE=console-panels) against the console CORVIN_URL names (8765 only with
+// CORVIN_E2E_ALLOW_LIVE_CONSOLE=1). Every console panel as a VS Code window (ADR-2368; T-0669, T-0671), nothing stood in:
+//   - the list is the running console's panels_catalog (its build's NAV_GROUPS + plugin panels), shown under "Console panels";
+//   - Workflows, Forge and a plugin panel open as editor tabs showing the console's page in its embed form (no sidebar, no header) - read
+//     over CDP inside the page itself, which is served through the window's own pass-through;
+//   - a sensitive panel (API Keys) is held back until the person allows it; removing the allow closes its window;
+//   - at most 6 console windows; a 7th closes the one hidden longest; hidden tabs keep no page (retainContextWhenHidden off);
+//   - the layout records their places;
+//   - the CorvinOS Settings window lists Editor, CorvinOS and Plugins; a click on a CorvinOS page opens it as a console window.
+// Needs CORVIN_E2E_CDP_PORT + PLAYWRIGHT_DIR (pages are read over CDP); CORVIN_E2E_SHOT_DIR takes the screenshots.
+// Cleanup: every window closed, the allow list reset, the empty chat of the first connect removed.
+"use strict";
+const vscode = require("vscode");
+const assert = require("assert");
+const path = require("path");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(pred, ms, what) {
+  const t0 = Date.now();
+  for (;;) {
+    let v;
+    try { v = await pred(); } catch { v = false; }
+    if (v) return v;
+    if (Date.now() - t0 > ms) throw new Error(`timeout waiting for ${what}`);
+    await sleep(300);
+  }
+}
+
+/** Runs fn in the console page (an out-of-process frame) whose URL holds `route`; null when none is loaded. */
+async function inConsolePage(route, fn) {
+  const port = process.env.CORVIN_E2E_CDP_PORT;
+  const WS = require(path.join(__dirname, "..", "..", "node_modules", "ws"));
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const out = [];
+  for (const t of list) {
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/console\//.test(t.url || "") || !t.url.includes(route) || !t.webSocketDebuggerUrl) continue;
+    const res = await new Promise((resolve) => {
+      const ws = new WS(t.webSocketDebuggerUrl, { perMessageDeflate: false });
+      const done = (v) => { try { ws.close(); } catch { /* closed */ } resolve(v); };
+      ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(${fn.toString()})()`, returnByValue: true } })));
+      ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) done(m.result && m.result.result ? m.result.result.value : null); });
+      ws.on("error", () => done(null));
+      setTimeout(() => done(null), 8000);
+    });
+    if (res) out.push({ url: t.url, ...res });
+  }
+  return out;
+}
+const loadedConsolePages = async () => {
+  const list = await (await fetch(`http://127.0.0.1:${process.env.CORVIN_E2E_CDP_PORT}/json/list`)).json();
+  return list.filter((t) => /^http:\/\/127\.0\.0\.1:\d+\/console\/app\//.test(t.url || "")).map((t) => t.url);
+};
+
+async function run() {
+  assert.ok(process.env.CORVIN_URL, "CORVIN_URL names the console (never the default)");
+  assert.ok(process.env.CORVIN_E2E_CDP_PORT && process.env.PLAYWRIGHT_DIR, "the pages are read over CDP");
+  const conf = () => vscode.workspace.getConfiguration("corvinos");
+  const { CorvinClient } = await import(path.join(__dirname, "..", "..", "shared", "client", "corvin-client.mjs"));
+  const probe = new CorvinClient({ baseUrl: process.env.CORVIN_URL });
+  await probe.login();
+  const before = new Set((await probe.listSessions({ includeSide: true })).map((s) => s.sid));
+  await conf().update("consolePanels.allow", [], vscode.ConfigurationTarget.Global);
+  const ext = vscode.extensions.getExtension("corvinos.corvinos-chat");
+  const ctl = (await ext.activate()).controller;
+  await vscode.commands.executeCommand("corvinos.openChat");
+  await waitFor(() => ctl.connState === "connected" && ctl.sid, 40000, "a connected chat");
+  const cp = ctl.consolePanels;
+  const cdp = require("./cdp");
+  const page = await cdp.workbench();
+  await page.setViewportSize({ width: 1600, height: 960 });
+  try {
+    await waitFor(async () => (await cp.refresh()).length > 0, 20000, "the console's catalog");
+    const ids = cp.catalog.map((p) => p.id);
+    assert.ok(ids.length >= 20 && ids.includes("workflows") && ids.includes("forge") && !ids.includes("chat"), ids.join(","));
+    const plugin = cp.catalog.find((p) => p.source === "plugin");
+    assert.ok(plugin, "a plugin panel is in the catalog");
+    console.log(`[cp-e2e] catalog from the running console: ${ids.length} panels (${cp.catalog.filter((p) => p.source === "plugin").length} plugin panels), sensitive: ${cp.catalog.filter((p) => p.sensitive).map((p) => p.id).join(", ")}`);
+
+    // the Windows list
+    const tree = ctl.windowsTree;
+    const roots = tree.getChildren();
+    const group = roots.find((r) => r.id === "group:console");
+    assert.ok(group, "the Windows list has a Console panels group");
+    const items = tree.getChildren(group);
+    const labels = items.map((i) => String(i.label));
+    assert.ok(labels.includes("Workflows") && labels.includes("Forge") && !labels.includes("API Keys"), labels.join(","));
+    assert.ok(items.some((i) => i.id === "console:held" && /API Keys/.test(i.description)), "API Keys is held back and said so");
+    console.log(`[cp-e2e] Windows list: "Console panels" with ${labels.length - 1} entries; held back: ${items.find((i) => i.id === "console:held").description}`);
+
+    // sensitive: refused before the allow
+    await assert.rejects(cp.openPanel("api-keys"), /sensitive panel: allow it first/);
+
+    // three windows, the console page in its embed form
+    for (const id of ["workflows", "forge", plugin.id]) await vscode.commands.executeCommand("corvinos.consolePanel.open", id);
+    assert.deepStrictEqual([...cp.open.keys()], ["workflows", "forge", plugin.id]);
+    await vscode.commands.executeCommand("corvinos.consolePanel.open", "workflows");        // to the front
+    const embedded = await waitFor(async () => {
+      const r = await inConsolePage("/console/app/workflows", () => ({ embed: !!document.querySelector('[data-embed="1"]'), aside: document.querySelectorAll("aside").length,
+        header: !!document.querySelector("header.sticky"), text: (document.body.innerText || "").slice(0, 80) }));
+      return r.find((x) => x.embed && x.text.length > 3) || null;
+    }, 30000, "the Workflows page embedded");
+    assert.strictEqual(embedded.aside, 0, "no console sidebar");
+    assert.strictEqual(embedded.header, false, "no console header");
+    console.log(`[cp-e2e] Workflows window shows the console page embedded (no sidebar, no header): "${embedded.text.replace(/\s+/g, " ").slice(0, 60)}"`);
+    const stats = cp.proxy && cp.proxy.p.stats;
+    assert.ok(stats, "the windows share one pass-through");
+    if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot("corvin-console-panel-as-vscode-window.png"); }
+
+    // hidden tabs keep no page
+    const loaded = await loadedConsolePages();
+    assert.ok(!loaded.some((u) => u.includes("/app/forge")), `a hidden console window keeps no page: ${loaded.join(", ")}`);
+    console.log(`[cp-e2e] loaded console pages now: ${loaded.length} (hidden Forge and ${plugin.title} hold none)`);
+
+    // the plugin panel renders inside its window
+    await vscode.commands.executeCommand("corvinos.consolePanel.open", plugin.id);
+    const pr = await waitFor(async () => (await inConsolePage(plugin.route, () => ({ embed: !!document.querySelector('[data-embed="1"]'), text: (document.body.innerText || "").slice(0, 80),
+      frames: [...document.querySelectorAll("iframe")].map((f) => f.src).slice(0, 3) })))[0] || null, 30000, `the ${plugin.title} page`);
+    assert.ok(pr.embed, JSON.stringify(pr));
+    console.log(`[cp-e2e] plugin panel "${plugin.title}" embedded: "${pr.text.replace(/\s+/g, " ").slice(0, 50)}"${pr.frames.length ? `; inner frames: ${pr.frames.join(", ")}` : ""}`);
+
+    // allow a sensitive one, then take the allow back
+    await conf().update("consolePanels.allow", ["api-keys"], vscode.ConfigurationTarget.Global);
+    await waitFor(() => cp.visible().panels.some((p) => p.id === "api-keys"), 10000, "API Keys offered after the allow");
+    await cp.openPanel("api-keys");
+    assert.ok(cp.open.has("api-keys"));
+    await conf().update("consolePanels.allow", [], vscode.ConfigurationTarget.Global);
+    await waitFor(() => !cp.open.has("api-keys"), 10000, "the window closed when the allow was removed");
+    console.log("[cp-e2e] sensitive: API Keys refused before the allow, opened after it, closed when the allow was taken back");
+
+    // at most 6
+    for (const id of ["dashboard", "projects", "memory", "files"]) await cp.openPanel(id);
+    assert.strictEqual(cp.open.size, 6, [...cp.open.keys()].join(","));
+    await cp.openPanel("compute");
+    assert.ok(cp.open.size <= 6 && cp.open.has("compute"), `at most 6: ${[...cp.open.keys()].join(",")}`);
+    console.log(`[cp-e2e] a 7th window closed the one hidden longest: ${[...cp.open.keys()].join(", ")}`);
+
+    // the layout records them
+    const snap = ctl.layout.snapshot();
+    assert.ok(snap.console && snap.console.compute === "tab" && Object.keys(snap.console).length === cp.open.size, JSON.stringify(snap.console));
+    console.log(`[cp-e2e] layout snapshot: ${JSON.stringify(snap.console)}`);
+
+    // the one settings menu
+    for (const o of [...cp.open.values()]) o.panel.dispose();
+    await vscode.commands.executeCommand("corvinos.openSettings");
+    await sleep(2500);
+    const menu = await cdp.inWebview("#openNative", (d) => ({ roots: [...d.querySelectorAll("nav.cats .root")].map((x) => x.textContent),
+      corvinos: [...d.querySelectorAll("#area-corvinos [data-console-id]")].map((b) => b.dataset.consoleId),
+      plugins: [...d.querySelectorAll("#area-plugins [data-console-id]")].map((b) => b.dataset.consoleId) }));
+    assert.deepStrictEqual(menu.roots, ["Editor", "CorvinOS", "Plugins"]);
+    assert.ok(menu.corvinos.includes("models") && menu.corvinos.includes("settings") && menu.plugins.includes(plugin.id), JSON.stringify(menu));
+    console.log(`[cp-e2e] settings menu: ${menu.roots.join(" / ")}; CorvinOS pages: ${menu.corvinos.join(", ")}; plugins: ${menu.plugins.length}`);
+    await cdp.inWebview("#openNative", (d) => {
+      const b = [...d.querySelectorAll("nav.cats button.console-link")].find((x) => x.dataset.consoleId === "models"); b.scrollIntoView(); return true;
+    });
+    if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(800); await cdp.shot("corvin-one-settings-menu.png"); }
+    await cdp.inWebview("#openNative", (d) => { [...d.querySelectorAll("nav.cats button.console-link")].find((x) => x.dataset.consoleId === "models").click(); return true; });
+    await waitFor(() => cp.open.has("models"), 15000, "Models opened from the settings menu");
+    console.log("[cp-e2e] a click on Models in the settings menu opened the console's Models page as a window");
+  } finally {
+    for (const o of [...cp.open.values()]) o.panel.dispose();
+    await conf().update("consolePanels.allow", undefined, vscode.ConfigurationTarget.Global).catch(() => {});
+    await sleep(1000);
+    for (const s of (await probe.listSessions({ includeSide: true })).filter((x) => !before.has(x.sid) && (x.turn_count ?? 0) === 0)) await probe.deleteSession(s.sid).catch(() => {});
+    const leftC = (await probe.listSessions({ includeSide: true })).filter((x) => !before.has(x.sid));
+    console.log(`[cp-e2e] cleanup: ${cp.open.size} console window(s), ${leftC.length} new chat(s) left`);
+    assert.strictEqual(leftC.length + cp.open.size, 0, "everything this run made is gone again");
+  }
+  console.log("[cp-e2e] done");
+}
+
+module.exports = { run };

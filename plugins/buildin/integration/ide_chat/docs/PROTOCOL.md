@@ -636,6 +636,17 @@ window with `agent_control: false`; a field with `sensitive: true` is written bu
 - Host tools offer `controls()` (operations with their tier) and `control(op, args)`; the sketch: `get`, `load {drawing}`, `clear`, `undo`.
 - The console audits every element action as `ide.action` with `trigger` = `<plugin>/<element>` and the outcome - never a value.
 
+### Console panels as windows (0.6.44, docs/ADR-0028; Corvin-Knowledge ADR-2368)
+
+- Catalog: `GET /v1/console/capabilities/manifest` -> `panels_catalog {panels: [{id, title, route, group, icon, source: core|plugin,
+  element_kind?, ide, sensitive}], reason}`. It is the served build's `dist/panel-catalog.json` (from NAV_GROUPS) plus plugin panels,
+  gated for the session; read when the chat connects and when `corvinos.consolePanels.allow` changes.
+- A window (`corvinos.consolePage`) loads `<pass-through>/__ide/enter?t=<token>&to=/console/app/<route>?embed=1` - the console page without
+  its sidebar and header; the pass-through (console-proxy.js) is its own and lives while a console window is open.
+- `ide: false` -> never listed; `sensitive: true` -> listed only when its id is in `corvinos.consolePanels.allow`. Hidden tabs keep no page;
+  at most 6 windows (the 7th closes the one hidden longest). Not reachable by element control.
+- The CorvinOS Settings window receives `{type:"schema", groups, console: {core, plugins}}` and sends `{type:"openConsolePanel", id}`.
+
 ### Autonomous control (0.6.43, docs/ADR-0027; Corvin-Knowledge ADR-2369 + Amendment 1, CONCEPT-0153)
 
 `corvinos.ide.autonomy` (`off` default | `fill` | `press`) chooses a level; nothing runs without a question until the PERSON arms it with

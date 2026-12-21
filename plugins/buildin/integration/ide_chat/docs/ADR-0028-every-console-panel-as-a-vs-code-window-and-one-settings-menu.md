@@ -1,0 +1,53 @@
+---
+id: ide_chat-ADR-0028
+status: accepted
+depends_on: [ide_chat-ADR-0025, ide_chat-ADR-0008]
+related: [ADR-2368, CONCEPT-0152]
+paths:
+  - vscode/src/consolePanels.js
+  - vscode/src/windowsTree.js
+  - vscode/src/layout.js
+  - vscode/src/settingsView.js
+  - shared/webview/settings.html.tpl
+  - vscode/test/console-panels-suite.js
+docs:
+  - docs/PROTOCOL.md
+  - docs/VSCODE-REFERENCE.md
+  - vscode/CHANGELOG.md
+  - README.md
+---
+
+# ADR-0028 - Every console panel as a VS Code window, and one settings menu
+
+## Status
+
+Accepted (2026-12-21). This is the extension's realisation of Corvin-Knowledge ADR-2368, which the operator accepted.
+
+## Decision
+
+1. **The list comes from the running console.** `consolePanels.js` reads `panels_catalog` from the console manifest. That is the
+   served build's catalog, derived from its NAV_GROUPS at build time, plus the plugin panels, gated for the session. Nothing is
+   hand-listed in the extension. A panel with `ide: false` never appears.
+2. **One window kind, `corvinos.consolePage`.** Each window shows `/console/app/<route>?embed=1` (no sidebar, no header). It goes
+   through a pass-through of its own: `console-proxy.js`, with the capability token and frame-ancestors of plugin ADR-0008. The
+   pass-through lives while a console window is open. The console renders and audits everything as in the browser.
+3. **Sensitive panels are deny-by-default.** A sensitive panel is offered only after the person allows it
+   (`corvinos.consolePanels.allow`, the command, or a click in the settings menu). Removing the allow closes its window.
+4. **Bounded resources.** `retainContextWhenHidden` is off: a hidden tab keeps no page. At most 6 console windows are open; a 7th
+   closes the one hidden longest, and a visible one is never closed.
+5. **Kept in the layout** (ADR-0025): their places are saved. They come back once the console's catalog is known, and only if
+   they are still offered.
+6. **One settings menu.** The CorvinOS Settings window has three areas:
+   - **Editor:** this extension's settings, stored by VS Code.
+   - **CorvinOS:** the console's settings pages, opened as console windows; their values stay in the tenant.
+   - **Plugins:** each plugin's page.
+
+   Nothing is copied, and the tree is derived. `settings.html` is built from `shared/webview/settings.html.tpl` (the chat.html trap).
+
+## Consequences and open points
+
+- A new console page or plugin panel appears in VS Code without a release of the extension.
+- A plugin panel that frames its own loopback server (the trading bot on 127.0.0.1:8780) is shown inside the console page as in
+  the browser. The pass-through rule that forwards catalog-declared loopback origins is not built. It is needed only if a plugin
+  server's frame-ancestors refuse the pass-through origin, and that has not been observed so far.
+- The chat's own settings popup still has its controls; moving them into the one menu is open.

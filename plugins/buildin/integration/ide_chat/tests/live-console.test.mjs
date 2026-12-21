@@ -60,6 +60,7 @@ const EXEMPT = {
   "vscode/test/suite.js": [/assert\.ok\(base, "CORVIN_URL names the console/, "started only by run.js, which asks liveConsoleTarget()"],
   "vscode/test/surface-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=surface), which asks liveConsoleTarget()"],
   "vscode/test/element-control-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=element-control), which asks liveConsoleTarget()"],
+  "vscode/test/console-panels-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=console-panels), which asks liveConsoleTarget()"],
   "vscode/test/autonomy-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=autonomy), which asks liveConsoleTarget()"],
   "vscode/test/embedded-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=embedded), which asks liveConsoleTarget()"],
   "vscode/test/layout-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL && process\.env\.CORVIN_E2E_PROFILE_DIR, "CORVIN_URL and CORVIN_E2E_PROFILE_DIR are set/, "started only by run.js (CORVIN_E2E_SUITE=layout), which asks liveConsoleTarget()"],
