@@ -45,6 +45,10 @@ class VoiceSummaryViewProvider {
     // speakStandalone (native player, no webview round-trip): the panel's own button must autoplay regardless of
     // whether the chat view happens to be the currently resolved one (it usually isn't, while this panel is open).
     if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force, speakStandalone: true }); return; }
+    // Voice input for the embedded mini chat (user feedback 2026-12-21): the same recording pipeline the main chat's
+    // mic button uses, but reporting here instead - see ChatController.standaloneStartRecording/standaloneStopRecording.
+    if (m.type === "micStart" && this.engine) { await this.engine.ctl.standaloneStartRecording((msg) => this.post(msg)); return; }
+    if (m.type === "micStop" && this.engine) { await this.engine.ctl.standaloneStopRecording((msg) => this.post(msg)); return; }
     if (m.type === "ask" && typeof m.text === "string" && m.text.trim() && this.engine) {
       // The embedded mini chat (CONCEPT-0149 Abschnitt 6): answered right here, on the same hidden session as the file's
       // summary, instead of handing off to the main chat view. `token` just lets the webview match a reply to its request

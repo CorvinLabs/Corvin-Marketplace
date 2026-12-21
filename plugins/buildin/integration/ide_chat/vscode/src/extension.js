@@ -2850,6 +2850,52 @@ class ChatController {
     }
   }
 
+  /**
+   * The same recording pipeline as the chat's own mic (startRecording/stopRecording) for a caller with no `conn` of its
+   * own - the Voice Summary panel's hidden session (user feedback 2026-12-21: "ein kleiner Chat ... der auch bei Space
+   * Taste STT macht"). Needs only `this.client` (not a live chat turn), and reports to `poster` instead of `this.post`,
+   * so results land in the CALLER's webview, not the main chat's. The recorder itself is the one shared instance (one
+   * microphone, whichever composer is using it), so the chat's own mic and this one can never record at once.
+   */
+  async standaloneStartRecording(poster) {
+    if (this.recorder.active || this._standaloneTranscribing) return;
+    if (!this.client) { poster({ type: "error", message: "Not connected to CorvinOS." }); return; }
+    try {
+      await this.recorder.start({
+        device: cfg().get("voice.inputDevice"),
+        roots: installRoots(),
+        ffmpeg: this.consoleFfmpeg,
+        maxSeconds: cfg().get("voice.maxSeconds"),
+        onAutoStop: () => this.standaloneStopRecording(poster).catch((e) => poster({ type: "error", message: e.message })),
+      });
+    } catch (e) {
+      if (e.message !== "Recording cancelled.") poster({ type: "error", message: e.message });
+    }
+    poster({ type: "micState", recording: this.recorder.active, starting: this.recorder.starting });
+  }
+
+  async standaloneStopRecording(poster) {
+    if (this.recorder.starting) {
+      this.recorder.cancelStart();
+      poster({ type: "micState", recording: false, starting: false });
+      return;
+    }
+    if (!this.recorder.active || this._standaloneTranscribing) return;
+    this._standaloneTranscribing = true;
+    poster({ type: "micState", recording: false, starting: false, transcribing: true });
+    try {
+      const { data, mime } = await this.recorder.stop();
+      if (!this.client) throw new Error("Not connected to CorvinOS. The recording was discarded.");
+      const r = await this.client.transcribe(data, mime, speechInputLang());
+      poster({ type: "micTranscript", text: String(r?.text ?? "") });
+    } catch (e) {
+      poster({ type: "error", message: e.message });
+    } finally {
+      this._standaloneTranscribing = false;
+      poster({ type: "micState", recording: false, starting: false, transcribing: false });
+    }
+  }
+
   // ---- attachments, media -------------------------------------------------
 
   attachedReply(files, failed, sid = this.sid) {

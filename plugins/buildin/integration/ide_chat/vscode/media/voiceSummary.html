@@ -6,9 +6,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice Summary</title>
 <style nonce="{{NONCE}}">
-/* Same palette and shapes as the chat view (media/chat.html) on purpose (CONCEPT-0149: the feature should feel like a
-   natural part of the plugin, not a bolted-on panel) - this file has no build step, so the shared rules are repeated
-   here rather than pulled from a common stylesheet. */
 :root {
   --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1f22));
   --fg: var(--vscode-foreground, #dfe1e5);
@@ -60,7 +57,6 @@ main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 10px 10px; 
 .card h3 { font-size: 0.8em; margin: 0 0 5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 .card div { white-space: pre-wrap; line-height: 1.5; }
 
-/* The embedded mini chat (Abschnitt 6): collapsed by default, same bubble language as the main chat view. */
 details#qa { flex: none; border-top: 1px solid var(--border); background: var(--bg); }
 details#qa summary { cursor: pointer; padding: 8px 10px; color: var(--muted); display: flex; align-items: center; gap: 6px; list-style: none; user-select: none; }
 details#qa summary::-webkit-details-marker { display: none; }
@@ -87,6 +83,12 @@ details#qa summary:hover { color: var(--fg); }
 #ask:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
 #ask:disabled { opacity: 0.5; cursor: default; }
 #ask .svg { width: 16px; height: 16px; }
+#mic { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--surface); color: var(--fg); border: 1px solid var(--border); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+#mic:hover:not(:disabled) { background: var(--surface-2); }
+#mic:disabled { opacity: 0.6; cursor: default; }
+#mic .svg { width: 16px; height: 16px; }
+#mic.recording { background: var(--error); border-color: var(--error); color: #fff; animation: pulse 1.2s infinite; }
+#mic.transcribing { color: var(--accent); animation: pulse 1s infinite; }
 </style>
 </head>
 <body>
@@ -103,14 +105,15 @@ details#qa summary:hover { color: var(--fg); }
   <div id="empty">Open a file and click Generate to see a Voice Summary.</div>
   <div id="sections"></div>
 </main>
-<details id="qa">
+<details id="qa" open>
   <summary><span class="svg" data-icon="chat"></span>Question or comment</summary>
   <div id="qaLog">
-    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context.</div>
+    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Hold Space or click the mic to speak instead of typing.</div>
     <div id="qaMessages"></div>
   </div>
   <div id="qaInputRow">
     <textarea id="questionText" placeholder="Ask about this file or ADR..." rows="1"></textarea>
+    <button id="mic" type="button" title="Voice input (hold Space)"><span class="svg" data-icon="mic"></span></button>
     <button id="ask" type="button" title="Send"><span class="svg" data-icon="send"></span></button>
   </div>
 </details>
@@ -118,11 +121,11 @@ details#qa summary:hover { color: var(--fg); }
 const vscode = acquireVsCodeApi();
 const el = (id) => document.getElementById(id);
 
-// A small subset of the main chat's icon set (media/chat.html), same paths, so the two views read as one system.
 const ICONS = {
   megaphone: '<path d="M4 10v4h3l9 4.500v-13L7 10z"/><path d="M7.500 14l1.200 5h2.300l-1-4M19 9.500a4 4 0 0 1 0 5"/>',
   chat: '<path d="M5 5.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/>',
   send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
@@ -150,7 +153,7 @@ function bubble(role, text, opts) {
 }
 
 let qaSeq = 0;
-let qaFilePath = undefined;          // undefined: nothing rendered yet, so the very first state does not clear anything
+let qaFilePath = undefined;
 const pendingAsk = new Map();
 function appendQa(role, text, opts) {
   el("qaEmpty").style.display = "none";
@@ -173,6 +176,7 @@ function sendQuestion() {
   const thinking = appendQa("assistant", "", { thinking: true });
   pendingAsk.set(token, thinking);
   el("questionText").value = "";
+  mic.dictated = "";
   el("ask").disabled = true;
   vscode.postMessage({ type: "ask", text: text.trim(), token });
 }
@@ -180,9 +184,53 @@ el("ask").addEventListener("click", sendQuestion);
 el("questionText").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
 });
+el("questionText").addEventListener("input", () => {
+  if (!el("questionText").value.trim()) mic.dictated = "";
+});
+
+const mic = { recording: false, starting: false, transcribing: false, dictated: "", spaceHeld: false };
+function updateMic() {
+  const btn = el("mic");
+  const busy = mic.recording || mic.starting;
+  btn.classList.toggle("recording", busy);
+  btn.classList.toggle("transcribing", mic.transcribing && !busy);
+  btn.disabled = mic.transcribing && !busy;
+  btn.title = busy ? "Stop recording (Space)" : mic.transcribing ? "Transcribing..." : "Voice input (hold Space)";
+}
+function startDictation() {
+  if (mic.transcribing || mic.recording || mic.starting) return;
+  mic.starting = true;
+  updateMic();
+  vscode.postMessage({ type: "micStart" });
+}
+function stopDictation() {
+  if (!mic.recording && !mic.starting) return;
+  vscode.postMessage({ type: "micStop" });
+}
+function toggleDictation() {
+  if (mic.transcribing) return;
+  if (mic.recording || mic.starting) stopDictation();
+  else startDictation();
+}
+el("mic").addEventListener("click", () => toggleDictation());
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.key !== " ") return;
+  const ta = el("questionText");
+  const dictating = mic.recording || mic.starting || mic.transcribing;
+  if (e.target === ta) { if (!dictating && ta.value !== "" && ta.value !== mic.dictated) return; }
+  else if (e.target !== document.body && e.target !== document.documentElement) return;
+  e.preventDefault();
+  if (!e.repeat && !dictating) { mic.spaceHeld = true; startDictation(); }
+});
+document.addEventListener("keyup", (e) => {
+  if (e.key !== " " || !mic.spaceHeld) return;
+  mic.spaceHeld = false;
+  stopDictation();
+});
+window.addEventListener("blur", () => { if (mic.spaceHeld) { mic.spaceHeld = false; stopDictation(); } });
 
 function render(s) {
-  if (qaFilePath !== undefined && s.filePath !== qaFilePath) clearQa();   // a new active file starts its own little thread
+  if (qaFilePath !== undefined && s.filePath !== qaFilePath) clearQa();
   qaFilePath = s.filePath;
   el("file").textContent = s.filePath ? s.filePath : "No file open";
   el("profile").value = s.profile || "practitioner";
@@ -211,11 +259,30 @@ window.addEventListener("message", (e) => {
   const m = e.data;
   if (!m) return;
   if (m.type === "state") { render(m); return; }
+  if (m.type === "micState") {
+    mic.recording = !!m.recording;
+    mic.starting = !!m.starting;
+    mic.transcribing = !!m.transcribing;
+    updateMic();
+    return;
+  }
+  if (m.type === "micTranscript") {
+    const ta = el("questionText");
+    const sep = ta.value && !ta.value.endsWith(" ") ? " " : "";
+    ta.value = (ta.value || "") + sep + String(m.text || "");
+    mic.dictated = ta.value;
+    ta.focus();
+    return;
+  }
+  if (m.type === "error") {
+    appendQa("assistant", String(m.message || "Voice input failed."), { error: true });
+    return;
+  }
   if (m.type === "qaAnswer") {
     el("ask").disabled = false;
     const thinking = pendingAsk.get(String(m.token));
     pendingAsk.delete(String(m.token));
-    if (!thinking) return;              // the file changed (clearQa already removed it) or this reply was for a stale request
+    if (!thinking) return;
     thinking.classList.remove("thinking");
     if (m.error) { thinking.classList.add("error"); thinking.textContent = m.error; }
     else thinking.textContent = m.answer || "";
