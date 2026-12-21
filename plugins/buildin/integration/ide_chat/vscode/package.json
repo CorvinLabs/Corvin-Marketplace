@@ -403,6 +403,21 @@
         "icon": "$(gear)"
       },
       {
+        "command": "corvinos.autonomy.arm",
+        "title": "Arm autonomous control for this chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.autonomy.stop",
+        "title": "Stop autonomous control",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.autonomy.showLog",
+        "title": "Show autonomous actions",
+        "category": "CorvinOS"
+      },
+      {
         "command": "corvinos.windows.open",
         "title": "Open",
         "category": "CorvinOS"
@@ -672,6 +687,12 @@
     },
     "keybindings": [
       {
+        "command": "corvinos.autonomy.stop",
+        "key": "ctrl+alt+escape",
+        "mac": "ctrl+alt+escape",
+        "when": "corvinos.autonomy.armed"
+      },
+      {
         "command": "corvinos.toggleRecording",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v"
@@ -935,6 +956,27 @@
               "Plugin windows first, then CorvinOS windows, then chats"
             ],
             "markdownDescription": "The order of the groups in the CorvinOS \"Windows\" list."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Autonomy",
+        "properties": {
+          "corvinos.ide.autonomy": {
+            "type": "string",
+            "enum": [
+              "off",
+              "fill",
+              "press"
+            ],
+            "default": "off",
+            "scope": "machine",
+            "enumDescriptions": [
+              "Every change Corvin wants to make is asked first (default). Autonomous control cannot be armed.",
+              "Level 1 - once you arm it: Corvin fills fields and uses tools in plugin windows without asking each time. Every button press is still asked.",
+              "Level 2 - once you arm it: also presses buttons without asking, but only in builtin or vetted plugin windows and only buttons whose action does nothing beyond the window (it puts text into the chat box, or its author declared it safe). Buttons in imported windows are still asked."
+            ],
+            "markdownDescription": "How far Corvin may operate VS Code **without asking you each time** - only after you arm it (status bar or `CorvinOS: Arm autonomous control`) for one chat and a time you choose (at most 8 hours); a restart, another chat or a change here ends it, and **Stop** in the status bar or the chat ends it at once. Needs `#corvinos.ide.control#` = `ask` and a trusted workspace. Every action taken without a question is logged in the output channel \"CorvinOS autonomous actions\" and recorded by the console as not individually confirmed.\n\n**No level ever lets Corvin:** send a chat message or start a turn, rate or give feedback, consent, install, import or accept a licence, run a terminal command or any VS Code command, edit a file, read or fill a sensitive field without asking, or touch a window that is a web page (frame) rather than declared fields."
           }
         }
       }

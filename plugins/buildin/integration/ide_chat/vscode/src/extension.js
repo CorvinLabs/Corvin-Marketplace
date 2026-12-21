@@ -37,6 +37,7 @@ const { Layout } = require("./layout");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
 const { IdeControl, makeAsk } = require("./ideactions");
+const { wireAutonomy } = require("./autonomyUi");
 const { BrowserView } = require("./browserview");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
@@ -828,7 +829,12 @@ class ChatController {
         this.post({ type: "fullscreen", on: !!this._full });
         this.restoreTv();
         if (this._undelivered) { const t = this._undelivered; this._undelivered = null; this.post({ ...t, autoSend: false }); }
+        if (typeof this.autonomyPost === "function") this.autonomyPost();      // the autonomous-control band (ADR-2369)
         await this.init();
+        break;
+      case "autonomyStop":
+        // the chat page may only STOP autonomous control - it shows Corvin's own text, so it never arms it (ADR-2369)
+        if (this.autonomy) this.autonomy.disarm("stop");
         break;
       case "wbContext":
         await this.postWorkbenchContext();
@@ -3359,6 +3365,8 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.shareSurface", () => surfaceHost.shareWindow()),
     vscode.commands.registerCommand("corvinos.importSurface", (uri) => surfaceHost.importFile(uri instanceof vscode.Uri ? uri : undefined)),
   );
+  // Autonomous control (ADR-2369): a level in the setting, armed only by the person for this chat and a bounded time (src/autonomyUi.js).
+  ctl.autonomy = wireAutonomy({ context, ctl, cfg });
   ctl.ideControl = new IdeControl({
     control: () => cfg().get("ide.control") || "view",
     ask: makeAsk(ideGrants),
@@ -3366,6 +3374,7 @@ function activate(context) {
     decision: decisionView,
     browser: browserView,
     surfaces: surfaceHost,
+    autonomy: ctl.autonomy,
   });
   context.subscriptions.push(browserView);
   if (ideLog) context.subscriptions.push(ideLog);

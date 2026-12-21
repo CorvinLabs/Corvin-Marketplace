@@ -1177,6 +1177,8 @@
     $("set-setup").hidden = m.folderIsProject === true || m.hasFolder === false;
   }
   $("moved-here").addEventListener("click", () => post({ type: "useHere" }));
+  // Autonomous IDE control (ADR-2369): this page can only STOP it - it shows Corvin's own text, so nothing here arms it.
+  $("autonomy-stop").addEventListener("click", () => post({ type: "autonomyStop" }));
   // The person came to this chat (clicked into it, or opened its side bar while it was already showing): it takes the chat over. A side bar
   // that was already visible changes no visibility, so without this the chat stayed in the other one until "Use the chat here" was clicked.
   window.addEventListener("focus", () => { if (document.body.classList.contains("moved")) post({ type: "useHere" }); });
@@ -1648,6 +1650,16 @@
         document.body.classList.remove("moved");
         $("moved").hidden = true;
         break;
+      case "autonomy": {
+        const band = $("autonomy");
+        if (!band) break;
+        band.hidden = !m.armed;
+        if (m.armed) {
+          const s = Math.ceil(Number(m.remainingMs || 0) / 1000);
+          $("autonomy-text").textContent = `Corvin operates VS Code without asking each time (${String(m.levelText || m.level || "")}) - ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left. It never sends, rates, consents or runs commands.`;
+        }
+        break;
+      }
       case "prefill":
         hideSlash();
         input.value = String(m.text ?? "");

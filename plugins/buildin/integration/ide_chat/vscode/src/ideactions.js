@@ -34,8 +34,28 @@ const VIEWS = {
   extensions: "workbench.view.extensions", problems: "workbench.panel.markers.view.focus", terminal: "workbench.action.terminal.focus",
   output: "workbench.panel.output.focus", chat: "corvinos.openChat", decision: "corvinos.showDecisionPanel",
 };
-/** `command.run` never reaches these: they end the session, delete or run arbitrary code behind the person's back. */
-const FORBIDDEN_COMMAND = /^(_|corvinos\.|runCommands$|workbench\.trust\.|workbench\.action\.(quit|reloadWindow|closeWindow|files\.revert|terminal\.(sendSequence|runSelectedText|runActiveFile))|workbench\.extensions\.(action\.)?(uninstall|install|enable|disable)|vscode\.(open|openWith)Folder|explorer\.(delete|moveToTrash)|deleteFile|git\.(clean|push|forcePush))/i;
+/** `command.run` never reaches these: they end the session, delete or run arbitrary code behind the person's back - or send a message
+ *  to a chat assistant (this extension's own `corvinos.*`, VS Code's chat and inline chat: ADR-2369, no self-tasking). */
+const FORBIDDEN_COMMAND = /^(_|corvinos\.|runCommands$|workbench\.trust\.|workbench\.action\.(quit|reloadWindow|closeWindow|files\.revert|terminal\.(sendSequence|runSelectedText|runActiveFile)|chat\.)|workbench\.panel\.chat|inlineChat\.|chat\.|interactive\.|workbench\.extensions\.(action\.)?(uninstall|install|enable|disable)|vscode\.(open|openWith)Folder|explorer\.(delete|moveToTrash)|deleteFile|git\.(clean|push|forcePush))/i;
+/** Which forbidden commands are a chat send (a refusal recorded as `chat_send`, not only as a forbidden command). */
+const CHAT_COMMAND = /^(corvinos\.|workbench\.action\.chat\.|workbench\.panel\.chat|inlineChat\.|chat\.|interactive\.)/i;
+
+// ---- Absolute bounds (ADR-2369 decision 3, Amendment 1): checked on EVERY request, before any question and before any autonomy level is
+// consulted; no setting, level or grant lifts them. A refusal carries its `bound` code, which the console records (ide.autonomy.refused).
+/** A plugin name that is a chat of this extension rather than a plugin window: the chat's input, send and rating are never operated. */
+const CHAT_TARGET = /^(corvinos([.:-].*)?|chat|side-?chat|main-?chat)$/i;
+/** Words in a button's action id or label that make pressing it a rating or a consent: Corvin never rates and never consents. Whole words
+ *  only ("operate" is not "rate"). Second line of defence: the real rating and the chat's send were never declared elements. */
+const RATING_WORDS = new Set(["rate", "rating", "ratings", "rated", "feedback", "thumbs", "thumbsup", "thumbsdown", "helpful", "stars", "upvote", "downvote"]);
+const CONSENT_WORDS = new Set(["consent", "consents", "agree", "license", "licence", "licenses", "licences", "install", "import", "disclosure"]);
+const words = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const refuse = (bound, message) => { const e = new Error(message); e.ide = true; e.bound = bound; return e; };
+/** Raises the bound a button falls under, if any. */
+function buttonBound(...names) {
+  const w = names.flatMap(words);
+  if (w.some((x) => RATING_WORDS.has(x))) throw refuse("rating", "Corvin never rates or gives feedback: that is the person's (ADR-2369)");
+  if (w.some((x) => CONSENT_WORDS.has(x))) throw refuse("consent", "Corvin never consents, installs, imports or accepts a licence: that is the person's (ADR-2369)");
+}
 
 const err = (message) => { const e = new Error(message); e.ide = true; return e; };
 const str = (v, name, max = 1000) => {
@@ -67,6 +87,7 @@ class IdeControl {
     this.decision = deps.decision || null;
     this.browser = deps.browser || null;
     this.surfaces = deps.surfaces || null;
+    this.autonomy = deps.autonomy || null;      // ADR-2369: the armed level (autonomy.js); null = every change is asked
     this.now = deps.now || Date.now;
     this.asking = false;
     this.table = this.buildTable();
@@ -283,7 +304,9 @@ class IdeControl {
     T["surface.press"].check = async (a) => {
       str(a.plugin, "plugin", 80); str(a.action, "action", 48); str(a.rev, "rev", 64);
       const plan = await surfaces().controlPlan(a.plugin, "press", a);
-      return { ...plan, grant: { ...grantFor(plan), noGrant: true } };
+      const decl = ((plan.w.actions || []).find((x) => x.id === plan.el.action)) || {};
+      buttonBound(plan.el.action, plan.el.label, decl.label);            // the label the person sees counts too
+      return { ...plan, decl, grant: { ...grantFor(plan), noGrant: true } };
     };
     T["surface.press"].describe = (a, c) => {
       const vals = (c.snap.elements || []).filter((e) => e.type === "field" || e.type === "tool").map((e) => {
@@ -370,7 +393,8 @@ class IdeControl {
     T["command.run"].check = async (a) => {
       const id = str(a.id, "id", 200);
       if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw err("id is not a command id");
-      if (FORBIDDEN_COMMAND.test(id)) throw err("that command is not available to the console");
+      if (CHAT_COMMAND.test(id)) throw refuse("chat_send", "Corvin never sends to a chat or starts a turn itself (no self-tasking, ADR-2369)");
+      if (FORBIDDEN_COMMAND.test(id)) throw refuse("forbidden_command", "that command is not available to the console");
       if (a.args !== undefined && (!Array.isArray(a.args) || JSON.stringify(a.args).length > MAX_ARG_JSON)) throw err(`args must be an array of at most ${MAX_ARG_JSON} characters as JSON`);
       if (a.args !== undefined && HIDDEN_CHARS.test(JSON.stringify(a.args))) throw err("args must not contain invisible characters");
     };
@@ -382,40 +406,90 @@ class IdeControl {
    * One request from the console: `{id, action, args}` -> `{id, ok, result | error}`. Never throws. `alive()` says whether the socket that asked is
    * still open: an answer to a question whose asker is gone (the console already reported a failure) runs nothing.
    */
-  async handle(req, chatKey = "", { alive = () => true } = {}) {
+  /**
+   * May this checked change run without a question (ADR-2369 Amendment 1)? Returns the level it needs ("fill" | "press") or null (asked).
+   * Only for a turn written in THIS window (`origin`), only declared elements, never a sensitive field, never a file edit, a terminal or
+   * a command; a press only in a builtin/vetted window and only for an action that provably does nothing beyond the window - a
+   * `chat_prompt` (it fills the chat's input; the person sends) or one its author declared `safe: true`.
+   */
+  autonomyNeed(action, args, asked, origin) {
+    if (!this.autonomy || origin !== "this_window" || !asked) return null;
+    if (action === "surface.fill") return asked.el && !asked.el.sensitive ? "fill" : null;
+    if (action === "surface.tool") return "fill";
+    if (action === "surface.press") {
+      const trusted = ["builtin", "vetted"].includes(asked.w && asked.w.origin);
+      const harmless = asked.decl && (asked.decl.kind === "chat_prompt" || asked.decl.safe === true);
+      return trusted && harmless ? "press" : null;
+    }
+    return null;
+  }
+
+  /** The bounds that hold before anything else, whatever the tier, the setting or the level (ADR-2369 decision 3). */
+  preBound(action, args) {
+    if (!String(action).startsWith("surface.")) return;
+    const plugin = typeof args.plugin === "string" ? args.plugin : "";
+    if (CHAT_TARGET.test(plugin)) throw refuse("chat_send", "Corvin never operates the chat itself - its input, its send button or its rating: the person sends (ADR-2369)");
+    const w = this.surfaces && this.surfaces.windows && this.surfaces.windows.get(plugin);
+    if (w && w.content && w.content.kind !== "spec" && w.content.kind !== "tool") throw refuse("frame", `a ${w.content.kind || "unknown"} window cannot be controlled (only declared spec and tool windows)`);
+    if (action === "surface.press") buttonBound(args.action);
+  }
+
+  async handle(req, chatKey = "", { alive = () => true, origin = "other" } = {}) {
     const id = req && typeof req.id === "string" && req.id.length <= 64 ? req.id : "";
     let what = "";
+    let target = "";
+    let mode;                                                                       // asked | autonomous | refused | direct (ADR-2369)
     const line = (s) => JSON.stringify(String(s)).slice(1, -1).slice(0, 1500);       // one line per entry, whatever the request holds
-    const done = (ok, body) => { this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${what ? ` [${line(what)}]` : ""}${ok ? "" : ": " + line(body.error)}`); return { id, ok, ...body }; };
+    const done = (ok, body) => {
+      this.log(`${ok ? "ok  " : "FAIL"} ${line(req && req.action).slice(0, 60)}${mode && mode !== "direct" ? ` (${mode})` : ""}${what ? ` [${line(what)}]` : ""}${ok ? "" : ": " + line(body.error)}`);
+      if (this.autonomy && mode && mode !== "direct") {
+        this.autonomy.record(chatKey, { mode, action: String(req && req.action).slice(0, 60), target, outcome: ok ? "ok" : body.bound || "fail" });
+      }
+      return { id, ok, ...(mode ? { mode } : {}), ...body };
+    };
     try {
       if (!id) throw err("the request has no id");
       const action = req.action;
       const a = Object.hasOwn(this.table, action) ? this.table[action] : null;
       if (!a) throw err(`unknown action ${JSON.stringify(String(action).slice(0, 60))}`);
       const args = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
-      const mode = this.mode();
+      if (typeof args.path === "string") target = args.path.slice(0, 300);
+      else if (typeof args.plugin === "string") target = `${args.plugin.slice(0, 80)}${typeof args.element === "string" ? `/${args.element.slice(0, 48)}` : typeof args.action === "string" ? `/${args.action.slice(0, 48)}` : ""}`;
+      else if (typeof args.id === "string") target = args.id.slice(0, 200);
+      what = target;
+      this.preBound(action, args);
+      const ctl = this.mode();
       // an action may take its tier from its arguments (a tool's `get` reads, its `load` changes - ADR-2367)
       const tier = typeof a.tierOf === "function" ? a.tierOf(args) : a.tier;
-      if (!this.allowed(tier, mode)) throw err(mode === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${tier} actions need the setting corvinos.ide.control = "ask"`);
+      if (!this.allowed(tier, ctl)) throw err(ctl === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${tier} actions need the setting corvinos.ide.control = "ask"`);
       if ((tier === "change" || tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
-      if (typeof args.path === "string") what = args.path.slice(0, 300);
-      else if (typeof args.plugin === "string") what = `${args.plugin.slice(0, 80)}${typeof args.element === "string" ? `/${args.element.slice(0, 48)}` : typeof args.action === "string" ? `/${args.action.slice(0, 48)}` : ""}`;
       let asked;
       if (tier === "change" || tier === "danger") {
         asked = await a.check(args);
         what = a.describe(args, asked);
-        if (this.asking) throw err("another question is still open in VS Code: wait for its answer");
-        this.asking = true;
-        const since = this.now();
-        let yes; try { yes = await this.ask(asked && asked.always ? "danger" : tier, what, chatKey, (asked && asked.grant) || {}); } finally { this.asking = false; }
-        if (!yes) throw err("the person declined");
-        if (!alive() || this.now() - since > ANSWER_WITHIN_MS) throw err("the answer came too late: nothing was done");
+        const need = asked && asked.always ? null : this.autonomyNeed(action, args, asked, origin);
+        const free = need ? this.autonomy.permits(chatKey, need) : { ok: false };
+        if (free.ok) {
+          mode = "autonomous";                          // not individually confirmed: the person armed this level for this chat
+        } else {
+          mode = "asked";
+          if (this.asking) throw err("another question is still open in VS Code: wait for its answer");
+          this.asking = true;
+          const since = this.now();
+          let yes; try { yes = await this.ask(asked && asked.always ? "danger" : tier, what, chatKey, (asked && asked.grant) || {}); } finally { this.asking = false; }
+          if (!yes) throw err("the person declined");
+          if (!alive() || this.now() - since > ANSWER_WITHIN_MS) throw err("the answer came too late: nothing was done");
+        }
         if (!this.allowed(tier, this.mode()) || !vscode.workspace.isTrusted) throw err("IDE control was switched off while the question was open");
+        if (mode === "autonomous" && !this.autonomy.armedFor(chatKey)) throw err("autonomous control ended before the action ran: nothing was done");
+      } else {
+        mode = "direct";
       }
       const result = await a.fn(args, asked);
       return done(true, { result });
     } catch (e) {
-      return done(false, { error: e && e.ide ? e.message : `failed: ${e && e.message ? String(e.message).slice(0, 300) : "unknown error"}` });
+      if (e && e.bound) mode = "refused";
+      return done(false, { error: e && e.ide ? e.message : `failed: ${e && e.message ? String(e.message).slice(0, 300) : "unknown error"}`, ...(e && e.bound ? { bound: e.bound } : {}) });
     }
   }
 }
@@ -440,4 +514,4 @@ function makeAsk(grants) {
   };
 }
 
-module.exports = { IdeControl, makeAsk, VIEWS, FORBIDDEN_COMMAND, ANSWER_WITHIN_MS };
+module.exports = { IdeControl, makeAsk, VIEWS, FORBIDDEN_COMMAND, CHAT_COMMAND, CHAT_TARGET, ANSWER_WITHIN_MS };

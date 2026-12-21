@@ -55,7 +55,7 @@ for (const f of tvFiles) {
 }
 parts.TV_CSS = tvCss.map((f) => read(`shared/webview/${f}`)).join("\n");
 parts.TV_SCRIPTS = tvJs.map((f) => `<script nonce="{{NONCE}}">${read(`shared/webview/${f}`)}</script>`).join("\n");
-let html = read("shared/webview/chat.html");
+let html = read("shared/webview/chat.html.tpl");      // kept as .html.tpl: see the side chat below (the chat.html trap)
 for (const [k, v] of Object.entries(parts)) html = html.split(`{{${k}}}`).join(v);
 const left = [...html.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).filter((k) => k !== "NONCE" && k !== "THEME_CSS");
 if (left.length) throw new Error(`Unfilled placeholders: ${left.join(", ")}`);

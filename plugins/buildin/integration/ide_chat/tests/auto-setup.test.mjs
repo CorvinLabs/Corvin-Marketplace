@@ -236,7 +236,7 @@ test("VS Code: no startCorvin message, the setting is machine-scoped and on by d
   assert.equal(props["corvinos.install.auto"].default, true);
   assert.equal(props["corvinos.install.auto"].scope, "machine");
   assert.ok(props["corvinos.autoInstall"].markdownDeprecationMessage);
-  for (const p of ["shared/webview/chat.html", "shared/webview/chat.js", "vscode/media/chat.html", "jetbrains/src/main/resources/webview/chat.html"]) {
+  for (const p of ["shared/webview/chat.html.tpl", "shared/webview/chat.js", "vscode/media/chat.html", "jetbrains/src/main/resources/webview/chat.html"]) {
     assert.doesNotMatch(f(p), /setup-start|startCorvin/, p);
   }
   // the protocol names it only as removed

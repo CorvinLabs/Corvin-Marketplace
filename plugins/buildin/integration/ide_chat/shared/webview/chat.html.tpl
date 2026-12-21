@@ -62,6 +62,10 @@
   <span>This chat is open in another place.</span>
   <button id="moved-here" type="button" class="primary">Use the chat here</button>
 </section>
+<section id="autonomy" role="status" aria-live="polite" hidden>
+  <span id="autonomy-text">Corvin operates VS Code without asking each time.</span>
+  <button id="autonomy-stop" type="button" class="primary">Stop</button>
+</section>
 <div id="cards">
 <section id="convert" hidden>
   <div class="cv-main">
