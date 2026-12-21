@@ -68,7 +68,10 @@ async function run() {
       const pane = (t) => sb.panes.find((p) => p.title === t);
       assert.ok(pane("Chat") && pane("Chat").open, "the chat section is open");
       assert.ok(pane("Windows") && !pane("Windows").open, "the Windows menu is folded to its header under the chat");
-      assert.ok(!parts.auxiliarybar || !parts.auxiliarybar.panes.some((p) => /chat/i.test(p.title) && !/side/i.test(p.title)), "no second chat in the other side bar");
+      // (the other side bar may show VS Code's own built-in "Chat" - not CorvinOS's: its container is titled "CorvinOS: Chat")
+      const cvView = vscode.extensions.getExtension("corvinos.corvinos-chat").packageJSON.contributes.views.corvinosRight.find((v) => v.id === "corvinos.chatRight");
+      assert.ok(!parts.auxiliarybar || !/corvinos/i.test(parts.auxiliarybar.title), `no CorvinOS chat in the other side bar: ${JSON.stringify(parts.auxiliarybar)}`);
+      assert.strictEqual(cvView.when, "config.corvinos.chat.location == 'right'", "the right chat view exists only when chosen");
       if (/"right"/.test(process.env.CORVIN_E2E_SETTINGS || "")) assert.ok(sb.x > parts.editor.x, "the side bar with chat and menu is on the right");
       console.log(`[ld-e2e] one area: 1 window, 1 editor column; the side bar "${sb.title}" at x=${sb.x} holds ${sb.panes.map((p) => `${p.title}${p.open ? " (open)" : " (folded)"}`).join(", ")}`);
       if (process.env.CORVIN_E2E_SHOT_DIR && process.env.CORVIN_E2E_SHOT_NAME) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(1500); await cdp.shot(process.env.CORVIN_E2E_SHOT_NAME); }
