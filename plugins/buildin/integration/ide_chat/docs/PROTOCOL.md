@@ -650,6 +650,10 @@ window with `agent_control: false`; a field with `sensitive: true` is written bu
   `frame-src 'self' https: <frame_origins of the offered panels>; child-src ...`, so a console page in VS Code can frame no other
   server on this computer (0.6.45).
 - The chat's popup sends `{type:"openSettings"}` (its only way to settings); it no longer carries `setLocation` controls.
+- Look (0.6.47, docs/ADR-0030): a console window's webview sends `{type:"corvin-ide-colors", colors, look: "vscode"|"classic", font:
+  {family, size}}` to its page (ADR-0008's message plus two fields). The injected `console-theme.js` sets `html[data-ide-look]`; "vscode"
+  adds a scoped stylesheet. The window's bar switch flips it and tells the extension `{type:"look", look}`. A classic window is keyed
+  `<id>#classic`.
 
 ### Autonomous control (0.6.43, docs/ADR-0027; Corvin-Knowledge ADR-2369 + Amendment 1, CONCEPT-0153)
 

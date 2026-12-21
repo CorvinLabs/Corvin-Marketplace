@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.47 (2026-12-21)
+
+- **Console panels in a VS Code look.** The console's pages now open restyled to VS Code: its font and size, plain headings, square
+  corners, flat cards, tighter spacing, underlined tabs. They are the same pages with every feature.
+- **The classic look is still there, for comparing.** Use **Compare** (the split icon next to a console panel in the Windows list,
+  or "CorvinOS: Compare a console panel") to open the VS Code look and the classic look side by side. **Open classic look** (the
+  history icon) opens the old one alone, and the switch in each console window's bar flips it. Settings > Windows & Layout > Console
+  Panels: Look chooses the default.
+- **Settings on pages, not one long scroll:** General, Chat & Voice, Windows & Layout, IDE control & Autonomy, Knowledge &
+  Navigation, then the console's own settings and the plugin pages. A click shows one page, and the search looks through all of them.
+
 ## 0.6.46 (2026-12-21)
 
 - **The Windows list in groups you can fold.** CorvinOS, Chats, Plugin windows and Console panels each open and close with a click.
