@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.61 (2026-12-21)
+
+- **The chat's side bar holds the chat only** (docs/ADR-0033). Decision and Voice Summary are no longer views stacked beside the
+  chat.
+- Both are editor windows now, like every other Workspace window:
+  - Open them from the Windows menu (**Workspace > Decision / Voice Summary**), as a tab or in a window of their own.
+  - "Dock" puts them back as a tab in the main window.
+  - A click on a knowledge reference opens the Decision tab beside the code.
+  - The Voice Summary CodeLens opens its tab. The chat's megaphone only reads aloud and leaves the editor alone.
+- The side chat is unchanged: it was never in the chat's side bar (it sits under the CorvinOS icon).
+
 ## 0.6.60 (2026-12-21)
 
 - **The status bar's Voice Summary "window" style no longer opens a separate OS window.** It now reveals the mic +

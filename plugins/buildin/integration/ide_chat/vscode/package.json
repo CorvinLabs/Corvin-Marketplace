@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.60",
+  "version": "0.6.61",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -100,20 +100,6 @@
           "id": "corvinos.chatRight",
           "name": "Chat",
           "icon": "media/activity.svg"
-        },
-        {
-          "type": "webview",
-          "id": "corvinos.decision",
-          "name": "Decision",
-          "icon": "media/activity.svg",
-          "visibility": "collapsed"
-        },
-        {
-          "type": "webview",
-          "id": "corvinos.voiceSummary",
-          "name": "Voice Summary",
-          "icon": "media/activity.svg",
-          "visibility": "collapsed"
         }
       ],
       "corvinos": [
@@ -635,16 +621,6 @@
       ],
       "view/title": [
         {
-          "command": "corvinos.detachDecisionPanel",
-          "when": "view == corvinos.decision",
-          "group": "navigation@1"
-        },
-        {
-          "command": "corvinos.floatDecisionPanel",
-          "when": "view == corvinos.decision",
-          "group": "1_move@1"
-        },
-        {
           "command": "corvinos.openSettings",
           "when": "view == corvinos.chat || view == corvinos.chatRight",
           "group": "navigation@9"
@@ -1024,7 +1000,9 @@
           },
           "corvinos.consolePanels.allow": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "default": [],
             "scope": "machine",
             "markdownDescription": "Every panel of the CorvinOS console is also a VS Code window (Windows list > Console panels; the list comes from the running console). **Sensitive** panels - backup and restore, API keys and secrets, audit and compliance exports, users and roles, licence, consent - are not offered here until you allow each one: their ids go in this list (or use `CorvinOS: Allow a sensitive console panel in VS Code`). Removing an id closes its window."

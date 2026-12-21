@@ -1,5 +1,7 @@
-// The CorvinOS Decision panel (plugin ADR-0017): a dockable view (drag it to any side bar or the panel area, like any VS Code view)
-// that shows one decision, concept or task rendered as Markdown, next to the code. It never fetches anything itself - the host
+// The CorvinOS Decision panel (plugin ADR-0017): shows one decision, concept or task rendered as Markdown, next to the code. Since 0.6.61
+// (plugin ADR-0033) it is an editor panel only - a tab in the main window or a window of its own, opened from the Windows menu
+// (Workspace > Decision) or by a click on a knowledge reference; it no longer has a view stacked beside the chat. The view code below
+// (`resolveWebviewView`) stays for a host that still registers one (the unit tests). It never fetches anything itself - the host
 // pushes `{type: "show", entity, markdown, filePath}` through `show()`; a click inside the body posts back `openAt` / `openRef` /
 // `revealPath`, handled the same way the chat's reader handles them (ChatController.openAt, KbNav.openRef).
 //
@@ -82,12 +84,16 @@ class DecisionViewProvider {
     }
   }
 
-  /** Puts the panel back into its view (the side bar it was last in) and shows it there. */
+  /**
+   * Back into the main window as a tab (0.6.61, plugin ADR-0033: the panel no longer has a view beside the chat). A tab already in the
+   * main window is only shown; one floating in a window of its own closes and opens again as a tab, with the same content.
+   */
   async dock() {
     const panel = this.panel;
+    if (panel && !panel.__corvinFloating) { try { panel.reveal(undefined, false); return panel; } catch { /* disposed meanwhile */ } }
     if (panel) { this.panel = null; this.setDetachedContext(false); try { panel.dispose(); } catch { /* already gone */ } }
-    try { await vscode.commands.executeCommand("corvinos.decision.focus"); } catch { /* the container may be hidden; it gets the content once shown */ }
-    if (this.view && this.pending) this.view.webview.postMessage(this.pending);
+    await this.detach();
+    return this.panel;
   }
 
   async onMessage(m, from) {
@@ -123,9 +129,9 @@ class DecisionViewProvider {
       this.panel.webview.postMessage(this.pending);
       return;
     }
-    try { await vscode.commands.executeCommand("corvinos.decision.focus"); } catch { /* the view container may be hidden; it still gets the content once shown */ }
-    if (this.view) this.view.webview.postMessage(this.pending);
-    if (this.ctl && typeof this.ctl.revealRightIfMissing === "function") this.ctl.revealRightIfMissing(600).catch(() => {});
+    // no panel yet: it opens as a tab beside the code (0.6.61, ADR-0033 - no view beside the chat any more); the new page asks for
+    // `pending` with its `ready`
+    await this.detach();
   }
 }
 

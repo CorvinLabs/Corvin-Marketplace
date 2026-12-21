@@ -37,7 +37,7 @@ function host(t, conf = {}) {
 test("the manifest puts the chat on the right; the CorvinOS icon is always in the activity bar with every window under it (ADR-0022)", () => {
   assert.equal(DEFAULT, "right");
   assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && !v.when));
-  assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel stands with the chat");
+  assert.ok(!pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel no longer stands with the chat (ADR-0033)");
   const left = pkg.contributes.views.corvinos;
   // the "Windows" list has no `when`: the container always has a visible view, so VS Code always shows its icon
   assert.ok(left.some((v) => v.id === "corvinos.windows" && !v.when), "the Windows list keeps the icon in the activity bar");

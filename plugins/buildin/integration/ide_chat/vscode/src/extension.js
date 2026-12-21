@@ -3459,8 +3459,8 @@ function activate(context) {
     side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus"),
       tab: () => redock(sideChat.panel, () => { sideChat.panel = null; return sideChat.detach(); }), panel: () => sideChat.panel, close: () => sideChat.panel && sideChat.panel.dispose() },
     decision: { window: async () => { await focusMain(); await decisionView.detach(); track(decisionView.panel); return intoOwnWindow(decisionView.panel); }, docked: () => decisionView.dock(),
-      tab: () => redock(decisionView.panel, async () => { decisionView.panel = null; await decisionView.detach(); return track(decisionView.panel); }), panel: () => decisionView.panel, close: () => decisionView.panel && decisionView.dock() },
-    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.voiceSummary.focus"),
+      tab: () => redock(decisionView.panel, async () => { decisionView.panel = null; await decisionView.detach(); return track(decisionView.panel); }), panel: () => decisionView.panel, close: () => decisionView.panel && decisionView.panel.dispose() },
+    voice: { window: () => voiceSummaryView.detach({ float: true }), docked: () => voiceSummaryView.detach(),
       tab: () => redock(voiceSummaryView.panel, () => { voiceSummaryView.panel = null; return voiceSummaryView.detach(); }), panel: () => voiceSummaryView.panel, close: () => voiceSummaryView.panel && voiceSummaryView.panel.dispose() },
     settings: { window: async () => { await focusMain(); settingsView.open(); track(settingsView.panel); return intoOwnWindow(settingsView.panel); }, docked: async () => { await focusMain(); settingsView.open(); },
       tab: () => redock(settingsView.panel, async () => { settingsView.panel = null; settingsView.open(); return track(settingsView.panel); }), panel: () => settingsView.panel, close: () => settingsView.panel && settingsView.panel.dispose() },
@@ -3646,17 +3646,20 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("corvinos.chat", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
     // The same chat in the secondary (right) side bar: its place unless the person chose another one.
     vscode.window.registerWebviewViewProvider("corvinos.chatRight", ctl, { webviewOptions: { retainContextWhenHidden: true } }),
-    // The Decision panel (plugin ADR-0017): its own dockable view, independent of the chat - drag it anywhere like any VS Code view.
-    vscode.window.registerWebviewViewProvider("corvinos.decision", decisionView, { webviewOptions: { retainContextWhenHidden: true } }),
-    // Voice Summary's own dockable view, like the Decision panel - drag it anywhere, independent of the chat.
-    vscode.window.registerWebviewViewProvider("corvinos.voiceSummary", voiceSummaryView, { webviewOptions: { retainContextWhenHidden: true } }),
+    // The Decision panel (ADR-0017) and Voice Summary have no view beside the chat any more (0.6.61, plugin ADR-0033, operator
+    // 2026-12-21: "take decisions and voice summary out of the chat's side bar"): both are editor panels - a tab in the main window or
+    // a window of their own - opened from the Windows menu (Workspace) like every other CorvinOS window.
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),
     { dispose: () => voiceSummaryLens.dispose() },
     vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async (opts) => {
-      try { await vscode.commands.executeCommand("corvinos.voiceSummary.focus"); } catch { /* container may be hidden; it still gets the content once shown */ }
+      // the CodeLens (no `speak`) shows the summary: in its open panel, else in a new tab beside the code; the chat's megaphone
+      // (`speak`) only reads it aloud and leaves the editor as it is
+      const speak = !!(opts && opts.speak === true);
+      if (voiceSummaryView.panel) { try { voiceSummaryView.panel.reveal(undefined, true); } catch { /* disposed meanwhile */ } }
+      else if (!speak) await voiceSummaryView.detach();
       // The CodeLens invokes this with (uri, kind) as positional arguments (opts is then a Uri, so `opts.speak` is undefined);
       // only the chat's megaphone button passes { speak: true, force: true } (case "voiceSummaryActiveFile" above).
-      await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak: !!(opts && opts.speak === true) });
+      await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
     // The status bar button (user feedback 2026-12-21: not the sidebar panel): corvinos.voiceSummary.popupStyle picks
@@ -3685,7 +3688,7 @@ function activate(context) {
       context.subscriptions.push(voiceSummaryBar, vscode.window.onDidChangeActiveTextEditor(sync));
       return { dispose: () => {} };
     })(),
-    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : vscode.commands.executeCommand("corvinos.decision.focus"))),
+    vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : decisionView.dock())),
     // Free to move: out of its view into an editor tab (drag it to any group), into a window of its own, and back.
     vscode.commands.registerCommand("corvinos.detachDecisionPanel", () => decisionView.detach()),
     vscode.commands.registerCommand("corvinos.floatDecisionPanel", () => decisionView.detach({ float: true })),
