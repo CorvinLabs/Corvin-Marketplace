@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.51 (2026-12-21)
+
+- **Voice Summary now also has a status bar item**, not just the CodeLens above line 1 - the CodeLens is small, theme-colored
+  text that is easy to miss, especially next to other CodeLens providers (Pylance, Git) on the same line. The status bar item
+  sits in a fixed, always-visible spot with a warning-colored background, and reads a fresh summary aloud immediately on click.
+
 ## 0.6.49 (2026-12-21)
 
 - **Two console sections in the Windows list:** "Console panels (VS Code look)" and "Console panels (classic)". Both hold the same

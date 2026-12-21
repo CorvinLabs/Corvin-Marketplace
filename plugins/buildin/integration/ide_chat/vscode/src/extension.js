@@ -3547,6 +3547,24 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },
+    // A status bar item (CONCEPT-0149, 2026-12-21 feedback: "ich kann das Symbol einfach nicht finden") - the CodeLens above
+    // line 1 is small, theme-colored gray text that easily loses to other CodeLens providers (Pylance, Git) crowding the
+    // same line, or gets missed entirely under a "+N" collapse. The status bar lives in a fixed, always-visible spot and
+    // carries one of the two backgrounds the API actually renders (warning/error - see VS Code's own StatusBarItem.color
+    // docs), so this one is never confused for plain text. Click = generate (always fresh) + read aloud immediately, via
+    // speakStandalone so it is heard whether or not the Voice Summary panel or the chat view happen to be open.
+    (() => {
+      const voiceSummaryBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
+      voiceSummaryBar.name = "CorvinOS Voice Summary";
+      voiceSummaryBar.text = "$(megaphone) Voice Summary";
+      voiceSummaryBar.tooltip = "Read a spoken summary of the active file or ADR aloud (always a fresh one)";
+      voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+      voiceSummaryBar.command = { title: "Voice Summary", command: "corvinos.voiceSummary.generateForActive", arguments: [{ speakStandalone: true, force: true }] };
+      const sync = () => (voiceSummaryEngine.activeTarget() ? voiceSummaryBar.show() : voiceSummaryBar.hide());
+      sync();
+      context.subscriptions.push(voiceSummaryBar, vscode.window.onDidChangeActiveTextEditor(sync));
+      return { dispose: () => {} };
+    })(),
     vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : vscode.commands.executeCommand("corvinos.decision.focus"))),
     // Free to move: out of its view into an editor tab (drag it to any group), into a window of its own, and back.
     vscode.commands.registerCommand("corvinos.detachDecisionPanel", () => decisionView.detach()),
