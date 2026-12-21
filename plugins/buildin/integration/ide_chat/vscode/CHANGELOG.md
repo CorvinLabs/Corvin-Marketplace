@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.68 (2026-12-21)
+
+- **The hold-Space timer in the panel's mini chat is gone - Space now toggles the mic immediately**, same simple
+  model as the mic button and the quickpick popup (user feedback 2026-12-21: "die Space Taste rutscht immer noch
+  weiter. das ist verwirrend"). A press starts recording, the next press stops it; Space is always the mic shortcut
+  here and no longer ever types a literal space character.
+- **The mic icon now sits inside the text field itself** (right edge), with the send button directly beside it -
+  one compact row instead of three separate controls (user feedback: "integriere das mic in das Textfeld und den
+  Senden Button daneben"). The status dot moved between the field and the send button.
+
+
 ## 0.6.67 (2026-12-21)
 
 - **Space now works as the mic shortcut in the quickpick popup too** (user feedback 2026-12-21: "space muss im
