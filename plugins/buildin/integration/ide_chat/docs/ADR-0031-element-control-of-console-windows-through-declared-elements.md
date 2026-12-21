@@ -44,6 +44,37 @@ Accepted (2026-12-21). This is the extension's realisation of Corvin-Knowledge A
    reported as unknown, never retried. A hidden console window is revealed (without focus) before a request, because a hidden
    window holds no page.
 
+## Adversarial review (2026-12-21, two rounds, independent read-only agent)
+
+**Round 1** found the following, each fixed:
+
+- **(1, high) The webview relay forwarded any request** not coming from the page itself, so a frame embedded in a console page could
+  drive clicks past every check. Fix: a per-window secret that only the extension and the window's HTML know.
+- **(2)** The press question showed no values. Fix: the page's `kind` is mapped to the `type` the question reads.
+- **(3, 4)** The plan and the action could hit different windows or page states. Fix: the action runs in the planned window, and the
+  page refuses when its state stamp differs from the one the question was about.
+- **(5)** Password fields. Fix: never filled.
+- **(6)** Another route in the window. Fix: refused.
+- **(12)** Build hardening: markers on sensitive panels or the chat, and on elements with spread props, fail the build.
+
+**Round 2** confirmed these closed and found the following, each fixed:
+
+- **N1:** values in the local log. Fix: element actions are logged by ids only.
+- **N2:** password detection also uses `autocomplete`.
+- **N4:** the stamp is taken over the full values.
+- **N5:** a hidden window is loaded before a fill or press.
+- **N6:** the build's and the server's closed lists are held equal by a test.
+
+N3 is open and accepted: a panel that polls and changes its declared elements can make an action after a slow question refuse. It
+fails safe.
+
+Accepted residual risks:
+
+- Code inside the console page could fake results or click the page itself.
+- A spread of user data into props could imitate a declared id, but a duplicate is refused and the build rejects spread on marked
+  elements.
+- `surface.read` reveals a hidden window.
+
 ## Evidence
 
 - `vscode/test/console-control-suite.js` runs in a real VS Code against the live console:
