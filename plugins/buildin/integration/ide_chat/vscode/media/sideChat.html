@@ -595,6 +595,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 .side-card-kind { text-transform: uppercase; letter-spacing: .05em; color: var(--side); font-weight: 600; }
 .side-card-ref { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-card-text { font-size: 12px; white-space: pre-wrap; margin: 4px 0; max-height: 7.5em; overflow: hidden; }
+.side-card-drawing { max-width: 100%; border-radius: 6px; display: block; margin: 4px 0; background: #fff; }
 .side-note-row { display: flex; gap: 6px; margin-top: 4px; }
 #side-note { flex: 1; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; }
 #side-preview { border-top: 1px solid var(--side-line); padding: 6px 10px; background: var(--side-soft); }
@@ -627,7 +628,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 <div id="side-status" role="status"></div>
 <div id="side-composer">
   <textarea id="side-input" rows="2" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
-  <div class="buttons"><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
+  <div class="buttons"><button type="button" id="side-draw" title="Draw a sketch and pin it to the board">Draw</button><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
 </div>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
@@ -960,6 +961,429 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   root.CorvinMarkdown = { render, localTarget, linkMessage };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
+<script nonce="{{NONCE}}">// The sketch format `corvin.drawing` v1 (Corvin-Knowledge CONCEPT-0150 Amendment 2, B4; T-0651): a list of strokes, each with a
+// tool, a colour, a width and points in the canvas's own pixels. Own format, deliberately not CorvinTV's canvas vocabulary.
+// Pure: no DOM. The webview loads it as a script (window.CorvinDrawing), node's test runner requires it (module.exports).
+// Contract: docs/PROTOCOL.md, "Sketches". (Verbatim copy of chat.html's own copy - T-0656 reuses the same module, not a fork.)
+(function (root) {
+  "use strict";
+
+  const FORMAT = "corvin.drawing";
+  const VERSION = 1;
+  const TOOLS = Object.freeze(["pen", "line", "arrow", "rect", "ellipse", "text"]);
+  const LIMITS = Object.freeze({
+    strokes: 2000, pointsPerStroke: 5000, pointsTotal: 100000, textChars: 500, bytes: 2 * 1024 * 1024,
+    minSide: 16, maxSide: 8192, minWidth: 1, maxWidth: 64,
+  });
+  const COLOR = /^#[0-9a-f]{6}$/i;
+  const ID = /^[A-Za-z0-9_-]{1,32}$/;
+  const ARITY = { pen: [1, LIMITS.pointsPerStroke], line: [2, 2], arrow: [2, 2], rect: [2, 2], ellipse: [2, 2], text: [1, 1] };
+
+  const isInt = (v) => Number.isInteger(v);
+
+  function validate(input) {
+    const errors = [];
+    let raw = input;
+    if (typeof raw === "string") {
+      if (raw.length > LIMITS.bytes) return { ok: false, errors: [`larger than ${LIMITS.bytes} bytes`] };
+      try { raw = JSON.parse(raw); } catch (e) { return { ok: false, errors: [`not JSON: ${e.message}`] }; }
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, errors: ["not an object"] };
+    if (raw.format !== FORMAT) errors.push(`format must be "${FORMAT}"`);
+    if (raw.version !== VERSION) errors.push(`version must be ${VERSION}`);
+    const w = raw.width, h = raw.height;
+    const sideOk = (v) => isInt(v) && v >= LIMITS.minSide && v <= LIMITS.maxSide;
+    if (!sideOk(w)) errors.push(`width must be an integer ${LIMITS.minSide}-${LIMITS.maxSide}`);
+    if (!sideOk(h)) errors.push(`height must be an integer ${LIMITS.minSide}-${LIMITS.maxSide}`);
+    const background = raw.background === undefined ? "#ffffff" : raw.background;
+    if (typeof background !== "string" || !COLOR.test(background)) errors.push("background must be #rrggbb");
+    if (!Array.isArray(raw.strokes)) errors.push("strokes must be a list");
+    const strokes = [];
+    const list = Array.isArray(raw.strokes) ? raw.strokes : [];
+    if (list.length > LIMITS.strokes) errors.push(`more than ${LIMITS.strokes} strokes`);
+    let total = 0;
+    const ids = new Set();
+    list.slice(0, LIMITS.strokes + 1).forEach((s, i) => {
+      const at = `strokes[${i}]`;
+      if (!s || typeof s !== "object" || Array.isArray(s)) { errors.push(`${at} is not an object`); return; }
+      if (typeof s.id !== "string" || !ID.test(s.id)) errors.push(`${at}.id must match ${ID}`);
+      else if (ids.has(s.id)) errors.push(`${at}.id "${s.id}" is used twice`);
+      else ids.add(s.id);
+      if (!TOOLS.includes(s.tool)) errors.push(`${at}.tool must be one of ${TOOLS.join(", ")}`);
+      if (typeof s.color !== "string" || !COLOR.test(s.color)) errors.push(`${at}.color must be #rrggbb`);
+      if (!isInt(s.width) || s.width < LIMITS.minWidth || s.width > LIMITS.maxWidth) errors.push(`${at}.width must be an integer ${LIMITS.minWidth}-${LIMITS.maxWidth}`);
+      const pts = Array.isArray(s.points) ? s.points : null;
+      if (!pts) { errors.push(`${at}.points must be a list`); return; }
+      total += pts.length;
+      const [lo, hi] = ARITY[s.tool] || [1, LIMITS.pointsPerStroke];
+      if (pts.length < lo || pts.length > hi) errors.push(`${at}.points must hold ${lo === hi ? lo : `${lo}-${hi}`} point(s) for ${s.tool}`);
+      let bad = 0;
+      for (const p of pts) {
+        if (!Array.isArray(p) || p.length !== 2 || !isInt(p[0]) || !isInt(p[1]) || p[0] < 0 || p[1] < 0 || (sideOk(w) && p[0] > w) || (sideOk(h) && p[1] > h)) bad++;
+      }
+      if (bad) errors.push(`${at}.points: ${bad} point(s) are not integer [x, y] inside the canvas`);
+      if (s.tool === "text") {
+        if (typeof s.text !== "string" || !s.text.trim()) errors.push(`${at}.text is required for text`);
+        else if (s.text.length > LIMITS.textChars) errors.push(`${at}.text is longer than ${LIMITS.textChars} characters`);
+      }
+      const clean = { id: s.id, tool: s.tool, color: typeof s.color === "string" ? s.color.toLowerCase() : s.color, width: s.width, points: pts.map((p) => (Array.isArray(p) ? [p[0], p[1]] : p)) };
+      if (s.tool === "text") clean.text = s.text;
+      strokes.push(clean);
+    });
+    if (total > LIMITS.pointsTotal) errors.push(`more than ${LIMITS.pointsTotal} points in total`);
+    if (errors.length) return { ok: false, errors };
+    const doc = { format: FORMAT, version: VERSION, width: w, height: h, background: background.toLowerCase(), strokes };
+    if (JSON.stringify(doc).length > LIMITS.bytes) return { ok: false, errors: [`larger than ${LIMITS.bytes} bytes`] };
+    return { ok: true, doc };
+  }
+
+  function create(width, height, background = "#ffffff") {
+    return { format: FORMAT, version: VERSION, width: Math.round(width), height: Math.round(height), background, strokes: [] };
+  }
+
+  function thin(points, width, height, minDist = 2) {
+    const out = [];
+    const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
+    for (const p of points) {
+      const q = [clamp(p[0], width), clamp(p[1], height)];
+      const last = out[out.length - 1];
+      if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= minDist) out.push(q);
+    }
+    const end = points.length ? [clamp(points[points.length - 1][0], width), clamp(points[points.length - 1][1], height)] : null;
+    if (end && out.length && (out[out.length - 1][0] !== end[0] || out[out.length - 1][1] !== end[1])) out.push(end);
+    return out.slice(0, LIMITS.pointsPerStroke);
+  }
+
+  function toJSON(doc) {
+    const r = validate(doc);
+    if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
+    return JSON.stringify(r.doc);
+  }
+
+  const api = Object.freeze({ FORMAT, VERSION, TOOLS, LIMITS, validate, create, thin, toJSON });
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.CorvinDrawing = api;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The sketch tool (Corvin-Knowledge CONCEPT-0150 Amendment 1 A5, Amendment 2 B4; T-0651): a drawing surface with pen, line, arrow,
+// rectangle, ellipse and text, undo/redo and clear. Shared by both IDEs' webviews - verbatim copy of chat.html's own copy.
+(function (root) {
+  "use strict";
+
+  const F = root.CorvinDrawing;
+  if (!F) return;
+
+  const COLORS = ["#24292f", "#d1242f", "#1f6feb", "#1a7f37", "#bf8700", "#8250df"];
+  const WIDTHS = [2, 4, 8];
+  const LABEL = { pen: "Pen", line: "Line", arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", text: "Text" };
+  const MAX_ZOOM = 3;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const css = (node, props) => { Object.assign(node.style, props); return node; };
+
+  function drawStroke(ctx, s) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = s.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const p = s.points;
+    if (s.tool === "pen") {
+      ctx.beginPath();
+      ctx.moveTo(p[0][0], p[0][1]);
+      if (p.length === 1) ctx.lineTo(p[0][0] + 0.01, p[0][1]);
+      for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+      ctx.stroke();
+    } else if (s.tool === "line" || s.tool === "arrow") {
+      ctx.beginPath();
+      ctx.moveTo(p[0][0], p[0][1]);
+      ctx.lineTo(p[1][0], p[1][1]);
+      ctx.stroke();
+      if (s.tool === "arrow") {
+        const a = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
+        const len = 10 + s.width * 2;
+        ctx.beginPath();
+        ctx.moveTo(p[1][0], p[1][1]);
+        ctx.lineTo(p[1][0] - len * Math.cos(a - Math.PI / 7), p[1][1] - len * Math.sin(a - Math.PI / 7));
+        ctx.lineTo(p[1][0] - len * Math.cos(a + Math.PI / 7), p[1][1] - len * Math.sin(a + Math.PI / 7));
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (s.tool === "rect") {
+      const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+      ctx.strokeRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
+    } else if (s.tool === "ellipse") {
+      ctx.beginPath();
+      ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (s.tool === "text") {
+      ctx.font = `${Math.max(10, s.width * 4)}px sans-serif`;
+      ctx.textBaseline = "top";
+      ctx.fillText(s.text, p[0][0], p[0][1]);
+    }
+    ctx.restore();
+  }
+
+  function render(ctx, doc, extra) {
+    ctx.save();
+    ctx.fillStyle = doc.background;
+    ctx.fillRect(0, 0, doc.width, doc.height);
+    ctx.restore();
+    for (const s of doc.strokes) drawStroke(ctx, s);
+    if (extra) drawStroke(ctx, extra);
+  }
+
+  function mount(container, opts = {}) {
+    let doc;
+    if (opts.doc) {
+      const r = F.validate(opts.doc);
+      if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
+      doc = r.doc;
+    } else {
+      doc = F.create(opts.width || 960, opts.height || 600, opts.background || "#ffffff");
+    }
+    let tool = "pen", color = COLORS[0], width = WIDTHS[0];
+    let redo = [];
+    let seq = doc.strokes.length;
+    let draft = null;
+    let scale = 1;
+    const nextId = () => {
+      const used = new Set(doc.strokes.map((s) => s.id).concat(redo.map((s) => s.id)));
+      let id;
+      do id = `s${++seq}`; while (used.has(id));
+      return id;
+    };
+
+    const wrap = css(el("div", "sketch"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
+    const bar = css(el("div", "sketch-bar"), { display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center", flex: "0 0 auto" });
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Sketch tools");
+    const toolBtns = {};
+    for (const t of F.TOOLS) {
+      const b = el("button", "sketch-tool", LABEL[t]);
+      b.type = "button";
+      b.dataset.tool = t;
+      b.setAttribute("aria-pressed", String(t === tool));
+      b.addEventListener("click", () => setTool(t));
+      toolBtns[t] = b;
+      bar.append(b);
+    }
+    const colorBtns = [];
+    for (const c of COLORS) {
+      const b = css(el("button", "sketch-color"), { background: c });
+      b.type = "button";
+      b.dataset.color = c;
+      b.setAttribute("aria-label", `Colour ${c}`);
+      b.setAttribute("aria-pressed", String(c === color));
+      b.addEventListener("click", () => { color = c; for (const x of colorBtns) x.setAttribute("aria-pressed", String(x.dataset.color === c)); });
+      colorBtns.push(b);
+      bar.append(b);
+    }
+    const widthSel = el("select", "sketch-width");
+    widthSel.setAttribute("aria-label", "Stroke width");
+    for (const w of WIDTHS) { const o = el("option", null, `${w} px`); o.value = String(w); widthSel.append(o); }
+    widthSel.addEventListener("change", () => { width = Number(widthSel.value) || WIDTHS[0]; });
+    const undoBtn = el("button", "sketch-undo", "Undo");
+    const redoBtn = el("button", "sketch-redo", "Redo");
+    const clearBtn = el("button", "sketch-clear", "Clear");
+    for (const b of [undoBtn, redoBtn, clearBtn]) b.type = "button";
+    bar.append(widthSel, undoBtn, redoBtn, clearBtn);
+
+    const stage = css(el("div", "sketch-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",
+      display: "flex", alignItems: "center", justifyContent: "center" });
+    const canvas = css(el("canvas", "sketch-canvas"), { display: "block", flex: "0 0 auto", touchAction: "none" });
+    canvas.setAttribute("aria-label", "Sketch canvas");
+    canvas.tabIndex = 0;
+    stage.append(canvas);
+    wrap.append(bar, stage);
+    container.append(wrap);
+    const ctx = canvas.getContext("2d");
+
+    const paint = () => {
+      const kx = canvas.width / doc.width, ky = canvas.height / doc.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(kx, 0, 0, ky, 0, 0);
+      render(ctx, doc, draft);
+    };
+    function fit() {
+      const rw = stage.clientWidth, rh = stage.clientHeight;
+      if (!rw || !rh) return;
+      scale = Math.max(0.05, Math.min(rw / doc.width, rh / doc.height, MAX_ZOOM));
+      const cw = Math.max(1, Math.floor(doc.width * scale)), ch = Math.max(1, Math.floor(doc.height * scale));
+      const dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
+      css(canvas, { width: `${cw}px`, height: `${ch}px` });
+      const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+      paint();
+    }
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => fit()) : null;
+    if (ro) ro.observe(stage);
+    const onWinResize = () => fit();
+    root.addEventListener("resize", onWinResize);
+
+    const changed = () => { paint(); if (typeof opts.onChange === "function") opts.onChange(F.validate(doc).doc); };
+    const commit = (s) => {
+      const r = F.validate({ ...doc, strokes: [...doc.strokes, s] });
+      if (!r.ok) return false;
+      doc = r.doc;
+      redo = [];
+      return true;
+    };
+    function setTool(t) {
+      if (!F.TOOLS.includes(t)) return;
+      tool = t;
+      for (const [k, x] of Object.entries(toolBtns)) x.setAttribute("aria-pressed", String(k === t));
+    }
+    function undo() { if (doc.strokes.length) { redo.push(doc.strokes[doc.strokes.length - 1]); doc = { ...doc, strokes: doc.strokes.slice(0, -1) }; changed(); } }
+    function redoOne() { const s = redo.pop(); if (s) { doc = { ...doc, strokes: [...doc.strokes, s] }; changed(); } }
+    function clear() { if (doc.strokes.length) { redo = [...doc.strokes].reverse(); doc = { ...doc, strokes: [] }; changed(); } }
+    undoBtn.addEventListener("click", undo);
+    redoBtn.addEventListener("click", redoOne);
+    clearBtn.addEventListener("click", clear);
+
+    const at = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return [(e.clientX - r.left) * (doc.width / r.width), (e.clientY - r.top) * (doc.height / r.height)];
+    };
+    let textBox = null;
+    function askText(p) {
+      if (textBox) textBox.remove();
+      const box = css(el("input", "sketch-text"), { position: "absolute",
+        left: `${canvas.offsetLeft + p[0] * scale}px`, top: `${canvas.offsetTop + p[1] * scale}px`, minWidth: "120px" });
+      box.type = "text";
+      box.maxLength = F.LIMITS.textChars;
+      box.setAttribute("aria-label", "Text for the sketch");
+      stage.append(box);
+      textBox = box;
+      box.focus();
+      const done = (keep) => {
+        if (textBox !== box) return;
+        textBox = null;
+        const t = box.value.trim();
+        box.remove();
+        if (keep && t) { commit({ id: nextId(), tool: "text", color, width: Math.max(4, width * 2), points: [[Math.round(p[0]), Math.round(p[1])]], text: t }); changed(); }
+      };
+      box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } });
+      box.addEventListener("blur", () => done(true));
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const p = at(e);
+      if (tool === "text") { e.preventDefault(); askText(p); return; }
+      canvas.setPointerCapture?.(e.pointerId);
+      draft = { id: "draft", tool, color, width, points: tool === "pen" ? [p] : [p, p] };
+      paint();
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!draft) return;
+      const p = at(e);
+      if (draft.tool === "pen") draft.points.push(p);
+      else draft.points[1] = p;
+      paint();
+    });
+    const finish = () => {
+      if (!draft) return;
+      const d = draft;
+      draft = null;
+      const points = d.tool === "pen" ? F.thin(d.points, doc.width, doc.height) : F.thin([d.points[0]], doc.width, doc.height, 0).concat(F.thin([d.points[1]], doc.width, doc.height, 0));
+      const tiny = d.tool !== "pen" && Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]) < 3;
+      if (!tiny && points.length) commit({ id: nextId(), tool: d.tool, color: d.color, width: d.width, points });
+      changed();
+    };
+    canvas.addEventListener("pointerup", finish);
+    canvas.addEventListener("pointercancel", finish);
+    fit();
+
+    const api = {
+      element: wrap,
+      getDrawing: () => F.validate(doc).doc,
+      get doc() { return F.validate(doc).doc; },
+      async toPng() {
+        const off = document.createElement("canvas");
+        off.width = doc.width;
+        off.height = doc.height;
+        render(off.getContext("2d"), doc, null);
+        return new Promise((res, rej) => off.toBlob((b) => (b ? res(b) : rej(new Error("the sketch could not be turned into a PNG"))), "image/png"));
+      },
+      async save() {
+        const json = F.toJSON(doc);
+        return { doc: JSON.parse(json), json, png: await api.toPng() };
+      },
+      load(next) {
+        const r = F.validate(next);
+        if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
+        doc = r.doc;
+        redo = [];
+        seq = doc.strokes.length;
+        fit();
+        changed();
+      },
+      setTool, undo, redo: redoOne, clear,
+      isEmpty: () => doc.strokes.length === 0,
+      controls: () => [
+        { op: "get", tier: "read" },
+        { op: "load", tier: "change", args: { drawing: "corvin.drawing v1" } },
+        { op: "clear", tier: "change" },
+        { op: "undo", tier: "change" },
+      ],
+      control(op, args = {}) {
+        if (op === "get") return { drawing: F.validate(doc).doc };
+        if (op === "load") { api.load(args.drawing); return { strokes: doc.strokes.length }; }
+        if (op === "clear") { clear(); return { strokes: doc.strokes.length }; }
+        if (op === "undo") { undo(); return { strokes: doc.strokes.length }; }
+        throw new Error(`the sketch offers get, load, clear and undo, not "${op}"`);
+      },
+      resize: fit,
+      getScale: () => scale,
+      destroy() { if (ro) ro.disconnect(); root.removeEventListener("resize", onWinResize); wrap.remove(); },
+    };
+    return api;
+  }
+
+  function openDialog(opts = {}) {
+    const host = opts.container || document.body;
+    const pop = css(el("section", "sketch-pop"), { position: "fixed", inset: "8px", zIndex: "30", display: "flex", flexDirection: "column",
+      gap: "6px", padding: "8px", boxSizing: "border-box" });
+    pop.id = opts.id || "sketch-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", opts.title || "Draw a sketch");
+    const head = css(el("div", "sketch-head"), { display: "flex", alignItems: "center", gap: "6px", flex: "0 0 auto" });
+    const title = css(el("span", "grow", opts.title || "Sketch"), { flex: "1" });
+    const attach = el("button", "sketch-attach", opts.attachLabel || "Attach sketch");
+    attach.type = "button";
+    attach.id = opts.attachId || `${pop.id}-attach`;
+    const cancel = el("button", "sketch-cancel", "Cancel");
+    cancel.type = "button";
+    cancel.id = opts.cancelId || `${pop.id}-cancel`;
+    head.append(title, attach, cancel);
+    const body = css(el("div", "sketch-body"), { flex: "1 1 auto", minHeight: "0", display: "flex" });
+    pop.append(head, body);
+    host.append(pop);
+    const surface = mount(body, { width: opts.width, height: opts.height, background: opts.background, doc: opts.doc });
+    let open = true;
+    const close = () => { if (!open) return; open = false; surface.destroy(); pop.remove(); };
+    cancel.addEventListener("click", () => { close(); if (typeof opts.onCancel === "function") opts.onCancel(); });
+    pop.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.tagName !== "INPUT") { e.preventDefault(); cancel.click(); } });
+    attach.addEventListener("click", async () => {
+      if (surface.isEmpty()) { if (typeof opts.onEmpty === "function") opts.onEmpty(); return; }
+      const result = await surface.save();
+      close();
+      if (typeof opts.onSave === "function") await opts.onSave(result);
+    });
+    return { element: pop, surface, close, isOpen: () => open };
+  }
+
+  root.CorvinDrawingCanvas = Object.freeze({ mount, openDialog, drawStroke, version: 2 });
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script nonce="{{NONCE}}">// The side chat page (CONCEPT-0150, T-0654/T-0655/T-0656 minimal; plugin ADR-0021). A second, separate conversation next to the main chat:
 // it is its own console session (kind "side", parent_sid = the open main chat), so a question here never reaches the running agent. The
 // page draws what the host (vscode/src/sideChat.js) sends and asks it for everything - it never talks to the console itself.
@@ -985,6 +1409,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   const noteInput = $("side-note");
   const status = $("side-status");
   let state = { main: null, side: null, connection: "" };
+  const pendingMedia = new Map();   // requestId -> <img>, for drawing-card thumbnails fetched lazily (T-0656)
   let current = null;     // the answer being streamed: { outer, body, text }
   let busy = false;
   let turnNo = 0;
@@ -1103,7 +1528,17 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
       body.className = "side-card-text";
       body.textContent = c.text || "";
       const toAgent = button("To agent (btw)", "side-card-btw", () => openPreview(c.text || c.ref || ""));
-      card.append(head, body, toAgent);
+      card.append(head);
+      if (c.kind === "drawing" && typeof c.ref === "string") {
+        const img = document.createElement("img");
+        img.className = "side-card-drawing";
+        img.alt = c.text || "Sketch";
+        const reqId = `m${Math.random().toString(36).slice(2)}`;
+        pendingMedia.set(reqId, img);
+        vscode.postMessage({ type: "fetchMedia", id: reqId, ref: c.ref });
+        card.append(img);
+      }
+      card.append(body, toAgent);
       boardList.append(card);
     }
   }
@@ -1147,6 +1582,34 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   }
 
   sendBtn.addEventListener("click", send);
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  let sketchDialog = null;
+  $("side-draw")?.addEventListener("click", () => {
+    if (!window.CorvinDrawingCanvas || (sketchDialog && sketchDialog.isOpen())) return;
+    sketchDialog = window.CorvinDrawingCanvas.openDialog({
+      id: "side-sketch-pop", attachId: "side-sketch-attach", cancelId: "side-sketch-cancel",
+      title: "Sketch - pinned to the idea board", attachLabel: "Pin to board",
+      onEmpty: () => { status.textContent = "The sketch is empty."; },
+      onSave: async ({ json, png }) => {
+        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+        try {
+          const pngB64 = await blobToBase64(png);
+          const jsonB64 = btoa(unescape(encodeURIComponent(json)));
+          vscode.postMessage({
+            type: "attachDrawing", pngB64, pngName: `drawing-${stamp}.png`,
+            jsonB64, jsonName: `drawing-${stamp}.drawing.json`,
+          });
+        } catch (e) { status.textContent = `The sketch could not be pinned: ${e.message || e}`; }
+      },
+    });
+  });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   btwBtn.addEventListener("click", () => openPreview(input.value.trim()));
   $("side-preview-cancel").addEventListener("click", () => { preview.hidden = true; });
@@ -1176,6 +1639,12 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     else if (m.type === "history") renderHistory(Array.isArray(m.turns) ? m.turns : []);
     else if (m.type === "event" && m.event) onEvent(m.event);
     else if (m.type === "board") renderBoard(m.board);
+    else if (m.type === "mediaResult") {
+      const img = pendingMedia.get(m.id);
+      pendingMedia.delete(m.id);
+      if (img && m.ok) img.src = `data:${m.mime || "image/png"};base64,${m.b64}`;
+      else if (img) img.alt = `Sketch (could not load: ${m.error || "unknown error"})`;
+    }
     else if (m.type === "btwResult") {
       const words = { injected: "delivered to the running answer", queued: "queued - delivered when the answer reads input", no_active_stream: "not delivered - the main chat is not answering", refused: `refused${m.reason ? ` (${m.reason})` : ""}`, failed: `failed${m.reason ? ` (${m.reason})` : ""}` };
       status.textContent = `Note: ${words[m.status] || m.status}`;

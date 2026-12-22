@@ -159,10 +159,52 @@ class SideChatController {
 
   newId() { return `c${crypto.randomBytes(6).toString("hex")}`; }
 
+  /** A human-drawn sketch (T-0656): the page already rendered the PNG client-side (CorvinDrawingCanvas,
+   * same tool as the main chat's attach-sketch, T-0651) and hands it here as base64, same shape as
+   * attachData in the main ChatController. Uploaded through the normal attachment route, then pinned
+   * as a drawing card - no new backend path beyond the board route itself. */
+  async attachDrawing({ pngB64, pngName, jsonB64, jsonName, caption }) {
+    const sid = await this.ensureSide();
+    const client = this.getClient();
+    if (!client) throw new Error("CorvinOS is not connected.");
+    if (typeof pngB64 !== "string" || typeof pngName !== "string") throw new Error("missing drawing PNG");
+    const items = [{ name: pngName.slice(0, 200), mime: "image/png", data: new Uint8Array(Buffer.from(pngB64, "base64")) }];
+    if (typeof jsonB64 === "string" && typeof jsonName === "string") {
+      items.push({ name: jsonName.slice(0, 200), mime: "application/json", data: new Uint8Array(Buffer.from(jsonB64, "base64")) });
+    }
+    await client.uploadAttachments(sid, items);
+    const cards = (this.board.cards || []).slice().sort((a, b) => a.order - b.order);
+    await this.saveBoard([...cards, {
+      id: this.newId(), kind: "drawing", ref: `attachments/${pngName.slice(0, 200)}`,
+      ...(typeof caption === "string" && caption.trim() ? { text: caption.trim().slice(0, 2000) } : {}),
+    }]);
+  }
+
+  /** The PNG bytes of a board drawing card, for the page to show a thumbnail (CSP allows only data:/blob:
+   * image sources - this webview has no local-resource access at all, so the host must read and
+   * base64-encode the file itself; mirrors ChatController.fetchMedia for the main chat). */
+  async fetchMedia(reqId, ref) {
+    const sid = this.sideSid;
+    const client = this.getClient();
+    if (!sid || !client) { this.post({ type: "mediaResult", id: reqId, ok: false, error: "no side chat yet" }); return; }
+    try {
+      const { mime, data } = await client.workdirFile(sid, ref);
+      this.post({ type: "mediaResult", id: reqId, ok: true, mime, b64: Buffer.from(data).toString("base64") });
+    } catch (e) {
+      this.post({ type: "mediaResult", id: reqId, ok: false, error: String(e.message || e).slice(0, 200) });
+    }
+  }
+
   async onMessage(m) {
     if (!m || typeof m !== "object") return;
     const cards = () => (this.board.cards || []).slice().sort((a, b) => a.order - b.order);
-    if (m.type === "ready") {
+    if (m.type === "attachDrawing") {
+      await this.attachDrawing(m);
+      return;
+    } else if (m.type === "fetchMedia" && typeof m.id === "string" && typeof m.ref === "string") {
+      await this.fetchMedia(m.id, m.ref);
+      return;
+    } else if (m.type === "ready") {
       this.postState();
       if (this.sideSid) {
         const client = this.getClient();
