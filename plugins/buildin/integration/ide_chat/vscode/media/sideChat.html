@@ -595,7 +595,6 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 .side-card-kind { text-transform: uppercase; letter-spacing: .05em; color: var(--side); font-weight: 600; }
 .side-card-ref { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-card-text { font-size: 12px; white-space: pre-wrap; margin: 4px 0; max-height: 7.5em; overflow: hidden; }
-.side-card-drawing { max-width: 100%; border-radius: 6px; display: block; margin: 4px 0; background: #fff; }
 .side-note-row { display: flex; gap: 6px; margin-top: 4px; }
 #side-note { flex: 1; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; }
 #side-preview { border-top: 1px solid var(--side-line); padding: 6px 10px; background: var(--side-soft); }
@@ -607,6 +606,27 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 #side-input { flex: 1; min-width: 0; resize: none; min-height: 36px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: 8px; padding: 6px 8px; font: inherit; }
 #side-composer .buttons { display: flex; flex-direction: column; gap: 4px; }
 #side-send { background: var(--side); color: var(--bg); border: 0; }
+#side-canvas-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); font-size: 11px; padding: 2px 8px; }
+#side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
+#side-canvas-host[hidden] { display: none; }
+.canvas-panel { width: 100%; }
+.canvas-picker-bar, .canvas-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; align-items: center; }
+.canvas-picker-list { padding: 0 8px 8px; overflow-y: auto; }
+.canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.canvas-picker-open { background: none; border: 0; color: var(--side); text-decoration: underline; cursor: pointer; font: inherit; flex: 1; text-align: left; }
+.canvas-empty, .canvas-layers-empty { font-size: 11px; padding: 6px 0; }
+.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-close { font-size: 11px; padding: 2px 8px; }
+.canvas-tool[aria-pressed="true"] { background: var(--side); color: var(--bg); }
+.canvas-fill-label { font-size: 11px; display: flex; align-items: center; gap: 3px; }
+.canvas-color { width: 24px; height: 22px; padding: 0; border: 1px solid var(--border); }
+.canvas-stage { background: var(--bg); }
+.canvas-stage-canvas { background: #fff; }
+.canvas-layers { border-left: 1px solid var(--border); font-size: 11px; padding: 4px; }
+.canvas-layer-row { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
+.canvas-layer-kind { flex: 1; text-transform: capitalize; }
+.canvas-layer-who { border-radius: 6px; padding: 0 4px; font-size: 9px; }
+.who-agent { background: var(--side); color: var(--bg); }
+.who-user { background: var(--border); }
 </style>
 </head>
 <body>
@@ -615,6 +635,8 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   <span id="side-target" role="status">Agent: no chat open</span>
 </div>
 <div id="side-log" aria-live="polite"></div>
+<button type="button" id="side-canvas-toggle" aria-expanded="false">Canvas (draw with the agent)</button>
+<div id="side-canvas-host" hidden></div>
 <button type="button" id="side-board-toggle" aria-expanded="true">Idea board <span id="side-board-count">0</span></button>
 <div id="side-board">
   <div id="side-board-list"></div>
@@ -628,7 +650,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 <div id="side-status" role="status"></div>
 <div id="side-composer">
   <textarea id="side-input" rows="2" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
-  <div class="buttons"><button type="button" id="side-draw" title="Draw a sketch and pin it to the board">Draw</button><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
+  <div class="buttons"><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
 </div>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
@@ -961,121 +983,22 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   root.CorvinMarkdown = { render, localTarget, linkMessage };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
-<script nonce="{{NONCE}}">// The sketch format `corvin.drawing` v1 (Corvin-Knowledge CONCEPT-0150 Amendment 2, B4; T-0651): a list of strokes, each with a
-// tool, a colour, a width and points in the canvas's own pixels. Own format, deliberately not CorvinTV's canvas vocabulary.
-// Pure: no DOM. The webview loads it as a script (window.CorvinDrawing), node's test runner requires it (module.exports).
-// Contract: docs/PROTOCOL.md, "Sketches". (Verbatim copy of chat.html's own copy - T-0656 reuses the same module, not a fork.)
+<script nonce="{{NONCE}}">// The canvas panel (ADR-2371 / CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): a persistent, multi-canvas drawing
+// surface shared between the person and the agent. Unlike the sketch tool (drawing-canvas.js, fire-and-forget PNG), a canvas
+// is a server-side, versioned document of typed layers (stroke_group/image/text), each tagged `added_by: "user"|"agent"`, and
+// lives across sessions ("old drawings" the person can reopen). This module never talks to the network itself - everything
+// goes through the host's postMessage relay (vscode/src/sideChat.js), which already holds the authenticated console
+// connection; this file only builds DOM and sends/receives the dedicated canvas* message types.
+//
+//   const p = CorvinCanvasPanel.mount(container, { post(msg), onRequestAsset(assetId) -> (nothing; host answers async) });
+//   p.handle(message)   // feed every canvasList/canvasState/canvasStreamEvent/canvasAssetFetched/canvasError the host posts
+//   p.destroy()
 (function (root) {
   "use strict";
 
-  const FORMAT = "corvin.drawing";
-  const VERSION = 1;
-  const TOOLS = Object.freeze(["pen", "line", "arrow", "rect", "ellipse", "text"]);
-  const LIMITS = Object.freeze({
-    strokes: 2000, pointsPerStroke: 5000, pointsTotal: 100000, textChars: 500, bytes: 2 * 1024 * 1024,
-    minSide: 16, maxSide: 8192, minWidth: 1, maxWidth: 64,
-  });
-  const COLOR = /^#[0-9a-f]{6}$/i;
-  const ID = /^[A-Za-z0-9_-]{1,32}$/;
-  const ARITY = { pen: [1, LIMITS.pointsPerStroke], line: [2, 2], arrow: [2, 2], rect: [2, 2], ellipse: [2, 2], text: [1, 1] };
-
-  const isInt = (v) => Number.isInteger(v);
-
-  function validate(input) {
-    const errors = [];
-    let raw = input;
-    if (typeof raw === "string") {
-      if (raw.length > LIMITS.bytes) return { ok: false, errors: [`larger than ${LIMITS.bytes} bytes`] };
-      try { raw = JSON.parse(raw); } catch (e) { return { ok: false, errors: [`not JSON: ${e.message}`] }; }
-    }
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, errors: ["not an object"] };
-    if (raw.format !== FORMAT) errors.push(`format must be "${FORMAT}"`);
-    if (raw.version !== VERSION) errors.push(`version must be ${VERSION}`);
-    const w = raw.width, h = raw.height;
-    const sideOk = (v) => isInt(v) && v >= LIMITS.minSide && v <= LIMITS.maxSide;
-    if (!sideOk(w)) errors.push(`width must be an integer ${LIMITS.minSide}-${LIMITS.maxSide}`);
-    if (!sideOk(h)) errors.push(`height must be an integer ${LIMITS.minSide}-${LIMITS.maxSide}`);
-    const background = raw.background === undefined ? "#ffffff" : raw.background;
-    if (typeof background !== "string" || !COLOR.test(background)) errors.push("background must be #rrggbb");
-    if (!Array.isArray(raw.strokes)) errors.push("strokes must be a list");
-    const strokes = [];
-    const list = Array.isArray(raw.strokes) ? raw.strokes : [];
-    if (list.length > LIMITS.strokes) errors.push(`more than ${LIMITS.strokes} strokes`);
-    let total = 0;
-    const ids = new Set();
-    list.slice(0, LIMITS.strokes + 1).forEach((s, i) => {
-      const at = `strokes[${i}]`;
-      if (!s || typeof s !== "object" || Array.isArray(s)) { errors.push(`${at} is not an object`); return; }
-      if (typeof s.id !== "string" || !ID.test(s.id)) errors.push(`${at}.id must match ${ID}`);
-      else if (ids.has(s.id)) errors.push(`${at}.id "${s.id}" is used twice`);
-      else ids.add(s.id);
-      if (!TOOLS.includes(s.tool)) errors.push(`${at}.tool must be one of ${TOOLS.join(", ")}`);
-      if (typeof s.color !== "string" || !COLOR.test(s.color)) errors.push(`${at}.color must be #rrggbb`);
-      if (!isInt(s.width) || s.width < LIMITS.minWidth || s.width > LIMITS.maxWidth) errors.push(`${at}.width must be an integer ${LIMITS.minWidth}-${LIMITS.maxWidth}`);
-      const pts = Array.isArray(s.points) ? s.points : null;
-      if (!pts) { errors.push(`${at}.points must be a list`); return; }
-      total += pts.length;
-      const [lo, hi] = ARITY[s.tool] || [1, LIMITS.pointsPerStroke];
-      if (pts.length < lo || pts.length > hi) errors.push(`${at}.points must hold ${lo === hi ? lo : `${lo}-${hi}`} point(s) for ${s.tool}`);
-      let bad = 0;
-      for (const p of pts) {
-        if (!Array.isArray(p) || p.length !== 2 || !isInt(p[0]) || !isInt(p[1]) || p[0] < 0 || p[1] < 0 || (sideOk(w) && p[0] > w) || (sideOk(h) && p[1] > h)) bad++;
-      }
-      if (bad) errors.push(`${at}.points: ${bad} point(s) are not integer [x, y] inside the canvas`);
-      if (s.tool === "text") {
-        if (typeof s.text !== "string" || !s.text.trim()) errors.push(`${at}.text is required for text`);
-        else if (s.text.length > LIMITS.textChars) errors.push(`${at}.text is longer than ${LIMITS.textChars} characters`);
-      }
-      const clean = { id: s.id, tool: s.tool, color: typeof s.color === "string" ? s.color.toLowerCase() : s.color, width: s.width, points: pts.map((p) => (Array.isArray(p) ? [p[0], p[1]] : p)) };
-      if (s.tool === "text") clean.text = s.text;
-      strokes.push(clean);
-    });
-    if (total > LIMITS.pointsTotal) errors.push(`more than ${LIMITS.pointsTotal} points in total`);
-    if (errors.length) return { ok: false, errors };
-    const doc = { format: FORMAT, version: VERSION, width: w, height: h, background: background.toLowerCase(), strokes };
-    if (JSON.stringify(doc).length > LIMITS.bytes) return { ok: false, errors: [`larger than ${LIMITS.bytes} bytes`] };
-    return { ok: true, doc };
-  }
-
-  function create(width, height, background = "#ffffff") {
-    return { format: FORMAT, version: VERSION, width: Math.round(width), height: Math.round(height), background, strokes: [] };
-  }
-
-  function thin(points, width, height, minDist = 2) {
-    const out = [];
-    const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
-    for (const p of points) {
-      const q = [clamp(p[0], width), clamp(p[1], height)];
-      const last = out[out.length - 1];
-      if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= minDist) out.push(q);
-    }
-    const end = points.length ? [clamp(points[points.length - 1][0], width), clamp(points[points.length - 1][1], height)] : null;
-    if (end && out.length && (out[out.length - 1][0] !== end[0] || out[out.length - 1][1] !== end[1])) out.push(end);
-    return out.slice(0, LIMITS.pointsPerStroke);
-  }
-
-  function toJSON(doc) {
-    const r = validate(doc);
-    if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
-    return JSON.stringify(r.doc);
-  }
-
-  const api = Object.freeze({ FORMAT, VERSION, TOOLS, LIMITS, validate, create, thin, toJSON });
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
-  else root.CorvinDrawing = api;
-})(typeof window !== "undefined" ? window : globalThis);
-</script>
-<script nonce="{{NONCE}}">// The sketch tool (Corvin-Knowledge CONCEPT-0150 Amendment 1 A5, Amendment 2 B4; T-0651): a drawing surface with pen, line, arrow,
-// rectangle, ellipse and text, undo/redo and clear. Shared by both IDEs' webviews - verbatim copy of chat.html's own copy.
-(function (root) {
-  "use strict";
-
-  const F = root.CorvinDrawing;
-  if (!F) return;
-
-  const COLORS = ["#24292f", "#d1242f", "#1f6feb", "#1a7f37", "#bf8700", "#8250df"];
-  const WIDTHS = [2, 4, 8];
-  const LABEL = { pen: "Pen", line: "Line", arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", text: "Text" };
+  const TOOLS = ["pen", "eraser", "line", "arrow", "rect", "ellipse", "text"];
+  const LABEL = { pen: "Pen", eraser: "Eraser", line: "Line", arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", text: "Text" };
+  const WIDTHS = [2, 4, 8, 16];
   const MAX_ZOOM = 3;
 
   function el(tag, cls, text) {
@@ -1084,89 +1007,132 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     if (text != null) e.textContent = text;
     return e;
   }
-  const css = (node, props) => { Object.assign(node.style, props); return node; };
+  const css = (n, p) => { Object.assign(n.style, p); return n; };
 
-  function drawStroke(ctx, s) {
+  function drawLayer(ctx, layer, assets) {
+    if (layer.hiddenLocal) return;
     ctx.save();
-    ctx.strokeStyle = s.color;
-    ctx.fillStyle = s.color;
-    ctx.lineWidth = s.width;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    const p = s.points;
-    if (s.tool === "pen") {
-      ctx.beginPath();
-      ctx.moveTo(p[0][0], p[0][1]);
-      if (p.length === 1) ctx.lineTo(p[0][0] + 0.01, p[0][1]);
-      for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
-      ctx.stroke();
-    } else if (s.tool === "line" || s.tool === "arrow") {
-      ctx.beginPath();
-      ctx.moveTo(p[0][0], p[0][1]);
-      ctx.lineTo(p[1][0], p[1][1]);
-      ctx.stroke();
-      if (s.tool === "arrow") {
-        const a = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
-        const len = 10 + s.width * 2;
-        ctx.beginPath();
-        ctx.moveTo(p[1][0], p[1][1]);
-        ctx.lineTo(p[1][0] - len * Math.cos(a - Math.PI / 7), p[1][1] - len * Math.sin(a - Math.PI / 7));
-        ctx.lineTo(p[1][0] - len * Math.cos(a + Math.PI / 7), p[1][1] - len * Math.sin(a + Math.PI / 7));
-        ctx.closePath();
-        ctx.fill();
+    if (layer.type === "stroke_group") {
+      for (const s of layer.strokes || []) {
+        ctx.strokeStyle = s.color;
+        ctx.fillStyle = s.color;
+        ctx.lineWidth = s.width;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        if (s.fill && s.shape) drawShapeFill(ctx, s);
+        const p = s.points;
+        if (!p || !p.length) continue;
+        if (s.shape === "rect") {
+          const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+          ctx.strokeRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
+        } else if (s.shape === "ellipse") {
+          ctx.beginPath();
+          ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (s.shape === "line" || s.shape === "arrow") {
+          ctx.beginPath();
+          ctx.moveTo(p[0][0], p[0][1]);
+          ctx.lineTo(p[1][0], p[1][1]);
+          ctx.stroke();
+          if (s.shape === "arrow") {
+            const a = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
+            const len = 10 + s.width * 2;
+            ctx.beginPath();
+            ctx.moveTo(p[1][0], p[1][1]);
+            ctx.lineTo(p[1][0] - len * Math.cos(a - Math.PI / 7), p[1][1] - len * Math.sin(a - Math.PI / 7));
+            ctx.lineTo(p[1][0] - len * Math.cos(a + Math.PI / 7), p[1][1] - len * Math.sin(a + Math.PI / 7));
+            ctx.closePath();
+            ctx.fill();
+          }
+        } else {
+          // pen (freehand) or eraser: a plain polyline. An eraser stroke carries color "erase" - the page paints it in the
+          // canvas background colour so it reads as removal without the backend needing a real erase primitive.
+          ctx.beginPath();
+          ctx.moveTo(p[0][0], p[0][1]);
+          if (p.length === 1) ctx.lineTo(p[0][0] + 0.01, p[0][1]);
+          for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+          ctx.stroke();
+        }
       }
-    } else if (s.tool === "rect") {
-      const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
-      ctx.strokeRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
-    } else if (s.tool === "ellipse") {
-      ctx.beginPath();
-      ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (s.tool === "text") {
-      ctx.font = `${Math.max(10, s.width * 4)}px sans-serif`;
+    } else if (layer.type === "text") {
+      ctx.font = `${Math.max(10, 24)}px sans-serif`;
       ctx.textBaseline = "top";
-      ctx.fillText(s.text, p[0][0], p[0][1]);
+      ctx.fillStyle = "#24292f";
+      ctx.fillText(layer.text || "", layer.x, layer.y);
+    } else if (layer.type === "image") {
+      const img = assets.get(layer.asset_ref);
+      if (img && img.complete) ctx.drawImage(img, layer.x, layer.y, layer.w || img.width, layer.h || img.height);
     }
     ctx.restore();
   }
 
-  function render(ctx, doc, extra) {
+  function drawShapeFill(ctx, s) {
+    const p = s.points;
     ctx.save();
-    ctx.fillStyle = doc.background;
-    ctx.fillRect(0, 0, doc.width, doc.height);
+    ctx.fillStyle = s.fillColor || s.color;
+    if (s.shape === "rect") {
+      const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+      ctx.fillRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
+    } else if (s.shape === "ellipse") {
+      ctx.beginPath();
+      ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
-    for (const s of doc.strokes) drawStroke(ctx, s);
-    if (extra) drawStroke(ctx, extra);
   }
 
   function mount(container, opts = {}) {
-    let doc;
-    if (opts.doc) {
-      const r = F.validate(opts.doc);
-      if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
-      doc = r.doc;
-    } else {
-      doc = F.create(opts.width || 960, opts.height || 600, opts.background || "#ffffff");
-    }
-    let tool = "pen", color = COLORS[0], width = WIDTHS[0];
-    let redo = [];
-    let seq = doc.strokes.length;
+    const post = opts.post || (() => {});
+    const CW = 960, CH = 600, BG = "#ffffff";
+
+    let list = [];               // canvas summaries (for the "old drawings" picker)
+    let canvas = null;           // the open canvas (server shape), or null
+    let tool = "pen", color = "#24292f", width = WIDTHS[0], fillOn = false;
     let draft = null;
     let scale = 1;
-    const nextId = () => {
-      const used = new Set(doc.strokes.map((s) => s.id).concat(redo.map((s) => s.id)));
-      let id;
-      do id = `s${++seq}`; while (used.has(id));
-      return id;
-    };
+    const assets = new Map();    // asset_ref -> HTMLImageElement
+    const pendingAssetFetch = new Set();
+    const layerVis = new Map();  // layer_id -> bool, client-only "hidden" toggle (the backend has no such field)
+    let assetReqSeq = 0;
+    const assetReqs = new Map(); // id -> resolve({assetId}) for uploads
 
-    const wrap = css(el("div", "sketch"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
-    const bar = css(el("div", "sketch-bar"), { display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center", flex: "0 0 auto" });
+    const wrap = css(el("div", "canvas-panel"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
+
+    // ---- picker: list of saved canvases ("old drawings") -----------------------------------------------------------------
+    const picker = el("div", "canvas-picker");
+    const pickerList = el("div", "canvas-picker-list");
+    const newBtn = el("button", "canvas-new", "New canvas");
+    newBtn.type = "button";
+    newBtn.addEventListener("click", () => post({ type: "canvasOpen" }));
+    const refreshBtn = el("button", "canvas-refresh", "Refresh");
+    refreshBtn.type = "button";
+    refreshBtn.addEventListener("click", () => post({ type: "canvasList" }));
+    const pickerBar = el("div", "canvas-picker-bar");
+    pickerBar.append(newBtn, refreshBtn);
+    picker.append(pickerBar, pickerList);
+
+    function renderPicker() {
+      pickerList.textContent = "";
+      if (!list.length) { pickerList.append(el("div", "muted canvas-empty", "No canvases yet - start a new one.")); return; }
+      for (const c of list.slice().sort((a, b) => b.updated_at - a.updated_at)) {
+        const row = el("div", "canvas-picker-row");
+        const title = el("button", "canvas-picker-open", c.title || "Untitled");
+        title.type = "button";
+        title.addEventListener("click", () => post({ type: "canvasOpen", canvasId: c.canvas_id }));
+        const meta = el("span", "muted canvas-picker-meta", `${(c.layers || []).length} layer${(c.layers || []).length === 1 ? "" : "s"}`);
+        row.append(title, meta);
+        pickerList.append(row);
+      }
+    }
+
+    // ---- editor: toolbar + stage + layers panel ---------------------------------------------------------------------------
+    const editor = css(el("div", "canvas-editor"), { display: "none", flexDirection: "column", gap: "6px", flex: "1 1 auto", minHeight: "0" });
+    const bar = el("div", "canvas-bar");
     bar.setAttribute("role", "toolbar");
-    bar.setAttribute("aria-label", "Sketch tools");
+    bar.setAttribute("aria-label", "Canvas tools");
     const toolBtns = {};
-    for (const t of F.TOOLS) {
-      const b = el("button", "sketch-tool", LABEL[t]);
+    for (const t of TOOLS) {
+      const b = el("button", "canvas-tool", LABEL[t]);
       b.type = "button";
       b.dataset.tool = t;
       b.setAttribute("aria-pressed", String(t === tool));
@@ -1174,92 +1140,119 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
       toolBtns[t] = b;
       bar.append(b);
     }
-    const colorBtns = [];
-    for (const c of COLORS) {
-      const b = css(el("button", "sketch-color"), { background: c });
-      b.type = "button";
-      b.dataset.color = c;
-      b.setAttribute("aria-label", `Colour ${c}`);
-      b.setAttribute("aria-pressed", String(c === color));
-      b.addEventListener("click", () => { color = c; for (const x of colorBtns) x.setAttribute("aria-pressed", String(x.dataset.color === c)); });
-      colorBtns.push(b);
-      bar.append(b);
-    }
-    const widthSel = el("select", "sketch-width");
+    const colorInput = el("input", "canvas-color");
+    colorInput.type = "color";
+    colorInput.value = color;
+    colorInput.setAttribute("aria-label", "Stroke colour");
+    colorInput.addEventListener("input", () => { color = colorInput.value; });
+    const fillLabel = el("label", "canvas-fill-label");
+    const fillCheck = el("input", "canvas-fill");
+    fillCheck.type = "checkbox";
+    fillCheck.addEventListener("change", () => { fillOn = fillCheck.checked; });
+    fillLabel.append(fillCheck, document.createTextNode(" Fill"));
+    const widthSel = el("select", "canvas-width");
     widthSel.setAttribute("aria-label", "Stroke width");
     for (const w of WIDTHS) { const o = el("option", null, `${w} px`); o.value = String(w); widthSel.append(o); }
     widthSel.addEventListener("change", () => { width = Number(widthSel.value) || WIDTHS[0]; });
-    const undoBtn = el("button", "sketch-undo", "Undo");
-    const redoBtn = el("button", "sketch-redo", "Redo");
-    const clearBtn = el("button", "sketch-clear", "Clear");
-    for (const b of [undoBtn, redoBtn, clearBtn]) b.type = "button";
-    bar.append(widthSel, undoBtn, redoBtn, clearBtn);
+    const imageBtn = el("button", "canvas-image", "Insert image...");
+    imageBtn.type = "button";
+    const fileInput = el("input", "canvas-file-input");
+    fileInput.type = "file";
+    fileInput.accept = "image/png,image/jpeg,image/webp";
+    fileInput.hidden = true;
+    imageBtn.addEventListener("click", () => fileInput.click());
+    const closeBtn = el("button", "canvas-close", "Back to list");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", () => post({ type: "canvasClose" }));
+    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, closeBtn);
 
-    const stage = css(el("div", "sketch-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",
+    const body = css(el("div", "canvas-body"), { display: "flex", flex: "1 1 auto", minHeight: "0", gap: "6px" });
+    const stage = css(el("div", "canvas-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",
       display: "flex", alignItems: "center", justifyContent: "center" });
-    const canvas = css(el("canvas", "sketch-canvas"), { display: "block", flex: "0 0 auto", touchAction: "none" });
-    canvas.setAttribute("aria-label", "Sketch canvas");
-    canvas.tabIndex = 0;
-    stage.append(canvas);
-    wrap.append(bar, stage);
-    container.append(wrap);
-    const ctx = canvas.getContext("2d");
+    const stageCanvas = css(el("canvas", "canvas-stage-canvas"), { display: "block", touchAction: "none" });
+    stageCanvas.tabIndex = 0;
+    stage.append(stageCanvas);
+    const layersPanel = css(el("div", "canvas-layers"), { width: "160px", flex: "0 0 auto", overflowY: "auto" });
+    body.append(stage, layersPanel);
+    editor.append(bar, body);
 
-    const paint = () => {
-      const kx = canvas.width / doc.width, ky = canvas.height / doc.height;
+    wrap.append(picker, editor);
+    container.append(wrap);
+    const ctx = stageCanvas.getContext("2d");
+
+    function setTool(t) {
+      tool = t;
+      for (const [k, x] of Object.entries(toolBtns)) x.setAttribute("aria-pressed", String(k === t));
+    }
+
+    function layersOrEmpty() { return (canvas && Array.isArray(canvas.layers)) ? canvas.layers : []; }
+
+    function ensureAsset(ref) {
+      if (!ref || assets.has(ref) || pendingAssetFetch.has(ref)) return;
+      pendingAssetFetch.add(ref);
+      const id = `a${++assetReqSeq}`;
+      assetReqs.set(id, () => {});
+      post({ type: "canvasFetchAsset", id, assetId: ref });
+    }
+
+    function paint() {
+      const kx = stageCanvas.width / CW, ky = stageCanvas.height / CH;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, stageCanvas.width, stageCanvas.height);
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, stageCanvas.width, stageCanvas.height);
       ctx.setTransform(kx, 0, 0, ky, 0, 0);
-      render(ctx, doc, draft);
-    };
+      for (const layer of layersOrEmpty()) {
+        if (layerVis.get(layer.layer_id) === false) continue;
+        if (layer.type === "image") ensureAsset(layer.asset_ref);
+        drawLayer(ctx, layer, assets);
+      }
+      if (draft) drawLayer(ctx, { type: "stroke_group", strokes: [draft] }, assets);
+    }
+
     function fit() {
       const rw = stage.clientWidth, rh = stage.clientHeight;
       if (!rw || !rh) return;
-      scale = Math.max(0.05, Math.min(rw / doc.width, rh / doc.height, MAX_ZOOM));
-      const cw = Math.max(1, Math.floor(doc.width * scale)), ch = Math.max(1, Math.floor(doc.height * scale));
+      scale = Math.max(0.05, Math.min(rw / CW, rh / CH, MAX_ZOOM));
+      const cw = Math.max(1, Math.floor(CW * scale)), ch = Math.max(1, Math.floor(CH * scale));
       const dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
-      css(canvas, { width: `${cw}px`, height: `${ch}px` });
+      css(stageCanvas, { width: `${cw}px`, height: `${ch}px` });
       const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
-      if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+      if (stageCanvas.width !== bw || stageCanvas.height !== bh) { stageCanvas.width = bw; stageCanvas.height = bh; }
       paint();
     }
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => fit()) : null;
     if (ro) ro.observe(stage);
-    const onWinResize = () => fit();
-    root.addEventListener("resize", onWinResize);
 
-    const changed = () => { paint(); if (typeof opts.onChange === "function") opts.onChange(F.validate(doc).doc); };
-    const commit = (s) => {
-      const r = F.validate({ ...doc, strokes: [...doc.strokes, s] });
-      if (!r.ok) return false;
-      doc = r.doc;
-      redo = [];
-      return true;
-    };
-    function setTool(t) {
-      if (!F.TOOLS.includes(t)) return;
-      tool = t;
-      for (const [k, x] of Object.entries(toolBtns)) x.setAttribute("aria-pressed", String(k === t));
+    function renderLayers() {
+      layersPanel.textContent = "";
+      const layers = layersOrEmpty();
+      if (!layers.length) { layersPanel.append(el("div", "muted canvas-layers-empty", "No layers yet.")); return; }
+      for (const layer of layers.slice().reverse()) {
+        const row = el("div", "canvas-layer-row");
+        const vis = el("input", "canvas-layer-vis");
+        vis.type = "checkbox";
+        vis.checked = layerVis.get(layer.layer_id) !== false;
+        vis.title = "Show/hide in this view only (not saved)";
+        vis.addEventListener("change", () => { layerVis.set(layer.layer_id, vis.checked); paint(); });
+        const kind = el("span", "canvas-layer-kind", layer.type.replace("_", " "));
+        const who = el("span", `canvas-layer-who who-${layer.added_by}`, layer.added_by === "agent" ? "Agent" : "You");
+        row.append(vis, kind, who);
+        layersPanel.append(row);
+      }
     }
-    function undo() { if (doc.strokes.length) { redo.push(doc.strokes[doc.strokes.length - 1]); doc = { ...doc, strokes: doc.strokes.slice(0, -1) }; changed(); } }
-    function redoOne() { const s = redo.pop(); if (s) { doc = { ...doc, strokes: [...doc.strokes, s] }; changed(); } }
-    function clear() { if (doc.strokes.length) { redo = [...doc.strokes].reverse(); doc = { ...doc, strokes: [] }; changed(); } }
-    undoBtn.addEventListener("click", undo);
-    redoBtn.addEventListener("click", redoOne);
-    clearBtn.addEventListener("click", clear);
 
     const at = (e) => {
-      const r = canvas.getBoundingClientRect();
-      return [(e.clientX - r.left) * (doc.width / r.width), (e.clientY - r.top) * (doc.height / r.height)];
+      const r = stageCanvas.getBoundingClientRect();
+      return [(e.clientX - r.left) * (CW / r.width), (e.clientY - r.top) * (CH / r.height)];
     };
     let textBox = null;
     function askText(p) {
       if (textBox) textBox.remove();
-      const box = css(el("input", "sketch-text"), { position: "absolute",
-        left: `${canvas.offsetLeft + p[0] * scale}px`, top: `${canvas.offsetTop + p[1] * scale}px`, minWidth: "120px" });
+      const box = css(el("input", "canvas-text-input"), { position: "absolute",
+        left: `${stageCanvas.offsetLeft + p[0] * scale}px`, top: `${stageCanvas.offsetTop + p[1] * scale}px`, minWidth: "120px" });
       box.type = "text";
-      box.maxLength = F.LIMITS.textChars;
-      box.setAttribute("aria-label", "Text for the sketch");
+      box.maxLength = 500;
       stage.append(box);
       textBox = box;
       box.focus();
@@ -1268,120 +1261,113 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
         textBox = null;
         const t = box.value.trim();
         box.remove();
-        if (keep && t) { commit({ id: nextId(), tool: "text", color, width: Math.max(4, width * 2), points: [[Math.round(p[0]), Math.round(p[1])]], text: t }); changed(); }
+        if (keep && t) submitOp("add_text_layer", { layer_id: newLayerId(), type: "text", created_at: Date.now() / 1000, text: t, x: Math.round(p[0]), y: Math.round(p[1]) });
       };
       box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } });
       box.addEventListener("blur", () => done(true));
     }
 
-    canvas.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+    let layerSeq = 0;
+    function newLayerId() { return `l${Date.now().toString(36)}${++layerSeq}`; }
+
+    function submitOp(op, layer) {
+      if (!canvas) return;
+      post({ type: "canvasOp", op, layer, baseVersion: canvas.version });
+    }
+
+    stageCanvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !canvas) return;
       const p = at(e);
       if (tool === "text") { e.preventDefault(); askText(p); return; }
-      canvas.setPointerCapture?.(e.pointerId);
-      draft = { id: "draft", tool, color, width, points: tool === "pen" ? [p] : [p, p] };
+      stageCanvas.setPointerCapture?.(e.pointerId);
+      const shape = tool === "pen" || tool === "eraser" ? null : tool;
+      const strokeColor = tool === "eraser" ? BG : color;
+      draft = { points: tool === "pen" || tool === "eraser" ? [p] : [p, p], color: strokeColor, width: tool === "eraser" ? Math.max(width, 12) : width, shape, fill: fillOn && (shape === "rect" || shape === "ellipse"), fillColor: color };
       paint();
     });
-    canvas.addEventListener("pointermove", (e) => {
+    stageCanvas.addEventListener("pointermove", (e) => {
       if (!draft) return;
       const p = at(e);
-      if (draft.tool === "pen") draft.points.push(p);
-      else draft.points[1] = p;
+      if (draft.shape) draft.points[1] = p; else draft.points.push(p);
       paint();
     });
     const finish = () => {
-      if (!draft) return;
+      if (!draft || !canvas) { draft = null; return; }
       const d = draft;
       draft = null;
-      const points = d.tool === "pen" ? F.thin(d.points, doc.width, doc.height) : F.thin([d.points[0]], doc.width, doc.height, 0).concat(F.thin([d.points[1]], doc.width, doc.height, 0));
-      const tiny = d.tool !== "pen" && Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]) < 3;
-      if (!tiny && points.length) commit({ id: nextId(), tool: d.tool, color: d.color, width: d.width, points });
-      changed();
+      const tiny = d.shape && d.shape !== "pen" && Math.hypot(d.points[1][0] - d.points[0][0], d.points[1][1] - d.points[0][1]) < 3;
+      if (!tiny) {
+        submitOp("add_stroke_layer", {
+          layer_id: newLayerId(), type: "stroke_group", created_at: Date.now() / 1000,
+          strokes: [{ points: d.points, color: d.color, width: d.width, shape: d.shape || undefined, fill: d.fill || undefined, fillColor: d.fillColor }],
+        });
+      }
+      paint();
     };
-    canvas.addEventListener("pointerup", finish);
-    canvas.addEventListener("pointercancel", finish);
-    fit();
+    stageCanvas.addEventListener("pointerup", finish);
+    stageCanvas.addEventListener("pointercancel", finish);
 
-    const api = {
-      element: wrap,
-      getDrawing: () => F.validate(doc).doc,
-      get doc() { return F.validate(doc).doc; },
-      async toPng() {
-        const off = document.createElement("canvas");
-        off.width = doc.width;
-        off.height = doc.height;
-        render(off.getContext("2d"), doc, null);
-        return new Promise((res, rej) => off.toBlob((b) => (b ? res(b) : rej(new Error("the sketch could not be turned into a PNG"))), "image/png"));
-      },
-      async save() {
-        const json = F.toJSON(doc);
-        return { doc: JSON.parse(json), json, png: await api.toPng() };
-      },
-      load(next) {
-        const r = F.validate(next);
-        if (!r.ok) throw new Error(`invalid sketch: ${r.errors.join("; ")}`);
-        doc = r.doc;
-        redo = [];
-        seq = doc.strokes.length;
-        fit();
-        changed();
-      },
-      setTool, undo, redo: redoOne, clear,
-      isEmpty: () => doc.strokes.length === 0,
-      controls: () => [
-        { op: "get", tier: "read" },
-        { op: "load", tier: "change", args: { drawing: "corvin.drawing v1" } },
-        { op: "clear", tier: "change" },
-        { op: "undo", tier: "change" },
-      ],
-      control(op, args = {}) {
-        if (op === "get") return { drawing: F.validate(doc).doc };
-        if (op === "load") { api.load(args.drawing); return { strokes: doc.strokes.length }; }
-        if (op === "clear") { clear(); return { strokes: doc.strokes.length }; }
-        if (op === "undo") { undo(); return { strokes: doc.strokes.length }; }
-        throw new Error(`the sketch offers get, load, clear and undo, not "${op}"`);
-      },
-      resize: fit,
-      getScale: () => scale,
-      destroy() { if (ro) ro.disconnect(); root.removeEventListener("resize", onWinResize); wrap.remove(); },
-    };
-    return api;
-  }
-
-  function openDialog(opts = {}) {
-    const host = opts.container || document.body;
-    const pop = css(el("section", "sketch-pop"), { position: "fixed", inset: "8px", zIndex: "30", display: "flex", flexDirection: "column",
-      gap: "6px", padding: "8px", boxSizing: "border-box" });
-    pop.id = opts.id || "sketch-pop";
-    pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", opts.title || "Draw a sketch");
-    const head = css(el("div", "sketch-head"), { display: "flex", alignItems: "center", gap: "6px", flex: "0 0 auto" });
-    const title = css(el("span", "grow", opts.title || "Sketch"), { flex: "1" });
-    const attach = el("button", "sketch-attach", opts.attachLabel || "Attach sketch");
-    attach.type = "button";
-    attach.id = opts.attachId || `${pop.id}-attach`;
-    const cancel = el("button", "sketch-cancel", "Cancel");
-    cancel.type = "button";
-    cancel.id = opts.cancelId || `${pop.id}-cancel`;
-    head.append(title, attach, cancel);
-    const body = css(el("div", "sketch-body"), { flex: "1 1 auto", minHeight: "0", display: "flex" });
-    pop.append(head, body);
-    host.append(pop);
-    const surface = mount(body, { width: opts.width, height: opts.height, background: opts.background, doc: opts.doc });
-    let open = true;
-    const close = () => { if (!open) return; open = false; surface.destroy(); pop.remove(); };
-    cancel.addEventListener("click", () => { close(); if (typeof opts.onCancel === "function") opts.onCancel(); });
-    pop.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.tagName !== "INPUT") { e.preventDefault(); cancel.click(); } });
-    attach.addEventListener("click", async () => {
-      if (surface.isEmpty()) { if (typeof opts.onEmpty === "function") opts.onEmpty(); return; }
-      const result = await surface.save();
-      close();
-      if (typeof opts.onSave === "function") await opts.onSave(result);
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file || !canvas) return;
+      const b64 = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.readAsDataURL(file);
+      });
+      const id = `u${++assetReqSeq}`;
+      assetReqs.set(id, (assetId) => {
+        if (!assetId) return;
+        submitOp("add_image_layer", { layer_id: newLayerId(), type: "image", created_at: Date.now() / 1000, asset_ref: assetId, x: 40, y: 40, w: 240, h: 180 });
+      });
+      post({ type: "canvasUploadAsset", id, dataB64: b64, name: file.name, mime: file.type || "image/png" });
     });
-    return { element: pop, surface, close, isOpen: () => open };
+
+    function showPicker() { editor.style.display = "none"; picker.style.display = ""; }
+    function showEditor() { picker.style.display = "none"; editor.style.display = "flex"; fit(); }
+    showPicker();
+
+    function handle(m) {
+      if (!m || typeof m !== "object") return;
+      if (m.type === "canvasList") { list = Array.isArray(m.canvases) ? m.canvases : []; if (!canvas) renderPicker(); }
+      else if (m.type === "canvasState") {
+        canvas = m.canvas || null;
+        if (canvas) { showEditor(); renderLayers(); paint(); } else { showPicker(); renderPicker(); }
+      } else if (m.type === "canvasStreamEvent" && m.event && m.event.type === "op" && canvas) {
+        // Another actor (the agent, another tab) committed a layer we did not submit ourselves - the host's REST response
+        // already updated `canvas` for our OWN ops, so only apply an event for a version we have not already reached.
+        if (m.event.version > canvas.version) {
+          canvas = { ...canvas, version: m.event.version, layers: [...canvas.layers, { ...m.event.layer, added_by: m.event.added_by }] };
+          renderLayers();
+          paint();
+        }
+      } else if (m.type === "canvasAssetFetched" && typeof m.assetId === "string") {
+        pendingAssetFetch.delete(m.assetId);
+        if (m.ok && typeof m.b64 === "string") {
+          const img = new Image();
+          img.onload = paint;
+          img.src = `data:${m.mime || "image/png"};base64,${m.b64}`;
+          assets.set(m.assetId, img);
+        }
+      } else if (m.type === "canvasAssetResult") {
+        const cb = assetReqs.get(m.id);
+        assetReqs.delete(m.id);
+        if (cb) cb(m.ok ? m.assetId : null);
+      } else if (m.type === "canvasError") {
+        showPicker();
+      }
+    }
+
+    return {
+      element: wrap,
+      handle,
+      isOpen: () => !!canvas,
+      destroy() { if (ro) ro.disconnect(); wrap.remove(); },
+    };
   }
 
-  root.CorvinDrawingCanvas = Object.freeze({ mount, openDialog, drawStroke, version: 2 });
+  root.CorvinCanvasPanel = Object.freeze({ mount });
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script nonce="{{NONCE}}">// The side chat page (CONCEPT-0150, T-0654/T-0655/T-0656 minimal; plugin ADR-0021). A second, separate conversation next to the main chat:
@@ -1409,7 +1395,6 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   const noteInput = $("side-note");
   const status = $("side-status");
   let state = { main: null, side: null, connection: "" };
-  const pendingMedia = new Map();   // requestId -> <img>, for drawing-card thumbnails fetched lazily (T-0656)
   let current = null;     // the answer being streamed: { outer, body, text }
   let busy = false;
   let turnNo = 0;
@@ -1528,17 +1513,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
       body.className = "side-card-text";
       body.textContent = c.text || "";
       const toAgent = button("To agent (btw)", "side-card-btw", () => openPreview(c.text || c.ref || ""));
-      card.append(head);
-      if (c.kind === "drawing" && typeof c.ref === "string") {
-        const img = document.createElement("img");
-        img.className = "side-card-drawing";
-        img.alt = c.text || "Sketch";
-        const reqId = `m${Math.random().toString(36).slice(2)}`;
-        pendingMedia.set(reqId, img);
-        vscode.postMessage({ type: "fetchMedia", id: reqId, ref: c.ref });
-        card.append(img);
-      }
-      card.append(body, toAgent);
+      card.append(head, body, toAgent);
       boardList.append(card);
     }
   }
@@ -1582,34 +1557,6 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   }
 
   sendBtn.addEventListener("click", send);
-  function blobToBase64(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-  let sketchDialog = null;
-  $("side-draw")?.addEventListener("click", () => {
-    if (!window.CorvinDrawingCanvas || (sketchDialog && sketchDialog.isOpen())) return;
-    sketchDialog = window.CorvinDrawingCanvas.openDialog({
-      id: "side-sketch-pop", attachId: "side-sketch-attach", cancelId: "side-sketch-cancel",
-      title: "Sketch - pinned to the idea board", attachLabel: "Pin to board",
-      onEmpty: () => { status.textContent = "The sketch is empty."; },
-      onSave: async ({ json, png }) => {
-        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
-        try {
-          const pngB64 = await blobToBase64(png);
-          const jsonB64 = btoa(unescape(encodeURIComponent(json)));
-          vscode.postMessage({
-            type: "attachDrawing", pngB64, pngName: `drawing-${stamp}.png`,
-            jsonB64, jsonName: `drawing-${stamp}.drawing.json`,
-          });
-        } catch (e) { status.textContent = `The sketch could not be pinned: ${e.message || e}`; }
-      },
-    });
-  });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   btwBtn.addEventListener("click", () => openPreview(input.value.trim()));
   $("side-preview-cancel").addEventListener("click", () => { preview.hidden = true; });
@@ -1632,6 +1579,21 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     $("side-board-toggle").setAttribute("aria-expanded", String(!b.hidden));
   });
 
+  // The canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): mounted lazily on first toggle-open, so a
+  // side chat that never draws pays nothing for it. `vscode.postMessage` is the same channel this page already uses.
+  let canvasPanel = null;
+  const canvasHost = $("side-canvas-host");
+  const canvasToggle = $("side-canvas-toggle");
+  canvasToggle.addEventListener("click", () => {
+    const opening = canvasHost.hidden;
+    canvasHost.hidden = !opening;
+    canvasToggle.setAttribute("aria-expanded", String(opening));
+    if (opening && !canvasPanel && window.CorvinCanvasPanel) {
+      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m) });
+      vscode.postMessage({ type: "canvasList" });
+    }
+  });
+
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -1639,12 +1601,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     else if (m.type === "history") renderHistory(Array.isArray(m.turns) ? m.turns : []);
     else if (m.type === "event" && m.event) onEvent(m.event);
     else if (m.type === "board") renderBoard(m.board);
-    else if (m.type === "mediaResult") {
-      const img = pendingMedia.get(m.id);
-      pendingMedia.delete(m.id);
-      if (img && m.ok) img.src = `data:${m.mime || "image/png"};base64,${m.b64}`;
-      else if (img) img.alt = `Sketch (could not load: ${m.error || "unknown error"})`;
-    }
+    else if (/^canvas/.test(m.type)) { if (canvasPanel) canvasPanel.handle(m); }
     else if (m.type === "btwResult") {
       const words = { injected: "delivered to the running answer", queued: "queued - delivered when the answer reads input", no_active_stream: "not delivered - the main chat is not answering", refused: `refused${m.reason ? ` (${m.reason})` : ""}`, failed: `failed${m.reason ? ` (${m.reason})` : ""}` };
       status.textContent = `Note: ${words[m.status] || m.status}`;

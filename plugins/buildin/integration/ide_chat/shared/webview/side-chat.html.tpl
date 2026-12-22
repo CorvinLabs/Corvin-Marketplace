@@ -42,6 +42,27 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 #side-input { flex: 1; min-width: 0; resize: none; min-height: 36px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: 8px; padding: 6px 8px; font: inherit; }
 #side-composer .buttons { display: flex; flex-direction: column; gap: 4px; }
 #side-send { background: var(--side); color: var(--bg); border: 0; }
+#side-canvas-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); font-size: 11px; padding: 2px 8px; }
+#side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
+#side-canvas-host[hidden] { display: none; }
+.canvas-panel { width: 100%; }
+.canvas-picker-bar, .canvas-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; align-items: center; }
+.canvas-picker-list { padding: 0 8px 8px; overflow-y: auto; }
+.canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.canvas-picker-open { background: none; border: 0; color: var(--side); text-decoration: underline; cursor: pointer; font: inherit; flex: 1; text-align: left; }
+.canvas-empty, .canvas-layers-empty { font-size: 11px; padding: 6px 0; }
+.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-close { font-size: 11px; padding: 2px 8px; }
+.canvas-tool[aria-pressed="true"] { background: var(--side); color: var(--bg); }
+.canvas-fill-label { font-size: 11px; display: flex; align-items: center; gap: 3px; }
+.canvas-color { width: 24px; height: 22px; padding: 0; border: 1px solid var(--border); }
+.canvas-stage { background: var(--bg); }
+.canvas-stage-canvas { background: #fff; }
+.canvas-layers { border-left: 1px solid var(--border); font-size: 11px; padding: 4px; }
+.canvas-layer-row { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
+.canvas-layer-kind { flex: 1; text-transform: capitalize; }
+.canvas-layer-who { border-radius: 6px; padding: 0 4px; font-size: 9px; }
+.who-agent { background: var(--side); color: var(--bg); }
+.who-user { background: var(--border); }
 </style>
 </head>
 <body>
@@ -50,6 +71,8 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   <span id="side-target" role="status">Agent: no chat open</span>
 </div>
 <div id="side-log" aria-live="polite"></div>
+<button type="button" id="side-canvas-toggle" aria-expanded="false">Canvas (draw with the agent)</button>
+<div id="side-canvas-host" hidden></div>
 <button type="button" id="side-board-toggle" aria-expanded="true">Idea board <span id="side-board-count">0</span></button>
 <div id="side-board">
   <div id="side-board-list"></div>
@@ -66,6 +89,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   <div class="buttons"><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
 </div>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
+<script nonce="{{NONCE}}">{{CANVAS_PANEL_JS}}</script>
 <script nonce="{{NONCE}}">{{SIDE_CHAT_JS}}</script>
 </body>
 </html>

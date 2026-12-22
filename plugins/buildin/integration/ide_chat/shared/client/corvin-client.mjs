@@ -806,6 +806,74 @@ export class CorvinClient {
         skipped: h("x-corvin-tts-skipped"), langSource: h("x-corvin-lang-source") } };
   }
 
+  // ---- canvas panel (ADR-2371 / CONCEPT-0154; side-chat wiring) -------------------------------------------------------------
+  // owner_scope is always "chat" from this client (a side chat's own sid as owner_ref); "project" exists server-side but has no
+  // caller here. Every REST call mirrors the shape of core/console/corvin_console/routes/canvas_routes.py exactly.
+  async listCanvases(ownerRef) {
+    const d = await this._request("GET", `/v1/console/canvas/sets/chat/${assertSid(ownerRef)}`);
+    return Array.isArray(d?.canvases) ? d.canvases : [];
+  }
+
+  createCanvas(ownerRef, title = "Untitled") {
+    return this._request("POST", `/v1/console/canvas/sets/chat/${assertSid(ownerRef)}`, { title: String(title).slice(0, 120) });
+  }
+
+  getCanvas(ownerRef, canvasId) {
+    return this._request("GET", `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}`);
+  }
+
+  renameCanvas(ownerRef, canvasId, title) {
+    return this._request("PATCH", `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}`, { title: String(title).slice(0, 120) });
+  }
+
+  deleteCanvas(ownerRef, canvasId) {
+    return this._request("DELETE", `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}`);
+  }
+
+  /** `op` in add_stroke_layer|add_image_layer|add_text_layer; `layer` is a plain object matching core.canvas.models.Layer's
+   * fields (added_by is set server-side, never trusted from here). A 409 (stale base_version) reaches the caller as a
+   * CorvinError (status 409, code "http_409") - the route's detail shape ({reason, base_version, current_version}) has no
+   * `message` field, so `_requestOnce`'s generic structured-detail passthrough does not surface it (by design, narrow
+   * allowlist); the caller re-fetches via getCanvas() to learn the current version instead of parsing the opaque message. */
+  appendCanvasOp(ownerRef, canvasId, op, layer, baseVersion) {
+    return this._request("POST", `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}/ops`,
+      { op, layer, base_version: baseVersion });
+  }
+
+  /** Uploads an image file as a new canvas asset; returns `{asset_id}` for a following add_image_layer op. */
+  async uploadCanvasAsset(ownerRef, canvasId, { name, mime, data }) {
+    const form = () => {
+      const f = new FormData();
+      f.append("file", new Blob([data], { type: mime }), name.slice(0, 200));
+      return f;
+    };
+    return this._request("POST", `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}/assets`,
+      undefined, { form: form(), retry: false, timeoutMs: 60_000 });
+  }
+
+  async canvasAsset(ownerRef, canvasId, assetId) {
+    const url = `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}/assets/${encodeURIComponent(assetId)}`;
+    const r = await this._request("GET", url, undefined, { raw: true, timeoutMs: 60_000 });
+    const mime = r.headers.get("content-type") || "image/png";
+    return { mime, data: new Uint8Array(await r.arrayBuffer()) };
+  }
+
+  /** Receive-only: every op committed by ANY viewer (including the agent's own inbox drain) of this canvas. The caller's own
+   * submission result still comes back from appendCanvasOp's REST response - this is for what OTHER actors just did. */
+  openCanvasSocket(ownerRef, canvasId, { onEvent, onClose, onOpen } = {}) {
+    const url = this.baseUrl.replace(/^http/, "ws") + `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}/stream`;
+    const ws = new this.WebSocket(url, { headers: this._headers(), maxPayload: 16 * 1024 * 1024 });
+    ws.on("open", () => onOpen?.());
+    ws.on("message", (d) => {
+      let ev;
+      try { ev = JSON.parse(d.toString()); } catch { return; }
+      if (ev && typeof ev === "object" && typeof ev.type === "string") onEvent?.(ev);
+    });
+    ws.on("error", () => { /* the close handler reports it */ });
+    ws.on("close", (code) => onClose?.(code));
+    return ws;
+  }
+
   /** Opens one streaming socket. Reconnecting is ChatConnection's job. */
   openSocket(sid, { onEvent, onClose, onOpen } = {}) {
     assertSid(sid);

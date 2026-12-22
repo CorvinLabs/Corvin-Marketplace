@@ -33,6 +33,12 @@ class SideChatController {
     this.board = { version: 1, cards: [] };
     this._gen = 0;
     this._ready = null;      // resolves when this.conn is connected
+    // Canvas panel (ADR-2371 / CONCEPT-0154; side-chat wiring, CONCEPT-0171): one open canvas at a time, scoped to this side
+    // session (owner_scope "chat", owner_ref = sideSid). canvasWs is a receive-only live feed of ops OTHER actors (another tab,
+    // or the agent via its own inbox drain) just committed - this view's own submissions already get their result from the
+    // REST response.
+    this.canvas = null;      // the open canvas (server shape + agent_inbox_path), or null
+    this.canvasWs = null;
   }
 
   html(webview) {
@@ -69,6 +75,91 @@ class SideChatController {
     if (this.conn) { try { this.conn.close(); } catch { /* gone */ } }
     this.conn = null;
     this._ready = null;
+    this.closeCanvas();
+  }
+
+  closeCanvas() {
+    if (this.canvasWs) { try { this.canvasWs.close(); } catch { /* gone */ } }
+    this.canvasWs = null;
+    this.canvas = null;
+  }
+
+  async canvasList() {
+    if (!this.sideSid) { this.post({ type: "canvasList", canvases: [] }); return; }
+    const client = this.getClient();
+    try {
+      const canvases = await client.listCanvases(this.sideSid);
+      this.post({ type: "canvasList", canvases });
+    } catch (e) {
+      this.post({ type: "canvasList", canvases: [], error: String(e.message || e).slice(0, 300) });
+    }
+  }
+
+  /** Opens (or creates, if `canvasId` is omitted) a canvas and starts its live feed. Only one canvas is open per side chat at a
+   * time - opening a second one closes the first's socket first. */
+  async openCanvas({ canvasId, title }) {
+    const sid = await this.ensureSide();
+    const client = this.getClient();
+    this.closeCanvas();
+    const gen = this._gen;
+    try {
+      const canvas = canvasId ? await client.getCanvas(sid, canvasId) : await client.createCanvas(sid, title || "Untitled");
+      if (gen !== this._gen) return;
+      this.canvas = canvas;
+      this.post({ type: "canvasState", canvas });
+      this.canvasWs = client.openCanvasSocket(sid, canvas.canvas_id, {
+        onEvent: (ev) => { if (gen === this._gen && this.canvasWs) this.post({ type: "canvasStreamEvent", event: ev }); },
+        onClose: () => { if (gen === this._gen) this.canvasWs = null; },
+      });
+    } catch (e) {
+      this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
+    }
+  }
+
+  async canvasOp({ op, layer, baseVersion }) {
+    if (!this.canvas) { this.post({ type: "canvasError", message: "No canvas is open." }); return; }
+    const client = this.getClient();
+    try {
+      const canvas = await client.appendCanvasOp(this.canvas.owner_ref, this.canvas.canvas_id, op, layer, baseVersion);
+      this.canvas = canvas;
+      this.post({ type: "canvasState", canvas });
+    } catch (e) {
+      // A stale base_version (409) means another actor (the agent, another tab) committed meanwhile: re-fetch rather than
+      // parse the opaque error text (corvin-client.mjs's generic error shaping does not surface structured 409 detail here),
+      // so the page can redraw from the real current state and let the person retry their stroke on top of it.
+      if (e && e.status === 409) {
+        try {
+          const fresh = await client.getCanvas(this.canvas.owner_ref, this.canvas.canvas_id);
+          this.canvas = fresh;
+          this.post({ type: "canvasState", canvas: fresh, staleOp: true });
+          return;
+        } catch { /* fall through to the generic error */ }
+      }
+      this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
+    }
+  }
+
+  async canvasUploadAsset({ reqId, dataB64, name, mime }) {
+    if (!this.canvas) { this.post({ type: "canvasAssetResult", id: reqId, ok: false, error: "No canvas is open." }); return; }
+    const client = this.getClient();
+    try {
+      const data = Buffer.from(String(dataB64 || ""), "base64");
+      const r = await client.uploadCanvasAsset(this.canvas.owner_ref, this.canvas.canvas_id, { name: String(name || "image.png"), mime: String(mime || "image/png"), data });
+      this.post({ type: "canvasAssetResult", id: reqId, ok: true, assetId: r.asset_id });
+    } catch (e) {
+      this.post({ type: "canvasAssetResult", id: reqId, ok: false, error: String(e.message || e).slice(0, 300) });
+    }
+  }
+
+  async canvasFetchAsset({ reqId, assetId }) {
+    if (!this.canvas) { this.post({ type: "canvasAssetFetched", id: reqId, assetId, ok: false, error: "No canvas is open." }); return; }
+    const client = this.getClient();
+    try {
+      const { mime, data } = await client.canvasAsset(this.canvas.owner_ref, this.canvas.canvas_id, assetId);
+      this.post({ type: "canvasAssetFetched", id: reqId, assetId, ok: true, mime, b64: Buffer.from(data).toString("base64") });
+    } catch (e) {
+      this.post({ type: "canvasAssetFetched", id: reqId, assetId, ok: false, error: String(e.message || e).slice(0, 300) });
+    }
   }
 
   /** Looks up (never creates) the side session of the current main chat and shows its history and board. */
@@ -136,13 +227,21 @@ class SideChatController {
     if (!ok || !this.conn || !this.conn.send(text)) throw new Error("The side chat could not reach the console. Try again.");
   }
 
-  /** A /btw note to the MAIN chat's running answer - called only after the page's preview and its explicit "Send to agent". */
+  /** A /btw note to the MAIN chat's running answer - called only after the page's preview and its explicit "Send to agent".
+   * With a canvas open, appends its identity so the agent can call assistant.canvas_draw / assistant.canvas_import_image on
+   * THIS canvas instead of guessing a path (CONCEPT-0171) - a plain text hint, since the btw channel carries text only. */
   async btw(text) {
     const client = this.getClient();
     if (!client || !this.main) return { status: "failed", reason: "no main chat" };
     const clientId = `side${crypto.randomBytes(9).toString("hex")}`;
+    let full = text;
+    if (this.canvas) {
+      full += `\n\n[Canvas open: inbox_path=${this.canvas.agent_inbox_path}, base_version=${this.canvas.version}, ` +
+        `owner_scope=chat, owner_ref=${this.canvas.owner_ref}, canvas_id=${this.canvas.canvas_id}. ` +
+        `Use assistant.canvas_draw (and assistant.canvas_import_image first for a new image) to draw on it.]`;
+    }
     try {
-      const r = await client.btw(this.main.sid, text, "text", clientId);
+      const r = await client.btw(this.main.sid, full, "text", clientId);
       return { status: String(r?.status || "failed"), reason: r?.reason ? String(r.reason) : undefined };
     } catch (e) {
       return { status: "failed", reason: String(e.message || e).slice(0, 200) };
@@ -211,6 +310,8 @@ class SideChatController {
         this.post({ type: "history", turns: await client.turns(this.sideSid).catch(() => []) });
       }
       this.post({ type: "board", board: this.board });
+      this.post({ type: "canvasState", canvas: this.canvas });
+      if (this.sideSid) await this.canvasList();
     } else if (m.type === "send" && typeof m.text === "string") {
       await this.send(m.text.slice(0, 20000));
     } else if (m.type === "cancel") {
@@ -226,6 +327,19 @@ class SideChatController {
       await this.saveBoard([...cards(), { id: this.newId(), kind: "note", text: m.text.trim().slice(0, 2000) }]);
     } else if (m.type === "unpin" && typeof m.id === "string") {
       await this.saveBoard(cards().filter((c) => c.id !== m.id));
+    } else if (m.type === "canvasList") {
+      await this.canvasList();
+    } else if (m.type === "canvasOpen") {
+      await this.openCanvas({ canvasId: typeof m.canvasId === "string" ? m.canvasId : undefined, title: typeof m.title === "string" ? m.title : undefined });
+    } else if (m.type === "canvasClose") {
+      this.closeCanvas();
+      this.post({ type: "canvasState", canvas: null });
+    } else if (m.type === "canvasOp" && typeof m.op === "string" && m.layer && typeof m.baseVersion === "number") {
+      await this.canvasOp({ op: m.op, layer: m.layer, baseVersion: m.baseVersion });
+    } else if (m.type === "canvasUploadAsset" && typeof m.id === "string") {
+      await this.canvasUploadAsset({ reqId: m.id, dataB64: m.dataB64, name: m.name, mime: m.mime });
+    } else if (m.type === "canvasFetchAsset" && typeof m.id === "string" && typeof m.assetId === "string") {
+      await this.canvasFetchAsset({ reqId: m.id, assetId: m.assetId });
     }
   }
 

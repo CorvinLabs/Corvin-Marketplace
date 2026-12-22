@@ -24,6 +24,8 @@ const parts = {
   SURFACE_WINDOW_JS: read("shared/webview/surface-window.js"),
   // the side chat page (CONCEPT-0150, T-0654; plugin ADR-0021)
   SIDE_CHAT_JS: read("shared/webview/side-chat.js"),
+  // the canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): multi-canvas, layers, agent collaboration
+  CANVAS_PANEL_JS: read("shared/webview/canvas-panel.js"),
   ONBOARD_JS: read("shared/webview/onboard.js"),
   ONBOARD_MODEL_JS: read("shared/webview/onboard-model.js"),
   GRAPH_LAYOUT_JS: read("shared/webview/graph-layout.js"),

@@ -207,6 +207,21 @@
     $("side-board-toggle").setAttribute("aria-expanded", String(!b.hidden));
   });
 
+  // The canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): mounted lazily on first toggle-open, so a
+  // side chat that never draws pays nothing for it. `vscode.postMessage` is the same channel this page already uses.
+  let canvasPanel = null;
+  const canvasHost = $("side-canvas-host");
+  const canvasToggle = $("side-canvas-toggle");
+  canvasToggle.addEventListener("click", () => {
+    const opening = canvasHost.hidden;
+    canvasHost.hidden = !opening;
+    canvasToggle.setAttribute("aria-expanded", String(opening));
+    if (opening && !canvasPanel && window.CorvinCanvasPanel) {
+      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m) });
+      vscode.postMessage({ type: "canvasList" });
+    }
+  });
+
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -214,6 +229,7 @@
     else if (m.type === "history") renderHistory(Array.isArray(m.turns) ? m.turns : []);
     else if (m.type === "event" && m.event) onEvent(m.event);
     else if (m.type === "board") renderBoard(m.board);
+    else if (/^canvas/.test(m.type)) { if (canvasPanel) canvasPanel.handle(m); }
     else if (m.type === "btwResult") {
       const words = { injected: "delivered to the running answer", queued: "queued - delivered when the answer reads input", no_active_stream: "not delivered - the main chat is not answering", refused: `refused${m.reason ? ` (${m.reason})` : ""}`, failed: `failed${m.reason ? ` (${m.reason})` : ""}` };
       status.textContent = `Note: ${words[m.status] || m.status}`;
