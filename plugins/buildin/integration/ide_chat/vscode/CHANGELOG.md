@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.83 (2026-12-22)
+
+- **Panel visual-consistency pass** (user feedback: "alligne mal alle panels an die gleiche ausrichtung... damit die panels
+  im vscode plugin gleich aussuehen und den selben style haben"). Audited the style block of all six panel webviews
+  (chat, decision, settings, side chat, surface, voice summary) against each other. Finding: chat.html, decision.html,
+  sideChat.html and surface.html already share one byte-identical base style block (same header, buttons, composer,
+  message bubbles, design tokens) - no change needed there. Two small, genuinely accidental drifts were found and fixed:
+  - Voice Summary's message bubbles used `padding: 6px 10px` where every other panel's identical `.msg .body` bubble
+    uses `padding: 8px 12px` - now matches.
+  - Voice Summary's header `gap` was `6px` where the shared header rule everywhere else is `gap: 4px 6px` - now matches.
+  - Settings' `.reset-btn` used `border-radius: 3px` while every other real control (inputs, buttons) in that same
+    panel uses `4px` (the `3px` radius is otherwise reserved for small inline badges/tags, by design) - now `4px`.
+  Deliberately left untouched: Settings' own design (sharper corners, no pill buttons) intentionally mirrors VS Code's
+  native Settings editor (explicit earlier request), and Voice Summary's/Side Chat's compact composer boxes
+  (smaller min-height/radius than the main chat's composer) are intentional - both were specifically requested as
+  narrower/smaller than the main chat, not accidental drift, so forcing them to the main composer's dimensions would
+  undo earlier explicit decisions rather than fix a bug.
+
+
 ## 0.6.82 (2026-12-22)
 
 - **The "Quality" page is now built into the Settings window too** (operator: "Quality pannel soll auch in settings integreirt

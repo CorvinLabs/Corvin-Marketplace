@@ -35,7 +35,7 @@ html, body { height: 100%; }
 body { margin: 0; font-family: var(--font); font-size: var(--size); color: var(--fg); background: var(--bg); display: flex; flex-direction: column; }
 @keyframes pulse { 50% { opacity: .5; } }
 
-header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+header { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 #file { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #profile { flex: 1 1 auto; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font: inherit; }
 button.icon-text { display: inline-flex; align-items: center; gap: 5px; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
@@ -69,7 +69,7 @@ details#qa summary:hover { color: var(--fg); }
 .msg.user { justify-content: flex-end; }
 .msg .col { min-width: 0; max-width: 94%; display: flex; flex-direction: column; align-items: flex-start; }
 .msg.user .col { align-items: flex-end; }
-.msg .body { max-width: 100%; word-break: break-word; padding: 6px 10px; border-radius: var(--radius); white-space: pre-wrap; font-size: 0.92em; }
+.msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); white-space: pre-wrap; font-size: 0.92em; }
 .msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 12px 12px 3px 12px; }
 .msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 12px 12px 12px 3px; }
 .msg.assistant .body.error { background: var(--error-soft); border-color: var(--error-line); color: var(--error); }
