@@ -1,9 +1,13 @@
 {
   "name": "corvin-ide-chat-core",
-  "version": "0.6.27",
+  "version": "0.6.80",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "scripts": { "test": "node --test tests/*.test.mjs" },
-  "dependencies": { "ws": "^8.18.0" }
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
 }

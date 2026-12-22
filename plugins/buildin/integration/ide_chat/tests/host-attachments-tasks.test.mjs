@@ -276,7 +276,9 @@ test("a summary asked for while another is prepared is run next, not dropped; ol
   await ctl.speak("three", 3);                     // replaces "two"
   assert.equal(release.length, 1, "only one request to the speech engine at a time");
   release.shift()();
-  await new Promise((r) => setImmediate(r));
+  // between "one"'s audio and the next job, speak() awaits noteVoice()'s real (uncached) dynamic import of voice-check.mjs,
+  // which crosses actual async I/O and needs more than one setImmediate tick to settle - poll instead of guessing a tick count.
+  for (let i = 0; i < 50 && release.length < 1; i++) await new Promise((r) => setImmediate(r));
   assert.equal(release.length, 1, "the newest waiting request runs next");
   release.shift()();
   await first;
@@ -485,7 +487,7 @@ function activateHarness(ext) {
     registerWebviewViewProvider: (id) => { h.providers.push(id); return disp(); },
     registerTreeDataProvider: (id) => { h.providers.push(id); return disp(); },        // "Windows" under the CorvinOS icon (ADR-0022)
     registerWebviewPanelSerializer: () => disp(),
-    createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); if (!h.bar) h.bar = b; return b; },   // h.bar = the chat's own item (created first)
+    createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); return b; },
     onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
     registerUriHandler: (handler) => { h.uriHandler = handler; return disp(); }, onDidChangeWindowState: disp,
     visibleTextEditors: [],   // the lightbulb decorations (kbnav.js::decorateEditor) iterate this on sync() and on an anchor-index change
@@ -570,15 +572,16 @@ test("finding 6: the extension activates on startup (status bar visible at once)
     const h = activateHarness(ext);
     await tick(200);
     assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
-    assert.equal(h.bar.shown, true, "the status bar item is shown");
+    const chatBar = h.bars.find((b) => b.command === "corvinos.openChat");
+    assert.equal(chatBar.shown, true, "the status bar item is shown");
     // the knowledge-base navigation is registered from activate() (and reads nothing until a provider is used)
     assert.deepEqual(h.navProviders, ["codelens", "links", "definition", "hover", "symbols", "codelens", "references", "codelens", "hover", "codeactions"]);   // first codelens: Voice Summary (CONCEPT-0149); codelens + hover next: the line-level layer; codeactions: the lightbulb
     assert.ok(h.uriHandler && typeof h.uriHandler.handleUri === "function", "the vscode://corvinos.corvinos-chat URI handler is registered");
     for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine", "corvinos.adrsForFile",
       "corvinos.tasksForFile", "corvinos.entryPoints", "corvinos.openKbEntry", "corvinos.pickRepoForFolder", "corvinos.anchorsAtLine", "corvinos.openLineAnchor",
       "corvinos.openCodeLocations", "corvinos.askAboutLine"]) assert.ok(h.commands[c], `${c} is registered`);
-    assert.equal(h.bars.length, 2, "the chat's item and the decisions item of the navigation");
-    assert.equal(h.bar.shown, true, "the chat's status item stays the first and is shown");
+    assert.equal(h.bars.length, 3, "the Voice Summary item, the chat's item and the decisions item of the navigation");
+    assert.equal(chatBar.shown, true, "the chat's status item is shown");
     assert.ok(h.api.nav, "activate() returns the navigation for the suite");
     assert.ok(pkg.activationEvents.includes("onUri"), "a vscode:// link can start the extension");
   } finally { globalThis.fetch = realFetch; net.Socket.prototype.connect = realConnect; }
@@ -597,7 +600,7 @@ test("finding 8: palette commands without a console say so instead of doing noth
   const infos = [];
   vscodeStub.window.showInformationMessage = async (m) => { infos.push(m); return undefined; };
   vscodeStub.window.showErrorMessage = async (m) => { infos.push(`error: ${m}`); return undefined; };
-  vscodeStub.window.activeTextEditor = { document: { uri: UriStub.file("/tmp/x.txt") } };
+  vscodeStub.window.activeTextEditor = { document: { uri: UriStub.file("/tmp/x.txt"), getText: () => "" } };
   setConfig({ statusBar: true });
   const h = activateHarness(ext);
   h.ctl.showChat = async () => {};

@@ -44,6 +44,13 @@ const CHAT_COMMAND = /^(corvinos\.|workbench\.action\.chat\.|workbench\.panel\.c
 // consulted; no setting, level or grant lifts them. A refusal carries its `bound` code, which the console records (ide.autonomy.refused).
 /** A plugin name that is a chat of this extension rather than a plugin window: the chat's input, send and rating are never operated. */
 const CHAT_TARGET = /^(corvinos([.:-].*)?|chat|side-?chat|main-?chat)$/i;
+/** The `console:<panel-id>` addressing prefix (ADR-2370) is recognised whatever its case, so "Console:chat"/"CONSOLE:CHAT" cannot slip
+ *  past the chat-send and sensitive-panel bounds below the same way a differently-cased plugin id would otherwise defeat a plain
+ *  `startsWith("console:")`. Matching case-insensitively only ever widens what is treated as a console target, never narrows it. */
+const CONSOLE_PREFIX = /^console:/i;
+/** Is `plugin` a `console:` target, and - if so - the exact-case panel id after the prefix (the first 8 characters are the prefix
+ *  itself whatever its case, so `slice(8)` keeps the id's own casing for the real catalog lookup). */
+const consolePid = (plugin) => (typeof plugin === "string" && CONSOLE_PREFIX.test(plugin) ? plugin.slice(8) : null);
 /** Words in a button's action id or label that make pressing it a rating or a consent: Corvin never rates and never consents. Whole words
  *  only ("operate" is not "rate"). Second line of defence: the real rating and the chat's send were never declared elements. */
 const RATING_WORDS = new Set(["rate", "rating", "ratings", "rated", "feedback", "thumbs", "thumbsup", "thumbsdown", "helpful", "stars", "upvote", "downvote"]);
@@ -258,9 +265,10 @@ class IdeControl {
     // lists for this tenant exist here; the host (surfaceHost.js) checks the place against the window's declaration.
     def("surface.open", "layout", async (a) => {
       // a console window (ADR-2370): opened like a click in the Windows list - a sensitive one only after the person allowed it
-      if (typeof a.plugin === "string" && a.plugin.startsWith("console:")) {
+      const consolePanelId = consolePid(a.plugin);
+      if (consolePanelId !== null) {
         if (!this.consoles) throw err("console windows are not available");
-        const r = await this.consoles.openPanel(a.plugin.slice(8));
+        const r = await this.consoles.openPanel(consolePanelId);
         return { plugin: a.plugin, opened: r.opened, look: r.look };
       }
       if (!this.surfaces) throw err("plugin windows are not available");
@@ -282,7 +290,7 @@ class IdeControl {
     // dialogs and the chat's input/send are not declared elements of any window, so no address reaches them.
     // a console window (ADR-2370) is addressed as console:<panel-id> and served by ConsolePanels; everything else by the plugin-window host
     const surfaces = (plugin) => {
-      if (typeof plugin === "string" && plugin.startsWith("console:")) { if (!this.consoles) throw err("console windows are not available"); return this.consoles; }
+      if (consolePid(plugin) !== null) { if (!this.consoles) throw err("console windows are not available"); return this.consoles; }
       if (!this.surfaces) throw err("plugin windows are not available");
       return this.surfaces;
     };
@@ -291,7 +299,7 @@ class IdeControl {
       return s.length > MAX_PREVIEW_CHARS ? `${s.slice(0, MAX_PREVIEW_CHARS)}\n... and ${s.length - MAX_PREVIEW_CHARS} more characters that are not shown here` : s;
     };
     /** What the question calls the window: a console window (ADR-2370) or a plugin window. */
-    const kindOf = (w) => (String(w && w.plugin_id).startsWith("console:") ? "console window" : "plugin window");
+    const kindOf = (w) => (consolePid(w && w.plugin_id) !== null ? "console window" : "plugin window");
     const grantFor = (plan) => ({
       grantKey: `surface:${plan.w.plugin_id}`,
       noGrant: !["builtin", "vetted"].includes(plan.w.origin),       // community / imported: asked every time
@@ -447,10 +455,13 @@ class IdeControl {
     if (!String(action).startsWith("surface.")) return;
     const plugin = typeof args.plugin === "string" ? args.plugin : "";
     if (CHAT_TARGET.test(plugin)) throw refuse("chat_send", "Corvin never operates the chat itself - its input, its send button or its rating: the person sends (ADR-2369)");
-    if (plugin.startsWith("console:")) {
-      // ADR-2370: the console's chat is never a console window; a sensitive panel is never operated - refused before anything else
-      const pid = plugin.slice(8);
-      if (pid === "chat" || pid.startsWith("chat/")) throw refuse("chat_send", "Corvin never operates the chat itself - the person sends (ADR-2369)");
+    const consolePanelId = consolePid(plugin);
+    if (consolePanelId !== null) {
+      // ADR-2370: the console's chat is never a console window; a sensitive panel is never operated - refused before anything else.
+      // Matched case-insensitively (CONSOLE_PREFIX, and here too) so "Console:chat"/"console:CHAT" cannot evade this the way a
+      // differently-cased id would defeat a plain `=== "chat"` / `startsWith("chat/")` comparison.
+      const pid = consolePanelId;
+      if (/^chat(\/|$)/i.test(pid)) throw refuse("chat_send", "Corvin never operates the chat itself - the person sends (ADR-2369)");
       const entry = this.consoles && this.consoles.catalog.find((p) => p.id === pid);
       if (entry && entry.sensitive && action !== "surface.open") throw refuse("sensitive", `"${entry.title}" is a sensitive panel: Corvin never operates it (ADR-2370)`);
       if (action === "surface.press") buttonBound(args.action);

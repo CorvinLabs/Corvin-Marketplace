@@ -82,7 +82,8 @@ test("other editors (VSCodium, Cursor) are not asked and keep the chance for lat
 
 test("the setting is declared in package.json, defaults to on, and the host wires the watcher into the chat connection", () => {
   const pkg = JSON.parse(readFileSync(new URL("../vscode/package.json", import.meta.url)));
-  const p = pkg.contributes.configuration.properties["corvinos.reviewPrompt"];
+  const allProps = Object.assign({}, ...[pkg.contributes.configuration].flat().map((c) => c.properties));
+  const p = allProps["corvinos.reviewPrompt"];
   assert.equal(p.type, "boolean");
   assert.equal(p.default, true);
   const host = readFileSync(new URL("../vscode/src/extension.js", import.meta.url), "utf8");

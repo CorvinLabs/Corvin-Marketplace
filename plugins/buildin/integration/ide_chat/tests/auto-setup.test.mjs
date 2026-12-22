@@ -232,7 +232,8 @@ test("VS Code: no startCorvin message, the setting is machine-scoped and on by d
   const { fileURLToPath } = await import("node:url");
   const f = (p) => read(fileURLToPath(new URL(`../${p}`, import.meta.url)), "utf8");
   assert.doesNotMatch(f("vscode/src/extension.js"), /case "startCorvin"/);
-  const props = JSON.parse(f("vscode/package.json")).contributes.configuration.properties;
+  const conf = JSON.parse(f("vscode/package.json")).contributes.configuration;
+  const props = Object.assign({}, ...[conf].flat().map((c) => c.properties));
   assert.equal(props["corvinos.install.auto"].default, true);
   assert.equal(props["corvinos.install.auto"].scope, "machine");
   assert.ok(props["corvinos.autoInstall"].markdownDeprecationMessage);

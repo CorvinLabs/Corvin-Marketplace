@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.80 (2026-12-22)
+
+- **Fixed: Voice Summary could show the previous file's summary after a fast file/project switch.** `renderActive()` never advanced
+  the generation counter that `generate()` uses to drop stale results, so a summary still being generated for the old file could
+  overwrite the one already shown for the newly active file.
+- **Fixed: a second, overlapping "stop recording" could report "The recording is empty."** The mic button and its keyboard shortcut
+  firing close together both read the same temp file; the first `stop()` deleted it before the second could read it. The calls are
+  now deduplicated.
+- **Fixed: a recorder temp folder could leak on Windows** after a forced stop (SIGKILL) left the OS holding the file handle a moment
+  longer than the cleanup's single delete attempt. A short, one-time retry now covers that window.
+- **Fixed: a case-insensitive bypass of the "Corvin never operates the chat" guard** (ADR-2369/2370). A panel or console id spelled
+  with different casing (e.g. `Console:chat`, `CONSOLE:CHAT`) could slip past the `console:`-prefix and chat-panel checks, which were
+  case-sensitive while the parallel `CHAT_TARGET` safeguard was already case-insensitive. All four check sites now agree.
+- **Internal: every package/manifest version is back in sync** with the VS Code extension's own version. `package.json`,
+  `plugin.json`, `plugin.yaml`, `setup.py`, `provider.py` and the shared client's version string had drifted to 0.6.27/0.6.28 across
+  many VS Code-only releases (0.6.28 through 0.6.79); this release re-aligns all of them.
+- **Testing: a full adversarial pass** fixed several stale test assumptions surfaced by recent UI/config changes (the VS Code
+  settings schema becoming multiple groups, the inline chat-location picker's replacement by one consolidated Settings button, a
+  status bar item count/order change, and an incomplete editor stub) - none of these reflect a product behavior change.
+
 ## 0.6.27 (2026-12-19)
 
 - **The JetBrains package catches up.** `corvinos-chat-jetbrains-0.6.27.zip` is built and shipped again (0.6.21 through 0.6.26 only ever

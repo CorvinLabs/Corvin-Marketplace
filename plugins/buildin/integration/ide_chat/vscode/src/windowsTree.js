@@ -2,8 +2,9 @@
 // Chats (chat, side chat, chat windows) · Workspace (Tasks, Projects, Knowledge - the console's pages, ADR-0034 - Decision, Voice Summary)
 // · Plugins (each plugin once: its IDE window or its console page - CorvinTV among them - and the Marketplace) · Console (the console's
 // own pages by area) · Settings. Every console page opens in the VS Code look (standing rule, ADR-0034).
-// Nothing is offered twice: a console page a CorvinOS window already is (NATIVE_TWIN) is not listed. A click opens a window where `corvinos.windows.openIn` says - in a window of its own (the
-// default) or docked (side bar / tab); every entry also has "Open in own window" and a docked counterpart as inline actions.
+// Nothing is offered twice: a console page a CorvinOS window already is (NATIVE_TWIN) is not listed. A click opens a window where `corvinos.windows.openIn` says - embedded in this VS Code
+// window (side bar / tab, the default since 0.6.41, operator correction) or in a window of its own, only when chosen; every entry also has "Open in own window" and a docked counterpart as
+// inline actions.
 //
 // The list is always shown, so the icon is always in the activity bar - whatever `corvinos.chat.location` says. One icon for all windows:
 // VS Code gives an extension no way to add activity-bar icons at runtime, and one container keeps every window in one place.
@@ -369,7 +370,7 @@ function register(context, host, places = {}, chats = null, consolePanels = null
       : [vscode.window.registerTreeDataProvider("corvinos.windows", tree)]),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.windows.openIn") || e.affectsConfiguration("corvinos.windows.listOrder")) tree.refresh(); }),
     vscode.commands.registerCommand("corvinos.windows.refresh", () => host.refresh()),
-    // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: a window of its own)
+    // a click in the list: where the person wants windows to open (corvinos.windows.openIn, default: embedded in this window)
     // a click on a row whose window is still opening (a double click) joins that open - never a second window (plugin ADR-0035)
     vscode.commands.registerCommand("corvinos.windows.open", (arg) => joined(arg, () => openRow(arg))),
     vscode.commands.registerCommand("corvinos.windows.toWindow", async (arg) => {

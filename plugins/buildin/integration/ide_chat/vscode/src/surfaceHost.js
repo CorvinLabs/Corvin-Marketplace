@@ -256,7 +256,8 @@ class SurfaceHost {
     if (!this.windows.has(pluginId)) await this.refresh();
     const w = this.windows.get(pluginId);
     if (!w) throw new Error(`no plugin window ${pluginId}`);
-    // opened without a place: a window of its own when that is the person's choice (the default), else the place it declared
+    // opened without a place: a window of its own only when the person chose that (corvinos.windows.openIn, not the default - see
+    // ownWindow.openIn()), else the place the window declared
     if (!place && this.openIn() === "window" && (w.places || []).includes("tab")) return this.toWindow(pluginId);
     const where = place || w.default_place || "tab";
     if (!(w.places || []).includes(where)) throw new Error(`${pluginId} may appear in: ${(w.places || []).join(", ")}`);

@@ -121,6 +121,21 @@ label.row-bool input { width: 15px; height: 15px; accent-color: var(--accent); c
 .row.hidden { display: none; }
 section.hidden { display: none; }
 .empty-state { color: var(--muted); font-size: 13px; padding: 40px 0; text-align: center; }
+/* Secrets (BYOK, ADR-0047) and Connectors (ADR-0039 Phase 8) - the former "API keys" / "Connectors" window-list entries, now pages here. */
+.live-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); flex-wrap: wrap; }
+.live-row:last-child { border-bottom: none; }
+.live-row .label { flex: 1 1 180px; font-weight: 600; font-size: 13px; min-width: 160px; }
+.live-row .status { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+.live-row .status.set, .live-row .status.connected { color: var(--fg); border-color: var(--accent); }
+.live-row input[type="password"], .live-row input[type="text"] {
+  background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 4px;
+  padding: 5px 8px; font-family: inherit; font-size: inherit; min-width: 200px; flex: 1 1 200px;
+}
+.live-row button { font-family: inherit; font-size: 12px; padding: 5px 10px; cursor: pointer; border: 1px solid var(--border); background: var(--sidebar-bg); color: var(--fg); border-radius: 4px; white-space: nowrap; }
+.live-row button:hover { background: var(--list-hover); }
+.live-row button.danger { border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
+label.connector-enable { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.unreachable-note { color: var(--muted); font-size: 12px; padding: 10px 0; }
 </style>
 </head>
 <body>
@@ -227,9 +242,19 @@ function wirePages() {
     btn.addEventListener("click", () => { document.getElementById("search").value = ""; showPage(btn.dataset.target); applyFilter(""); });
   }
 }
+// Every "area-*" section (renderConsoleAreas()'s CorvinOS/Plugins, renderLive()'s API Keys/Connectors) is appended to #content
+// asynchronously, well after the initial "schema" render - a page restored from vscode.getState() right after a reload, or a
+// schema rebuild racing one of those appends, can legitimately name one of these before its section exists yet.
 function showPage(id) {
   const sections = [...document.querySelectorAll("main.content section")];
-  if (!sections.some((s) => s.id === id)) id = sections.length ? sections[0].id : null;
+  if (!sections.some((s) => s.id === id)) {
+    // still loading, not actually gone: wait for the area to be appended instead of silently falling back to page 0 AND
+    // persisting that fallback as the new preference - that used to overwrite a saved area choice with "General" for good.
+    // Every EXISTING section is still hidden here (none of them is the target) - returning early without this used to leave
+    // them all visible and stacked on top of each other until the area finally got appended.
+    if (/^area-/.test(id)) { activePage = id; for (const s of sections) s.classList.add("off-page"); return; }
+    id = sections.length ? sections[0].id : null;
+  }
   activePage = id;
   if (vscode.setState) vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), page: id });
   for (const s of sections) s.classList.toggle("off-page", s.id !== id);
@@ -273,6 +298,13 @@ function applyFilter(raw) {
       link.classList.toggle("hidden", !match);
       if (match) visibleInSection++;
     }
+    // API Keys / Connectors rows (renderLive()): not .row either, and an empty section here must not read as "no match".
+    for (const live of section.querySelectorAll(".live-row")) {
+      const match = !q || live.textContent.toLowerCase().includes(q) || section.querySelector("h2").textContent.toLowerCase().includes(q);
+      live.classList.toggle("hidden", !match);
+      if (match) visibleInSection++;
+    }
+    if (section.querySelector(".unreachable-note") && (!q || section.querySelector("h2").textContent.toLowerCase().includes(q))) visibleInSection = Math.max(visibleInSection, 1);
     section.classList.toggle("hidden", visibleInSection === 0);
     const btn = document.querySelector(`nav.cats button[data-target="${section.id}"]`);
     if (btn) btn.style.display = visibleInSection === 0 ? "none" : "";
@@ -316,6 +348,85 @@ function renderConsoleAreas() {
   wirePages();
 }
 
+/** A key name like "openrouter_api_key" -> "OpenRouter"; "custom_foo" -> "Foo (custom)". */
+function secretLabel(keyName) {
+  if (keyName.startsWith("custom_")) return `${keyName.slice(7).replace(/_/g, " ")} (custom)`;
+  return keyName.replace(/_api_key$/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Secrets (BYOK, ADR-0047) and Connectors (ADR-0039 Phase 8): former window-list entries, now native pages here. Values are never
+ * echoed back by the backend (byok/connectors routes only ever report presence) - every field starts empty, a save clears it again. */
+function renderLive(data) {
+  lastLive = data;
+  const cats = document.getElementById("cats");
+  const content = document.getElementById("content");
+  if (!cats.querySelector(".root.live-root")) cats.insertAdjacentHTML("beforeend", `<div class="root live-root">Secrets &amp; Connectors</div>`);
+
+  const secretsHtml = !data.secretsReachable
+    ? `<div class="unreachable-note">Not connected to a console right now.</div>`
+    : (data.secrets || []).map((k) => `<div class="live-row" data-secret="${escapeHtml(k.key_name)}">
+        <span class="label">${escapeHtml(secretLabel(k.key_name))}</span>
+        <span class="status ${k.present ? "set" : ""}">${k.present ? "set" : "not set"}</span>
+        <input type="password" placeholder="New value" autocomplete="off" spellcheck="false">
+        <button data-save-secret="${escapeHtml(k.key_name)}">Save</button>
+        ${k.present ? `<button class="danger" data-delete-secret="${escapeHtml(k.key_name)}">Delete</button>` : ""}
+      </div>`).join("");
+  if (!document.getElementById("area-secrets")) {
+    cats.insertAdjacentHTML("beforeend", `<button data-target="area-secrets"><span>API Keys</span><span class="count"></span></button>`);
+    content.insertAdjacentHTML("beforeend", `<section id="area-secrets" class="console-area"><h2>API Keys</h2>
+      <p>Bring your own key for Anthropic, OpenAI, OpenRouter and more - encrypted in this window before it ever leaves your machine (RSA-OAEP, same as the console's own page), stored only in your tenant's vault. Never written to a VS Code setting.</p>
+      <div id="secrets-list"></div></section>`);
+    wirePages();
+  }
+  document.querySelector('nav.cats button[data-target="area-secrets"] .count').textContent = String((data.secrets || []).length);
+  document.getElementById("secrets-list").innerHTML = secretsHtml;
+  for (const btn of document.querySelectorAll("[data-save-secret]")) btn.addEventListener("click", () => {
+    const row = btn.closest(".live-row");
+    const input = row.querySelector("input");
+    vscode.postMessage({ type: "setSecret", keyName: btn.dataset.saveSecret, value: input.value });
+    input.value = "";
+  });
+  for (const btn of document.querySelectorAll("[data-delete-secret]")) btn.addEventListener("click", () => vscode.postMessage({ type: "deleteSecret", keyName: btn.dataset.deleteSecret }));
+
+  const connectorsHtml = !data.connectorsReachable
+    ? `<div class="unreachable-note">Not connected to a console right now.</div>`
+    // data-extra carries THIS connector's current extra_values back out unchanged on every enable/save - PUT /connectors/{id}
+    // overwrites the whole `extra` dict server-side (connectors.py), so never sending it back would silently reset it to defaults.
+    : (data.connectors || []).map((c) => `<div class="live-row" data-connector="${escapeHtml(c.id)}" data-extra="${escapeHtml(JSON.stringify(c.extra_values || {}))}">
+        <label class="connector-enable"><input type="checkbox" data-enable-connector="${escapeHtml(c.id)}" ${c.enabled ? "checked" : ""}> <span class="label">${escapeHtml(c.name)}</span></label>
+        <span class="status ${c.status === "connected" ? "connected" : ""}">${escapeHtml(c.status)}</span>
+        ${c.api_key_label ? `<input type="password" placeholder="${escapeHtml(c.api_key_label)}" autocomplete="off" spellcheck="false">
+          <button data-save-connector="${escapeHtml(c.id)}">Save key</button>` : ""}
+      </div>`).join("");
+  if (!document.getElementById("area-connectors")) {
+    cats.insertAdjacentHTML("beforeend", `<button data-target="area-connectors"><span>Connectors</span><span class="count"></span></button>`);
+    content.insertAdjacentHTML("beforeend", `<section id="area-connectors" class="console-area"><h2>Connectors</h2>
+      <p>External services workflow nodes can call (Gmail, GitHub, Brave Search, ...). Enabling one is saved for this tenant at once; an API key is forwarded straight to the console - never stored in a VS Code setting.</p>
+      <div id="connectors-list"></div></section>`);
+    wirePages();
+  }
+  document.querySelector('nav.cats button[data-target="area-connectors"] .count').textContent = String((data.connectors || []).length);
+  document.getElementById("connectors-list").innerHTML = connectorsHtml;
+  const extraOf = (row) => { try { return JSON.parse(row.dataset.extra || "{}"); } catch { return {}; } };
+  for (const cb of document.querySelectorAll("[data-enable-connector]")) cb.addEventListener("change", () => {
+    const row = cb.closest(".live-row");
+    vscode.postMessage({ type: "updateConnector", id: cb.dataset.enableConnector, enabled: cb.checked, extra: extraOf(row) });
+  });
+  for (const btn of document.querySelectorAll("[data-save-connector]")) btn.addEventListener("click", () => {
+    const row = btn.closest(".live-row");
+    const input = row.querySelector("input[type=password]");
+    const enabled = row.querySelector("input[type=checkbox]").checked;
+    vscode.postMessage({ type: "updateConnector", id: btn.dataset.saveConnector, enabled, apiKey: input.value, extra: extraOf(row) });
+    input.value = "";
+  });
+}
+
+// render() replaces #cats/#content wholesale (a plain, non-incremental rebuild) - it would otherwise wipe the API Keys/Connectors
+// nav entries and sections renderLive() added. Every "schema" push (a setting change, the console-settings sync writing a value
+// back, a reset) therefore re-applies the LAST live data right after, instead of waiting for a fresh "live" message that may not
+// come for a while (polling-free: the backend has no push channel for secrets/connectors, so there IS no "fresh" one to wait for).
+let lastLive = null;
+
 window.addEventListener("message", (event) => {
   const m = event.data;
   if (!m || typeof m !== "object") return;
@@ -325,7 +436,15 @@ window.addEventListener("message", (event) => {
     consoleAreas = m.console || null;
     render();
     renderConsoleAreas();
+    if (lastLive) renderLive(lastLive);
     applyFilter(q);
+  }
+  if (m.type === "live") {
+    // renderLive() inserts #area-secrets/#area-connectors with no "off-page" class (this message usually arrives AFTER the
+    // schema pushes, once pushLive()'s own round-trip resolves) - without re-running the pager/filter here they would render
+    // visible underneath whatever page is actually active, instead of only showing up once their own nav button is clicked.
+    renderLive(m);
+    applyFilter(document.getElementById("search").value);
   }
 });
 

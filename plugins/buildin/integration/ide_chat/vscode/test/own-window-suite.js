@@ -1,11 +1,12 @@
 // Runs INSIDE a real VS Code (test/run.js, CORVIN_E2E_SUITE=own-window, CORVIN_E2E_CDP_PORT + PLAYWRIGHT_DIR) against the console
 // CORVIN_URL names (8765 only with CORVIN_E2E_ALLOW_LIVE_CONSOLE=1). Every CorvinOS window can run in a window of its own (ADR-0023):
 //
-//   1. the default of corvinos.windows.openIn is "window";
+//   1. the default of corvinos.windows.openIn is "docked" (embedded, since 0.6.41, operator correction) - this suite sets it to "window"
+//      to exercise the opt-in feature, as a person choosing it would;
 //   2. the Task Manager opens as a panel of its own (the chat page in panel mode: no Chat tab, the Tasks view, data from the console
 //      through the host relay) and is moved into a new VS Code window - a second window page appears over CDP;
-//   3. a plugin window opened without a place goes into its own window (the default); the Side chat opens in its own window from the
-//      "Windows" list; the list names the place "own window";
+//   3. a plugin window opened without a place goes into its own window (with that setting chosen); the Side chat opens in its own window
+//      from the "Windows" list; the list names the place "own window";
 //   4. docking back: the plugin window into a side-bar slot, the Task Manager into the chat's Tasks tab;
 //   5. screenshots of the separate windows (CORVIN_E2E_SHOT_DIR): win-<n>.png, one per VS Code window.
 // It installs one window of its own (e2e- id) and removes it; the empty chat the first connect makes is removed.
@@ -81,7 +82,7 @@ async function run() {
     }, 30000, "the Task Manager's content");
     console.log(`[own-window-e2e] Task Manager in its own window, Tasks view: "${tasksText.replace(/\s+/g, " ").slice(0, 100)}..."`);
 
-    // 3. a plugin window opened without a place -> its own window (the default); the side chat from the list
+    // 3. a plugin window opened without a place -> its own window (with corvinos.windows.openIn set to "window" above); the side chat from the list
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corvin-ownwin-"));
     const shipped = JSON.parse(fs.readFileSync(SKETCH, "utf8"));
     const doc = { ...shipped, surface: { ...shipped.surface, id: "e2e-sketch-own-window", title: "Sketch an idea" } };

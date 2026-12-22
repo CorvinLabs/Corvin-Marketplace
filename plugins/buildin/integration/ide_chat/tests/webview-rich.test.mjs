@@ -253,12 +253,13 @@ test("the main area has no management buttons of its own: they live behind Setti
   assert.equal(await page.isVisible("#delete-chat"), true);
   await send({ type: "settings", location: "right", canPlace: true, project: { id: "calc", title: "Calc" }, folderIsProject: false, hasFolder: true });
   assert.equal(await page.isVisible("#set-place-row"), true);
-  assert.equal(await page.locator('[data-place="right"].on').count(), 1);
   assert.match(await page.textContent("#set-project"), /Calc/);
   assert.equal(await page.isVisible("#set-detach"), true);
   assert.equal(await page.isVisible("#set-setup"), true);
-  await page.click('[data-place="editor"]');
-  assert.deepEqual((await posted()).at(-1), { type: "setLocation", where: "editor" });
+  // where the chat opens is no longer an inline picker here - one consolidated settings button for it instead (ADR-2368, T-0671)
+  await page.click("#set-open-settings");
+  assert.deepEqual((await posted()).at(-1), { type: "openSettings" });
+  await page.click("#open-settings");
   await page.click("#set-attach");
   assert.deepEqual((await posted()).at(-1), { type: "attachProjectPick" });
   await page.click("#set-detach");

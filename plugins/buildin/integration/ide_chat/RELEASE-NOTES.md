@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.6.80 (2026-12-22)
+
+- Fixed: Voice Summary could show the previous file's summary after a fast file/project switch.
+- Fixed: a second, overlapping "stop recording" could wrongly report "The recording is empty."
+- Fixed: a recorder temp folder could leak on Windows after a forced stop.
+- Fixed: a case-insensitive spelling of a panel/console id could bypass the "Corvin never operates the chat" guard.
+- Internal: every package/manifest version is back in sync with this extension's own version.
+
 ## 0.6.27 (2026-12-19)
 
 - The JetBrains package is actually built and shipped again (`corvinos-chat-jetbrains-0.6.27.zip`), catching up on 0.6.21 through 0.6.26,

@@ -257,7 +257,8 @@ test("ChatConnection says hello with the allowed actions on open and answers an 
 
 test("the manifest has the setting, off | view | ask, default view", () => {
   const pkg = JSON.parse(require("node:fs").readFileSync(join(root, "vscode/package.json"), "utf8"));
-  const p = pkg.contributes.configuration.properties["corvinos.ide.control"];
+  const allProps = Object.assign({}, ...[pkg.contributes.configuration].flat().map((c) => c.properties));
+  const p = allProps["corvinos.ide.control"];
   assert.deepEqual([p.enum, p.default], [["off", "view", "ask"], "view"]);
 });
 

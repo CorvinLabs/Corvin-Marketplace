@@ -56,8 +56,15 @@ class VoiceSummaryEngine {
     return { uri: ed.document.uri, filePath, content, kind: detectKind(filePath, content) };
   }
 
-  /** Pushes the current state of the active file into the sidebar view, without generating anything. */
+  /** Pushes the current state of the active file into the sidebar view, without generating anything. Bumps
+   * `_generation` first: the editor has moved on (a file switch, a project switch), so a `generate()` still in
+   * flight for whatever was active before must not paint its result over this file once it resolves (it was
+   * racing a `generateForActive()` whose target `generate()` already captured by value - switching away and back
+   * before it resolves is harmless, see `generate()`'s cache; switching away and never back must not show the
+   * wrong file, which is what happened before this guard: onDidChangeActiveTextEditor calls this method, and the
+   * stale call's `myGen === this._generation` check used to still pass). */
   renderActive() {
+    this._generation++;
     const t = this.activeTarget();
     const profile = this.profile();
     if (!t) { this.view.show({ filePath: null, status: "idle" }); return; }

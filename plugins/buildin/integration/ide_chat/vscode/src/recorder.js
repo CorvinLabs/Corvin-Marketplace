@@ -110,6 +110,7 @@ class Recorder {
     this.dir = null;
     this.file = null;
     this._done = null;
+    this._stopPromise = null;
   }
 
   // Busy from the first moment of start(): detecting the recorder can take seconds (Windows), and a
@@ -188,8 +189,16 @@ class Recorder {
     }
   }
 
-  /** Stops recording and returns {data: Buffer, mime}. */
-  async stop() {
+  /** Stops recording and returns {data: Buffer, mime}. Two overlapping calls (a double click, a button and a
+   * shortcut firing together) share one stop instead of each reading/removing the same temp file - the second
+   * one in used to find it already gone (removed by the first's cleanup) and throw a wrong "empty recording". */
+  stop() {
+    if (this._stopPromise) return this._stopPromise;
+    this._stopPromise = this._stopOnce().finally(() => { this._stopPromise = null; });
+    return this._stopPromise;
+  }
+
+  async _stopOnce() {
     const proc = this.proc;
     const file = this.file;                                // a dispose() during the wait clears the field
     if (!proc) throw new Error("Not recording");
@@ -234,7 +243,16 @@ class Recorder {
 
   _cleanup() {
     if (this.dir) {
-      try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch { /* best effort */ }
+      const dir = this.dir;
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // SIGKILL (dispose(), or stop()'s 4s watchdog) does not wait for the OS to release the WAV file's handle,
+        // which on Windows can make this rmSync lose the race and leave the temp dir behind; one retry shortly
+        // after is enough in practice and is not worth blocking cleanup on.
+        const t = setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } }, 500);
+        t.unref?.();
+      }
     }
     this.dir = null;
     this.file = null;

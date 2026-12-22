@@ -48,7 +48,8 @@ test("settings and command tables live in the reference, and the reference lists
   assert.doesNotMatch(readme, /^\| Setting \|/m, "no settings table on the Marketplace page");
   assert.match(readme, /docs\/VSCODE-REFERENCE\.md\)/);
   const ref = read("docs/VSCODE-REFERENCE.md");
-  const props = Object.keys(JSON.parse(read("vscode/package.json")).contributes.configuration.properties);
+  const conf = JSON.parse(read("vscode/package.json")).contributes.configuration;
+  const props = Object.keys(Object.assign({}, ...[conf].flat().map((c) => c.properties)));
   for (const p of props) assert.ok(ref.includes(`\`${p}\``), `reference lists ${p}`);
 });
 

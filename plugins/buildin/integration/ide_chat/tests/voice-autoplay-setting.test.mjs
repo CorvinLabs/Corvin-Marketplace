@@ -10,7 +10,8 @@ const read = (p) => readFileSync(join(root, p), "utf8");
 
 test("VS Code declares corvinos.voice.autoplay (boolean, default on) and the host sends it with every summary", () => {
   const pkg = JSON.parse(read("vscode/package.json"));
-  const s = pkg.contributes.configuration.properties["corvinos.voice.autoplay"];
+  const allProps = Object.assign({}, ...[pkg.contributes.configuration].flat().map((c) => c.properties));
+  const s = allProps["corvinos.voice.autoplay"];
   assert.equal(s.type, "boolean");
   assert.equal(s.default, true);
   assert.match(read("vscode/src/extension.js"), /id: job\.id, autoplay: cfg\(\)\.get\("voice\.autoplay"\) !== false/);

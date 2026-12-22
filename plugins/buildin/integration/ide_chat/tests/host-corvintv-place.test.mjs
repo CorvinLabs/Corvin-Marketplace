@@ -12,8 +12,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const { makeVscode, Uri } = require("./support/fake-vscode.cjs");
 const pkg = JSON.parse(readFileSync(join(root, "vscode/package.json"), "utf8"));
-const DEFAULT = pkg.contributes.configuration.properties?.["corvinos.chat.location"]?.default
-  ?? [pkg.contributes.configuration].flat().map((c) => c.properties["corvinos.chat.location"]).find(Boolean).default;
+const allProps = Object.assign({}, ...[pkg.contributes.configuration].flat().map((c) => c.properties));
+const DEFAULT = allProps["corvinos.chat.location"].default;
 
 function host(t, conf = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tv-host-"));
@@ -99,7 +99,7 @@ test("a chat that VS Code keeps hidden is brought back to the right bar; a visib
   const e = host(t, { "chat.revealOnStart": false });
   assert.equal(await e.ctl.revealRightIfMissing(), false);
   assert.deepEqual([b.ran, d.ran, e.ran], [[], [], []]);
-  assert.equal(pkg.contributes.configuration.properties["corvinos.chat.revealOnStart"].default, true);
+  assert.equal(allProps["corvinos.chat.revealOnStart"].default, true);
 });
 
 test("an earlier 'right' choice that lands on the left (side bar on the right) is moved once to the Windows menu, with Undo; nothing else is touched (ADR-0036 amendment 2)", async (t) => {

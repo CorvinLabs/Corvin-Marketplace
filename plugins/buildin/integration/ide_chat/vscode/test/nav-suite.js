@@ -396,16 +396,18 @@ async function run() {
   const cl = ours.find((l) => l.command.command === "corvinos.adrsForFile");
   assert.ok(cl, "a constrain lens");
   assert.strictEqual(cl.range.start.line, 0, "on line 1");
-  assert.match(cl.command.title, /^2 decisions · 1 concept constrain this file: ADR-0001, ADR-0002, CONCEPT-0001/);
+  assert.match(cl.command.title, /^\$\(lightbulb\) 2 decisions · 1 concept constrain this file: ADR-0001, ADR-0002, CONCEPT-0001/);
   const tl = ours.find((l) => l.command.command === "corvinos.tasksForFile");
-  assert.ok(tl && tl.command.title === "1 task recorded · 1 inferred", tl && tl.command.title);
+  assert.ok(tl && tl.command.title === "$(lightbulb) 1 task recorded · 1 inferred", tl && tl.command.title);
   const untouched = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(FX.repo, "other/untouched.py")));   // the command needs a model
+  // corvinos.voiceSummary.generateForActive is excluded too: CONCEPT-0149 puts it on every code file unconditionally, named by the KB or not
   const noLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", untouched.uri, 10))
-    .filter((l) => l.command && /^corvinos\./.test(l.command.command) && l.command.command !== "corvinos.anchorsAtLine");
-  assert.deepStrictEqual(noLens, [], "a file no entry names has no lens");
+    .filter((l) => l.command && /^corvinos\./.test(l.command.command)
+      && !["corvinos.anchorsAtLine", "corvinos.voiceSummary.generateForActive"].includes(l.command.command));
+  assert.deepStrictEqual(noLens, [], "a file no entry names has no KB-constraint lens");
   const bigLens = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.Uri.file(path.join(FX.repo, "core/big_file.py")), 10))
     .filter((l) => l.command && l.command.command === "corvinos.adrsForFile");
-  assert.match(bigLens[0].command.title, /^1 decision constrains this file: ADR-0002$/, "core/*.py: fnmatch's * crosses / , ADR-0001's paths do not name big_file.py");
+  assert.match(bigLens[0].command.title, /^\$\(lightbulb\) 1 decision constrains this file: ADR-0002$/, "core/*.py: fnmatch's * crosses / , ADR-0001's paths do not name big_file.py");
   // ADRs for this file (the lens's own command) and Tasks touching this file (two labelled groups, never merged)
   const pa = vscode.commands.executeCommand(cl.command.command, ...cl.command.arguments);
   await waitFor(() => nav.lastFilePick && nav.lastFilePick.uri === repoFile.toString(), 10000, "the pick of the constraining entries");
@@ -1103,7 +1105,7 @@ async function run() {
     const other = vscode.Uri.file(path.join(FX.repo, "other/untouched.py"));
     const otherLenses = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", other, 100)).filter((l) => l.command && l.command.command === "corvinos.anchorsAtLine");
     assert.strictEqual(otherLenses.length, 1, `one lens: the root commit's lines belong to ADR-0002 (${otherLenses.map((l) => l.command.title)})`);
-    assert.match(otherLenses[0].command.title, /^ADR-0002/);
+    assert.match(otherLenses[0].command.title, /^\$\(lightbulb\) ADR-0002/);
     const otherHover = (await vscode.commands.executeCommand("vscode.executeHoverProvider", other, new vscode.Position(0, 3)))
       .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n");
     assert.match(plain(otherHover), /ADR-0002/);
