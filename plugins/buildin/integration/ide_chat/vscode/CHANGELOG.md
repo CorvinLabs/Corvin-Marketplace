@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.89 (2026-12-23)
+
+- **A status dot (green/yellow/red) per chat session** (operator: "user feedback that the user
+  sees what's running") - shown in the chat-switcher dropdown as a coloured-circle emoji, and on
+  the tab icon of any session open as its own editor tab. Yellow while a turn streams, red right
+  after a turn ended in an error, green otherwise. A session nobody has opened in this window
+  shows green by default - that is "no information to the contrary", not a confirmed-fine claim.
+
 ## 0.6.88 (2026-12-23)
 
 - **Red Send/Stop button while the agent is working** (operator: "user feedback that the user sees
