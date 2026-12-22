@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.88 (2026-12-23)
+
+- **Red Send/Stop button while the agent is working** (operator: "user feedback that the user sees
+  what's running") - the Send button turns red instead of staying the blue accent while it reads
+  "Stop", in both the main chat and the side chat.
+- **The side chat opens as a big dockable tab**, not just the cramped collapsed sidebar view
+  (`corvinos.openSideChat`, used by both the command palette entry and the new composer icon) -
+  VS Code's sidebar accordion has no supported API to force-collapse a sibling view, so this reuses
+  the existing detach/dock machinery (ADR-0025) instead: full visibility, and "Open chat in editor"
+  already lands in the same dock column, so both end up as sibling tabs in one big window together.
+  Closing the tab is the way back to the sidebar.
+
 ## 0.6.87 (2026-12-23)
 
 - **A canvas panel in the side chat (CONCEPT-0171): draw with the agent, reuse old drawings.** Wires the already-live
