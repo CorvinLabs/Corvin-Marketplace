@@ -1,6 +1,8 @@
 // E2E in REAL VS Code (Electron) with this repo's extension loaded (--extensionDevelopmentPath), against a running console: the CorvinTV tab plays a
 // finished video and its narration is DECODED, not just its picture. Measured 2026-12-18 on VS Code 1.151 / Electron 43: the webview decodes H.264
 // but has no AAC, no Opus, no VP9, no AV1 - a video with an AAC track played silent.
+// CorvinTV left the chat's own tab row (plugin ADR-0037): opened here through the Windows tree row, like Decision and
+// Voice Summary already are (ADR-0033), not by clicking a tab inside the chat webview.
 // Skipped without VSCODE_EXE (path of Code.exe / code), PLAYWRIGHT_DIR and CORVIN_URL (the console; see tests/live-console.cjs). Needs one finished job.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +41,7 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
   let chat = null;
   for (let i = 0; i < 40 && !chat; i++) {
     await win.waitForTimeout(1000);
-    for (const f of win.frames()) { try { if (await f.locator("#tab-video").count()) { chat = f; break; } } catch { /* frame gone */ } }
+    for (const f of win.frames()) { try { if (await f.locator("#tab-chat").count()) { chat = f; break; } } catch { /* frame gone */ } }
   }
   if (!chat && process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT });
   assert.ok(chat, "the CorvinOS chat webview is mounted in VS Code");
@@ -53,7 +55,16 @@ test("in real VS Code the CorvinTV tab plays a finished video with its narration
   assert.ok(place.rightTitle, "and CorvinOS is in it");
   assert.equal(place.leftIcon, 0, "no CorvinOS icon on the left unless the person chose the left side bar");
   if (process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT.replace(/\.png$/, "-right.png") });
-  await chat.locator("#tab-video").click();
+  // CorvinTV: the Windows tree row, not a chat tab (ADR-0037) - opens its own webview, found the same way as the chat above.
+  await win.getByRole("treeitem", { name: /CorvinTV/ }).click();
+  let tv = null;
+  for (let i = 0; i < 40 && !tv; i++) {
+    await win.waitForTimeout(1000);
+    for (const f of win.frames()) { try { if (await f.locator("#view-video").count()) { tv = f; break; } } catch { /* frame gone */ } }
+  }
+  if (!tv && process.env.CORVIN_E2E_SHOT) await win.screenshot({ path: process.env.CORVIN_E2E_SHOT });
+  assert.ok(tv, "the CorvinTV webview opened from the Windows tree");
+  chat = tv;    // reuse the rest of this test's locators against the CorvinTV panel instead of the chat
   try {
     await chat.locator("#video-mine-list .wb-row").first().waitFor({ timeout: 30000 });   // a finished job is needed (run e2e-live-corvintv first)
   } catch (e) {

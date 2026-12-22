@@ -54,6 +54,8 @@ async function open(t) {
   t.after(() => clearInterval(pump));
   await send({ type: "caps", caps: { fullscreen: true } });
   await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "IDE chat" }] });
+  // CorvinTV's tab row only still exists outside the plain chat (plugin ADR-0037) - simulate the Task Manager window.
+  await send({ type: "panelMode", view: "video", single: false });
   return { page, errors, csp };
 }
 

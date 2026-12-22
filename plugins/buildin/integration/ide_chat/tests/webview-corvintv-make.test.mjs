@@ -54,6 +54,8 @@ async function open(t, routes = {}, { width = 420, caps = { fullscreen: true, vi
   await page.goto("http://corvin.test/");
   await send({ type: "caps", caps });
   await send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "IDE chat" }] });
+  // CorvinTV's tab row only still exists outside the plain chat (plugin ADR-0037) - simulate the Task Manager window.
+  await send({ type: "panelMode", view: "video", single: false });
   await page.click("#tab-video");
   await page.locator("#tv-tiles .tv-tile").first().waitFor({ state: "attached" });
   const posted = (type) => page.evaluate((x) => window.__posted.filter((m) => m.type === x), type);

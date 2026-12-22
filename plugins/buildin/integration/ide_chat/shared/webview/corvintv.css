@@ -7,13 +7,14 @@
 /* the stage */
 .tv-stage { flex: none; position: sticky; top: -8px; z-index: 5; margin: -8px -10px 2px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .tv-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 48vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
-  /* the dark blue of the videos' own template (corvintv design_tokens.json, dark: bg_card, bg) in every editor theme: before, while and after a video */
-  background: radial-gradient(circle at 50% 42%, #16213a, #111827 38%, #0b0f1a 78%); color: #f3f4f6; }
+  /* the idle screen (before a video is chosen) is a VS Code surface like every other colour here, not the videos' own
+     dark-blue template background (operator request 2026-12-22: not blue, dark grey like the rest of the IDE). */
+  background: var(--surface-2); color: var(--fg); }
 .tv-screen:has(video) { background: #000; }
 .tv-screen video { width: 100%; height: 100%; border: 0; display: block; background: #000; }
 .tv-idle { display: flex; flex-direction: column; align-items: center; gap: 10px; color: inherit; padding: 10px; max-width: 100%; }
 .tv-idle .tv-logo { width: clamp(64px, 22%, 128px); min-width: 64px; height: auto; display: block; }
-.tv-idle .tv-ph { margin: 0; color: #b6bfce; font-size: 12px; text-align: center; max-width: 34ch; }
+.tv-idle .tv-ph { margin: 0; color: var(--muted); font-size: 12px; text-align: center; max-width: 34ch; }
 .tv-idle .tv-bar { width: 140px; visibility: hidden; }
 .tv-idle.busy .tv-bar { visibility: visible; }
 .tv-idle.busy .tv-logo { animation: tv-breathe 2.4s ease-in-out infinite; }

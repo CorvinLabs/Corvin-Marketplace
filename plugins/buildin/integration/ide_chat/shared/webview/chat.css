@@ -427,6 +427,10 @@ body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden])))
 /* the Task Manager window (plugin ADR-0023): the same page without the chat - no Chat tab, none of the chat's header controls */
 body.panel-mode #tab-chat, body.panel-mode header > :not(#status):not(#conn-bar) { display: none !important; }
 body.panel-single #tabs { display: none !important; }
+/* CorvinTV left the chat's own tab row (plugin ADR-0037): it still shows beside Tasks/Projects/Knowledge in the Task
+   Manager window (panel-mode) and on its own (panel-single, where the whole row is hidden above anyway) - only the
+   plain chat (neither class) no longer offers it as a tab. */
+body:not(.panel-mode):not(.panel-single) #tab-video { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }

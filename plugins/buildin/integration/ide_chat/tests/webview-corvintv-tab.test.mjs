@@ -1,5 +1,7 @@
-// CONCEPT-0147 D1: the fifth tab "CorvinTV" in the chat webview. Real Chromium, fake host, the real built chat.html -
-// mounts through the actual tab/view wiring in workbench.js, not a direct call into the module. Needs Playwright:
+// CONCEPT-0147 D1 / plugin ADR-0037: the "CorvinTV" tab, as it still exists since CorvinTV left the chat's own tab
+// row - beside Tasks/Projects/Knowledge in the Task Manager window (panel-mode, single: false; the chat tab itself is
+// hidden there too). Real Chromium, fake host, the real built chat.html - mounts through the actual tab/view wiring
+// in workbench.js, not a direct call into the module. Needs Playwright:
 // PLAYWRIGHT_DIR names a directory whose node_modules has it (playwright requires Node 20+; run this file with such a
 // node binary, e.g. PLAYWRIGHT_DIR=... node20+ --test tests/webview-corvintv-tab.test.mjs).
 import test from "node:test";
@@ -29,7 +31,7 @@ const MY_VIDEOS = [
 ];
 
 
-async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS } = {}) {
+async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS, taskManager = true } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
@@ -86,6 +88,10 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos =
   t.after(() => clearInterval(pump));
   await send({ type: "caps", caps: { fullscreen: true } });
   await send(STATE);
+  // CorvinTV's own tab row only still exists in the Task Manager window (panel-mode, single: false) since it left
+  // the chat's tab row (plugin ADR-0037) - simulate that host instead of the plain chat, unless the test asks for
+  // the plain chat itself (taskManager: false) to prove the opposite.
+  if (taskManager) await send({ type: "panelMode", view: "video", single: false });
   return {
     page, send, posted, errors,
     lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body),
@@ -93,10 +99,19 @@ async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos =
   };
 }
 
-test("CorvinTV is the fifth tab, right of Knowledge, and its view mounts with the real template list", { skip, timeout: 20000 }, async (t) => {
+test("the plain chat (not the Task Manager window) no longer offers CorvinTV as a tab (plugin ADR-0037, operator request: \"corvintv kann aus dem chat raus\")", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t, { taskManager: false });
+  assert.equal(await v.page.isVisible("#tab-video"), false, "no CorvinTV tab in the chat itself");
+  assert.equal(await v.page.isVisible("#tab-chat"), true, "the chat's own tab is there instead");
+  assert.equal(await v.page.isVisible("#view-video"), false);
+  assert.deepEqual(v.errors, []);
+});
+
+test("CorvinTV is a tab in the Task Manager window, right of Knowledge, alongside Chat - which is hidden there (plugin ADR-0037); its view mounts with the real template list", { skip, timeout: 20000 }, async (t) => {
   const v = await open(t);
   const tabIds = await v.page.locator("#tabs [role=tab]").evaluateAll((els) => els.map((e) => e.id));
   assert.deepEqual(tabIds, ["tab-chat", "tab-projects", "tab-tasks", "tab-kb", "tab-video"], "CorvinTV is the fifth tab, after Knowledge");
+  assert.equal(await v.page.isVisible("#tab-chat"), false, "the Task Manager window has no Chat tab (plugin ADR-0023)");
   assert.equal(await v.page.getAttribute("#tab-video", "aria-label"), "CorvinTV");
   await v.page.click("#tab-video");
   assert.equal(await v.page.isVisible("#view-video"), true);

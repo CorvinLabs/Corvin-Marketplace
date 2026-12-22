@@ -3544,7 +3544,8 @@ function activate(context) {
   detachable(voiceSummaryView, { type: "corvinos.voiceSummaryPanel", title: "Voice Summary", iconPath: icon });
   const tasksPanel = new WorkbenchPanel(context, ctl, "tasks");
   ctl.tasksPanel = tasksPanel;
-  // Projects, Knowledge and CorvinTV on their own too (ADR-0024); docked, each goes back to its tab in the chat
+  // Projects, Knowledge and CorvinTV on their own too (ADR-0024); Projects/Knowledge dock back to a tab in the chat,
+  // CorvinTV docks to a tab in the main window instead (ADR-0037 - it no longer has a tab in the chat itself)
   const viewPanels = { projects: new WorkbenchPanel(context, ctl, "projects"), kb: new WorkbenchPanel(context, ctl, "kb"), video: new WorkbenchPanel(context, ctl, "video") };
   ctl.viewPanels = viewPanels;
   const dockInChat = (panel, view) => async () => {
@@ -3566,7 +3567,11 @@ function activate(context) {
       tab: () => redock(viewPanels.projects.panel, () => { viewPanels.projects.panel = null; return viewPanels.projects.open(); }), panel: () => viewPanels.projects.panel, close: () => viewPanels.projects.close() },
     kb: { window: () => viewPanels.kb.open({ float: true }), docked: dockInChat(viewPanels.kb, "kb"),
       tab: () => redock(viewPanels.kb.panel, () => { viewPanels.kb.panel = null; return viewPanels.kb.open(); }), panel: () => viewPanels.kb.panel, close: () => viewPanels.kb.close() },
-    video: { window: () => viewPanels.video.open({ float: true }), docked: dockInChat(viewPanels.video, "video"),
+    // CorvinTV left the chat's tab row (plugin ADR-0037, operator request: "corvintv kann aus dem chat raus"): "Dock" is
+    // now the same as "tab" - a tab in the main window's CorvinOS block, never inside the chat's own view switcher -
+    // exactly the ADR-0033 shape Decision and Voice Summary already have.
+    video: { window: () => viewPanels.video.open({ float: true }),
+      docked: () => redock(viewPanels.video.panel, () => { viewPanels.video.panel = null; return viewPanels.video.open(); }),
       tab: () => redock(viewPanels.video.panel, () => { viewPanels.video.panel = null; return viewPanels.video.open(); }), panel: () => viewPanels.video.panel, close: () => viewPanels.video.close() },
     side: { window: () => sideChat.detach({ float: true }), docked: () => vscode.commands.executeCommand("corvinos.sideChat.focus"),
       tab: () => redock(sideChat.panel, () => { sideChat.panel = null; return sideChat.detach(); }), panel: () => sideChat.panel, close: () => sideChat.panel && sideChat.panel.dispose() },
