@@ -3363,11 +3363,17 @@ async function migrateChatPlace(context, ctl) {
   // the other side bar held only the CorvinOS chat for this person; left open it shows VS Code's own chat there, which reads as
   // "the chat is still on the left" - so it is closed once too (Ctrl+Alt+B or Undo bring it back)
   try { await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar"); } catch { /* a VS Code without it */ }
+  // ... and kept closed: VS Code opens that bar again in every workspace by default (workbench.secondarySideBar.defaultVisibility
+  // "visibleInWorkspace") - the same switch VS Code's own "Hide the Secondary Side Bar by default" action sets
+  const wb = vscode.workspace.getConfiguration("workbench");
+  const auxWas = wb.inspect ? (wb.inspect("secondarySideBar.defaultVisibility") || {}).globalValue : undefined;
+  try { await wb.update("secondarySideBar.defaultVisibility", "hidden", vscode.ConfigurationTarget.Global); } catch { /* an older VS Code without it */ }
   Promise.resolve(vscode.window.showInformationMessage(
-    "CorvinOS: the chat is now under the Windows menu in the right side bar (your earlier choice put it in the other side bar, which is on the left with your layout - that bar is closed now).",
+    "CorvinOS: the chat is now under the Windows menu in the right side bar. Your earlier choice had put it in the other side bar, which is on the left with your layout; that bar is closed and stays closed.",
     "Undo",
   )).then(async (pick) => {
     if (pick !== "Undo") return;
+    try { await wb.update("secondarySideBar.defaultVisibility", auxWas, vscode.ConfigurationTarget.Global); } catch { /* as above */ }
     await cfg().update("chat.location", "right", vscode.ConfigurationTarget.Global);
     await ctl.showChat("right").catch(() => {});
   }).catch(() => {});

@@ -106,8 +106,10 @@ test("an earlier 'right' choice that lands on the left (side bar on the right) i
   const setup = (userChat, sideBar) => {
     const h = host(t);
     const user = { "chat.location": userChat };
+    const wb = { "sideBar.location": sideBar };
+    h.wb = wb;
     h.vscode.workspace.getConfiguration = (section) => section === "workbench"
-      ? { get: (k) => (k === "sideBar.location" ? sideBar : undefined) }
+      ? { get: (k) => wb[k], inspect: (k) => ({ globalValue: wb[k] }), update: async (k, v) => { wb[k] = v; } }
       : { get: (k) => user[k] ?? (k === "chat.location" ? DEFAULT : undefined), inspect: (k) => ({ defaultValue: DEFAULT, globalValue: user[k] }), update: async (k, v) => { user[k] = v; } };
     const mem = new Map();
     const context = { globalState: { get: (k) => mem.get(k), update: async (k, v) => { mem.set(k, v); } } };
@@ -123,6 +125,8 @@ test("an earlier 'right' choice that lands on the left (side bar on the right) i
   assert.equal(a.user["chat.location"], "left");
   assert.deepEqual(a.h.shown, ["left"]);
   assert.deepEqual(a.h.notices[0][1], ["Undo"], "the person is told, with Undo");
+  assert.ok(a.h.ran.some((r) => r[0] === "workbench.action.closeAuxiliaryBar"), "the left bar that held only the chat is closed");
+  assert.equal(a.h.wb["secondarySideBar.defaultVisibility"], "hidden", "and kept closed");
   a.user["chat.location"] = "right";            // the person took it back (Undo) - never moved again
   assert.equal(await a.h.ext.migrateChatPlace(a.context, a.h.ctl), null);
   assert.equal(a.user["chat.location"], "right");
@@ -133,12 +137,14 @@ test("an earlier 'right' choice that lands on the left (side bar on the right) i
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(u.user["chat.location"], "right");
   assert.deepEqual(u.h.shown, ["left", "right"]);
+  assert.equal(u.h.wb["secondarySideBar.defaultVisibility"], undefined, "Undo restores VS Code's own setting too");
   // "right" that really is on the right (side bar on the left), no explicit choice, or the editor: untouched
   for (const [chat, side] of [["right", "left"], ["right", undefined], [undefined, "right"], ["editor", "right"]]) {
     const n = setup(chat, side);
     assert.equal(await n.h.ext.migrateChatPlace(n.context, n.h.ctl), null, `${chat}/${side}`);
     assert.equal(n.user["chat.location"], chat);
     assert.deepEqual(n.h.notices, []);
+    assert.equal(n.h.wb["secondarySideBar.defaultVisibility"], undefined, "VS Code's settings untouched");
   }
 });
 
