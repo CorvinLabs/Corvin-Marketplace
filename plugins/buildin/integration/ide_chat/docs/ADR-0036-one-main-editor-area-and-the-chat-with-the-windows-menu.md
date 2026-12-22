@@ -67,6 +67,34 @@ The operator asked: "the chat should be integrated under Windows in the right si
     view is not visible.
   - A second click shows the chat again, still connected.
 
+## Amendment 2 (0.6.75+, recorded 0.6.78, 2026-12-22) - a long-used profile: the chat moved once
+
+The operator reported, in a long-used VS Code: "the chat is still apart on the left."
+
+- **Cause.** It was not VS Code's memory of view places: the profile has no `views.customizations` entry. It was an explicit
+  setting, `corvinos.chat.location: "right"`.
+  - The extension itself wrote that value when "right" was chosen. Up to 0.6.69, "right" meant the right side bar.
+  - Since 0.6.70 "right" is VS Code's secondary side bar. With the operator's `workbench.sideBar.location: right`, that bar is on
+    the left.
+  - An explicit setting always beats the new default ("left" = with the Windows menu), so the fresh-profile E2E could not see the
+    problem.
+- **Decision: a one-time move, `migrateChatPlace()`, on activation.** It acts only when `chat.location` is explicitly "right" and
+  VS Code's side bar is on the right, i.e. when "right" lands on the left. It then:
+  - sets "left" (the chat goes under Windows, on the right);
+  - closes the left side bar, which held only the CorvinOS chat. Left open, it would show VS Code's own chat and still read as
+    "a chat on the left";
+  - keeps that bar closed (`workbench.secondarySideBar.defaultVisibility: hidden`, the switch VS Code's own action sets);
+  - says so, with Undo, which restores both.
+
+  Every other case is untouched. A globalState flag means it never runs twice, and Undo is kept.
+- **Evidence.**
+  - `tests/host-corvintv-place.test.mjs` covers the move, Undo, no second run and the untouched cases.
+  - `vscode/test/upgrade-place-suite.js` uses ONE kept profile with history: the old 0.6.73 package with the operator's settings
+    (the chat apart on the left, reproduced), then the new code (moved once; Windows > Chat > Side chat on the right; the left bar
+    closed), then a restart (no second move, the left bar still closed).
+  - In the operator's own VS Code, 0.6.77 applied it: his settings read `chat.location: "left"` and
+    `secondarySideBar.defaultVisibility: "hidden"`.
+
 ## Evidence
 
 `vscode/test/layout-diag-suite.js` runs in a real VS Code against the live console. Before the change the diagnosis found 1 window

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.78 (2026-12-22)
+
+- **The chat moves under the Windows menu also in a long-used setup** (docs/ADR-0036, amendment 2). The code is part of 0.6.75 and
+  later; this entry records it.
+  - Up to 0.6.69, choosing "right" wrote `corvinos.chat.location: "right"` into your settings. With VS Code's side bar on the right
+    (`workbench.sideBar.location: right`), that "right" is the other side bar, which is on the LEFT. That chat stayed apart there:
+    your saved choice beat the new default.
+  - On the first start, exactly that combination is moved once. The chat goes under Windows in the right side bar, and the left side
+    bar, which held only the chat, is closed and kept closed (VS Code's `workbench.secondarySideBar.defaultVisibility` becomes
+    `hidden`).
+  - A notice says so and offers **Undo**, which restores both.
+  - A "right" that really is on the right stays untouched, and the move never runs twice.
+
 ## 0.6.77 (2026-12-22)
 
 - **Fixed: the Voice Summary panel's spoken read-aloud + replay player could silently never appear** (user feedback
