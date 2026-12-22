@@ -219,6 +219,30 @@ function projectFacts(p) {
   return { id: s(p.id, 28), title: s(p.title, 120), state: s(p.state, 40), reason: s(p.reason, 400) || s(p.state_reason, 400), stale: p.stale === true };
 }
 
+// Session status registry (operator request 2026-12-23): a quick-glance green/amber/red dot per
+// chat session, independent of which controller happens to be displaying it right now - shown in
+// the chat-switcher dropdown and, for a session open as its own editor tab, on the tab's icon.
+// "busy" while a turn is streaming, "error" right after the last turn ended in one, "idle"
+// otherwise. Only sessions THIS VS Code window has actually talked to are tracked - there is no
+// live information about a session nobody here has open, and this never fabricates one.
+const sidStatus = new Map(); // sid -> "idle" | "busy" | "error"
+const liveControllers = new Set(); // every ChatController/ChatWindowController instance alive now
+
+function statusIconUri(status) {
+  const color = status === "busy" ? "#d29922" : status === "error" ? "#f75464" : "#3fb950";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${color}"/></svg>`;
+  return vscode.Uri.parse(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+}
+
+function setSidStatus(sid, status) {
+  if (!sid || sidStatus.get(sid) === status) return;
+  sidStatus.set(sid, status);
+  for (const c of liveControllers) {
+    if (c.sid === sid && c.panel) { try { c.panel.iconPath = statusIconUri(status); } catch { /* panel gone */ } }
+    try { c.postState(); } catch { /* no live surface right now */ }
+  }
+}
+
 class ChatController {
   constructor(context) {
     this.context = context;
@@ -256,6 +280,7 @@ class ChatController {
       post: (m) => this.post(m),
       isActive: () => !!this.view && this.view.visible !== false,
     });
+    liveControllers.add(this);
   }
 
   // The voice summary is the product's signature: on from the first start, switchable by the person.
@@ -306,7 +331,9 @@ class ChatController {
       type: "state",
       conn: this.connState,
       sid: this.sid,
-      sessions: this.sessions.map((s) => ({ sid: s.sid, title: s.title, turn_count: s.turn_count })),
+      // status (operator request 2026-12-23): a quick-glance dot in the chat switcher - "idle" for any
+      // session this window has not seen a turn transition for, never fabricated as busy/error.
+      sessions: this.sessions.map((s) => ({ sid: s.sid, title: s.title, turn_count: s.turn_count, status: sidStatus.get(s.sid) || "idle" })),
       recording: this.recorder.active,
       transcribing: this.transcribing,
       voiceOut: this.voiceOut,
@@ -707,6 +734,7 @@ class ChatController {
     // reload it unless the console replays a still-running turn (turn_attach follows ready).
     let readies = 0;
     let reloadTimer = null;
+    let turnHadError = false;
     const turnWatch = new TurnWatch();
     const conn = new ChatConnection(this.client, sid, {
       ide: this.ideControl ? { host: "vscode", window: this.ideWindow, actions: () => this.ideControl.actions(), handle: (req, key, o) => this.ideControl.handle(req, key, o) } : null,
@@ -714,6 +742,19 @@ class ChatController {
         if (this.conn !== conn) return;
         // The first answer that finished without an error asks once for a Marketplace rating (setting corvinos.reviewPrompt).
         if (turnWatch.onEvent(ev)) this.askForReviewOnce();
+        // Session status dot (operator request 2026-12-23) - the same busy transitions ChatConnection
+        // itself uses (.busy), plus "error" from the distinct error event; "done" without one seen since
+        // the last turn started is idle. turnHadError is this connection's own state, not shared.
+        if (ev.type === "delta" || ev.type === "tool_use" || ev.type === "engine" || ev.type === "turn_attach") {
+          turnHadError = false;
+          setSidStatus(sid, "busy");
+        } else if (ev.type === "error") {
+          turnHadError = true;
+          setSidStatus(sid, "error");
+        } else if (ev.type === "done") {
+          setSidStatus(sid, turnHadError ? "error" : "idle");
+          turnHadError = false;
+        }
         if (ev.type === "ready" && readies++ > 0) {
           reloadTimer = setTimeout(() => { if (this.conn === conn && !conn.busy) this.reloadHistory(sid); }, 800);
         }
@@ -3317,6 +3358,7 @@ class ChatWindows {
       if (entry.panel !== panel) return;
       clearTimeout(entry.ctl._retry);
       entry.ctl.dropConnection();
+      liveControllers.delete(entry.ctl);
       this.list = this.list.filter((x) => x !== entry);
       this.changed();
     });
