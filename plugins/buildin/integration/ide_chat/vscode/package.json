@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.73",
+  "version": "0.6.75",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -887,17 +887,7 @@
               "mr", "mi", "ne", "no", "fa", "pl", "pt", "ro", "ru", "sr", "sk", "sl", "es", "sw", "sv", "tl", "ta",
               "th", "tr", "uk", "ur", "vi", "cy"
             ],
-            "enumDescriptions": [
-              "Auto-detect (speech input hears the language itself; the spoken summary follows the answer's own language)",
-              "Afrikaans", "Arabic", "Armenian", "Azerbaijani", "Belarusian", "Bosnian", "Bulgarian", "Catalan",
-              "Chinese", "Croatian", "Czech", "Danish", "Dutch", "English", "Estonian", "Finnish", "French",
-              "Galician", "German", "Greek", "Hebrew", "Hindi", "Hungarian", "Icelandic", "Indonesian", "Italian",
-              "Japanese", "Kannada", "Kazakh", "Korean", "Latvian", "Lithuanian", "Macedonian", "Malay", "Marathi",
-              "Maori", "Nepali", "Norwegian", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Serbian",
-              "Slovak", "Slovenian", "Spanish", "Swahili", "Swedish", "Tagalog", "Tamil", "Thai", "Turkish",
-              "Ukrainian", "Urdu", "Vietnamese", "Welsh"
-            ],
-            "markdownDescription": "Language for voice input (speech recognition) and voice output (the Voice Summary mic + mini chat, `ctl.standaloneStartRecording`/`speakStandalone`): with a language chosen here, both ALWAYS use it - never auto-detected from the audio or from the answer's text. Choose **Auto-detect** to go back to the previous behaviour (speech input hears the language itself, voice output follows whatever language the answer is written in)."
+            "markdownDescription": "Language for voice input (speech recognition) and voice output (the Voice Summary mic + mini chat, `ctl.standaloneStartRecording`/`speakStandalone`): with a language chosen here, both ALWAYS use it - never auto-detected from the audio or from the answer's text. Leave empty (the first, blank entry in the dropdown) for Auto-detect - the previous behaviour (speech input hears the language itself, voice output follows whatever language the answer is written in)."
           },
           "corvinos.voice.autoSend": {
             "type": "boolean",

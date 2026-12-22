@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.75 (2026-12-22)
+
+- **The language setting no longer prints the whole ~57-language list as text** under the dropdown (user feedback
+  2026-12-21: "die Aufzählung der Sprache als Text Label soll gelöscht werden da das Dropdown Menü schon die
+  Sprachen zeigt") - `enumDescriptions` is what VS Code renders as that extra block, and the dropdown's own entries
+  already show every language code, so it was pure duplication. The dropdown itself is unchanged.
+
+
 ## 0.6.73 (2026-12-22)
 
 - **Windows on top, the chat under it** in the CorvinOS side bar (docs/ADR-0036, amendment).
