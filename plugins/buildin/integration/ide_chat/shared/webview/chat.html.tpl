@@ -257,6 +257,7 @@
     <button id="attach-files" type="button" class="icon sm" title="Attach files (or drop them here, or paste an image)" aria-label="Attach files"><span data-icon="paperclip"></span></button>
     <button id="attach-folder" type="button" class="icon sm" title="Attach a whole folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
     <button id="attach-sketch" type="button" class="icon sm" title="Draw a sketch and attach it (PNG for the model, plus the editable drawing)" aria-label="Draw a sketch"><span data-icon="pencil"></span></button>
+    <button id="open-side-chat" type="button" class="icon sm" title="Open the side chat (idea board) - a second conversation next to this one; nothing you say there reaches the running agent unless you choose to send it" aria-label="Open side chat"><span data-icon="lightbulb"></span></button>
   </span>
   <span class="ctx-sep" aria-hidden="true"></span>
   <button id="ctx-toggle" type="button" class="icon sm on" aria-pressed="true" title="Editor context is sent with every message: the active file and your selection. Click to switch it off." aria-label="Editor context"><span data-icon="file-code"></span></button>

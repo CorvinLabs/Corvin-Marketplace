@@ -191,6 +191,7 @@
     gauge: '<path d="M4.500 17.500a8.500 8.500 0 1 1 15 0"/><path d="M12 14.500l4-5M12 14.500h.01"/>',
     repeat: '<path d="M4.500 11V9.500a3 3 0 0 1 3-3h11M15.500 3.500l3 3-3 3M19.500 13v1.500a3 3 0 0 1-3 3h-11M8.500 20.500l-3-3 3-3"/>',
     video: '<rect x="4" y="6.5" width="12" height="11" rx="1.5"/><path d="M16 10.5l4-2.3v7.6l-4-2.3z"/>',
+    lightbulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-6 6c0 2.5 1.5 3.8 2.3 4.6.5.5.7 1 .7 1.4v1h6v-1c0-.4.2-.9.7-1.4C16.5 12.8 18 11.5 18 9a6 6 0 0 0-6-6z"/>',
   };
   function icon(name) {
     return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;

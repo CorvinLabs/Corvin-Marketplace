@@ -308,6 +308,7 @@
     });
   }
   sketchBtn?.addEventListener("click", openSketch);
+  $("open-side-chat")?.addEventListener("click", () => post({ type: "openSideChat" }));
 
   // Files from a drop, a paste or the browser's own picker are read here and handed to the host in small batches.
   async function sendFiles(items) {
