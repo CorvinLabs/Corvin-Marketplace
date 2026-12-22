@@ -123,6 +123,7 @@ class SettingsPanelProvider {
     this.panel = null;
     this._sub = null;
     this._pushTimer = null;
+    this._liveGen = 0;
     this.bridge = new ConsoleSettingsBridge({ getClient: deps.getClient, log: deps.log });
     // the bridge's own onDidChangeConfiguration subscription had no owner that ever disposed it - tie its lifetime to the extension's
     context.subscriptions.push({ dispose: () => this.bridge.dispose() });
@@ -142,8 +143,12 @@ class SettingsPanelProvider {
   /** Secrets (BYOK) and connector status - fetched live, never cached beyond this one push (ADR-0047: no plaintext, ever, at rest here). */
   async pushLive() {
     if (!this.panel) return;
+    // Two round trips can now overlap (setSecret/deleteSecret/updateConnector, PLUS every consolePanels change since the 0.6.81
+    // fix) - a generation counter means only the LATEST call to resolve ever posts, so a slower, now-stale fetch started before
+    // a newer one can never overwrite that newer one's correct state (the classic ChatController._init() "gen" pattern).
+    const gen = ++this._liveGen;
     const [secrets, connectors] = await Promise.all([this.bridge.listSecrets(), this.bridge.listConnectors()]);
-    if (!this.panel) return;
+    if (!this.panel || gen !== this._liveGen) return;
     this.panel.webview.postMessage({ type: "live", secrets: secrets.keys, secretsReachable: secrets.reachable, connectors: connectors.connectors, connectorsReachable: connectors.reachable });
   }
 

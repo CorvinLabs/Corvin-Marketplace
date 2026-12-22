@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.81 (2026-12-22)
+
+- Fixed: the Settings window's "API Keys"/"Connectors" pages could show "Not connected to a console right now" forever, even
+  once the chat itself was clearly connected.
+
 ## 0.6.80 (2026-12-22)
 
 - Fixed: Voice Summary could show the previous file's summary after a fast file/project switch.

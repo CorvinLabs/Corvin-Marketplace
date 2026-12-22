@@ -746,6 +746,10 @@ class ChatController {
         // plugin windows (CONCEPT-0152): the list is read again whenever the console is reachable again
         if (st === "connected" && !wasConnected && this.surfaceHost) this.surfaceHost.refresh().catch(() => {});
         if (st === "connected" && !wasConnected && this.consolePanels) this.consolePanels.refresh().catch(() => {});      // ADR-2368
+        // the Settings window's "API Keys"/"Connectors" live sections (0.6.81): re-pulled right at the actual connect transition,
+        // not on every later consolePanels change (catalog refresh, allow-list edit, ...) - those don't need two extra console
+        // HTTP calls each, and this.settingsView may still be unset the first time onState fires before activate() assigns it.
+        if (st === "connected" && !wasConnected && this.settingsView) this.settingsView.pushLive().catch(() => {});
       },
       onGone: () => {
         if (this.conn !== conn) return;
@@ -3650,6 +3654,7 @@ function activate(context) {
     context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(type, { deserializeWebviewPanel: async (panel) => { panel.dispose(); } }));
   }
   const layout = new Layout({ context, places: placesOf, chats: chatWindows, host: surfaceHost, consolePanels });
+  ctl.settingsView = settingsView;   // read by onState's connect-transition hook (~line 748) to re-pull the live secrets/connectors
   consolePanels.onChange(() => { layout.changed(); settingsView.push(); });
   ctl.layout = layout;
   context.subscriptions.push(

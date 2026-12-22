@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.81 (2026-12-22)
+
+- **Fixed: the Settings window's "API Keys"/"Connectors" pages could show "Not connected to a console right now" forever**, even
+  once the chat itself was clearly connected - they were only ever (re-)loaded when the panel first opened, with no path back to
+  it once the actual console connection came up moments later (e.g. the panel opened right at VS Code startup, before the chat
+  finished connecting). The chat's own connect-transition hook (which already re-reads the console panel catalog the instant a
+  connection is established) now also re-pulls the live secrets/connectors there - once, right at that transition, not on every
+  later, unrelated catalog change (an allow-list edit, a manual refresh), which would otherwise spam the console with unwanted
+  round-trips every time the Settings window happens to be open.
+
 ## 0.6.80 (2026-12-22)
 
 - **Fixed: Voice Summary could show the previous file's summary after a fast file/project switch.** `renderActive()` never advanced
