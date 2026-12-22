@@ -3360,8 +3360,11 @@ async function migrateChatPlace(context, ctl) {
   await cfg().update("chat.location", "left", vscode.ConfigurationTarget.Global);
   await new Promise((r) => setTimeout(r, 400));          // VS Code adds the view under the CorvinOS icon a moment after the setting
   await ctl.showChat("left").catch(() => {});
+  // the other side bar held only the CorvinOS chat for this person; left open it shows VS Code's own chat there, which reads as
+  // "the chat is still on the left" - so it is closed once too (Ctrl+Alt+B or Undo bring it back)
+  try { await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar"); } catch { /* a VS Code without it */ }
   Promise.resolve(vscode.window.showInformationMessage(
-    "CorvinOS: the chat is now under the Windows menu in the right side bar (your earlier choice put it in the other side bar, which is on the left with your layout).",
+    "CorvinOS: the chat is now under the Windows menu in the right side bar (your earlier choice put it in the other side bar, which is on the left with your layout - that bar is closed now).",
     "Undo",
   )).then(async (pick) => {
     if (pick !== "Undo") return;
