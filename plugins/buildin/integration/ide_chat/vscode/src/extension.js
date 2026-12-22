@@ -3410,8 +3410,8 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
   if (!target) { vscode.window.showInformationMessage("Open a file to use Voice Summary."); return; }
   const box = vscode.window.createInputBox();
   box.title = `Voice Summary - ${path.basename(target.filePath)}`;
-  box.placeholder = "Ask about this file, or leave empty for a fresh summary - Ctrl+M toggles the mic";
-  const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click or press Ctrl+M to toggle)" };
+  box.placeholder = "Ask about this file, or leave empty for a fresh summary - Ctrl+Alt+M toggles the mic";
+  const micButton = { iconPath: new vscode.ThemeIcon("mic"), tooltip: "Voice input (click or press Ctrl+Alt+M to toggle)" };
   const sendButton = { iconPath: new vscode.ThemeIcon("send"), tooltip: "Send" };
   box.buttons = [micButton, sendButton];
   let recording = false;
@@ -3427,7 +3427,7 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
     if (msg.type === "micState") {
       recording = !!(msg.recording || msg.starting);
       box.busy = !!msg.transcribing;
-      micButton.tooltip = recording ? "Stop recording (Ctrl+M)" : "Voice input (click or press Ctrl+M to toggle)";
+      micButton.tooltip = recording ? "Stop recording (Ctrl+Alt+M)" : "Voice input (click or press Ctrl+Alt+M to toggle)";
       box.buttons = [micButton, sendButton];
       return;
     }
@@ -3772,7 +3772,9 @@ function activate(context) {
       else if (style === "window") await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
       else await openVoiceSummaryPanel(voiceSummaryEngine);
     }),
-    // Ctrl+M inside the quickpick popup (contributes.keybindings, when: inQuickOpen) - see activeQuickPickMicToggle above.
+    // Ctrl+Alt+M inside the quickpick popup (contributes.keybindings, when: inQuickOpen) - see activeQuickPickMicToggle above.
+    // Plain Ctrl+M is VS Code's own default for editor.action.toggleTabFocusMode and wins the chord (user feedback
+    // 2026-12-21: "die Tastenkombination Strg+M geht nicht"); Ctrl+Alt+M has no such default to compete with.
     vscode.commands.registerCommand("corvinos.voiceSummary.quickPickMicToggle", async () => { if (activeQuickPickMicToggle) await activeQuickPickMicToggle(); }),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },

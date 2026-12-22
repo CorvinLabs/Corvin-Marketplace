@@ -126,13 +126,13 @@ details#qa summary:hover { color: var(--fg); }
 <details id="qa" open>
   <summary><span class="svg" data-icon="chat"></span>Question or comment</summary>
   <div id="qaLog">
-    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Press Ctrl+M or click the mic icon to speak instead of typing.</div>
+    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Press Ctrl+Alt+M or click the mic icon to speak instead of typing.</div>
     <div id="qaMessages"></div>
   </div>
   <div id="qaInputRow">
     <div id="textWrap">
       <textarea id="questionText" placeholder="Ask about this file or ADR..." rows="1"></textarea>
-      <button id="mic" type="button" title="Voice input (press Ctrl+M to toggle)"><span class="svg" data-icon="mic"></span></button>
+      <button id="mic" type="button" title="Voice input (press Ctrl+Alt+M to toggle)"><span class="svg" data-icon="mic"></span></button>
     </div>
     <span id="micStatus" data-state="idle" title="Idle"></span>
     <button id="ask" type="button" title="Send"><span class="svg" data-icon="send"></span></button>
@@ -235,7 +235,7 @@ function updateMic() {
   btn.classList.toggle("recording", busy);
   btn.classList.toggle("transcribing", mic.transcribing && !busy);
   btn.disabled = mic.transcribing && !busy;
-  btn.title = busy ? "Stop recording (Ctrl+M)" : mic.transcribing ? "Transcribing..." : "Voice input (press Ctrl+M to toggle)";
+  btn.title = busy ? "Stop recording (Ctrl+Alt+M)" : mic.transcribing ? "Transcribing..." : "Voice input (press Ctrl+Alt+M to toggle)";
   updateStatusDot();
 }
 function startDictation() {
@@ -255,12 +255,13 @@ function toggleDictation() {
 }
 el("mic").addEventListener("click", () => toggleDictation());
 
-// Ctrl+M toggles the mic (user feedback 2026-12-21: "gibts keine andere Taste die frei ist... wie Strg+M") - Space
-// was dropped entirely: whether as a hold-timer (confusing - a quick tap silently typed a space) or as a plain
-// toggle (it could never again type a literal space character), it always cost something. A modifier chord never
-// collides with typing, so it needs no target/focus restriction and the text field stays fully normal.
+// Ctrl+Alt+M toggles the mic (user feedback 2026-12-21: "gibts keine andere Taste die frei ist... wie Strg+M",
+// then "die Tastenkombination Strg+M geht nicht" - plain Ctrl+M is VS Code's own default binding for
+// editor.action.toggleTabFocusMode and wins over a webview's own keydown listener for that chord; Ctrl+Alt+M has
+// no such default anywhere in VS Code, so nothing competes for it). A modifier chord never collides with typing
+// either way, so it needs no target/focus restriction and the text field stays fully normal.
 document.addEventListener("keydown", (e) => {
-  if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.shiftKey || !e.ctrlKey || e.key.toLowerCase() !== "m" || e.repeat) return;
+  if (e.defaultPrevented || e.isComposing || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== "m" || e.repeat) return;
   e.preventDefault();
   toggleDictation();
 });

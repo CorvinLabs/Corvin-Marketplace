@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.76 (2026-12-22)
+
+- **The mic shortcut is now Ctrl+Alt+M, not Ctrl+M** (user feedback 2026-12-21: "die Tastenkombination Strg+M geht
+  nicht"). Plain Ctrl+M is VS Code's own default binding for `editor.action.toggleTabFocusMode` and won the chord
+  over both the panel webview's own key handling and the quickpick popup's keybinding; Ctrl+Alt+M has no such
+  default anywhere in VS Code, so nothing competes for it.
+
+
 ## 0.6.75 (2026-12-22)
 
 - **The language setting no longer prints the whole ~57-language list as text** under the dropdown (user feedback
