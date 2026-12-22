@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.77 (2026-12-22)
+
+- **Fixed: the Voice Summary panel's spoken read-aloud + replay player could silently never appear** (user feedback
+  2026-12-21/22: "die Voice Summary ist beim Erstellen abgebrochen" - breaks/aborts during creation). Root-caused via
+  a real E2E run against the live console with file-based tracing (no exception was ever thrown or logged anywhere,
+  which is what made this invisible before): `ChatController.speakStandalone()` awaited the native player
+  (`player.play()`) to the end before returning the spoken clip - `player.play()` only resolves once the native
+  player process exits, i.e. once the whole clip has finished playing out loud. For a longer summary that is a
+  one-to-two-minute wait with no on-screen feedback at all before the replay bar (what the caller shows from this
+  method's return value) could appear - indistinguishable from the feature being stuck. Native playback is now
+  fired-and-forgotten instead: it still plays in the background exactly as before, but the clip (and the replay
+  player) is available as soon as text-to-speech itself is done, not after the audio has finished playing.
+- **Fixed (secondary, found while isolating the above): `corvinos.voiceSummary.generateForActive` silently dropped
+  a `speakStandalone` argument** - the registered command only ever read `opts.speak`/`opts.force`, so anything
+  driving it externally with `{ speakStandalone: true }` always ran with speech output fully disabled and no error.
+  The status-bar/panel/window entry points were unaffected (they call the engine method directly, not through this
+  command) but the command is now correct for any other caller.
+
+
 ## 0.6.76 (2026-12-22)
 
 - **The mic shortcut is now Ctrl+Alt+M, not Ctrl+M** (user feedback 2026-12-21: "die Tastenkombination Strg+M geht

@@ -69,6 +69,14 @@ class VoiceSummaryEngine {
 
   async _ensureSession() {
     if (this.session) return this.session;
+    // whenReady() only waits for a connection already under way (ctl.conn): it never starts one. Every OTHER
+    // caller in extension.js that hits this same "no client yet" case (e.g. ChatController._newChat's
+    // `if (!this.client) return this.init();`) kicks off ctl.init() itself first - Voice Summary never did,
+    // so it threw "Not connected to a CorvinOS console" whenever its button/panel was used before the main
+    // chat view had ever been opened (and so had never triggered that first connect on its own). E2E
+    // verification 2026-12-21 reproduced this exactly: a fresh profile, Voice Summary clicked first, no chat
+    // view ever opened - timed out after 15s with that same error.
+    if (!this.ctl.client && typeof this.ctl.init === "function") this.ctl.init().catch(() => {});
     await this.ctl.whenReady();
     if (!this.ctl.client) throw new Error("Not connected to a CorvinOS console");
     const { ChatConnection } = await this.loadClient();

@@ -1267,10 +1267,21 @@ class ChatController {
       const lang = configuredVoiceLang() || "auto";
       const heard = await this.client.tts(text.trim(), lang, this.sid, undefined, voiceLang());
       if (!heard) return undefined;
-      await this.player.play(heard.data, heard.mime);
+      // player.play() resolves only once the native player process EXITS - i.e. once the clip has played to the
+      // end (player.js's run() resolves on the child's "exit" event). Awaiting that here used to block speakStandalone's
+      // whole return on the full playback duration: a long summary's ~2 minute native read-aloud meant the replay bar
+      // (what the caller shows from this method's return value) stayed invisible for that same ~2 minutes, which is
+      // indistinguishable from "it broke" (user report 2026-12-21/22: "die Voice Summary ist beim Erstellen abgebrochen").
+      // Fire-and-forget it instead: native playback keeps happening in the background exactly as before, but the
+      // caller gets the clip (and can show the replay player / move on to a follow-up question) as soon as the TTS
+      // call itself is done, not after the audio has finished playing out loud.
+      this.player.play(heard.data, heard.mime).catch(() => {});
       await this.noteVoice(heard);
       return heard;
-    } catch { return undefined; }  /* the panel already shows the text; a failed read-aloud is not itself an error */
+    } catch {
+      // The panel already shows the text; a failed read-aloud is not itself a user-facing error.
+      return undefined;
+    }
   }
 
   /** The first connection of a new installation is greeted aloud, with the chat in front and the keyboard in it. */
@@ -3754,14 +3765,18 @@ function activate(context) {
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, voiceSummaryLens),
     { dispose: () => voiceSummaryLens.dispose() },
     vscode.commands.registerCommand("corvinos.voiceSummary.generateForActive", async (opts) => {
-      // the CodeLens (no `speak`) shows the summary: in its open panel, else in a new tab beside the code; the chat's megaphone
-      // (`speak`) only reads it aloud and leaves the editor as it is
+      // the CodeLens (no `speak`/`speakStandalone`) shows the summary: in its open panel, else in a new tab beside the code;
+      // the chat's megaphone (`speak`) reads it aloud through the chat webview; a caller passing `speakStandalone` (the
+      // status-bar/panel/window/quickpick entry points, and anything driving this command externally) wants the native,
+      // webview-independent read-aloud + replay clip instead - dropping it here silently no-opped the whole feature with
+      // no error anywhere (E2E 2026-12-22: entry.raw generated fine, but speak/speakStandalone both landed `false`).
       const speak = !!(opts && opts.speak === true);
+      const speakStandalone = !!(opts && opts.speakStandalone === true);
       if (voiceSummaryView.panel) { try { voiceSummaryView.panel.reveal(undefined, true); } catch { /* disposed meanwhile */ } }
-      else if (!speak) await voiceSummaryView.detach();
-      // The CodeLens invokes this with (uri, kind) as positional arguments (opts is then a Uri, so `opts.speak` is undefined);
-      // only the chat's megaphone button passes { speak: true, force: true } (case "voiceSummaryActiveFile" above).
-      await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak });
+      else if (!speak && !speakStandalone) await voiceSummaryView.detach();
+      // The CodeLens invokes this with (uri, kind) as positional arguments (opts is then a Uri, so `opts.speak`/`opts.speakStandalone`
+      // are undefined); the chat's megaphone button passes { speak: true, force: true } (case "voiceSummaryActiveFile" above).
+      await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak, speakStandalone });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
     // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the bottom panel
