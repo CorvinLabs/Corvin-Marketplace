@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.84 (2026-12-22)
+
+- **"AI Quality Settings" is now built into the Settings window too** (operator, after the Quality gates dashboard two
+  versions ago: "dieses fenster für Quaility soll in settings integriert werden und aus dem menü raus" - naming the window
+  by its exact on-screen title). This is a DIFFERENT console page than "Quality" (console panel id `ldd`, sharing the
+  console's own nav label "Quality" with the gates dashboard) - the master switch, the four one-click presets (default/off/
+  quick/strict) and the 12 LDD layers (loop_driven_engineering, e2e_driven_iteration, ...), plus its own nested "Quality Gate
+  & Disciplines" sub-card (ADR Gate, docs-as-definition-of-done, ...) with a second, independent master switch. Unlike the
+  read-only gates dashboard, every control here IS written back - `setLddMaster`/`setLddLayer`/`applyLddPreset`/
+  `setQualityLayerMaster`/`setQualityLayer` in `consoleSettingsBridge.js` call the exact same `ldd.py` / `quality_layers.py`
+  REST routes the console's own `ldd.tsx` page calls, so nothing duplicates the tenant's state. The former live-link entry
+  for it is gone now that it has a native page.
+- **CorvinTV leaves the chat's own tab row.** It stays a feature, but is no longer dockable as a tab inside the chat itself -
+  only via the Windows menu's Plugins entry (its own floating window, a tab in the main window, or a tab inside the Task
+  Manager window), the same ADR-0033 shape Decision and Voice Summary already have. Its idle-screen background now follows
+  the VS Code theme instead of a fixed dark-blue gradient. See `docs/ADR-0037-corvintv-leaves-the-chats-tab-row.md`.
+
 ## 0.6.83 (2026-12-22)
 
 - **Panel visual-consistency pass** (user feedback: "alligne mal alle panels an die gleiche ausrichtung... damit die panels

@@ -199,6 +199,64 @@ class ConsoleSettingsBridge {
     }
   }
 
+  // ---- AI Quality Settings (LDD layers + Quality Gate & Disciplines - the former "Quality" Windows-list entry that carried the
+  // master/presets/12-layer "AI Quality Settings" console page, not to be confused with the read-only gates dashboard above,
+  // which kept the plain "quality" id; operator 2026-12-22: "dieses fenster für Quaility soll in settings integriert werden
+  // und aus dem menü raus") -----------------------------------------------------------------------------------------------------
+
+  /** Both halves of the console's `ldd.tsx` page in one round trip: GET /ldd (master/presets/12 layers) and GET /quality-layers
+   * (its own master + a handful of quality disciplines). Two independent backends (`ldd.py` / `quality_layers.py`), each reachable
+   * on its own, so one being down must not blank out the other. */
+  async getLddQuality() {
+    const client = this.getClient && this.getClient();
+    const empty = { reachable: false, masterEnabled: false, presets: [], layers: [], qualityReachable: false, qualityGloballyEnabled: false, qualityLayers: [] };
+    if (!client) return empty;
+    const [ldd, quality] = await Promise.all([
+      client._request("GET", "/v1/console/ldd").catch((e) => { this.log(`ldd: ${e.message}`); return null; }),
+      client._request("GET", "/v1/console/quality-layers").catch((e) => { this.log(`quality-layers: ${e.message}`); return null; }),
+    ]);
+    return {
+      reachable: !!ldd,
+      masterEnabled: ldd ? !!ldd.master_enabled : false,
+      presets: ldd ? (ldd.presets || []) : [],
+      layers: ldd ? (ldd.layers || []) : [],
+      autoOptinActive: ldd ? !!ldd.auto_optin_active : false,
+      qualityReachable: !!quality,
+      qualityGloballyEnabled: quality ? !!quality.globally_enabled : false,
+      qualityLayers: quality ? (quality.layers || []) : [],
+    };
+  }
+
+  async setLddMaster(enabled) {
+    const client = this.getClient && this.getClient();
+    if (!client) throw new Error("not connected to a console");
+    return client._request("PUT", "/v1/console/ldd/master", { enabled: !!enabled });
+  }
+
+  async setLddLayer(layer, enabled) {
+    const client = this.getClient && this.getClient();
+    if (!client) throw new Error("not connected to a console");
+    return client._request("PUT", `/v1/console/ldd/layers/${encodeURIComponent(layer)}`, { enabled: !!enabled });
+  }
+
+  async applyLddPreset(name) {
+    const client = this.getClient && this.getClient();
+    if (!client) throw new Error("not connected to a console");
+    return client._request("POST", `/v1/console/ldd/presets/${encodeURIComponent(name)}`, {});
+  }
+
+  async setQualityLayerMaster(enabled) {
+    const client = this.getClient && this.getClient();
+    if (!client) throw new Error("not connected to a console");
+    return client._request("PUT", "/v1/console/quality-layers/master", { enabled: !!enabled });
+  }
+
+  async setQualityLayer(layer, enabled) {
+    const client = this.getClient && this.getClient();
+    if (!client) throw new Error("not connected to a console");
+    return client._request("PUT", `/v1/console/quality-layers/layers/${encodeURIComponent(layer)}`, { enabled: !!enabled });
+  }
+
   // ---- connectors (ADR-0039 Phase 8) ---------------------------------------------------------------------------------------------
 
   async listConnectors() {

@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.84 (2026-12-22)
+
+- "AI Quality Settings" (the LDD master switch, presets and 12 layers, plus Quality Gate & Disciplines) is now built into
+  the Settings window too - a different page than the read-only "Quality" gates dashboard, this one writes every control
+  straight to the tenant, like the console's own page.
+- Panel visual-consistency pass: Voice Summary's bubble padding/header gap and Settings' reset-button radius now match
+  every other panel.
+- CorvinTV leaves the chat's own tab row - still a feature, reachable from the Windows menu's Plugins entry instead.
+
 ## 0.6.82 (2026-12-22)
 
 - The "Quality" page is now built into the Settings window too - a read-only gates dashboard, no field anywhere written back.

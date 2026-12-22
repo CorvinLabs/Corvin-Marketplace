@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.82</version>
+  <version>0.6.84</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -27,7 +27,11 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.82: version kept in sync with the VS Code extension, which added a read-only Quality page to its Settings
+  <change-notes><![CDATA[<p>0.6.84: CorvinTV leaves the chat's own tab row (reachable from the Plugins entry instead, same as Decision and Voice
+Summary) - this plugin's own chat.html follows the same change. The VS Code-only "AI Quality Settings"/Quality Gate &amp;
+Disciplines page and the panel visual-consistency pass have no visible change here: this IDE's own Settings form does not
+carry either page.</p>
+<p>0.6.82: version kept in sync with the VS Code extension, which added a read-only Quality page to its Settings
 window. This IDE's own Settings form does not have it. No visible change in this plugin.</p>
 <p>0.6.81: version kept in sync with the VS Code extension, which fixed a Settings-window bug this IDE's own
 Settings form does not have (it carries no API Keys/Connectors pages). No visible change in this plugin.</p>

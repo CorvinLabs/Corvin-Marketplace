@@ -15,20 +15,23 @@ const { ConsoleSettingsBridge, KNOWN_BYOK_KEYS } = require("./consoleSettingsBri
 const PANEL_TYPE = "corvinos.settings";
 /**
  * ADR-2368: which of the console's core pages are SETTINGS pages (the rest are tools, listed under "Console panels" in the Windows
- * list) AND still only reachable as a live link to that console window - "settings", "api-keys", "connectors" and "quality" are
- * NOT in this set any more (operator 2026-12-22, twice: first the three with real values, then "Quality soll auch in settings
- * integreirt werden" for the fourth): all four have native pages now (the "Console" SECTIONS page, "API Keys", "Connectors",
- * "Quality" below - the last one read-only, a gates dashboard with nothing to set, but shown here directly rather than as a link
- * to the live console window), and keeping any of them here too would leave two different paths to the same data, one stale.
+ * list) AND still only reachable as a live link to that console window - "settings", "api-keys", "connectors", "quality" and "ldd"
+ * are NOT in this set any more (operator 2026-12-22, three times: first the three with real values, then "Quality soll auch in
+ * settings integreirt werden" for the read-only gates dashboard, then "dieses fenster für Quaility soll in settings integriert
+ * werden und aus dem menü raus" for the "AI Quality Settings" page, console panel id "ldd" - same console nav label "Quality" as
+ * the gates dashboard, which is why it took a second round to notice they are two different pages): all five have native pages
+ * now (the "Console" SECTIONS page, "API Keys", "Connectors", "Quality" - read-only, nothing to set - and "AI Quality Settings"
+ * below, shown here directly rather than as a link to the live console window), and keeping any of them here too would leave two
+ * different paths to the same data, one stale.
  */
 const CONSOLE_SETTINGS_PAGES = new Set(["models", "voice", "bridges", "custom-provider", "tenant-backup", "memory"]);
 /**
- * These four no longer get a window of their own in the Windows list - "settings" (labelled "Console settings" there), "api-keys",
- * "connectors" and "quality" are settings/monitoring, not tools, so they only appear in the Settings window now, as native pages
- * (see CONSOLE_SETTINGS_PAGES above). Exported so windowsTree.js (and extension.js's command-palette pickers) can filter the same
- * four ids out of the Windows list without a second hand-kept list.
+ * These five no longer get a window of their own in the Windows list - "settings" (labelled "Console settings" there), "api-keys",
+ * "connectors", "quality" and "ldd" ("AI Quality Settings") are settings/monitoring, not tools, so they only appear in the
+ * Settings window now, as native pages (see CONSOLE_SETTINGS_PAGES above). Exported so windowsTree.js (and extension.js's
+ * command-palette pickers) can filter the same five ids out of the Windows list without a second hand-kept list.
  */
-const HIDDEN_FROM_WINDOWS = new Set(["settings", "api-keys", "connectors", "quality"]);
+const HIDDEN_FROM_WINDOWS = new Set(["settings", "api-keys", "connectors", "quality", "ldd"]);
 const NS = "corvinos.";
 
 /** "CorvinOS > Voice" -> "Voice"; "CorvinOS" -> "General". Mirrors the nesting already declared in package.json. */
@@ -124,7 +127,7 @@ class SettingsPanelProvider {
     this.panel = null;
     this._sub = null;
     this._pushTimer = null;
-    this._liveGen = { secrets: 0, connectors: 0, quality: 0 };
+    this._liveGen = { secrets: 0, connectors: 0, quality: 0, lddQuality: 0 };
     this.bridge = new ConsoleSettingsBridge({ getClient: deps.getClient, log: deps.log });
     // the bridge's own onDidChangeConfiguration subscription had no owner that ever disposed it - tie its lifetime to the extension's
     context.subscriptions.push({ dispose: () => this.bridge.dispose() });
@@ -152,7 +155,7 @@ class SettingsPanelProvider {
     // `{ quality: true }`, meaning "also quality, leave the others as they were") would otherwise read secrets/connectors as
     // `undefined` (falsy) and silently skip them, since JS does not deep-merge partial arguments onto a default. Merging here
     // means every key not explicitly set to `false` still gets fetched - the safe default for a caller who forgot a key.
-    want = { secrets: true, connectors: true, quality: true, ...want };
+    want = { secrets: true, connectors: true, quality: true, lddQuality: true, ...want };
     // Two round trips of the SAME field can now overlap (setSecret/deleteSecret/updateConnector, PLUS every consolePanels
     // change since the 0.6.81 fix) - a generation counter per field (not one shared counter) means only the latest call to
     // resolve for THAT field ever posts it. One shared counter looked right before `want` existed (every call fetched the
@@ -160,17 +163,19 @@ class SettingsPanelProvider {
     // fetch) would otherwise invalidate an earlier, still-in-flight, unrelated call (e.g. setSecret's secrets-only fetch) and
     // silently drop its result - the classic ChatController._init() "gen" pattern, just one counter per independent field.
     const myGen = {};
-    for (const k of ["secrets", "connectors", "quality"]) if (want[k]) myGen[k] = ++this._liveGen[k];
-    const [secrets, connectors, quality] = await Promise.all([
+    for (const k of ["secrets", "connectors", "quality", "lddQuality"]) if (want[k]) myGen[k] = ++this._liveGen[k];
+    const [secrets, connectors, quality, lddQuality] = await Promise.all([
       want.secrets ? this.bridge.listSecrets() : null,
       want.connectors ? this.bridge.listConnectors() : null,
       want.quality ? this.bridge.getQuality() : null,
+      want.lddQuality ? this.bridge.getLddQuality() : null,
     ]);
     if (!this.panel) return;
     const msg = { type: "live" };
     if (secrets && myGen.secrets === this._liveGen.secrets) Object.assign(msg, { secrets: secrets.keys, secretsReachable: secrets.reachable });
     if (connectors && myGen.connectors === this._liveGen.connectors) Object.assign(msg, { connectors: connectors.connectors, connectorsReachable: connectors.reachable });
     if (quality && myGen.quality === this._liveGen.quality) Object.assign(msg, { quality: quality.gates, qualityTotal: quality.gatesTotal, qualityEvents: quality.eventsTotal, qualityFailures: quality.failures, qualityReachable: quality.reachable });
+    if (lddQuality && myGen.lddQuality === this._liveGen.lddQuality) Object.assign(msg, { lddQuality });
     if (Object.keys(msg).length > 1) this.panel.webview.postMessage(msg);   // every field this call fetched was superseded by a later one - nothing of its own left to send
   }
 
@@ -241,7 +246,7 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not save ${m.keyName} (${e && e.message || e}).`);
       }
-      this.pushLive({ secrets: true, connectors: false, quality: false }).catch(() => {});
+      this.pushLive({ secrets: true, connectors: false, quality: false, lddQuality: false }).catch(() => {});
       return;
     }
     if (m.type === "deleteSecret" && typeof m.keyName === "string") {
@@ -250,7 +255,7 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not delete ${m.keyName} (${e && e.message || e}).`);
       }
-      this.pushLive({ secrets: true, connectors: false, quality: false }).catch(() => {});
+      this.pushLive({ secrets: true, connectors: false, quality: false, lddQuality: false }).catch(() => {});
       return;
     }
     if (m.type === "updateConnector" && typeof m.id === "string") {
@@ -259,7 +264,52 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not update connector ${m.id} (${e && e.message || e}).`);
       }
-      this.pushLive({ secrets: false, connectors: true, quality: false }).catch(() => {});
+      this.pushLive({ secrets: false, connectors: true, quality: false, lddQuality: false }).catch(() => {});
+      return;
+    }
+    if (m.type === "setLddMaster" && typeof m.enabled === "boolean") {
+      try {
+        await this.bridge.setLddMaster(m.enabled);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not set the LDD master switch (${e && e.message || e}).`);
+      }
+      this.pushLive({ secrets: false, connectors: false, quality: false, lddQuality: true }).catch(() => {});
+      return;
+    }
+    if (m.type === "setLddLayer" && typeof m.layer === "string" && typeof m.enabled === "boolean") {
+      try {
+        await this.bridge.setLddLayer(m.layer, m.enabled);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not set ${m.layer} (${e && e.message || e}).`);
+      }
+      this.pushLive({ secrets: false, connectors: false, quality: false, lddQuality: true }).catch(() => {});
+      return;
+    }
+    if (m.type === "applyLddPreset" && typeof m.name === "string") {
+      try {
+        await this.bridge.applyLddPreset(m.name);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not apply preset '${m.name}' (${e && e.message || e}).`);
+      }
+      this.pushLive({ secrets: false, connectors: false, quality: false, lddQuality: true }).catch(() => {});
+      return;
+    }
+    if (m.type === "setQualityLayerMaster" && typeof m.enabled === "boolean") {
+      try {
+        await this.bridge.setQualityLayerMaster(m.enabled);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not set the Quality Gate & Disciplines master switch (${e && e.message || e}).`);
+      }
+      this.pushLive({ secrets: false, connectors: false, quality: false, lddQuality: true }).catch(() => {});
+      return;
+    }
+    if (m.type === "setQualityLayer" && typeof m.layer === "string" && typeof m.enabled === "boolean") {
+      try {
+        await this.bridge.setQualityLayer(m.layer, m.enabled);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not set ${m.layer} (${e && e.message || e}).`);
+      }
+      this.pushLive({ secrets: false, connectors: false, quality: false, lddQuality: true }).catch(() => {});
       return;
     }
     if (m.type === "openConsolePanel" && typeof m.id === "string" && this.consolePanels) {

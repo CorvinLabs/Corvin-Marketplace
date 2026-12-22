@@ -145,6 +145,23 @@ label.connector-enable { display: flex; align-items: center; gap: 6px; font-size
 .live-row .gate-counts .fail { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
 .quality-failures { margin-top: 4px; }
 .quality-failures .item { font-size: 11.5px; color: var(--muted); padding: 3px 0; }
+/* AI Quality Settings (LDD layers + Quality Gate & Disciplines) - unlike Quality above, every value here IS written back
+ * (setLddMaster/setLddLayer/applyLddPreset/setQualityLayerMaster/setQualityLayer in consoleSettingsBridge.js). */
+.ldd-master-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0 14px; }
+.ldd-master-row .badge { font-size: 11px; font-family: var(--mono); border: 1px solid var(--border); border-radius: 3px; padding: 1px 7px; white-space: nowrap; }
+.ldd-master-row .badge.on { color: var(--fg); border-color: var(--accent); }
+.ldd-master-row .badge.off { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.ldd-master-row button.toggle-btn, .live-row .layer-toggle { font-family: inherit; font-size: 12px; padding: 5px 10px; cursor: pointer; border: 1px solid var(--border); background: var(--sidebar-bg); color: var(--fg); border-radius: 4px; white-space: nowrap; }
+.ldd-master-row button.toggle-btn:hover, .live-row .layer-toggle:hover { background: var(--list-hover); }
+.ldd-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.ldd-presets button { font-family: inherit; font-size: 12.5px; padding: 6px 12px; cursor: pointer; border: 1px solid var(--border); background: var(--sidebar-bg); color: var(--fg); border-radius: 4px; }
+.ldd-presets button:hover { background: var(--list-hover); }
+.live-row .layer-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.live-row .layer-meta .state { font-family: var(--mono); }
+.live-row .layer-toggle.active { color: var(--fg); border-color: var(--accent); }
+.ldd-sub-card { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.ldd-sub-card h3 { font-size: 13px; font-weight: 700; margin: 0 0 4px; }
+.auto-optin-note { color: var(--warn); font-size: 11.5px; padding: 4px 0 10px; }
 </style>
 </head>
 <body>
@@ -478,6 +495,77 @@ function renderLive(data) {
   // (e.g. zero events) must still show as a gate here, not silently disappear from the nav badge.
   setAreaCount("quality", typeof data.qualityTotal === "number" ? data.qualityTotal : gateNames.length);
   setAreaBody("quality", eventsHtml + qualityHtml + failuresHtml);
+
+  renderLddQuality(data.lddQuality, cats, content);
+}
+
+/** One `ldd.layers[]` row (configured/effective + depends_on badge) or one `qualityLayers[]` row (configured only) - a standalone
+ * function (not inlined) so the configured/effective text matches ldd.tsx's own wording exactly ("configured: true  effective: true"). */
+function lddLayerRowHtml(layer, opts) {
+  const onPrefix = (opts && opts.onPrefix) || "ldd";
+  const showEffective = !!(opts && opts.showEffective);
+  const dep = layer.depends_on ? `<span class="status">&#8618; ${escapeHtml(layer.depends_on)}</span>` : "";
+  const meta = showEffective
+    ? `<span class="layer-meta"><span>configured: <span class="state">${String(!!layer.configured)}</span></span><span>effective: <span class="state">${String(!!layer.effective)}</span></span></span>`
+    // quality-layers.py has no depends_on/effective, only its own human name (e.g. "id" adr_gate -> "name" adr-gate) - shown
+    // the same way ldd.tsx's own QualityLayerRow does, as a muted sub-line rather than reusing the dep-badge slot above.
+    : (layer.name ? `<span class="status">${escapeHtml(layer.name)}</span>` : "");
+  return `<div class="live-row" data-layer="${escapeHtml(layer.id)}">
+    <span class="label">${escapeHtml(layer.id)}</span>
+    ${dep}
+    ${meta}
+    <button class="layer-toggle ${layer.configured ? "active" : ""}" data-${onPrefix}-layer="${escapeHtml(layer.id)}" data-enabled="${layer.configured ? "0" : "1"}">${layer.configured ? "ON" : "OFF"}</button>
+  </div>`;
+}
+
+/** The "AI Quality Settings" page (console panel id "ldd", nav label "Quality" there - not to be confused with the read-only
+ * Quality gates dashboard above, which is a DIFFERENT console page; operator 2026-12-22, after first integrating the gates
+ * dashboard: "dieses fenster für Quaility soll in settings integriert werden und aus dem menü raus" naming this one by its
+ * exact on-screen title, "AI Quality Settings"). Two independent halves, each with its own master switch: the 12 LDD layers
+ * (loop_driven_engineering, e2e_driven_iteration, ...) and the Quality Gate & Disciplines sub-card (ADR Gate, docs-as-dod, ...). */
+function renderLddQuality(d, cats, content) {
+  const data = d || {};
+  if (!data.reachable) {
+    ensureArea(cats, content, "lddQuality", "AI Quality Settings", "AI Quality Settings",
+      "Fine-grained controls for the AI's reasoning and quality behaviours. Turning off a parent setting also disables its dependent settings automatically.");
+    setAreaCount("lddQuality", 0);
+    setAreaBody("lddQuality", UNREACHABLE_NOTE);
+    return;
+  }
+  const presetsHtml = (data.presets || []).map((p) => `<button data-ldd-preset="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join("");
+  const layersHtml = (data.layers || []).map((l) => lddLayerRowHtml(l, { onPrefix: "ldd", showEffective: true })).join("");
+  const autoOptinHtml = data.autoOptinActive
+    ? `<div class="auto-optin-note">LDD_AUTO_OPTIN=1 is set on the server - every layer is forced ON regardless of what you set here; your changes are saved but have no effect until that env var is removed.</div>`
+    : "";
+  const qualitySub = data.qualityReachable
+    ? `<div class="ldd-sub-card"><h3>Quality Gate &amp; Disciplines</h3>
+        <p class="sec-desc">Quality gate and engineering disciplines (ADR Gate, docs-as-definition-of-done, ...). Disable for prototyping, enable for production.</p>
+        <div class="ldd-master-row">
+          <span class="badge ${data.qualityGloballyEnabled ? "on" : "off"}">master &middot; ${data.qualityGloballyEnabled ? "ON" : "OFF"}</span>
+          <button class="toggle-btn" data-quality-master data-enabled="${data.qualityGloballyEnabled ? "0" : "1"}">${data.qualityGloballyEnabled ? "Disable" : "Enable"}</button>
+        </div>
+        ${(data.qualityLayers || []).map((l) => lddLayerRowHtml(l, { onPrefix: "quality", showEffective: false })).join("")}
+      </div>`
+    : "";
+  const body = `
+    <div class="ldd-master-row">
+      <span class="badge ${data.masterEnabled ? "on" : "off"}">master &middot; ${data.masterEnabled ? "ON" : "OFF"}</span>
+      <button class="toggle-btn" data-ldd-master data-enabled="${data.masterEnabled ? "0" : "1"}">${data.masterEnabled ? "Disable quality checks" : "Enable quality checks"}</button>
+    </div>
+    ${autoOptinHtml}
+    <p class="sec-desc">One-click preset. You can fine-tune individual settings afterwards.</p>
+    <div class="ldd-presets">${presetsHtml}</div>
+    ${layersHtml}
+    ${qualitySub}`;
+  ensureArea(cats, content, "lddQuality", "AI Quality Settings", "AI Quality Settings",
+    "Fine-grained controls for the AI's reasoning and quality behaviours. Turning off a parent setting also disables its dependent settings automatically. <span class=\"font-mono\">configured</span> reflects your last saved value; <span class=\"font-mono\">effective</span> is what the AI currently uses.");
+  setAreaCount("lddQuality", (data.layers || []).length);
+  setAreaBody("lddQuality", body);
+  for (const btn of document.querySelectorAll("[data-ldd-master]")) btn.addEventListener("click", () => vscode.postMessage({ type: "setLddMaster", enabled: btn.dataset.enabled === "1" }));
+  for (const btn of document.querySelectorAll("[data-ldd-preset]")) btn.addEventListener("click", () => vscode.postMessage({ type: "applyLddPreset", name: btn.dataset.lddPreset }));
+  for (const btn of document.querySelectorAll("[data-ldd-layer]")) btn.addEventListener("click", () => vscode.postMessage({ type: "setLddLayer", layer: btn.dataset.lddLayer, enabled: btn.dataset.enabled === "1" }));
+  for (const btn of document.querySelectorAll("[data-quality-master]")) btn.addEventListener("click", () => vscode.postMessage({ type: "setQualityLayerMaster", enabled: btn.dataset.enabled === "1" }));
+  for (const btn of document.querySelectorAll("[data-quality-layer]")) btn.addEventListener("click", () => vscode.postMessage({ type: "setQualityLayer", layer: btn.dataset.qualityLayer, enabled: btn.dataset.enabled === "1" }));
 }
 
 // render() replaces #cats/#content wholesale (a plain, non-incremental rebuild) - it would otherwise wipe the API Keys/Connectors
