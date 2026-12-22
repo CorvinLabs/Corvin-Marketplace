@@ -12,6 +12,10 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const { openIn, intoOwnWindow, intoMainWindow, placeOfPanel } = require("./ownWindow");
+// "settings" ("Console settings"), "api-keys", "connectors" and "quality" are settings/monitoring pages, not tools - operator 2026-12-22
+// wants them out of this list and reachable only from the Settings window (settingsView.js), which is also where HIDDEN_FROM_WINDOWS lives
+// (one id set, not a second hand-kept copy here).
+const { HIDDEN_FROM_WINDOWS } = require("./settingsView");
 
 // One menu (plugin ADR-0032, operator 2026-12-21: "clean up the side bar ... many are redundant ... use the VS Code version of the console ...
 // one nice menu"). `home` says where a CorvinOS window sits: in Chats (the conversations), in Workspace (the IDE's own views) or as the last
@@ -124,7 +128,10 @@ class WindowsTree {
     if (!this.consolePanels) return { panels: [], held: [] };
     const v = this.consolePanels.visible();
     const surfaces = new Set([...this.host.windows.keys()].map((pid) => `plugin-${pid}`));
-    return { panels: v.panels.filter((p) => !NATIVE_TWIN[p.id] && !surfaces.has(p.id)), held: v.held };
+    // "api-keys" is a SENSITIVE_PANEL_IDS entry (held until explicitly allowed) - filtering only `panels` left it reachable through
+    // the "N sensitive pages - allow..." row and the corvinos.consolePanel.allow quick-pick, a second, uncovered door to the exact
+    // window this release removed the first door for.
+    return { panels: v.panels.filter((p) => !NATIVE_TWIN[p.id] && !surfaces.has(p.id) && !HIDDEN_FROM_WINDOWS.has(p.id)), held: v.held.filter((p) => !HIDDEN_FROM_WINDOWS.has(p.id)) };
   }
 
   /** Console: the console's own pages by their sidebar group - always opened in the VS Code look (plugin ADR-0032). */

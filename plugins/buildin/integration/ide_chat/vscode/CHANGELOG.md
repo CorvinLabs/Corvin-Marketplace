@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.79 (2026-12-22)
+
+- **"API keys", "Connectors", "Console settings" and "Quality" are no longer windows in the Windows list - they are pages of the
+  Settings window now** (operator 2026-12-22: "diese sollen in die globalen settings von vscode plugin integriert werden. und aus
+  dem menü raus"). Not just a link into the same live console panel as before - real values, read from and written to your tenant:
+  - **Console** (`corvinos.console.*`, real `contributes.configuration` properties): auto-update, the always-on system service
+    (ADR-0184 Stufe 2), and the delegation budget (timeout, worker turns, loops, wall time, total workers, depth). Opening the
+    Settings window pulls the live value in; editing it here, or in VS Code's own native Settings editor, writes it straight back
+    (`GET`/`PUT /settings/auto-update`, `/settings/service-tier`, `/settings/delegation-budget`).
+  - **API Keys** (new "API Keys" page): every BYOK key (Anthropic, OpenAI, OpenRouter, ...) with its present/not-set status, a field
+    to set or replace it, and a delete button. A value is encrypted in this window (Node's `crypto`, RSA-OAEP-SHA256 - the exact
+    algorithm the console's own browser page uses) before it ever leaves your machine, and lands only in your tenant's vault
+    (ADR-0047). It is never written to a `contributes.configuration` property - that would put it in `settings.json`, in clear
+    text, with no encryption and no audit trail, defeating the vault it belongs in.
+  - **Connectors** (new "Connectors" page): enable/disable and an API key field per connector (Gmail, GitHub, Brave Search, ...),
+    forwarded straight to `PUT /connectors/{id}` - the same body the console's own page sends; nothing is cached here either.
+  - **Quality**: no values to set (it is a gates dashboard, not a settings page), so it only lost its window - still one click away
+    as a live link under "CorvinOS" in the Settings window, same as it already worked for several of the others.
+  - `windowsTree.js` and `settingsView.js` now share one id set (`HIDDEN_FROM_WINDOWS`) for which console pages are settings, not
+    tools - no second hand-kept list to drift out of sync with the Settings window's own `CONSOLE_SETTINGS_PAGES`.
+
 ## 0.6.78 (2026-12-22)
 
 - **The chat moves under the Windows menu also in a long-used setup** (docs/ADR-0036, amendment 2). The code is part of 0.6.75 and

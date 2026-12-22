@@ -10,10 +10,24 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { ConsoleSettingsBridge, KNOWN_BYOK_KEYS } = require("./consoleSettingsBridge");
 
 const PANEL_TYPE = "corvinos.settings";
-/** ADR-2368: which of the console's core pages are SETTINGS pages (the rest are tools, listed under "Console panels" in the Windows list). */
-const CONSOLE_SETTINGS_PAGES = new Set(["settings", "models", "voice", "bridges", "connectors", "custom-provider", "api-keys", "tenant-backup", "memory"]);
+/**
+ * ADR-2368: which of the console's core pages are SETTINGS pages (the rest are tools, listed under "Console panels" in the Windows
+ * list) AND still only reachable as a live link to that console window - "settings", "api-keys" and "connectors" are NOT in this
+ * set any more (operator 2026-12-22): they have native pages/properties now (the "Console" SECTIONS page, "API Keys", "Connectors"
+ * below), and keeping them here too would leave two different paths to the same data, one of them stale. "quality" has no values
+ * to set (a gates dashboard) and stays a live link - it is the one of the four with nothing to replace it with.
+ */
+const CONSOLE_SETTINGS_PAGES = new Set(["models", "voice", "bridges", "custom-provider", "tenant-backup", "memory", "quality"]);
+/**
+ * These four no longer get a window of their own in the Windows list - "settings" (labelled "Console settings" there), "api-keys",
+ * "connectors" and "quality" are settings/monitoring, not tools, so they only appear in the Settings window now (as native pages/
+ * properties for the first three, as a live link for "quality" - see CONSOLE_SETTINGS_PAGES above). Exported so windowsTree.js (and
+ * extension.js's command-palette pickers) can filter the same four ids out of the Windows list without a second hand-kept list.
+ */
+const HIDDEN_FROM_WINDOWS = new Set(["settings", "api-keys", "connectors", "quality"]);
 const NS = "corvinos.";
 
 /** "CorvinOS > Voice" -> "Voice"; "CorvinOS" -> "General". Mirrors the nesting already declared in package.json. */
@@ -37,9 +51,14 @@ function humanize(key) {
  * setting lands on the first page whose test matches its key; whatever no page claims lands on "Advanced", so a new setting is never lost.
  */
 const SECTIONS = [
-  ["General", "The connection to CorvinOS, setting it up, the status bar.", (k) => /^(consoleUrl|install\.|autoInstall|statusBar|reviewPrompt|console\.)/.test(k)],
+  ["General", "The connection to CorvinOS, setting it up, the status bar.", (k) => /^(consoleUrl|install\.|autoInstall|statusBar|reviewPrompt)/.test(k)],
+  // Operator 2026-12-22: the former "Console Settings" window-list entry - auto-update, the always-on service, the delegation budget.
+  // Real corvinos.console.* properties (package.json), kept in sync with the tenant by ConsoleSettingsBridge, not a link to a live window.
+  // Named keys only (never a bare /^console\./ prefix test): corvinos.console.openIn is a pre-existing, purely local editor-vs-browser
+  // preference that is NOT synced with the tenant - lumping it in here would mislabel it under this page's "written to your tenant" copy.
+  ["Console", "What used to be the \"Console settings\" window: update, the always-on service, the delegation budget. Read from and written to your CorvinOS tenant.", (k) => /^console\.(autoUpdate|alwaysOnService|delegationBudget\.)/.test(k)],
   ["Chat & Voice", "Where the chat opens, speech input, spoken summaries.", (k) => /^(chat\.|voice\.|voiceSummary\.)/.test(k)],
-  ["Windows & Layout", "Where windows open, the saved layout, the Windows list, console panels.", (k) => /^(windows\.|consolePanels\.)/.test(k)],
+  ["Windows & Layout", "Where windows open, the saved layout, the Windows list, console panels.", (k) => /^(windows\.|consolePanels\.|console\.openIn$)/.test(k)],
   ["IDE control & Autonomy", "What Corvin may do in this VS Code, and how far without asking.", (k) => /^ide\./.test(k)],
   ["Knowledge & Navigation", "Links into the knowledge base, the decisions behind your code.", (k) => /^(kbNavigation|kbStatusBar|decisionView)/.test(k)],
   ["Advanced", "Everything else.", () => true],
@@ -98,10 +117,15 @@ function buildGroupsByBlock(context) {
 }
 
 class SettingsPanelProvider {
-  constructor(context) {
+  /** deps: { getClient(): CorvinClient|null, log(line) } - same accessors every other bridge in this extension takes (ConsolePanels among them). */
+  constructor(context, deps = {}) {
     this.context = context;
     this.panel = null;
     this._sub = null;
+    this._pushTimer = null;
+    this.bridge = new ConsoleSettingsBridge({ getClient: deps.getClient, log: deps.log });
+    // the bridge's own onDidChangeConfiguration subscription had no owner that ever disposed it - tie its lifetime to the extension's
+    context.subscriptions.push({ dispose: () => this.bridge.dispose() });
   }
 
   html() {
@@ -113,6 +137,14 @@ class SettingsPanelProvider {
   push() {
     if (!this.panel) return;
     this.panel.webview.postMessage({ type: "schema", groups: buildGroups(this.context), console: this.consoleAreas() });
+  }
+
+  /** Secrets (BYOK) and connector status - fetched live, never cached beyond this one push (ADR-0047: no plaintext, ever, at rest here). */
+  async pushLive() {
+    if (!this.panel) return;
+    const [secrets, connectors] = await Promise.all([this.bridge.listSecrets(), this.bridge.listConnectors()]);
+    if (!this.panel) return;
+    this.panel.webview.postMessage({ type: "live", secrets: secrets.keys, secretsReachable: secrets.reachable, connectors: connectors.connectors, connectorsReachable: connectors.reachable });
   }
 
   /**
@@ -152,7 +184,12 @@ class SettingsPanelProvider {
     panel.webview.onDidReceiveMessage((m) => { this.onMessage(m).catch(() => {}); });
     if (!this._sub) {
       this._sub = vscode.workspace.onDidChangeConfiguration((e) => {
-        if (this.panel && e.affectsConfiguration("corvinos")) this.push();
+        if (!this.panel || !e.affectsConfiguration("corvinos")) return;
+        // bridge.refresh() alone writes up to 8 corvinos.console.* keys, one cfg().update() at a time (no batch API in VS Code) -
+        // without this debounce, opening the Settings panel re-ran buildGroups() and re-rendered the whole webview up to 8 times
+        // in a row for that one refresh, on top of the two explicit push() calls the "ready" handler already makes.
+        clearTimeout(this._pushTimer);
+        this._pushTimer = setTimeout(() => this.push(), 30);
       });
       this.context.subscriptions.push(this._sub);
     }
@@ -161,8 +198,43 @@ class SettingsPanelProvider {
 
   async onMessage(m) {
     if (!m || typeof m !== "object") return;
-    if (m.type === "ready") { this.push(); return; }
+    if (m.type === "ready") {
+      this.push();
+      await this.bridge.refresh().catch(() => {});   // pulls the live console.* values into the local settings before the next push
+      this.push();
+      this.pushLive().catch(() => {});
+      return;
+    }
     if (m.type === "openNative") { await vscode.commands.executeCommand("workbench.action.openSettings", "corvinos."); return; }
+    if (m.type === "setSecret" && typeof m.keyName === "string" && typeof m.value === "string") {
+      if (!m.value.trim()) { vscode.window.showErrorMessage("CorvinOS Settings: enter a value first."); return; }
+      try {
+        await this.bridge.setSecret(m.keyName, m.value);
+        vscode.window.showInformationMessage(`CorvinOS Settings: ${m.keyName} saved.`);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not save ${m.keyName} (${e && e.message || e}).`);
+      }
+      this.pushLive().catch(() => {});
+      return;
+    }
+    if (m.type === "deleteSecret" && typeof m.keyName === "string") {
+      try {
+        await this.bridge.deleteSecret(m.keyName);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not delete ${m.keyName} (${e && e.message || e}).`);
+      }
+      this.pushLive().catch(() => {});
+      return;
+    }
+    if (m.type === "updateConnector" && typeof m.id === "string") {
+      try {
+        await this.bridge.updateConnector(m.id, { enabled: m.enabled !== false, apiKey: typeof m.apiKey === "string" && m.apiKey ? m.apiKey : undefined, extra: m.extra });
+      } catch (e) {
+        vscode.window.showErrorMessage(`CorvinOS Settings: could not update connector ${m.id} (${e && e.message || e}).`);
+      }
+      this.pushLive().catch(() => {});
+      return;
+    }
     if (m.type === "openConsolePanel" && typeof m.id === "string" && this.consolePanels) {
       // a sensitive page: this click is the person's allow (the settings window shows no text of Corvin's), then it opens
       const held = this.consolePanels.visible().held.some((p) => p.id === m.id);
@@ -192,4 +264,4 @@ class SettingsPanelProvider {
   }
 }
 
-module.exports = { SettingsPanelProvider, PANEL_TYPE };
+module.exports = { SettingsPanelProvider, PANEL_TYPE, CONSOLE_SETTINGS_PAGES, HIDDEN_FROM_WINDOWS, KNOWN_BYOK_KEYS };

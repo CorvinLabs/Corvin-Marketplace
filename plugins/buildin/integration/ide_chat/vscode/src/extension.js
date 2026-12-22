@@ -26,7 +26,7 @@ const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./rev
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
 const { DecisionViewProvider, PANEL_TYPE: DECISION_PANEL_TYPE } = require("./decisionView");
-const { SettingsPanelProvider, PANEL_TYPE: SETTINGS_PANEL_TYPE } = require("./settingsView");
+const { SettingsPanelProvider, PANEL_TYPE: SETTINGS_PANEL_TYPE, HIDDEN_FROM_WINDOWS } = require("./settingsView");
 const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
@@ -3501,7 +3501,7 @@ function activate(context) {
   const ctl = new ChatController(context);
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
-  const settingsView = new SettingsPanelProvider(context);
+  const settingsView = new SettingsPanelProvider(context, { getClient: () => ctl.client, log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); } });
   // docked CorvinOS panels open as one block in the main window (ADR-0025)
   decisionView.dockColumn = dockColumn;
   settingsView.dockColumn = dockColumn;
@@ -3589,7 +3589,9 @@ function activate(context) {
         let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
         if (!id) {
           await consolePanels.refresh();
-          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
+          // same four ids windowsTree.js hides (settings/api-keys/connectors/quality are Settings-window pages now, not windows) -
+          // without this filter the command palette stayed an unfiltered side door to the exact windows operator 2026-12-22 removed
+          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.filter((p) => !HIDDEN_FROM_WINDOWS.has(p.id)).map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
             { title: "Open a console panel as a VS Code window" });
           if (!pick) return null;
           id = pick.id;
@@ -3613,7 +3615,7 @@ function activate(context) {
         let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
         if (!id) {
           await consolePanels.refresh();
-          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
+          const pick = await vscode.window.showQuickPick(consolePanels.visible().panels.filter((p) => !HIDDEN_FROM_WINDOWS.has(p.id)).map((p) => ({ label: p.title, description: p.group || "", id: p.id })),
             { title: "Compare a console panel: VS Code look beside the classic look" });
           if (!pick) return null;
           id = pick.id;
@@ -3625,7 +3627,7 @@ function activate(context) {
       await consolePanels.refresh();
       let id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
       if (!id) {
-        const pick = await vscode.window.showQuickPick(consolePanels.visible().held.map((p) => ({ label: p.title, description: "sensitive", id: p.id })),
+        const pick = await vscode.window.showQuickPick(consolePanels.visible().held.filter((p) => !HIDDEN_FROM_WINDOWS.has(p.id)).map((p) => ({ label: p.title, description: "sensitive", id: p.id })),
           { title: "Allow a sensitive console panel in VS Code" });
         if (!pick) return null;
         id = pick.id;

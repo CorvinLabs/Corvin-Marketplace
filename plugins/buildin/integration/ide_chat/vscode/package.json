@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.78",
+  "version": "0.6.79",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -882,10 +882,64 @@
             "default": "",
             "scope": "machine",
             "enum": [
-              "", "af", "ar", "hy", "az", "be", "bs", "bg", "ca", "zh", "hr", "cs", "da", "nl", "en", "et", "fi", "fr",
-              "gl", "de", "el", "he", "hi", "hu", "is", "id", "it", "ja", "kn", "kk", "ko", "lv", "lt", "mk", "ms",
-              "mr", "mi", "ne", "no", "fa", "pl", "pt", "ro", "ru", "sr", "sk", "sl", "es", "sw", "sv", "tl", "ta",
-              "th", "tr", "uk", "ur", "vi", "cy"
+              "",
+              "af",
+              "ar",
+              "hy",
+              "az",
+              "be",
+              "bs",
+              "bg",
+              "ca",
+              "zh",
+              "hr",
+              "cs",
+              "da",
+              "nl",
+              "en",
+              "et",
+              "fi",
+              "fr",
+              "gl",
+              "de",
+              "el",
+              "he",
+              "hi",
+              "hu",
+              "is",
+              "id",
+              "it",
+              "ja",
+              "kn",
+              "kk",
+              "ko",
+              "lv",
+              "lt",
+              "mk",
+              "ms",
+              "mr",
+              "mi",
+              "ne",
+              "no",
+              "fa",
+              "pl",
+              "pt",
+              "ro",
+              "ru",
+              "sr",
+              "sk",
+              "sl",
+              "es",
+              "sw",
+              "sv",
+              "tl",
+              "ta",
+              "th",
+              "tr",
+              "uk",
+              "ur",
+              "vi",
+              "cy"
             ],
             "markdownDescription": "Language for voice input (speech recognition) and voice output (the Voice Summary mic + mini chat, `ctl.standaloneStartRecording`/`speakStandalone`): with a language chosen here, both ALWAYS use it - never auto-detected from the audio or from the answer's text. Leave empty (the first, blank entry in the dropdown) for Auto-detect - the previous behaviour (speech input hears the language itself, voice output follows whatever language the answer is written in)."
           },
@@ -1036,6 +1090,71 @@
             "default": [],
             "scope": "machine",
             "markdownDescription": "Every panel of the CorvinOS console is also a VS Code window (Windows list > Console panels; the list comes from the running console). **Sensitive** panels - backup and restore, API keys and secrets, audit and compliance exports, users and roles, licence, consent - are not offered here until you allow each one: their ids go in this list (or use `CorvinOS: Allow a sensitive console panel in VS Code`). Removing an id closes its window."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Console",
+        "properties": {
+          "corvinos.console.autoUpdate": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Update CorvinOS itself automatically on startup. Mirrors the console's own General Settings page (`GET`/`PUT /settings/auto-update`) - reading this opens the live value from your tenant, and changing it here changes it there too, the same as editing it in the console."
+          },
+          "corvinos.console.alwaysOnService": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "markdownDescription": "Keep CorvinOS running as an always-on system service, surviving a headless reboot with nobody logging in. Turning this on without admin/root rights will not silently fail: CorvinOS reports back the manual command to run yourself."
+          },
+          "corvinos.console.delegationBudget.timeoutSeconds": {
+            "type": "number",
+            "default": 86400,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: timeout in seconds for one delegated run.",
+            "minimum": 30,
+            "maximum": 86400
+          },
+          "corvinos.console.delegationBudget.maxWorkerTurns": {
+            "type": "number",
+            "default": 5000,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum worker turns.",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "corvinos.console.delegationBudget.maxLoops": {
+            "type": "number",
+            "default": 100,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum loop iterations.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "corvinos.console.delegationBudget.maxWallTime": {
+            "type": "number",
+            "default": 86400,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum wall-clock time in seconds.",
+            "minimum": 60,
+            "maximum": 86400
+          },
+          "corvinos.console.delegationBudget.maxTotalWorkers": {
+            "type": "number",
+            "default": 64,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum number of workers fanned out in total.",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "corvinos.console.delegationBudget.maxDepth": {
+            "type": "number",
+            "default": 4,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum recursive delegation depth (an exponent, not a linear knob).",
+            "minimum": 1,
+            "maximum": 10
           }
         }
       },
