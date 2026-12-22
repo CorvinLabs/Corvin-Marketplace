@@ -3696,7 +3696,12 @@ function activate(context) {
   });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("corvinos.sideChat", sideChat, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.commands.registerCommand("corvinos.openSideChat", () => vscode.commands.executeCommand("corvinos.sideChat.focus")),
+    // Operator request (2026-12-22): "fully visible side chat" / "a big window I can dock back from" - the
+    // sidebar accordion has no supported API to force-collapse a sibling view, so this opens the side chat as
+    // a big tab in the shared CorvinOS dock column instead (the exact placesOf.side.tab() shape, ADR-0025) -
+    // "Open chat in editor" lands in the SAME column, so both end up as sibling tabs in one big window for
+    // free. Closing the tab is the way back: the sidebar's own corvinos.sideChat view keeps working untouched.
+    vscode.commands.registerCommand("corvinos.openSideChat", () => redock(sideChat.panel, () => { sideChat.panel = null; return sideChat.detach(); })),
     { dispose: () => sideChat.dispose() },
   );
   ctl.publishMain();
