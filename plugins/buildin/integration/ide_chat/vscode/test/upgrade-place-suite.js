@@ -70,7 +70,8 @@ async function run() {
       assert.ok(sb && /corvinos/i.test(sb.title) && sb.x > w.editorX, `the CorvinOS side bar on the right: ${JSON.stringify(sb)}`);
       assert.ok(sb.panes.indexOf("Windows") >= 0 && sb.panes.indexOf("Windows") < sb.panes.indexOf("Chat"), `Windows, then the chat under it: ${sb.panes}`);
       // the left side bar, which held only the CorvinOS chat, is closed by the move - no chat of any kind left there
-      if (phase === "upgrade") assert.strictEqual(w.aux, null, `the left side bar is closed by the move: ${JSON.stringify(w.aux)}`);
+      assert.strictEqual(w.aux, null, `the left side bar is closed by the move${phase === "restart" ? " and stays closed after a restart" : ""}: ${JSON.stringify(w.aux)}`);
+      assert.strictEqual(vscode.workspace.getConfiguration("workbench").get("secondarySideBar.defaultVisibility"), "hidden", "VS Code keeps that bar closed");
       assert.ok(!w.aux || !/corvinos/i.test(w.aux.title), `no CorvinOS chat apart on the left: ${JSON.stringify(w.aux)}`);
       console.log(`[up-e2e] ${phase}: the chat is under Windows in the right side bar (${sb.panes.join(" > ")}), nothing of CorvinOS on the left`);
       if (process.env.CORVIN_E2E_SHOT_DIR) {
