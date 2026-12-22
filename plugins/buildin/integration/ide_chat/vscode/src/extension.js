@@ -3341,6 +3341,36 @@ function chatViewOf() {
  * The chat stands in the right side bar from the first time a folder is opened with the extension; after that VS Code itself remembers whether
  * the person keeps the bar open. It never takes the keyboard, and it stays out of the way of someone who chose another place.
  */
+/**
+ * One move of the chat, on the first start of 0.6.74 or later (ADR-0036 amendment 2). Up to 0.6.69 "right" meant "the right side bar", and
+ * choosing it wrote `corvinos.chat.location: "right"` into the person's settings. Since 0.6.70 "right" is VS Code's SECONDARY side bar - and
+ * with `workbench.sideBar.location: right` that bar is on the LEFT. So a person who once chose "right" saw the chat on the left, apart from
+ * the Windows menu, while the new default ("left" = with the menu) never applied to them: an explicit setting always wins over a default.
+ * That exact combination - the setting "right" written by the person's earlier choice, and the side bar on the right - is moved once to
+ * "left" (with the Windows menu, which is on the right), with a notice and Undo. Anyone whose "right" really is on the right keeps it; the
+ * move never runs twice (globalState), and Undo is kept.
+ */
+async function migrateChatPlace(context, ctl) {
+  const KEY = "corvinos.chatPlace.migrated.v1";
+  if (!context.globalState || context.globalState.get(KEY)) return null;
+  await context.globalState.update(KEY, true);
+  const own = cfg().inspect ? cfg().inspect("chat.location") : null;
+  const sideRight = vscode.workspace.getConfiguration("workbench").get("sideBar.location") === "right";
+  if (!own || own.globalValue !== "right" || !sideRight) return null;
+  await cfg().update("chat.location", "left", vscode.ConfigurationTarget.Global);
+  await new Promise((r) => setTimeout(r, 400));          // VS Code adds the view under the CorvinOS icon a moment after the setting
+  await ctl.showChat("left").catch(() => {});
+  Promise.resolve(vscode.window.showInformationMessage(
+    "CorvinOS: the chat is now under the Windows menu in the right side bar (your earlier choice put it in the other side bar, which is on the left with your layout).",
+    "Undo",
+  )).then(async (pick) => {
+    if (pick !== "Undo") return;
+    await cfg().update("chat.location", "right", vscode.ConfigurationTarget.Global);
+    await ctl.showChat("right").catch(() => {});
+  }).catch(() => {});
+  return "moved";
+}
+
 async function showRightOnce(context) {
   const view = chatViewOf();
   if (!context.workspaceState || context.workspaceState.get(KEY_SHOWN) || !view) return false;
@@ -3839,6 +3869,8 @@ function activate(context) {
   const syncBar = () => (cfg().get("statusBar") === false ? bar.hide() : bar.show());
   syncBar();
   context.subscriptions.push(bar, vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.statusBar")) syncBar(); }));
+  // the chat's place from before 0.6.70, moved once to the Windows menu where it would otherwise land apart (ADR-0036 amendment 2)
+  ctl.chatPlaceMigration = migrateChatPlace(context, ctl).catch((e) => { console.warn(`CorvinOS: the chat could not be moved: ${e.message}`); return null; });
   // Sets CorvinOS up by itself when no console answers (setting corvinos.install.auto, docs/ADR-0011). Never in extension tests; never
   // blocks activation.
   if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
@@ -3986,4 +4018,4 @@ function registerNavigation(context, ctl) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, showRightOnce, ChatController, toUriPath, uriPathInside, winStartCmdline };
+module.exports = { activate, deactivate, showRightOnce, migrateChatPlace, ChatController, toUriPath, uriPathInside, winStartCmdline };
