@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.87 (2026-12-23)
+
+- **A canvas panel in the side chat (CONCEPT-0171): draw with the agent, reuse old drawings.** Wires the already-live
+  multi-canvas backend (ADR-2371/CONCEPT-0154: versioned, typed layers, each tagged by who drew it) into the side chat
+  for the first time - list and reopen any past canvas, draw with pen/eraser/line/arrow/rectangle/ellipse/text, an
+  optional fill and a free colour picker, import an image, and watch the agent's own strokes appear live. A note sent
+  to the running agent while a canvas is open now tells it which canvas to draw on.
+- **Fix: the "open side chat" composer button is now in its real source.** It was added directly to the built file
+  last release and quietly stopped surviving a clean rebuild; restored properly.
+
 ## 0.6.86 (2026-12-22)
 
 - **A composer icon opens the side chat** (operator follow-up: the side chat was only reachable

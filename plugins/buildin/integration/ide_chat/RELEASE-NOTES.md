@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.87 (2026-12-23)
+
+- A canvas panel in the side chat: draw with the agent, reuse old drawings - list and reopen past canvases, pen,
+  eraser, shapes with an optional fill, a free colour picker, image import, and a layers list showing who drew what.
+- Fix: the "open side chat" composer button now survives a clean rebuild (and now also exists in JetBrains IDEs).
+
 ## 0.6.84 (2026-12-22)
 
 - "AI Quality Settings" (the LDD master switch, presets and 12 layers, plus Quality Gate & Disciplines) is now built into
