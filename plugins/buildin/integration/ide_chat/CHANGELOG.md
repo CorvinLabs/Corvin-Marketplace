@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.82 (2026-12-22)
+
+- **The "Quality" page is now built into the Settings window too** (operator: "Quality pannel soll auch in settings integreirt
+  werden" - continuing 0.6.79/0.6.81's move of API Keys/Connectors/Console settings out of the Windows list). Unlike those
+  three, Quality has nothing to set - it is a read-only gates dashboard (ADR/concept/idea/implementation-plan gate pass/warn/
+  fail counts, same numbers as the console's own Quality page) - so this page only ever reads, with no `update*()` bridge
+  method and no field anywhere that is written back. The former live-link entry for it is gone now that it has a native page,
+  the same "one path, not two" rule 0.6.81 already applied to the other three.
+
 ## 0.6.81 (2026-12-22)
 
 - **Fixed: the Settings window's "API Keys"/"Connectors" pages could show "Not connected to a console right now" forever**, even

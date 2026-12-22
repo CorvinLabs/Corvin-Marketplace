@@ -136,6 +136,15 @@ section.hidden { display: none; }
 .live-row button.danger { border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
 label.connector-enable { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .unreachable-note { color: var(--muted); font-size: 12px; padding: 10px 0; }
+/* applyFilter() toggles .hidden on these from a search match (same as .row.hidden above it) - found missing here while fixing
+ * the Quality failure rows: a non-matching .live-row was never actually hidden visually, only mis-counted as if it were. */
+.live-row.hidden, .quality-failures .item.hidden { display: none; }
+/* Quality (read-only gates dashboard - no field in this page is ever written back, see getQuality() in consoleSettingsBridge.js). */
+.live-row .gate-counts { display: flex; gap: 8px; font-size: 11px; font-family: var(--mono); }
+.live-row .gate-counts span { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); white-space: nowrap; }
+.live-row .gate-counts .fail { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.quality-failures { margin-top: 4px; }
+.quality-failures .item { font-size: 11.5px; color: var(--muted); padding: 3px 0; }
 </style>
 </head>
 <body>
@@ -304,6 +313,13 @@ function applyFilter(raw) {
       live.classList.toggle("hidden", !match);
       if (match) visibleInSection++;
     }
+    // Quality's failure rows (failureItemHtml()): same shape as .live-row above, but a plain .item div, not .live-row - a
+    // search term that only appears in a gate's failure reason must still find the section, not just its gate-summary rows.
+    for (const item of section.querySelectorAll(".quality-failures .item")) {
+      const match = !q || item.textContent.toLowerCase().includes(q) || section.querySelector("h2").textContent.toLowerCase().includes(q);
+      item.classList.toggle("hidden", !match);
+      if (match) visibleInSection++;
+    }
     if (section.querySelector(".unreachable-note") && (!q || section.querySelector("h2").textContent.toLowerCase().includes(q))) visibleInSection = Math.max(visibleInSection, 1);
     section.classList.toggle("hidden", visibleInSection === 0);
     const btn = document.querySelector(`nav.cats button[data-target="${section.id}"]`);
@@ -354,8 +370,29 @@ function secretLabel(keyName) {
   return keyName.replace(/_api_key$/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Secrets (BYOK, ADR-0047) and Connectors (ADR-0039 Phase 8): former window-list entries, now native pages here. Values are never
- * echoed back by the backend (byok/connectors routes only ever report presence) - every field starts empty, a save clears it again. */
+/** One quality_gates.py failures row (gate_name/reason - never gate/name/message, those don't exist on the real response) as
+ * one line of markup. A standalone function (not inlined into renderLive()'s template literal) so a unit test can call it
+ * directly instead of simulating the whole page. Truncates the RAW reason BEFORE escaping, not after: escaping turns one
+ * special character into a multi-character entity, and cutting after that can slice an entity in half (a trailing "&am"). */
+function failureItemHtml(f) {
+  return `<div class="item">${escapeHtml(f.gate_name || "")}: ${escapeHtml(String(f.reason || "").slice(0, 160))}</div>`;
+}
+
+/** Creates the button+section scaffold for a live-data page exactly once (API Keys/Connectors/Quality all share it) - every
+ * later renderLive() call only replaces its body and count, never re-creates it (that would lose scroll position/listeners). */
+function ensureArea(cats, content, id, label, title, description) {
+  if (document.getElementById(`area-${id}`)) return;
+  cats.insertAdjacentHTML("beforeend", `<button data-target="area-${id}"><span>${escapeHtml(label)}</span><span class="count"></span></button>`);
+  content.insertAdjacentHTML("beforeend", `<section id="area-${id}" class="console-area"><h2>${escapeHtml(title)}</h2><p>${description}</p><div id="${id}-list"></div></section>`);
+  wirePages();
+}
+const setAreaCount = (id, n) => { document.querySelector(`nav.cats button[data-target="area-${id}"] .count`).textContent = String(n); };
+const setAreaBody = (id, html) => { document.getElementById(`${id}-list`).innerHTML = html; };
+const UNREACHABLE_NOTE = `<div class="unreachable-note">Not connected to a console right now.</div>`;
+
+/** Secrets (BYOK, ADR-0047), Connectors (ADR-0039 Phase 8) and Quality (read-only gates dashboard): former window-list entries,
+ * now native pages here. Secrets/Connectors values are never echoed back by the backend (those routes only ever report presence)
+ * - every field starts empty, a save clears it again. Quality has no field to write back at all (see its block below). */
 function renderLive(data) {
   lastLive = data;
   const cats = document.getElementById("cats");
@@ -363,7 +400,7 @@ function renderLive(data) {
   if (!cats.querySelector(".root.live-root")) cats.insertAdjacentHTML("beforeend", `<div class="root live-root">Secrets &amp; Connectors</div>`);
 
   const secretsHtml = !data.secretsReachable
-    ? `<div class="unreachable-note">Not connected to a console right now.</div>`
+    ? UNREACHABLE_NOTE
     : (data.secrets || []).map((k) => `<div class="live-row" data-secret="${escapeHtml(k.key_name)}">
         <span class="label">${escapeHtml(secretLabel(k.key_name))}</span>
         <span class="status ${k.present ? "set" : ""}">${k.present ? "set" : "not set"}</span>
@@ -371,15 +408,10 @@ function renderLive(data) {
         <button data-save-secret="${escapeHtml(k.key_name)}">Save</button>
         ${k.present ? `<button class="danger" data-delete-secret="${escapeHtml(k.key_name)}">Delete</button>` : ""}
       </div>`).join("");
-  if (!document.getElementById("area-secrets")) {
-    cats.insertAdjacentHTML("beforeend", `<button data-target="area-secrets"><span>API Keys</span><span class="count"></span></button>`);
-    content.insertAdjacentHTML("beforeend", `<section id="area-secrets" class="console-area"><h2>API Keys</h2>
-      <p>Bring your own key for Anthropic, OpenAI, OpenRouter and more - encrypted in this window before it ever leaves your machine (RSA-OAEP, same as the console's own page), stored only in your tenant's vault. Never written to a VS Code setting.</p>
-      <div id="secrets-list"></div></section>`);
-    wirePages();
-  }
-  document.querySelector('nav.cats button[data-target="area-secrets"] .count').textContent = String((data.secrets || []).length);
-  document.getElementById("secrets-list").innerHTML = secretsHtml;
+  ensureArea(cats, content, "secrets", "API Keys", "API Keys",
+    "Bring your own key for Anthropic, OpenAI, OpenRouter and more - encrypted in this window before it ever leaves your machine (RSA-OAEP, same as the console's own page), stored only in your tenant's vault. Never written to a VS Code setting.");
+  setAreaCount("secrets", (data.secrets || []).length);
+  setAreaBody("secrets", secretsHtml);
   for (const btn of document.querySelectorAll("[data-save-secret]")) btn.addEventListener("click", () => {
     const row = btn.closest(".live-row");
     const input = row.querySelector("input");
@@ -389,7 +421,7 @@ function renderLive(data) {
   for (const btn of document.querySelectorAll("[data-delete-secret]")) btn.addEventListener("click", () => vscode.postMessage({ type: "deleteSecret", keyName: btn.dataset.deleteSecret }));
 
   const connectorsHtml = !data.connectorsReachable
-    ? `<div class="unreachable-note">Not connected to a console right now.</div>`
+    ? UNREACHABLE_NOTE
     // data-extra carries THIS connector's current extra_values back out unchanged on every enable/save - PUT /connectors/{id}
     // overwrites the whole `extra` dict server-side (connectors.py), so never sending it back would silently reset it to defaults.
     : (data.connectors || []).map((c) => `<div class="live-row" data-connector="${escapeHtml(c.id)}" data-extra="${escapeHtml(JSON.stringify(c.extra_values || {}))}">
@@ -398,15 +430,10 @@ function renderLive(data) {
         ${c.api_key_label ? `<input type="password" placeholder="${escapeHtml(c.api_key_label)}" autocomplete="off" spellcheck="false">
           <button data-save-connector="${escapeHtml(c.id)}">Save key</button>` : ""}
       </div>`).join("");
-  if (!document.getElementById("area-connectors")) {
-    cats.insertAdjacentHTML("beforeend", `<button data-target="area-connectors"><span>Connectors</span><span class="count"></span></button>`);
-    content.insertAdjacentHTML("beforeend", `<section id="area-connectors" class="console-area"><h2>Connectors</h2>
-      <p>External services workflow nodes can call (Gmail, GitHub, Brave Search, ...). Enabling one is saved for this tenant at once; an API key is forwarded straight to the console - never stored in a VS Code setting.</p>
-      <div id="connectors-list"></div></section>`);
-    wirePages();
-  }
-  document.querySelector('nav.cats button[data-target="area-connectors"] .count').textContent = String((data.connectors || []).length);
-  document.getElementById("connectors-list").innerHTML = connectorsHtml;
+  ensureArea(cats, content, "connectors", "Connectors", "Connectors",
+    "External services workflow nodes can call (Gmail, GitHub, Brave Search, ...). Enabling one is saved for this tenant at once; an API key is forwarded straight to the console - never stored in a VS Code setting.");
+  setAreaCount("connectors", (data.connectors || []).length);
+  setAreaBody("connectors", connectorsHtml);
   const extraOf = (row) => { try { return JSON.parse(row.dataset.extra || "{}"); } catch { return {}; } };
   for (const cb of document.querySelectorAll("[data-enable-connector]")) cb.addEventListener("change", () => {
     const row = cb.closest(".live-row");
@@ -419,6 +446,38 @@ function renderLive(data) {
     vscode.postMessage({ type: "updateConnector", id: btn.dataset.saveConnector, enabled, apiKey: input.value, extra: extraOf(row) });
     input.value = "";
   });
+
+  // Quality: a read-only gates dashboard (operator 2026-12-22: "Quality pannel soll auch in settings integreirt werden") - no
+  // value here is ever written back (no update*() counterpart in consoleSettingsBridge.js, unlike both sections above), so there
+  // is no change/click listener to wire at all, only the body below.
+  const gates = data.quality || {};
+  const gateNames = Object.keys(gates);
+  const qualityHtml = !data.qualityReachable
+    ? UNREACHABLE_NOTE
+    : !gateNames.length
+      ? `<div class="unreachable-note">No quality gates configured for this tenant.</div>`
+      : gateNames.map((name) => {
+          const g = gates[name] || {};
+          const c = g.current || {};
+          return `<div class="live-row">
+            <span class="label">${escapeHtml(name)}</span>
+            <span class="gate-counts"><span>${c.pass || 0} pass</span><span>${c.warn || 0} warn</span><span class="${c.fail ? "fail" : ""}">${c.fail || 0} fail</span></span>
+            <span class="status">${c.pass_percentage == null ? "no runs yet" : `${Math.round(c.pass_percentage)}% pass`}</span>
+          </div>`;
+        }).join("");
+  const failuresHtml = (data.qualityFailures || []).length
+    ? `<div class="quality-failures">${data.qualityFailures.slice(0, 10).map(failureItemHtml).join("")}</div>`
+    : "";
+  // events_total is fetched for this one line - the lifetime count behind the per-gate pass/warn/fail numbers above, which
+  // only ever cover "current"/the recent window. Without this it would be requested and shipped to the webview for nothing.
+  const eventsHtml = data.qualityReachable && typeof data.qualityEvents === "number"
+    ? `<p class="sec-desc">${data.qualityEvents} gate event${data.qualityEvents === 1 ? "" : "s"} recorded in total for this tenant.</p>` : "";
+  ensureArea(cats, content, "quality", "Quality", "Quality",
+    "Gate pass/warn/fail counts for this tenant's knowledge base (ADR, concept, idea and implementation-plan gates) - a live read-only view, same numbers as the console's own Quality page.");
+  // the backend's own gate count (gates_total), not Object.keys(gates).length: a gate the backend counts but `summary` omits
+  // (e.g. zero events) must still show as a gate here, not silently disappear from the nav badge.
+  setAreaCount("quality", typeof data.qualityTotal === "number" ? data.qualityTotal : gateNames.length);
+  setAreaBody("quality", eventsHtml + qualityHtml + failuresHtml);
 }
 
 // render() replaces #cats/#content wholesale (a plain, non-incremental rebuild) - it would otherwise wipe the API Keys/Connectors
@@ -443,7 +502,10 @@ window.addEventListener("message", (event) => {
     // renderLive() inserts #area-secrets/#area-connectors with no "off-page" class (this message usually arrives AFTER the
     // schema pushes, once pushLive()'s own round-trip resolves) - without re-running the pager/filter here they would render
     // visible underneath whatever page is actually active, instead of only showing up once their own nav button is clicked.
-    renderLive(m);
+    // A secret save or connector update now asks for only ITS OWN page (settingsView.js's pushLive(want)) - merge onto the
+    // last full payload rather than replacing it, or the other two pages would read as "reachable: undefined" (empty/unreachable)
+    // on every such save, even though nothing about them actually changed.
+    renderLive({ ...(lastLive || {}), ...m });
     applyFilter(document.getElementById("search").value);
   }
 });

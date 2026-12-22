@@ -177,6 +177,28 @@ class ConsoleSettingsBridge {
     return client._request("DELETE", `/v1/console/byok/secrets/${encodeURIComponent(keyName)}`, { re_auth_token: reAuthToken });
   }
 
+  // ---- quality gates (read-only - a dashboard, nothing here is ever set) --------------------------------------------------------
+
+  /** Each gate's CURRENT pass/warn/fail counts (the backend's status response also carries last_24h/last_7d windows - not
+   * surfaced here, this page shows only current) plus its open failures (scope=current: the newest verdict per artifact that
+   * is fail/warn, however old - not "today's", despite how that might read; the backend's own `hours` window is for
+   * scope=window, which this page does not use). Nothing to write back, so no update*() method exists for this page (unlike
+   * console/secrets/connectors above, which all have one). */
+  async getQuality() {
+    const client = this.getClient && this.getClient();
+    if (!client) return { gates: {}, gatesTotal: 0, eventsTotal: 0, failures: [], reachable: false };
+    try {
+      const [status, failures] = await Promise.all([
+        client._request("GET", "/v1/console/api/quality/gates/status"),
+        client._request("GET", "/v1/console/api/quality/gates/failures?scope=current&limit=20").catch(() => ({ failures: [] })),
+      ]);
+      return { gates: status.summary || {}, gatesTotal: status.gates_total || 0, eventsTotal: status.events_total || 0, failures: failures.failures || [], reachable: true };
+    } catch (e) {
+      this.log(`quality: ${e.message}`);
+      return { gates: {}, gatesTotal: 0, eventsTotal: 0, failures: [], reachable: false };
+    }
+  }
+
   // ---- connectors (ADR-0039 Phase 8) ---------------------------------------------------------------------------------------------
 
   async listConnectors() {

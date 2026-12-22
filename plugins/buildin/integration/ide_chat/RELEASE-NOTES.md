@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.82 (2026-12-22)
+
+- The "Quality" page is now built into the Settings window too - a read-only gates dashboard, no field anywhere written back.
+
 ## 0.6.81 (2026-12-22)
 
 - Fixed: the Settings window's "API Keys"/"Connectors" pages could show "Not connected to a console right now" forever, even

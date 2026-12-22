@@ -15,17 +15,18 @@ const { ConsoleSettingsBridge, KNOWN_BYOK_KEYS } = require("./consoleSettingsBri
 const PANEL_TYPE = "corvinos.settings";
 /**
  * ADR-2368: which of the console's core pages are SETTINGS pages (the rest are tools, listed under "Console panels" in the Windows
- * list) AND still only reachable as a live link to that console window - "settings", "api-keys" and "connectors" are NOT in this
- * set any more (operator 2026-12-22): they have native pages/properties now (the "Console" SECTIONS page, "API Keys", "Connectors"
- * below), and keeping them here too would leave two different paths to the same data, one of them stale. "quality" has no values
- * to set (a gates dashboard) and stays a live link - it is the one of the four with nothing to replace it with.
+ * list) AND still only reachable as a live link to that console window - "settings", "api-keys", "connectors" and "quality" are
+ * NOT in this set any more (operator 2026-12-22, twice: first the three with real values, then "Quality soll auch in settings
+ * integreirt werden" for the fourth): all four have native pages now (the "Console" SECTIONS page, "API Keys", "Connectors",
+ * "Quality" below - the last one read-only, a gates dashboard with nothing to set, but shown here directly rather than as a link
+ * to the live console window), and keeping any of them here too would leave two different paths to the same data, one stale.
  */
-const CONSOLE_SETTINGS_PAGES = new Set(["models", "voice", "bridges", "custom-provider", "tenant-backup", "memory", "quality"]);
+const CONSOLE_SETTINGS_PAGES = new Set(["models", "voice", "bridges", "custom-provider", "tenant-backup", "memory"]);
 /**
  * These four no longer get a window of their own in the Windows list - "settings" (labelled "Console settings" there), "api-keys",
- * "connectors" and "quality" are settings/monitoring, not tools, so they only appear in the Settings window now (as native pages/
- * properties for the first three, as a live link for "quality" - see CONSOLE_SETTINGS_PAGES above). Exported so windowsTree.js (and
- * extension.js's command-palette pickers) can filter the same four ids out of the Windows list without a second hand-kept list.
+ * "connectors" and "quality" are settings/monitoring, not tools, so they only appear in the Settings window now, as native pages
+ * (see CONSOLE_SETTINGS_PAGES above). Exported so windowsTree.js (and extension.js's command-palette pickers) can filter the same
+ * four ids out of the Windows list without a second hand-kept list.
  */
 const HIDDEN_FROM_WINDOWS = new Set(["settings", "api-keys", "connectors", "quality"]);
 const NS = "corvinos.";
@@ -123,7 +124,7 @@ class SettingsPanelProvider {
     this.panel = null;
     this._sub = null;
     this._pushTimer = null;
-    this._liveGen = 0;
+    this._liveGen = { secrets: 0, connectors: 0, quality: 0 };
     this.bridge = new ConsoleSettingsBridge({ getClient: deps.getClient, log: deps.log });
     // the bridge's own onDidChangeConfiguration subscription had no owner that ever disposed it - tie its lifetime to the extension's
     context.subscriptions.push({ dispose: () => this.bridge.dispose() });
@@ -141,15 +142,36 @@ class SettingsPanelProvider {
   }
 
   /** Secrets (BYOK) and connector status - fetched live, never cached beyond this one push (ADR-0047: no plaintext, ever, at rest here). */
-  async pushLive() {
+  /** `want`: which of the three live pages to actually re-fetch - a secret save/delete or a connector update only ever changes
+   * ITS OWN page, so the other two (especially Quality: two round trips including a GROUP BY aggregation over gate_events) would
+   * otherwise be re-queried on every one of those saves for no reason. Fields not in `want` simply keep whatever the webview's
+   * own `lastLive` cache already has (see settings.html's "live" handler), not re-sent as empty/missing. */
+  async pushLive(want) {
     if (!this.panel) return;
-    // Two round trips can now overlap (setSecret/deleteSecret/updateConnector, PLUS every consolePanels change since the 0.6.81
-    // fix) - a generation counter means only the LATEST call to resolve ever posts, so a slower, now-stale fetch started before
-    // a newer one can never overwrite that newer one's correct state (the classic ChatController._init() "gen" pattern).
-    const gen = ++this._liveGen;
-    const [secrets, connectors] = await Promise.all([this.bridge.listSecrets(), this.bridge.listConnectors()]);
-    if (!this.panel || gen !== this._liveGen) return;
-    this.panel.webview.postMessage({ type: "live", secrets: secrets.keys, secretsReachable: secrets.reachable, connectors: connectors.connectors, connectorsReachable: connectors.reachable });
+    // A default PARAMETER only applies when `want` is omitted entirely - a future call passing a partial object (e.g.
+    // `{ quality: true }`, meaning "also quality, leave the others as they were") would otherwise read secrets/connectors as
+    // `undefined` (falsy) and silently skip them, since JS does not deep-merge partial arguments onto a default. Merging here
+    // means every key not explicitly set to `false` still gets fetched - the safe default for a caller who forgot a key.
+    want = { secrets: true, connectors: true, quality: true, ...want };
+    // Two round trips of the SAME field can now overlap (setSecret/deleteSecret/updateConnector, PLUS every consolePanels
+    // change since the 0.6.81 fix) - a generation counter per field (not one shared counter) means only the latest call to
+    // resolve for THAT field ever posts it. One shared counter looked right before `want` existed (every call fetched the
+    // same full set, so "latest wins" was safe everywhere) but a smaller, later call (e.g. updateConnector's connectors-only
+    // fetch) would otherwise invalidate an earlier, still-in-flight, unrelated call (e.g. setSecret's secrets-only fetch) and
+    // silently drop its result - the classic ChatController._init() "gen" pattern, just one counter per independent field.
+    const myGen = {};
+    for (const k of ["secrets", "connectors", "quality"]) if (want[k]) myGen[k] = ++this._liveGen[k];
+    const [secrets, connectors, quality] = await Promise.all([
+      want.secrets ? this.bridge.listSecrets() : null,
+      want.connectors ? this.bridge.listConnectors() : null,
+      want.quality ? this.bridge.getQuality() : null,
+    ]);
+    if (!this.panel) return;
+    const msg = { type: "live" };
+    if (secrets && myGen.secrets === this._liveGen.secrets) Object.assign(msg, { secrets: secrets.keys, secretsReachable: secrets.reachable });
+    if (connectors && myGen.connectors === this._liveGen.connectors) Object.assign(msg, { connectors: connectors.connectors, connectorsReachable: connectors.reachable });
+    if (quality && myGen.quality === this._liveGen.quality) Object.assign(msg, { quality: quality.gates, qualityTotal: quality.gatesTotal, qualityEvents: quality.eventsTotal, qualityFailures: quality.failures, qualityReachable: quality.reachable });
+    if (Object.keys(msg).length > 1) this.panel.webview.postMessage(msg);   // every field this call fetched was superseded by a later one - nothing of its own left to send
   }
 
   /**
@@ -219,7 +241,7 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not save ${m.keyName} (${e && e.message || e}).`);
       }
-      this.pushLive().catch(() => {});
+      this.pushLive({ secrets: true, connectors: false, quality: false }).catch(() => {});
       return;
     }
     if (m.type === "deleteSecret" && typeof m.keyName === "string") {
@@ -228,7 +250,7 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not delete ${m.keyName} (${e && e.message || e}).`);
       }
-      this.pushLive().catch(() => {});
+      this.pushLive({ secrets: true, connectors: false, quality: false }).catch(() => {});
       return;
     }
     if (m.type === "updateConnector" && typeof m.id === "string") {
@@ -237,7 +259,7 @@ class SettingsPanelProvider {
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not update connector ${m.id} (${e && e.message || e}).`);
       }
-      this.pushLive().catch(() => {});
+      this.pushLive({ secrets: false, connectors: true, quality: false }).catch(() => {});
       return;
     }
     if (m.type === "openConsolePanel" && typeof m.id === "string" && this.consolePanels) {
