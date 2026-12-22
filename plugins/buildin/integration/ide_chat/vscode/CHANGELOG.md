@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.85 (2026-12-22)
+
+- **Draw a sketch and pin it to the side chat's idea board** (CONCEPT-0150 T-0656 extension; operator
+  follow-up on the side chat/idea-board feature). The side chat's composer gets the same "Draw" tool the
+  main chat's attach-sketch already has (T-0651, `corvin.drawing` v1 format) - drawing there now pins a
+  card to the board (kind `drawing`, thumbnail fetched lazily since this webview has no local-resource
+  access) instead of attaching to a message. No backend schema change: `drawing` was already a valid
+  board-card kind. Also lands the agent's own side of this: a new Forge tool
+  (`assistant.board_sketch`) lets Claude render a sketch (Pillow) and pin it to the same board from a
+  chat turn, through a small file-based inbox the console drains the next time the board is opened (the
+  sandboxed tool has no network access to call the board route directly).
+
 ## 0.6.84 (2026-12-22)
 
 - **"AI Quality Settings" is now built into the Settings window too** (operator, after the Quality gates dashboard two
