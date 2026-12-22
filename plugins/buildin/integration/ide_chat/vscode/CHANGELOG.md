@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.86 (2026-12-22)
+
+- **A composer icon opens the side chat** (operator follow-up: the side chat was only reachable
+  via the command palette or a collapsed sidebar view, with no obvious affordance in the chat
+  itself). A lightbulb icon button sits right next to the sketch tool in the main chat's composer
+  bar, wired through the same `corvinos.openSideChat` command the command-palette entry already
+  used - one way to open it, not a second path.
+
 ## 0.6.85 (2026-12-22)
 
 - **Draw a sketch and pin it to the side chat's idea board** (CONCEPT-0150 T-0656 extension; operator
