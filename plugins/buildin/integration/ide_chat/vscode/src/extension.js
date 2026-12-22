@@ -1097,6 +1097,11 @@ class ChatController {
       case "attachData":
         await this.attachData(m.files);
         break;
+      case "openSideChat":
+        // The composer icon next to the sketch tool (operator request 2026-12-22): same command as
+        // "CorvinOS: Open side chat" / the command palette entry, so there is exactly one way this happens.
+        await vscode.commands.executeCommand("corvinos.openSideChat");
+        break;
       case "media":
         await this.fetchMedia(str(m.id, 20), str(m.path, 512));
         break;
