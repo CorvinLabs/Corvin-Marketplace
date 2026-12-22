@@ -102,6 +102,46 @@ test("a chat that VS Code keeps hidden is brought back to the right bar; a visib
   assert.equal(pkg.contributes.configuration.properties["corvinos.chat.revealOnStart"].default, true);
 });
 
+test("an earlier 'right' choice that lands on the left (side bar on the right) is moved once to the Windows menu, with Undo; nothing else is touched (ADR-0036 amendment 2)", async (t) => {
+  const setup = (userChat, sideBar) => {
+    const h = host(t);
+    const user = { "chat.location": userChat };
+    h.vscode.workspace.getConfiguration = (section) => section === "workbench"
+      ? { get: (k) => (k === "sideBar.location" ? sideBar : undefined) }
+      : { get: (k) => user[k] ?? (k === "chat.location" ? DEFAULT : undefined), inspect: (k) => ({ defaultValue: DEFAULT, globalValue: user[k] }), update: async (k, v) => { user[k] = v; } };
+    const mem = new Map();
+    const context = { globalState: { get: (k) => mem.get(k), update: async (k, v) => { mem.set(k, v); } } };
+    h.shown = [];
+    h.ctl.showChat = async (w) => { h.shown.push(w); };
+    h.notices = [];
+    h.vscode.window.showInformationMessage = async (msg, ...items) => { h.notices.push([msg, items]); return h.pick; };
+    return { h, user, context };
+  };
+  // the operator's case: "right" written by an earlier choice, VS Code's side bar on the right -> moved once, the chat shown with the menu
+  const a = setup("right", "right");
+  assert.equal(await a.h.ext.migrateChatPlace(a.context, a.h.ctl), "moved");
+  assert.equal(a.user["chat.location"], "left");
+  assert.deepEqual(a.h.shown, ["left"]);
+  assert.deepEqual(a.h.notices[0][1], ["Undo"], "the person is told, with Undo");
+  a.user["chat.location"] = "right";            // the person took it back (Undo) - never moved again
+  assert.equal(await a.h.ext.migrateChatPlace(a.context, a.h.ctl), null);
+  assert.equal(a.user["chat.location"], "right");
+  // Undo puts it back and shows it there
+  const u = setup("right", "right");
+  u.h.pick = "Undo";
+  await u.h.ext.migrateChatPlace(u.context, u.h.ctl);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(u.user["chat.location"], "right");
+  assert.deepEqual(u.h.shown, ["left", "right"]);
+  // "right" that really is on the right (side bar on the left), no explicit choice, or the editor: untouched
+  for (const [chat, side] of [["right", "left"], ["right", undefined], [undefined, "right"], ["editor", "right"]]) {
+    const n = setup(chat, side);
+    assert.equal(await n.h.ext.migrateChatPlace(n.context, n.h.ctl), null, `${chat}/${side}`);
+    assert.equal(n.user["chat.location"], chat);
+    assert.deepEqual(n.h.notices, []);
+  }
+});
+
 test("attachments of a video: the picked folder comes back as one source; a cancelled dialog answers too", async (t) => {
   const h = host(t);
   mkdirSync(join(h.dir, "app"));
