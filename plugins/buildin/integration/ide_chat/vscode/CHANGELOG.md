@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.91 (2026-12-23)
+
+- The side chat's composer now uses icon buttons (mic, attach files, attach folder, send/stop) -
+  the same SVG shapes and sizing as the main chat's - and a one-line input that grows with
+  content, matching the main chat exactly. "To agent (btw)" stays a labelled text button on
+  purpose: it is the one action that must never be ambiguous.
+
 ## 0.6.90 (2026-12-23)
 
 - Mic and Files/Folder attach buttons in the side chat, reusing the same primitives the main

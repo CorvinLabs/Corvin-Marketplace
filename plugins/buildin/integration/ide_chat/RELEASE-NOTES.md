@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.91 (2026-12-23)
+
+- Side chat composer now looks like the main chat's: icon buttons, one-line input.
+
 ## 0.6.90 (2026-12-23)
 
 - Mic and file/folder attach in the side chat.
