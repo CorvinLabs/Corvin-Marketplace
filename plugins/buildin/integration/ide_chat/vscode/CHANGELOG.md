@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.95 (2026-12-23)
+
+- The Windows list (Console and Plugins groups) now offers a one-click "Retry connecting to the
+  console" row whenever no console panel is offered for this session, instead of just going
+  quiet - it runs the same start/install path the chat's setup card does.
+
 ## 0.6.94 (2026-12-23)
 
 - **Fix: the console start survives the IDE on managed Windows machines.** Where WMI process creation is refused (access denied), the start now goes through a one-shot Task Scheduler task of the current user instead of a plain child process that died with the IDE window.

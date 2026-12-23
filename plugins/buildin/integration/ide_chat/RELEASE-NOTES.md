@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.95 (2026-12-23)
+
+- A retry button for the Windows list when no console panel is available (Tasks, Knowledge,
+  Plugins, Marketplace) - starts or installs CorvinOS without switching views.
+
 ## 0.6.94 (2026-12-23)
 
 - Console start on managed Windows machines now survives the IDE window closing (Task

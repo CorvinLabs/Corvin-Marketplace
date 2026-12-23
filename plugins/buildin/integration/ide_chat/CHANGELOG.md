@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.95 (2026-12-23)
+
+- A "Retry connecting to the console" row now appears in the Windows list (under Console and
+  under Plugins) whenever the console's panel catalog is empty - one click runs the same start/
+  install path the chat's own setup card does, without switching views. Investigated the report
+  that Tasks/Knowledge/Plugins pages go missing on Windows: that is the documented fallback to
+  the IDE-built view when the console is not reachable, not a routing bug; the actual Windows
+  failure mode (WMI access denied on managed machines) was already fixed in 0.6.94.
+
 ## 0.6.94 (2026-12-23)
 
 - Fixed a managed-Windows regression merged from main: the console start now goes through a
