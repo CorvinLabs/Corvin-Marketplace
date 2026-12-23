@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.90 (2026-12-23)
+
+- Mic and Files/Folder attach buttons in the side chat, reusing the same primitives the main
+  chat uses (the mic shares the main chat's recorder via the existing standalone-recording path,
+  so it can never fight another mic over one microphone).
+
 ## 0.6.89 (2026-12-23)
 
 - **A status dot (green/yellow/red) per chat session** (operator: "user feedback that the user

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.90 (2026-12-23)
+
+- The side chat gets a mic button and Files/Folder attach buttons - same functions as the main
+  chat's composer, reusing the same upload and recording primitives rather than a second
+  implementation.
+
 ## 0.6.89 (2026-12-23)
 
 - Red Send/Stop button while the agent is working (both the main chat and the side chat) - the

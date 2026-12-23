@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.90 (2026-12-23)
+
+- Mic and file/folder attach in the side chat.
+
 ## 0.6.89 (2026-12-23)
 
 - Red Send/Stop button while the agent is working.
