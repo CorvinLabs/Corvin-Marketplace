@@ -155,8 +155,9 @@ class WindowsTree {
       g.consoleArea = a;
       return g;
     });
+    const retry = this.retryItem();
     const held = this.heldItem();
-    return held ? [...out, held] : out;
+    return [...out, ...(retry ? [retry] : []), ...(held ? [held] : [])];
   }
 
   /**
@@ -192,6 +193,24 @@ class WindowsTree {
     h.iconPath = new vscode.ThemeIcon("lock");
     h.command = { command: "corvinos.consolePanel.allow", title: "Allow a sensitive panel" };
     return h;
+  }
+
+  /**
+   * Shown instead of any area when the catalog is empty (operator 2026-12-23: on a machine where the console does not come up by
+   * itself, "Tasks"/"Knowledge" silently fall back to the IDE-built view with no visible way back except reopening the chat).
+   * One click retries the same start/install path the chat's own setup card runs (corvinos.installCorvin -> ctl.setupNow()) without
+   * switching away from this list; a successful connect refreshes this tree by itself (consolePanels.onChange, ADR-2368).
+   */
+  retryItem() {
+    if (this.offered().panels.length || !this.consolePanels) return null;
+    const r = new vscode.TreeItem("Retry connecting to the console", vscode.TreeItemCollapsibleState.None);
+    r.id = "console:retry";
+    r.contextValue = "consoleretry";
+    r.description = this.consolePanels.reason || "no console panel was offered for this session";
+    r.tooltip = "Starts or installs CorvinOS the same way the chat's own setup card does - Tasks, Knowledge and every other console page appear here as soon as it connects.";
+    r.iconPath = new vscode.ThemeIcon("debug-restart");
+    r.command = { command: "corvinos.installCorvin", title: "Retry" };
+    return r;
   }
 
   /** The console page that stands for a CorvinOS window (CONSOLE_PAGE_OF), when the console offers it now; else null. */
@@ -295,7 +314,10 @@ class WindowsTree {
     for (const b of BUILT_IN.filter((x) => x.home === "plugins")) if (!this.pageFor(b.id)) plugin.push(this.coreItem(b));
     const market = pages.filter((p) => p.id === "marketplace").map((p) => this.consoleItem(p));
     const byName = (a, b) => String(a.label).localeCompare(String(b.label));
-    return [...[...surfaces, ...plugin].sort(byName), ...market];
+    // no console page at all (not connected): the Marketplace and every plugin's own console page are both unreachable - say so and
+    // offer the same retry the Console group does, instead of a Plugins group that only ever shows the few IDE-built stand-ins.
+    const retry = !pages.length && !surfaces.length ? this.retryItem() : null;
+    return [...[...surfaces, ...plugin].sort(byName), ...market, ...(retry ? [retry] : [])];
   }
 }
 
