@@ -3860,7 +3860,7 @@ function activate(context) {
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
     // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the minimal QuickPick
-    // input box (default - smallest, fastest to open), the bottom panel (hold-Space-to-talk, multiple questions, docked), or the tab/window.
+    // input box (default - smallest, fastest to open), the bottom panel (multiple questions, docked), or the tab/window.
     vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async () => {
       const style = cfg().get("voiceSummary.popupStyle");
       if (style === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
