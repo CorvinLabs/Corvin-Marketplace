@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.89 (2026-12-23)
+
+- Red Send/Stop button while the agent is working (both the main chat and the side chat) - the
+  button turns red instead of staying the blue accent while it reads "Stop".
+- The side chat opens as a big tab in the shared CorvinOS dock column instead of the collapsed
+  sidebar view - full visibility, and "Open chat in editor" lands in the same column, so both end
+  up as sibling tabs in one big window together.
+- A status dot (green/yellow/red) per chat session, in the chat-switcher dropdown and on the tab
+  icon of a session open as its own editor tab - yellow while a turn streams, red right after one
+  ended in an error, green otherwise.
+
 ## 0.6.87 (2026-12-23)
 
 - **A canvas panel in the side chat (CONCEPT-0171): draw with the agent, reuse old drawings.** Wires the already-live

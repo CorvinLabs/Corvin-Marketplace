@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.89 (2026-12-23)
+
+- Red Send/Stop button while the agent is working.
+- The side chat opens as a big tab instead of the collapsed sidebar view.
+- A status dot (green/yellow/red) per chat session, in the chat switcher and on its tab icon.
+
 ## 0.6.87 (2026-12-23)
 
 - A canvas panel in the side chat: draw with the agent, reuse old drawings - list and reopen past canvases, pen,
