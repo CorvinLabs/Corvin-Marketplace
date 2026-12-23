@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.94 (2026-12-23)
+
+- Console start on managed Windows machines now survives the IDE window closing (Task
+  Scheduler fallback when WMI process creation is refused).
+
 ## 0.6.93 (2026-12-23)
 
 - Side chat board images: real thumbnails, a lightbox to view them large and navigate, and a

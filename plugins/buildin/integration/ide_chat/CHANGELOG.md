@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.94 (2026-12-23)
+
+- Fixed a managed-Windows regression merged from main: the console start now goes through a
+  one-shot Task Scheduler task when WMI process creation is refused, instead of a plain child
+  process that died with the IDE window.
+
 ## 0.6.93 (2026-12-23)
 
 - Board cards with an image (a drawing, or any attachment/visual whose ref ends .png/.jpg/
