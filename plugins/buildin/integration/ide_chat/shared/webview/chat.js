@@ -1497,16 +1497,22 @@
 
   // The chat list is drawn again only when it differs: every state message carries it, and a list that is rebuilt closes under the pointer.
   let chatsKey = "";
+  // Status dot (operator request 2026-12-23): a native <select>'s <option> cannot be styled
+  // per-item, so a coloured-circle emoji is the one cross-platform way to show it inline -
+  // green/yellow/red render in their own colour regardless of the option's text colour.
+  const STATUS_DOT = { busy: "\u{1F7E1}", error: "\u{1F534}", idle: "\u{1F7E2}" };
   function renderChats(sessions) {
-    const list = sessions.filter((s) => s && typeof s.sid === "string").map((s) => [s.sid, String(s.title || "Untitled chat").slice(0, 80)]);
+    const list = sessions.filter((s) => s && typeof s.sid === "string")
+      .map((s) => [s.sid, String(s.title || "Untitled chat").slice(0, 80), s.status || "idle"]);
     const key = JSON.stringify(list);
     if (key === chatsKey) return;
     chatsKey = key;
     const have = new Map([...chatSel.options].map((o) => [o.value, o]));
-    const wanted = list.map(([sid, title]) => {
+    const wanted = list.map(([sid, title, status]) => {
       const o = have.get(sid) || document.createElement("option");
       o.value = sid;
-      if (o.dataset.title !== title) { o.dataset.title = title; o.textContent = title; }
+      const label = `${STATUS_DOT[status] || STATUS_DOT.idle} ${title}`;
+      if (o.dataset.title !== label) { o.dataset.title = label; o.textContent = label; }
       return o;
     });
     chatSel.replaceChildren(...wanted);

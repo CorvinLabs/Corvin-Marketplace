@@ -110,6 +110,7 @@
     const layerVis = new Map();  // layer_id -> bool, client-only "hidden" toggle (the backend has no such field)
     let assetReqSeq = 0;
     const assetReqs = new Map(); // id -> resolve({assetId}) for uploads
+    let pendingImageImport = null; // {b64, name, mime} queued while a canvas is still opening
 
     const wrap = css(el("div", "canvas-panel"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
 
@@ -322,21 +323,30 @@
     stageCanvas.addEventListener("pointerup", finish);
     stageCanvas.addEventListener("pointercancel", finish);
 
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files && fileInput.files[0];
-      fileInput.value = "";
-      if (!file || !canvas) return;
-      const b64 = await new Promise((resolve) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).split(",")[1] || "");
-        r.readAsDataURL(file);
-      });
+    /** Uploads an already-base64 image as a new asset and places it as a new layer. Used by the
+     * "Insert image..." file picker below AND by the lightbox's "Draw on this with the agent"
+     * button (CONCEPT-0150 image-viewer extension, 2026-12-23) - same asset/layer path either way.
+     * If no canvas is open yet, opens one and replays the import once canvasState reports it. */
+    function importImageB64(b64, name, mime) {
+      if (!canvas) { pendingImageImport = { b64, name, mime }; post({ type: "canvasOpen" }); return; }
       const id = `u${++assetReqSeq}`;
       assetReqs.set(id, (assetId) => {
         if (!assetId) return;
         submitOp("add_image_layer", { layer_id: newLayerId(), type: "image", created_at: Date.now() / 1000, asset_ref: assetId, x: 40, y: 40, w: 240, h: 180 });
       });
-      post({ type: "canvasUploadAsset", id, dataB64: b64, name: file.name, mime: file.type || "image/png" });
+      post({ type: "canvasUploadAsset", id, dataB64: b64, name: String(name || "image.png").slice(0, 200), mime: mime || "image/png" });
+    }
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      const b64 = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.readAsDataURL(file);
+      });
+      importImageB64(b64, file.name, file.type || "image/png");
     });
 
     function showPicker() { editor.style.display = "none"; picker.style.display = ""; }
@@ -348,7 +358,10 @@
       if (m.type === "canvasList") { list = Array.isArray(m.canvases) ? m.canvases : []; if (!canvas) renderPicker(); }
       else if (m.type === "canvasState") {
         canvas = m.canvas || null;
-        if (canvas) { showEditor(); renderLayers(); paint(); } else { showPicker(); renderPicker(); }
+        if (canvas) {
+          showEditor(); renderLayers(); paint();
+          if (pendingImageImport) { const imp = pendingImageImport; pendingImageImport = null; importImageB64(imp.b64, imp.name, imp.mime); }
+        } else { showPicker(); renderPicker(); }
       } else if (m.type === "canvasStreamEvent" && m.event && m.event.type === "op" && canvas) {
         // Another actor (the agent, another tab) committed a layer we did not submit ourselves - the host's REST response
         // already updated `canvas` for our OWN ops, so only apply an event for a version we have not already reached.
@@ -378,6 +391,7 @@
       element: wrap,
       handle,
       isOpen: () => !!canvas,
+      importImage: importImageB64,
       destroy() { if (ro) ro.disconnect(); wrap.remove(); },
     };
   }

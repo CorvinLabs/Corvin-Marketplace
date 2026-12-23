@@ -38,13 +38,28 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 .side-preview-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; }
 .side-preview-row .muted { flex: 1; }
 #side-status { font-size: 11px; color: var(--muted); padding: 2px 10px; min-height: 14px; }
-#side-composer { display: flex; gap: 6px; padding: 6px 10px 10px; border-top: 1px solid var(--border); }
-#side-input { flex: 1; min-width: 0; resize: none; min-height: 36px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: 8px; padding: 6px 8px; font: inherit; }
-#side-composer .buttons { display: flex; flex-direction: column; gap: 4px; }
-#side-send { background: var(--side); color: var(--bg); border: 0; }
-#side-canvas-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); font-size: 11px; padding: 2px 8px; }
+/* Icon buttons - same shapes as chat.html (operator request 2026-12-23). */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: transparent; color: var(--fg); border: 1px solid transparent; cursor: pointer; }
+button.icon:hover:not(:disabled) { background: var(--surface-2); }
+button.icon:disabled { opacity: .45; cursor: default; }
+button.icon.sm { width: 24px; height: 24px; color: var(--muted); border-radius: 6px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.round { width: 38px; height: 38px; }
+button.icon.round .svg { width: 18px; height: 18px; }
+.side-ctx { display: flex; align-items: center; gap: 2px; padding: 4px 10px; border-top: 1px solid var(--border); }
+.side-ctx-sep { flex: 1; }
+#side-composer { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: flex-end; }
+#side-input { flex: 1; min-width: 0; resize: none; min-height: 38px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: var(--radius); padding: 8px 10px; font: inherit; line-height: 1.45; }
+#side-send.stop, #side-send[data-state="stop"] { background: var(--error); color: #fff; }
+/* "Stop" interrupts a running answer - a red button is the user-feedback cue the operator asked for (2026-12-22). */
+#side-send.stop { background: var(--error); color: #fff; }
+#side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
+@keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+#side-mic.starting, #side-mic.transcribing { opacity: .7; }
 #side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
 #side-canvas-host[hidden] { display: none; }
+#side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
 .canvas-panel { width: 100%; }
 .canvas-picker-bar, .canvas-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; align-items: center; }
 .canvas-picker-list { padding: 0 8px 8px; overflow-y: auto; }
@@ -63,6 +78,23 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 .canvas-layer-who { border-radius: 6px; padding: 0 4px; font-size: 9px; }
 .who-agent { background: var(--side); color: var(--bg); }
 .who-user { background: var(--border); }
+.side-card-thumb { display: block; width: 100%; max-height: 160px; margin: 4px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); cursor: zoom-in; overflow: hidden; }
+.side-card-thumb img { display: block; width: 100%; max-height: 160px; object-fit: contain; }
+.side-card-thumb.side-card-thumb-error { padding: 10px; font-size: 11px; color: var(--muted); cursor: default; }
+#side-lightbox { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, #000 82%, transparent); }
+#side-lightbox[hidden] { display: none; }
+.lightbox-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: #fff; }
+.lightbox-count { flex: 1; font-size: 12px; opacity: .85; }
+.lightbox-bar button { background: color-mix(in srgb, #fff 14%, transparent); color: #fff; border: 1px solid color-mix(in srgb, #fff 25%, transparent); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.lightbox-bar button:hover:not(:disabled) { background: color-mix(in srgb, #fff 24%, transparent); }
+.lightbox-bar button:disabled { opacity: .4; cursor: default; }
+.lightbox-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px 50px; position: relative; }
+.lightbox-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; background: #fff; }
+.lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); background: color-mix(in srgb, #fff 16%, transparent); color: #fff; border: 1px solid color-mix(in srgb, #fff 25%, transparent); border-radius: 50%; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
+.lightbox-nav:hover:not(:disabled) { background: color-mix(in srgb, #fff 28%, transparent); }
+.lightbox-nav:disabled { opacity: .3; cursor: default; }
+.lightbox-prev { left: 8px; }
+.lightbox-next { right: 8px; }
 </style>
 </head>
 <body>
@@ -71,8 +103,6 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   <span id="side-target" role="status">Agent: no chat open</span>
 </div>
 <div id="side-log" aria-live="polite"></div>
-<button type="button" id="side-canvas-toggle" aria-expanded="false">Canvas (draw with the agent)</button>
-<div id="side-canvas-host" hidden></div>
 <button type="button" id="side-board-toggle" aria-expanded="true">Idea board <span id="side-board-count">0</span></button>
 <div id="side-board">
   <div id="side-board-list"></div>
@@ -84,9 +114,30 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     <button type="button" id="side-preview-cancel">Cancel</button><button type="button" id="side-preview-send" class="primary">Send to agent</button></div>
 </div>
 <div id="side-status" role="status"></div>
+<div class="side-ctx">
+  <button type="button" id="side-canvas-toggle" class="icon sm" title="Canvas - draw together with the agent" aria-label="Canvas - draw together with the agent" aria-expanded="false"><span data-icon="pencil"></span></button>
+  <button type="button" id="side-attach-files" class="icon sm" title="Attach files" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+  <button type="button" id="side-attach-folder" class="icon sm" title="Attach a folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
+  <span class="side-ctx-sep"></span>
+  <button type="button" id="side-btw" disabled>To agent (btw)</button>
+</div>
+<div id="side-canvas-host" hidden></div>
 <div id="side-composer">
-  <textarea id="side-input" rows="2" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
-  <div class="buttons"><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
+  <textarea id="side-input" rows="1" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
+  <button type="button" id="side-mic" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button type="button" id="side-send" class="icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
+</div>
+<div id="side-lightbox" hidden role="dialog" aria-modal="true" aria-label="Drawing viewer">
+  <div class="lightbox-bar">
+    <span id="lightbox-count" class="lightbox-count"></span>
+    <button type="button" id="lightbox-draw">Draw on this with the agent</button>
+    <button type="button" id="lightbox-close">Close</button>
+  </div>
+  <div class="lightbox-stage">
+    <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Previous image">&#8249;</button>
+    <img id="lightbox-img" alt="">
+    <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next image">&#8250;</button>
+  </div>
 </div>
 <script nonce="{{NONCE}}">{{MARKDOWN_JS}}</script>
 <script nonce="{{NONCE}}">{{CANVAS_PANEL_JS}}</script>

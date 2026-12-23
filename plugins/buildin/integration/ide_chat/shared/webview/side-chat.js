@@ -12,6 +12,27 @@
   "use strict";
   const vscode = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : { postMessage() {} };
   const $ = (id) => document.getElementById(id);
+
+  // Same icon shapes as chat.html's own ICONS map (operator request 2026-12-23) - just the five
+  // this page actually uses, not the whole set.
+  const ICONS = {
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    paperclip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+    pencil: '<path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z"/><path d="M14 7l3 3"/>',
+  };
+  function iconSvg(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+  }
+  function setIcon(btn, name) {
+    const el = btn && btn.querySelector("[data-icon]");
+    if (!el) return;
+    el.dataset.icon = name;
+    el.innerHTML = iconSvg(name);
+  }
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = iconSvg(el.dataset.icon);
   const log = $("side-log");
   const input = $("side-input");
   const sendBtn = $("side-send");
@@ -81,7 +102,10 @@
 
   function setBusy(on) {
     busy = on;
-    sendBtn.textContent = on ? "Stop" : "Send";
+    sendBtn.dataset.state = on ? "stop" : "send";
+    sendBtn.classList.toggle("stop", on);
+    sendBtn.setAttribute("aria-label", on ? "Stop the answer" : "Send");
+    setIcon(sendBtn, on ? "stop" : "send");
   }
 
   function renderTarget() {
@@ -119,6 +143,7 @@
       boardList.append(e);
       return;
     }
+    const imageCards = cards.filter((c) => isImageRef(c.ref));
     for (const c of cards) {
       const card = document.createElement("div");
       card.className = `side-card kind-${c.kind}`;
@@ -129,7 +154,7 @@
       kind.className = "side-card-kind";
       kind.textContent = c.kind;
       head.append(kind);
-      if (c.ref) {
+      if (c.ref && !isImageRef(c.ref)) {
         const ref = document.createElement("span");
         ref.className = "muted side-card-ref";
         ref.textContent = c.ref;
@@ -137,14 +162,127 @@
       }
       const un = button("Unpin", "side-unpin", () => vscode.postMessage({ type: "unpin", id: c.id }));
       head.append(un);
+      card.append(head);
+      if (isImageRef(c.ref)) {
+        const thumbBtn = document.createElement("button");
+        thumbBtn.type = "button";
+        thumbBtn.className = "side-card-thumb";
+        thumbBtn.setAttribute("aria-label", "Open this drawing - view large, navigate, draw together with the agent");
+        const thumbImg = document.createElement("img");
+        thumbImg.alt = "";
+        thumbBtn.append(thumbImg);
+        requestMedia(c.ref).then((m) => { thumbImg.src = `data:${m.mime};base64,${m.b64}`; }).catch(() => {
+          thumbBtn.classList.add("side-card-thumb-error");
+          thumbBtn.textContent = "Could not load this image.";
+        });
+        thumbBtn.addEventListener("click", () => openLightbox(imageCards, imageCards.indexOf(c)));
+        card.append(thumbBtn);
+      }
       const body = document.createElement("div");
       body.className = "side-card-text";
       body.textContent = c.text || "";
       const toAgent = button("To agent (btw)", "side-card-btw", () => openPreview(c.text || c.ref || ""));
-      card.append(head, body, toAgent);
+      card.append(body, toAgent);
       boardList.append(card);
     }
   }
+
+  // A card is an image if its ref names one, regardless of its kind - "drawing" is the agent/
+  // sketch-tool path, but "attachment"/"visual" (BOARD_CARD_KINDS) can just as well be a pinned
+  // PNG/JPEG. The kind alone is not a reliable signal (operator request 2026-12-23: images as a
+  // visible medium, not just a path string).
+  const IMAGE_REF_RE = /\.(png|jpe?g|webp|gif)$/i;
+  function isImageRef(ref) { return typeof ref === "string" && IMAGE_REF_RE.test(ref); }
+
+  // ---- fetching board-image bytes through the host (SideChatController.fetchMedia) ---------
+  const mediaCache = new Map();   // ref -> {mime, b64}
+  const mediaWaiters = new Map(); // reqId -> {resolve, reject, ref}
+  let mediaReqSeq = 0;
+  function requestMedia(ref) {
+    if (mediaCache.has(ref)) return Promise.resolve(mediaCache.get(ref));
+    return new Promise((resolve, reject) => {
+      const id = `sm${++mediaReqSeq}`;
+      mediaWaiters.set(id, { resolve, reject, ref });
+      vscode.postMessage({ type: "fetchMedia", id, ref });
+    });
+  }
+  function onMediaResult(m) {
+    const w = mediaWaiters.get(m.id);
+    if (!w) return;
+    mediaWaiters.delete(m.id);
+    if (m.ok) {
+      const entry = { mime: String(m.mime || "image/png"), b64: String(m.b64 || "") };
+      mediaCache.set(w.ref, entry);
+      w.resolve(entry);
+    } else {
+      w.reject(new Error(String(m.error || "The image could not be loaded.")));
+    }
+  }
+
+  // ---- the image lightbox: navigate every drawing card on the board, zoom to full view, jump
+  // into the canvas panel to keep drawing on it together with the agent (operator request
+  // 2026-12-23: "mach das die bilder als medium sichtbar sind... navigieren und gross machen...
+  // und darauf selbst zeichnen kann"). -----------------------------------------------------
+  const lightbox = $("side-lightbox");
+  const lightboxImg = $("lightbox-img");
+  const lightboxCount = $("lightbox-count");
+  const lightboxPrev = $("lightbox-prev");
+  const lightboxNext = $("lightbox-next");
+  let lightboxCards = [];
+  let lightboxIndex = -1;
+
+  function showLightboxCard() {
+    const c = lightboxCards[lightboxIndex];
+    if (!c) return;
+    lightboxCount.textContent = `${lightboxIndex + 1} / ${lightboxCards.length}`;
+    lightboxPrev.disabled = lightboxNext.disabled = lightboxCards.length < 2;
+    lightboxImg.removeAttribute("src");
+    lightboxImg.alt = "Loading...";
+    requestMedia(c.ref).then((m) => {
+      if (lightboxCards[lightboxIndex] !== c) return; // navigated away while this was loading
+      lightboxImg.src = `data:${m.mime};base64,${m.b64}`;
+      lightboxImg.alt = c.text || c.ref || "Drawing";
+    }).catch((e) => { if (lightboxCards[lightboxIndex] === c) lightboxImg.alt = e.message || "Could not load this image."; });
+  }
+
+  function openLightbox(cards, index) {
+    lightboxCards = cards;
+    lightboxIndex = index;
+    lightbox.hidden = false;
+    showLightboxCard();
+  }
+
+  function closeLightbox() {
+    lightbox.hidden = true;
+    lightboxCards = [];
+    lightboxIndex = -1;
+  }
+
+  function lightboxStep(delta) {
+    if (!lightboxCards.length) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxCards.length) % lightboxCards.length;
+    showLightboxCard();
+  }
+
+  lightboxPrev.addEventListener("click", () => lightboxStep(-1));
+  lightboxNext.addEventListener("click", () => lightboxStep(1));
+  $("lightbox-close").addEventListener("click", closeLightbox);
+  document.addEventListener("keydown", (e) => {
+    if (lightbox.hidden) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") lightboxStep(-1);
+    else if (e.key === "ArrowRight") lightboxStep(1);
+  });
+
+  $("lightbox-draw").addEventListener("click", () => {
+    const c = lightboxCards[lightboxIndex];
+    if (!c) return;
+    requestMedia(c.ref).then((m) => {
+      const panel = ensureCanvasOpen();
+      if (panel) panel.importImage(m.b64, c.ref.split("/").pop(), m.mime);
+      closeLightbox();
+    }).catch(() => {});
+  });
 
   function openPreview(text) {
     previewText.value = String(text || "").slice(0, 4000);
@@ -207,19 +345,38 @@
     $("side-board-toggle").setAttribute("aria-expanded", String(!b.hidden));
   });
 
+  // Mic + attach (operator request 2026-12-23: "same functions as the main chat"). Mic reuses the
+  // main ChatController's recorder (sideChat.js's micStart/micStop -> standaloneStartRecording),
+  // the same guarantee the Voice Summary panel already relies on so two recordings can never fight
+  // over one microphone.
+  const micBtn = $("side-mic");
+  let micRecording = false;
+  micBtn.addEventListener("click", () => {
+    vscode.postMessage({ type: micRecording ? "micStop" : "micStart" });
+  });
+  $("side-attach-files").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "files" }));
+  $("side-attach-folder").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "folder" }));
+
   // The canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): mounted lazily on first toggle-open, so a
   // side chat that never draws pays nothing for it. `vscode.postMessage` is the same channel this page already uses.
   let canvasPanel = null;
   const canvasHost = $("side-canvas-host");
   const canvasToggle = $("side-canvas-toggle");
-  canvasToggle.addEventListener("click", () => {
-    const opening = canvasHost.hidden;
-    canvasHost.hidden = !opening;
-    canvasToggle.setAttribute("aria-expanded", String(opening));
-    if (opening && !canvasPanel && window.CorvinCanvasPanel) {
+  /** Makes the canvas panel visible and mounted, without touching an already-open one - the
+   * toggle button's open half, reused by the lightbox's "Draw on this" button so it does not
+   * need its own idea of how the panel gets shown. */
+  function ensureCanvasOpen() {
+    if (canvasHost.hidden) { canvasHost.hidden = false; canvasToggle.setAttribute("aria-expanded", "true"); }
+    if (!canvasPanel && window.CorvinCanvasPanel) {
       canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m) });
       vscode.postMessage({ type: "canvasList" });
     }
+    return canvasPanel;
+  }
+  canvasToggle.addEventListener("click", () => {
+    if (canvasHost.hidden) { ensureCanvasOpen(); return; }
+    canvasHost.hidden = true;
+    canvasToggle.setAttribute("aria-expanded", "false");
   });
 
   window.addEventListener("message", (e) => {
@@ -229,12 +386,26 @@
     else if (m.type === "history") renderHistory(Array.isArray(m.turns) ? m.turns : []);
     else if (m.type === "event" && m.event) onEvent(m.event);
     else if (m.type === "board") renderBoard(m.board);
+    else if (m.type === "mediaResult" && typeof m.id === "string") onMediaResult(m);
     else if (/^canvas/.test(m.type)) { if (canvasPanel) canvasPanel.handle(m); }
     else if (m.type === "btwResult") {
       const words = { injected: "delivered to the running answer", queued: "queued - delivered when the answer reads input", no_active_stream: "not delivered - the main chat is not answering", refused: `refused${m.reason ? ` (${m.reason})` : ""}`, failed: `failed${m.reason ? ` (${m.reason})` : ""}` };
       status.textContent = `Note: ${words[m.status] || m.status}`;
       // every state that did not deliver puts the text back, so nothing is lost (CONCEPT-0107)
       if (m.status !== "injected" && m.status !== "queued" && m.text) openPreview(m.text);
+    } else if (m.type === "micState") {
+      micRecording = !!m.recording;
+      micBtn.classList.toggle("recording", micRecording);
+      micBtn.classList.toggle("starting", !!m.starting);
+      micBtn.classList.toggle("transcribing", !!m.transcribing);
+      micBtn.setAttribute("aria-label", m.transcribing ? "Transcribing" : micRecording ? "Stop recording" : "Voice input");
+    } else if (m.type === "micTranscript" && typeof m.text === "string") {
+      input.value = (input.value ? `${input.value} ` : "") + m.text;
+      input.focus();
+    } else if (m.type === "attached") {
+      const ok = Array.isArray(m.files) ? m.files.length : 0;
+      const bad = Array.isArray(m.failed) ? m.failed.length : 0;
+      if (ok || bad) status.textContent = `Attached ${ok} file(s)${bad ? `, ${bad} failed` : ""}.`;
     } else if (m.type === "error") line("error", String(m.message || "Error"));
   });
   renderTarget();

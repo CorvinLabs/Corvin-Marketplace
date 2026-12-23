@@ -50,6 +50,10 @@ button:hover:not(:disabled) { background: color-mix(in srgb, var(--btn2-bg) 82%,
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-fg); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+/* "Stop" is a different action from "Send" (it interrupts a running answer) - a red button, not the blue send accent,
+   is the user-feedback cue the operator asked for (2026-12-22): "you see at a glance that the agent is working". */
+button.primary[data-state="stop"] { background: var(--error); color: #fff; }
+button.primary[data-state="stop"]:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 88%, var(--fg)); }
 button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 * { scrollbar-width: thin; scrollbar-color: var(--surface-2) transparent; }
