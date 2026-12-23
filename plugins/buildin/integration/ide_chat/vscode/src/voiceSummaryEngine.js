@@ -108,7 +108,12 @@ class VoiceSummaryEngine {
       const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content });
       text = await session.ask(prompt);
     } catch (e) {
-      if (myGen === this._generation) this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "error", error: String(e && e.message || e) });
+      // A generation the person has since switched away from (renderActive bumped `_generation`) must not pop an
+      // error toast for a file they are no longer looking at - only its OWN view update is guarded here; the
+      // rethrow carries `voiceSummaryStale` so generateForActive's showErrorMessage can skip it too.
+      const stale = myGen !== this._generation;
+      if (!stale) this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "error", error: String(e && e.message || e) });
+      if (e && typeof e === "object") e.voiceSummaryStale = stale;
       throw e;
     }
     const sections = parseSections(text, headings);
@@ -136,7 +141,7 @@ class VoiceSummaryEngine {
           this.postAudio(heard);
         }
       }
-    } catch (e) { vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
+    } catch (e) { if (!(e && e.voiceSummaryStale)) vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
   }
 
   /** Forwards a spoken clip to the view's thin replay player (user feedback 2026-12-21: "wenn die Voice Summary

@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.95",
+  "version": "0.6.97",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -995,18 +995,18 @@
           },
           "corvinos.voiceSummary.popupStyle": {
             "type": "string",
-            "default": "panel",
+            "default": "quickpick",
             "enum": [
               "panel",
               "quickpick",
               "window"
             ],
             "enumDescriptions": [
-              "Docked at the bottom of the window (next to Terminal/Output - drag it to the right if you want it there), with the full mic + text mini chat: hold Space to dictate, Enter to send, ask as many questions as you like.",
-              "A one-line input box with just a mic and a send button - the smallest popup VS Code has, no item list, no chat log, no hold-to-talk (VS Code's quick-input has no key-hold events).",
-              "The full mic + text mini chat, opened as a tab beside your code in this window - never a separate OS window."
+              "Docked at the bottom of the window (next to Terminal/Output - drag it to the right if you want it there), with the full mic + text mini chat: click the mic or press Ctrl+Alt+M to dictate, Enter to send, ask as many questions as you like.",
+              "A one-line input box with just a mic and a send button - the smallest popup VS Code has, no item list, no chat log. Click the mic or press Ctrl+Alt+M (while the popup is focused) to dictate.",
+              "The full mic + text mini chat, opened as a tab beside your code in this window - never a separate OS window. Same mic controls as panel."
             ],
-            "markdownDescription": "What the status bar's Voice Summary button opens. VS Code has no API to anchor a custom popup to a status bar item's screen position or to the bottom-right corner specifically - **panel** is the closest real docking VS Code offers (the same bottom area Terminal/Output use), and the only style with hold-Space-to-talk, since quickpick/window and VS Code's own notifications cannot capture key-hold events."
+            "markdownDescription": "What the status bar's Voice Summary button opens. VS Code has no API to anchor a custom popup to a status bar item's screen position or to the bottom-right corner specifically - **quickpick** is the default (smallest, fastest to open); **panel** is the closest real docking VS Code offers (the same bottom area Terminal/Output use). All three toggle dictation the same way (click the mic icon, or Ctrl+Alt+M) - none holds-to-talk."
           }
         }
       },

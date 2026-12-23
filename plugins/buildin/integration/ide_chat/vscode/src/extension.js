@@ -3475,10 +3475,11 @@ async function showRightOnce(context) {
  * The mic button uses the SAME standalone recording pipeline the panel's own mic does.
  */
 /** The currently-open quickpick's mic toggle, if any - set/cleared by openVoiceSummaryQuickPick itself, called by
- * the corvinos.voiceSummary.quickPickMicToggle command (contributes.keybindings: ctrl+m, when: inQuickOpen). A
+ * the corvinos.voiceSummary.quickPickMicToggle command (contributes.keybindings: ctrl+alt+m, when: inQuickOpen). A
  * dedicated chord instead of Space (user feedback 2026-12-21: "gibts keine andere Taste die frei ist... wie
  * Strg+M") - Space inside InputBox can only be made to work by intercepting ordinary typing (onDidChangeValue sees
- * the character only after it landed), which is exactly the awkwardness that prompted the request. A real
+ * the character only after it landed), which is exactly the awkwardness that prompted the request. Plain Ctrl+M
+ * already has a VS Code default (editor.action.toggleTabFocusMode) that wins the chord, hence Ctrl+Alt+M. A real
  * keybinding never touches typed text at all. */
 let activeQuickPickMicToggle = null;
 
@@ -3549,11 +3550,11 @@ async function openVoiceSummaryWindow(voiceSummaryView, engine) {
 }
 
 /**
- * Default style (user feedback 2026-12-21: "unten rechts... kannst du es nicht andocken" + hold-Space-to-talk with
- * multiple questions): reveals the SAME Voice Summary webview docked in the bottom panel area (next to Terminal/
- * Output - the closest real docking VS Code offers outside the sidebar/editor-tab axis; drag the tab to the right
- * side of that area for something close to "unten rechts"). Unlike QuickPick/InputBox, this is a full webview, so
- * voiceSummary.html's existing hold-Space-to-dictate + Enter-to-send + multi-turn Q&A log all work here unchanged.
+ * "panel" style (user feedback 2026-12-21: "unten rechts... kannst du es nicht andocken", multiple questions):
+ * reveals the SAME Voice Summary webview docked in the bottom panel area (next to Terminal/Output - the closest
+ * real docking VS Code offers outside the sidebar/editor-tab axis; drag the tab to the right side of that area for
+ * something close to "unten rechts"). Unlike QuickPick/InputBox, this is a full webview, so voiceSummary.html's
+ * existing mic-toggle (click or Ctrl+Alt+M) + Enter-to-send + multi-turn Q&A log all work here unchanged.
  */
 async function openVoiceSummaryPanel(engine) {
   try { await vscode.commands.executeCommand("corvinos.voiceSummaryBottomPanel.focus"); } catch { /* ignore: the view still resolves once the panel area is shown */ }
@@ -3858,8 +3859,8 @@ function activate(context) {
       await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak, speakStandalone });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
-    // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the bottom panel
-    // (default - hold-Space-to-talk, multiple questions, docked), the minimal QuickPick input box, or the tab/window.
+    // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the minimal QuickPick
+    // input box (default - smallest, fastest to open), the bottom panel (hold-Space-to-talk, multiple questions, docked), or the tab/window.
     vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async () => {
       const style = cfg().get("voiceSummary.popupStyle");
       if (style === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
@@ -3876,8 +3877,10 @@ function activate(context) {
     // line 1 is small, theme-colored gray text that easily loses to other CodeLens providers (Pylance, Git) crowding the
     // same line, or gets missed entirely under a "+N" collapse. The status bar lives in a fixed, always-visible spot and
     // carries one of the two backgrounds the API actually renders (warning/error - see VS Code's own StatusBarItem.color
-    // docs), so this one is never confused for plain text. Click = generate (always fresh) + read aloud immediately, via
-    // speakStandalone so it is heard whether or not the Voice Summary panel or the chat view happen to be open.
+    // docs), so this one is never confused for plain text. Click opens whatever corvinos.voiceSummary.popupStyle picks
+    // (openFromStatusBar below) - with the default "quickpick" that is the minimal input box (empty + Enter = a fresh
+    // summary read aloud); "panel"/"window" generate+speak immediately on click. All three go through speakStandalone
+    // so it is heard whether or not the Voice Summary panel or the chat view happen to be open.
     (() => {
       const voiceSummaryBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
       voiceSummaryBar.name = "CorvinOS Voice Summary";

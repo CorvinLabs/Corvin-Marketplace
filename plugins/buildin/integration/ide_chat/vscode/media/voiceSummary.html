@@ -195,6 +195,15 @@ function clearQa() {
   el("qaMessages").innerHTML = "";
   el("qaEmpty").style.display = "";
   pendingAsk.clear();
+  // A question asked about the PREVIOUS file may still be in flight (up to the backend
+  // 120s turn timeout) when the person switches files - without this, "Ask" stayed
+  // disabled on the NEW file's view until that stale answer (or timeout) eventually
+  // arrived, even though this file never asked anything. The stale qaAnswer, once it
+  // does arrive, finds no pendingAsk entry and is otherwise a no-op (see the message
+  // handler below).
+  el("ask").disabled = false;
+  answering = false;
+  updateStatusDot();
 }
 
 function sendQuestion() {

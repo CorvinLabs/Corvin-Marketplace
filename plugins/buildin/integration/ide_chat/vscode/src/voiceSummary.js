@@ -197,7 +197,16 @@ class VoiceSummarySession {
     }
     const events = [];
     const states = [];
-    const conn = new this.ChatConnection(this.client, this.sid, { onEvent: (e) => events.push(e), onState: (s) => states.push(s) });
+    // `onGone` (server code 4404: this session no longer exists - e.g. the console restarted or swept it) must clear
+    // `this.sid`, mirroring the main chat's own onGone/recoverFromGone (extension.js). Without this, `_ensureConnected`
+    // keeps reusing the dead sid forever: every future call reopens a ChatConnection against a session the server has
+    // already forgotten, which never reaches "connected" and only fails after the full 20s timeout below - Voice
+    // Summary would stay broken until the window reloads, surviving no console restart.
+    const conn = new this.ChatConnection(this.client, this.sid, {
+      onEvent: (e) => events.push(e),
+      onState: (s) => states.push(s),
+      onGone: () => { if (this.sid === conn.sid) { this.sid = null; this.conn = null; } },
+    });
     conn._events = events; // the one place this module reaches into ChatConnection's innards; kept private to this file
     conn._states = states;
     await conn.start();
@@ -205,6 +214,7 @@ class VoiceSummarySession {
       const t0 = Date.now();
       const t = setInterval(() => {
         if (states.includes("connected")) { clearInterval(t); resolve(); }
+        else if (states.includes("gone")) { clearInterval(t); reject(new Error("Voice Summary session was deleted in the console; retry")); }
         else if (states.includes("offline") || Date.now() - t0 > 20_000) { clearInterval(t); reject(new Error("Voice Summary chat did not connect")); }
       }, 100);
     });

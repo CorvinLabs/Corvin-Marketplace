@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.97 (2026-12-24)
+
+- Adversarial review of the Voice Summary system: a dead chat session (console restart, or the
+  session swept server-side) no longer leaves Voice Summary permanently broken until a window
+  reload - `VoiceSummarySession` now reacts to the same "gone" signal the main chat already
+  recovers from and opens a fresh session next time. A stale, already-abandoned generation no
+  longer pops an error toast for a file you've since switched away from. Switching files while a
+  question is still being answered no longer leaves "Ask" stuck disabled on the new file. Fixed
+  stale doc comments/setting descriptions left over from the quickpick-default change below
+  (a `Ctrl+M` reference that was actually `Ctrl+Alt+M`, and a "hold Space to dictate" claim the
+  implementation never had - every popup style toggles dictation by click or Ctrl+Alt+M, none
+  holds-to-talk).
+
+## 0.6.96 (2026-12-23)
+
+- The status bar's Voice Summary button now defaults to the minimal QuickPick input box
+  (`corvinos.voiceSummary.popupStyle`, default **quickpick**) - smallest and fastest to open;
+  switch back to **panel** (docked, full mic + text mini chat) or **window** in settings.
+
 ## 0.6.95 (2026-12-23)
 
 - The Windows list (Console and Plugins groups) now offers a one-click "Retry connecting to the
