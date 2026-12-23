@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.92 (2026-12-23)
+
+- Fixed a duplicate `#side-canvas-toggle`/`#side-canvas-host` left by a flawed patch-script check
+  in the previous release's commit. Removed the stale old-position pair; the icon-row toggle from
+  0.6.91 is now the only one.
+- Backend E2E proof for the canvas panel's agent-draw path (CONCEPT-0171): a real Forge-tool call
+  to `assistant.canvas_draw` → the live drain → `core.canvas.storage` → the REST projection the
+  side chat's `getCanvas()` reads, all verified end to end against a sandboxed tenant.
+
 ## 0.6.91 (2026-12-23)
 
 - The side chat's composer now uses icon buttons (mic, attach files, attach folder, send/stop) -

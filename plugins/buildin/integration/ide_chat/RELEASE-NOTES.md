@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.92 (2026-12-23)
+
+- Fixed a duplicate canvas toggle/host button left by the previous release's commit.
+- Verified end to end: an agent can really draw into the side chat's shared canvas.
+
 ## 0.6.91 (2026-12-23)
 
 - Side chat composer now looks like the main chat's: icon buttons, one-line input.

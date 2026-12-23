@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.92 (2026-12-23)
+
+- Fixed a duplicate canvas-toggle/host left by a flawed patch-script "already applied" check in
+  0.6.91's commit (the pencil-icon canvas button and its panel host existed twice: the old
+  full-width text button near the chat log, and the new icon-row one). Removed the stale pair.
+- E2E-verified the operator's "agent draws a picture, it shows up in the side chat" scenario at
+  the backend boundary: a real sandboxed `assistant.canvas_draw` Forge-tool call wrote a stroke
+  layer to a real canvas's agent-ops inbox; the same drain the live WS route runs applied it
+  through `core.canvas.storage.append_op`, tagged `added_by="agent"`; the REST projection
+  (`GET .../chat/<sid>/<canvas_id>`, what `getCanvas()`/`openCanvas()` surface to the side chat's
+  canvas panel) reflected the new layer and the exact `agent_inbox_path` the tool was given. Not
+  verified here: actual rendering in a live VS Code webview (no browser automation available).
+
 ## 0.6.91 (2026-12-23)
 
 - Side chat composer: icon buttons and a one-line input, matching the main chat's look.
