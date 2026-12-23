@@ -608,6 +608,8 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 #side-send { background: var(--side); color: var(--bg); border: 0; }
 /* "Stop" interrupts a running answer - a red button is the user-feedback cue the operator asked for (2026-12-22). */
 #side-send.stop { background: var(--error); color: #fff; }
+#side-mic.recording { background: var(--error); color: #fff; }
+#side-mic.starting, #side-mic.transcribing { opacity: .7; }
 #side-canvas-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); font-size: 11px; padding: 2px 8px; }
 #side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
 #side-canvas-host[hidden] { display: none; }
@@ -652,7 +654,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 <div id="side-status" role="status"></div>
 <div id="side-composer">
   <textarea id="side-input" rows="2" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
-  <div class="buttons"><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
+  <div class="buttons"><button type="button" id="side-mic" title="Voice input">Mic</button><button type="button" id="side-attach-files" title="Attach files">Files</button><button type="button" id="side-attach-folder" title="Attach a folder">Folder</button><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
 </div>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
@@ -1582,6 +1584,18 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     $("side-board-toggle").setAttribute("aria-expanded", String(!b.hidden));
   });
 
+  // Mic + attach (operator request 2026-12-23: "same functions as the main chat"). Mic reuses the
+  // main ChatController's recorder (sideChat.js's micStart/micStop -> standaloneStartRecording),
+  // the same guarantee the Voice Summary panel already relies on so two recordings can never fight
+  // over one microphone.
+  const micBtn = $("side-mic");
+  let micRecording = false;
+  micBtn.addEventListener("click", () => {
+    vscode.postMessage({ type: micRecording ? "micStop" : "micStart" });
+  });
+  $("side-attach-files").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "files" }));
+  $("side-attach-folder").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "folder" }));
+
   // The canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): mounted lazily on first toggle-open, so a
   // side chat that never draws pays nothing for it. `vscode.postMessage` is the same channel this page already uses.
   let canvasPanel = null;
@@ -1610,6 +1624,19 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
       status.textContent = `Note: ${words[m.status] || m.status}`;
       // every state that did not deliver puts the text back, so nothing is lost (CONCEPT-0107)
       if (m.status !== "injected" && m.status !== "queued" && m.text) openPreview(m.text);
+    } else if (m.type === "micState") {
+      micRecording = !!m.recording;
+      micBtn.classList.toggle("recording", micRecording);
+      micBtn.classList.toggle("starting", !!m.starting);
+      micBtn.classList.toggle("transcribing", !!m.transcribing);
+      micBtn.textContent = m.transcribing ? "..." : micRecording ? "Stop" : "Mic";
+    } else if (m.type === "micTranscript" && typeof m.text === "string") {
+      input.value = (input.value ? `${input.value} ` : "") + m.text;
+      input.focus();
+    } else if (m.type === "attached") {
+      const ok = Array.isArray(m.files) ? m.files.length : 0;
+      const bad = Array.isArray(m.failed) ? m.failed.length : 0;
+      if (ok || bad) status.textContent = `Attached ${ok} file(s)${bad ? `, ${bad} failed` : ""}.`;
     } else if (m.type === "error") line("error", String(m.message || "Error"));
   });
   renderTarget();

@@ -3580,7 +3580,7 @@ function activate(context) {
   surfaceHost.openIn = openIn;
   // The side chat (CONCEPT-0150, T-0654): its own view and controller, bound to the main chat that is open (ctl.publishMain).
   const sideChat = new SideChatController({
-    context, getClient: () => ctl.client, loadClient,
+    context, getClient: () => ctl.client, loadClient, mainCtl: ctl,
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   ctl.sideChat = sideChat;

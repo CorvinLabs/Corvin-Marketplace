@@ -16,15 +16,22 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { uploadPaths } = require("./attachments");
 
 const SID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 class SideChatController {
-  /** deps: { context, getClient(): CorvinClient|null, loadClient(): Promise<module>, log(msg) } */
+  /** deps: { context, getClient(): CorvinClient|null, loadClient(): Promise<module>, mainCtl: ChatController, log(msg) } */
   constructor(deps) {
     this.context = deps.context;
     this.getClient = deps.getClient;
     this.loadClient = deps.loadClient;
+    // The main ChatController - NOT for its chat, only for its mic (standaloneStartRecording/
+    // standaloneStopRecording, operator request 2026-12-23: "same functions as the main chat").
+    // Reusing it is what already keeps the Voice Summary panel's mic from fighting the main
+    // chat's over one microphone (CONCEPT-0150's original risk) - the side chat gets the same
+    // guarantee for free instead of owning a second Recorder instance.
+    this.mainCtl = deps.mainCtl || null;
     this.log = deps.log || (() => {});
     this.view = null;
     this.main = null;        // { sid, title, running }
@@ -294,6 +301,65 @@ class SideChatController {
     }
   }
 
+  attachedReply(files, failed, sid = this.sideSid) {
+    this.post({ type: "attached", files, failed, sid });
+  }
+
+  /** Same functions as the main chat's attach (operator request 2026-12-23): a file/folder picker,
+   * uploaded into the side session's own workdir - lazily created first if needed. Mirrors
+   * ChatController.attachPick/attachPaths exactly, just against `ensureSide()` instead of `this.sid`. */
+  async attachPick(kind) {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uris = await vscode.window.showOpenDialog({
+      canSelectFiles: kind === "files", canSelectFolders: kind === "folder", canSelectMany: true,
+      openLabel: kind === "folder" ? "Attach folder" : "Attach", title: kind === "folder" ? "Attach a folder to the side chat" : "Attach files to the side chat",
+      ...(folder ? { defaultUri: folder } : {}),
+    });
+    if (!uris?.length) return this.attachedReply([], []);
+    const client = this.getClient();
+    if (!client) return this.attachedReply([], [{ name: "files", error: "CorvinOS is not connected" }]);
+    let sid;
+    try {
+      sid = await this.ensureSide();
+    } catch (e) {
+      return this.attachedReply([], [{ name: "files", error: e.message }]);
+    }
+    const local = uris.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+    try {
+      const r = await uploadPaths(client, sid, local);
+      this.attachedReply(r.files, r.failed, sid);
+    } catch (e) {
+      this.attachedReply([], [{ name: "files", error: e.message }], sid);
+    }
+  }
+
+  /** Files the page read itself (a drop, a pasted image): [{name, mime, b64}]. */
+  async attachData(files) {
+    const client = this.getClient();
+    if (!client) return this.attachedReply([], [{ name: "files", error: "CorvinOS is not connected" }]);
+    let sid;
+    try {
+      sid = await this.ensureSide();
+    } catch (e) {
+      return this.attachedReply([], [{ name: "files", error: e.message }]);
+    }
+    const list = (Array.isArray(files) ? files : []).slice(0, 10).filter((f) => f && typeof f.b64 === "string" && typeof f.name === "string" && f.b64.length <= 30_000_000);
+    if (!list.length) return this.attachedReply([], [{ name: "files", error: "nothing to attach" }], sid);
+    const failed = [];
+    const items = [];
+    for (const f of list) {
+      const data = new Uint8Array(Buffer.from(f.b64, "base64"));
+      if (!data.length) failed.push({ name: f.name.slice(0, 200), error: "is empty" });
+      else items.push({ name: f.name.slice(0, 200), mime: typeof f.mime === "string" ? f.mime.slice(0, 100) : "", data });
+    }
+    if (!items.length) return this.attachedReply([], failed, sid);
+    try {
+      this.attachedReply(await client.uploadAttachments(sid, items), failed, sid);
+    } catch (e) {
+      this.attachedReply([], [...failed, ...items.map((i) => ({ name: i.name, error: e.message }))], sid);
+    }
+  }
+
   async onMessage(m) {
     if (!m || typeof m !== "object") return;
     const cards = () => (this.board.cards || []).slice().sort((a, b) => a.order - b.order);
@@ -316,6 +382,14 @@ class SideChatController {
       await this.send(m.text.slice(0, 20000));
     } else if (m.type === "cancel") {
       if (this.conn) this.conn.cancel();
+    } else if (m.type === "micStart") {
+      if (this.mainCtl) await this.mainCtl.standaloneStartRecording((msg) => this.post(msg));
+    } else if (m.type === "micStop") {
+      if (this.mainCtl) await this.mainCtl.standaloneStopRecording((msg) => this.post(msg));
+    } else if (m.type === "attachPick") {
+      await this.attachPick(m.kind === "folder" ? "folder" : "files");
+    } else if (m.type === "attachData") {
+      await this.attachData(m.files);
     } else if (m.type === "btw" && typeof m.text === "string") {
       const text = m.text.slice(0, 4000);
       const r = await this.btw(text);
