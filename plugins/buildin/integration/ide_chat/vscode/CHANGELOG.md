@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.93 (2026-12-23)
+
+- Board images are now a visible medium: a real thumbnail (lazy-loaded through the existing
+  host fetchMedia round-trip) instead of a path string, a lightbox to view them large and
+  navigate between them (Prev/Next, arrow keys), and a "Draw on this with the agent" button
+  that imports the shown image straight into the canvas panel as a new layer.
+
 ## 0.6.92 (2026-12-23)
 
 - Fixed a duplicate `#side-canvas-toggle`/`#side-canvas-host` left by a flawed patch-script check

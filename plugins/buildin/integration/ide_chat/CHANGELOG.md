@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.93 (2026-12-23)
+
+- Board cards with an image (a drawing, or any attachment/visual whose ref ends .png/.jpg/
+  .jpeg/.webp/.gif) now show a real thumbnail instead of a bare path string. Click it to open
+  a lightbox: Prev/Next or the arrow keys cycle through every image on the board, and a "Draw
+  on this with the agent" button imports it into the canvas panel as a new layer so the person
+  and the agent can keep drawing on it together.
+
 ## 0.6.92 (2026-12-23)
 
 - Fixed a duplicate canvas-toggle/host left by a flawed patch-script "already applied" check in

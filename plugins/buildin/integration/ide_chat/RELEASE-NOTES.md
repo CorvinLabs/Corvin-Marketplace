@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.93 (2026-12-23)
+
+- Side chat board images: real thumbnails, a lightbox to view them large and navigate, and a
+  button to draw on them together with the agent.
+
 ## 0.6.92 (2026-12-23)
 
 - Fixed a duplicate canvas toggle/host button left by the previous release's commit.
