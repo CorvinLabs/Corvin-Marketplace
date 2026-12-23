@@ -602,13 +602,24 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 .side-preview-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; }
 .side-preview-row .muted { flex: 1; }
 #side-status { font-size: 11px; color: var(--muted); padding: 2px 10px; min-height: 14px; }
-#side-composer { display: flex; gap: 6px; padding: 6px 10px 10px; border-top: 1px solid var(--border); }
-#side-input { flex: 1; min-width: 0; resize: none; min-height: 36px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: 8px; padding: 6px 8px; font: inherit; }
-#side-composer .buttons { display: flex; flex-direction: column; gap: 4px; }
-#side-send { background: var(--side); color: var(--bg); border: 0; }
+/* Icon buttons - same shapes as chat.html (operator request 2026-12-23). */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: transparent; color: var(--fg); border: 1px solid transparent; cursor: pointer; }
+button.icon:hover:not(:disabled) { background: var(--surface-2); }
+button.icon:disabled { opacity: .45; cursor: default; }
+button.icon.sm { width: 24px; height: 24px; color: var(--muted); border-radius: 6px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.round { width: 38px; height: 38px; }
+button.icon.round .svg { width: 18px; height: 18px; }
+.side-ctx { display: flex; align-items: center; gap: 2px; padding: 4px 10px; border-top: 1px solid var(--border); }
+.side-ctx-sep { flex: 1; }
+#side-composer { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: flex-end; }
+#side-input { flex: 1; min-width: 0; resize: none; min-height: 38px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: var(--radius); padding: 8px 10px; font: inherit; line-height: 1.45; }
+#side-send.stop, #side-send[data-state="stop"] { background: var(--error); color: #fff; }
 /* "Stop" interrupts a running answer - a red button is the user-feedback cue the operator asked for (2026-12-22). */
 #side-send.stop { background: var(--error); color: #fff; }
-#side-mic.recording { background: var(--error); color: #fff; }
+#side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
+@keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 #side-mic.starting, #side-mic.transcribing { opacity: .7; }
 #side-canvas-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); font-size: 11px; padding: 2px 8px; }
 #side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
@@ -652,9 +663,16 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
     <button type="button" id="side-preview-cancel">Cancel</button><button type="button" id="side-preview-send" class="primary">Send to agent</button></div>
 </div>
 <div id="side-status" role="status"></div>
+<div class="side-ctx">
+  <button type="button" id="side-attach-files" class="icon sm" title="Attach files" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+  <button type="button" id="side-attach-folder" class="icon sm" title="Attach a folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
+  <span class="side-ctx-sep"></span>
+  <button type="button" id="side-btw" disabled>To agent (btw)</button>
+</div>
 <div id="side-composer">
-  <textarea id="side-input" rows="2" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
-  <div class="buttons"><button type="button" id="side-mic" title="Voice input">Mic</button><button type="button" id="side-attach-files" title="Attach files">Files</button><button type="button" id="side-attach-folder" title="Attach a folder">Folder</button><button type="button" id="side-send">Send</button><button type="button" id="side-btw" disabled>To agent (btw)</button></div>
+  <textarea id="side-input" rows="1" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
+  <button type="button" id="side-mic" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button type="button" id="side-send" class="icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </div>
 <script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
 // sets textContent, never innerHTML, so model output cannot inject markup.
@@ -1388,6 +1406,26 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
   "use strict";
   const vscode = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : { postMessage() {} };
   const $ = (id) => document.getElementById(id);
+
+  // Same icon shapes as chat.html's own ICONS map (operator request 2026-12-23) - just the five
+  // this page actually uses, not the whole set.
+  const ICONS = {
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    paperclip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+  };
+  function iconSvg(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+  }
+  function setIcon(btn, name) {
+    const el = btn && btn.querySelector("[data-icon]");
+    if (!el) return;
+    el.dataset.icon = name;
+    el.innerHTML = iconSvg(name);
+  }
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = iconSvg(el.dataset.icon);
   const log = $("side-log");
   const input = $("side-input");
   const sendBtn = $("side-send");
@@ -1457,8 +1495,10 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
 
   function setBusy(on) {
     busy = on;
-    sendBtn.textContent = on ? "Stop" : "Send";
+    sendBtn.dataset.state = on ? "stop" : "send";
     sendBtn.classList.toggle("stop", on);
+    sendBtn.setAttribute("aria-label", on ? "Stop the answer" : "Send");
+    setIcon(sendBtn, on ? "stop" : "send");
   }
 
   function renderTarget() {
@@ -1629,7 +1669,7 @@ body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px 
       micBtn.classList.toggle("recording", micRecording);
       micBtn.classList.toggle("starting", !!m.starting);
       micBtn.classList.toggle("transcribing", !!m.transcribing);
-      micBtn.textContent = m.transcribing ? "..." : micRecording ? "Stop" : "Mic";
+      micBtn.setAttribute("aria-label", m.transcribing ? "Transcribing" : micRecording ? "Stop recording" : "Voice input");
     } else if (m.type === "micTranscript" && typeof m.text === "string") {
       input.value = (input.value ? `${input.value} ` : "") + m.text;
       input.focus();
