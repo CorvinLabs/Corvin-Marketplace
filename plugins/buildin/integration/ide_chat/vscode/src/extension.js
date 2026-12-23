@@ -2778,6 +2778,21 @@ class ChatController {
           if (r.status === 0) return true;
         } catch { /* this shell is not installed, or the call itself failed: try the next one, then the plain spawn */ }
       }
+      // WMI Win32_Process.Create is refused on managed machines (ReturnValue 2, access denied - measured), and the plain spawn below then
+      // dies with the IDE. A one-shot scheduled task of the current user (no admin needed) is started by the Task Scheduler service, so
+      // it belongs to no job of the IDE either. The task is deleted right after it ran; the console keeps running.
+      try {
+        const cmdFile = path.join(os.tmpdir(), "corvinos-console-start.cmd");
+        fs.writeFileSync(cmdFile, `@echo off\r\n${cmdline.replace(/^cmd\.exe \/d \/c "(.*)"$/, "$1")}\r\n`);
+        const TN = "CorvinOS\\IdeConsoleStart";
+        const sc = (a) => spawnSync("schtasks.exe", a, { windowsHide: true, timeout: 30000 });
+        const c = sc(["/Create", "/TN", TN, "/TR", `"${cmdFile}"`, "/SC", "ONCE", "/ST", "00:00", "/F"]);
+        if (c.status === 0) {
+          const r = sc(["/Run", "/TN", TN]);
+          setTimeout(() => { try { sc(["/Delete", "/TN", TN, "/F"]); } catch { /* best effort */ } }, 15000).unref?.();
+          if (r.status === 0) return true;
+        }
+      } catch { /* no Task Scheduler: the plain spawn is the last resort */ }
     }
     let fd = "ignore";
     try { fd = fs.openSync(logPath, "w"); } catch { /* no log: the start still runs */ }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: the console start survives the IDE on managed Windows machines.** Where WMI process creation is refused (access denied), the start now goes through a one-shot Task Scheduler task of the current user instead of a plain child process that died with the IDE window.
+
 ## 0.6.89 (2026-12-23)
 
 - **A status dot (green/yellow/red) per chat session** (operator: "user feedback that the user
