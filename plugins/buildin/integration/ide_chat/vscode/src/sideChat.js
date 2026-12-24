@@ -14,6 +14,7 @@
 "use strict";
 const vscode = require("vscode");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { uploadPaths } = require("./attachments");
@@ -166,6 +167,24 @@ class SideChatController {
       this.post({ type: "canvasAssetFetched", id: reqId, assetId, ok: true, mime, b64: Buffer.from(data).toString("base64") });
     } catch (e) {
       this.post({ type: "canvasAssetFetched", id: reqId, assetId, ok: false, error: String(e.message || e).slice(0, 300) });
+    }
+  }
+
+  /** "Save as image..." (operator 2026-12-24: "bilder laden oder speichern soll funktionieren") - the
+   * rendered stage is already a flattened PNG the moment the page calls canvas.toDataURL(), so this is
+   * a plain save-to-disk, same shape as the main chat's own saveMedia (extension.js): a native Save
+   * dialog, then write the bytes - no server round-trip, no asset/layer involved. */
+  async canvasExportPng({ dataB64, suggestedName }) {
+    const safe = String(suggestedName || "drawing.png").replace(/[\\/:*?"<>|]/g, "_").slice(0, 200) || "drawing.png";
+    const target = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(path.join(os.homedir(), safe)), filters: { Image: ["png"] }, title: "Save the drawing as an image",
+    });
+    if (!target) return;
+    try {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(String(dataB64 || ""), "base64"));
+      vscode.window.showInformationMessage(`Saved ${path.basename(target.fsPath || target.path)}.`);
+    } catch (e) {
+      vscode.window.showErrorMessage(`The drawing could not be saved: ${e.message}`);
     }
   }
 
@@ -414,6 +433,8 @@ class SideChatController {
       await this.canvasUploadAsset({ reqId: m.id, dataB64: m.dataB64, name: m.name, mime: m.mime });
     } else if (m.type === "canvasFetchAsset" && typeof m.id === "string" && typeof m.assetId === "string") {
       await this.canvasFetchAsset({ reqId: m.id, assetId: m.assetId });
+    } else if (m.type === "canvasExportPng" && typeof m.dataB64 === "string") {
+      await this.canvasExportPng({ dataB64: m.dataB64, suggestedName: m.suggestedName });
     }
   }
 

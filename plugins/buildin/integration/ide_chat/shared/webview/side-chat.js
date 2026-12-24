@@ -367,6 +367,26 @@
   // idea board competes for the same vertical space, so it is parked (not destroyed - its own toggle still works) while the canvas
   // is open and restored to whatever state the person had it in once the canvas closes again.
   let boardWasHiddenBeforeCanvas = null;
+  // Maximizing the canvas (operator 2026-12-24: "der zeichenbereich soll maximierbar sein" / "unten
+  // soll auch ein vollwertiger chat sein mit anhaengen und mic") hides this page's OWN chrome -
+  // never the composer or the attach/mic row, which stay siblings of #side-canvas-host the whole
+  // time and so keep working unchanged - so the panel's own flex:1 (CSS) can claim the freed space.
+  // No position:fixed, no re-parenting: a real part of this page's normal flex column, just with
+  // fewer, less space-hungry siblings for the moment.
+  const MAXIMIZE_HIDDEN_IDS = ["side-head", "side-log", "side-board-toggle", "side-board", "side-preview", "side-status"];
+  let hiddenStateBeforeMaximize = null;
+  function onCanvasMaximizeChange(maximized) {
+    const els = MAXIMIZE_HIDDEN_IDS.map((id) => $(id));
+    if (maximized) {
+      hiddenStateBeforeMaximize = els.map((e) => e.hidden);
+      for (const e of els) e.hidden = true;
+      canvasHost.style.maxHeight = "100%";
+    } else if (hiddenStateBeforeMaximize) {
+      els.forEach((e, i) => { e.hidden = hiddenStateBeforeMaximize[i]; });
+      hiddenStateBeforeMaximize = null;
+      canvasHost.style.maxHeight = "";
+    }
+  }
   /** Makes the canvas panel visible and mounted, without touching an already-open one - the
    * toggle button's open half, reused by the lightbox's "Draw on this" button so it does not
    * need its own idea of how the panel gets shown. */
@@ -381,13 +401,14 @@
       }
     }
     if (!canvasPanel && window.CorvinCanvasPanel) {
-      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m) });
+      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m), onMaximizeChange: onCanvasMaximizeChange });
       vscode.postMessage({ type: "canvasList" });
     }
     return canvasPanel;
   }
   canvasToggle.addEventListener("click", () => {
     if (canvasHost.hidden) { ensureCanvasOpen(); return; }
+    if (canvasPanel && canvasPanel.isMaximized()) canvasPanel.setMaximized(false); // restore BEFORE hiding, never leave the panel thinking it still is
     canvasHost.hidden = true;
     canvasToggle.setAttribute("aria-expanded", "false");
     if (boardWasHiddenBeforeCanvas !== null) {

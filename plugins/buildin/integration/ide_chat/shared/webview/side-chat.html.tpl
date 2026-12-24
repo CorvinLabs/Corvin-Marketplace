@@ -69,13 +69,13 @@ button.icon.round .svg { width: 18px; height: 18px; }
 .canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
 .canvas-picker-open { background: none; border: 0; color: var(--side); text-decoration: underline; cursor: pointer; font: inherit; flex: 1; text-align: left; }
 .canvas-empty, .canvas-layers-empty { font-size: 11px; padding: 6px 0; }
-.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-maximize, .canvas-close { font-size: 11px; padding: 2px 8px; }
+.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-save, .canvas-close { font-size: 11px; padding: 2px 8px; }
 .canvas-tool[aria-pressed="true"] { background: var(--side); color: var(--bg); }
-.canvas-maximize[aria-pressed="true"] { background: var(--side); color: var(--bg); }
-/* A full-viewport overlay, generic to the panel module itself (operator 2026-12-24: "der
-   Zeichenbereich soll maximierbar sein und da will ich zeichnen koennen") - `position: fixed`
-   escapes the side chat's own `overflow: hidden` on <body> without any portal/re-parenting. */
-.canvas-panel-maximized { position: fixed; inset: 6px; z-index: 1000; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px color-mix(in srgb, #000 35%, transparent); padding: 6px; }
+/* A corner icon button floating over the stage (operator 2026-12-24: "der maximize button soll in
+   der ecke sein und ein symbol haben") - a semi-opaque backdrop so it reads against light AND dark
+   drawing content, not just the page's own background like every other icon button here. */
+.canvas-maximize { background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--border); }
+.canvas-maximize[aria-pressed="true"] { background: var(--side); color: var(--bg); border-color: var(--side); }
 .canvas-fill-label { font-size: 11px; display: flex; align-items: center; gap: 3px; }
 .canvas-color { width: 24px; height: 22px; padding: 0; border: 1px solid var(--border); }
 .canvas-stage { background: var(--bg); }

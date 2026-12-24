@@ -5,16 +5,34 @@
 // goes through the host's postMessage relay (vscode/src/sideChat.js), which already holds the authenticated console
 // connection; this file only builds DOM and sends/receives the dedicated canvas* message types.
 //
-//   const p = CorvinCanvasPanel.mount(container, { post(msg), onRequestAsset(assetId) -> (nothing; host answers async) });
+//   const p = CorvinCanvasPanel.mount(container, { post(msg), onMaximizeChange(bool) -> (optional; the
+//     corner Maximize/Restore button's own state - the host may hide ITS surrounding chrome so this
+//     panel's flex:1 fills the freed space; nothing required if the embedding page has no such chrome) });
 //   p.handle(message)   // feed every canvasList/canvasState/canvasStreamEvent/canvasAssetFetched/canvasError the host posts
 //   p.destroy()
 (function (root) {
   "use strict";
 
-  const TOOLS = ["pen", "eraser", "line", "arrow", "rect", "ellipse", "text"];
-  const LABEL = { pen: "Pen", eraser: "Eraser", line: "Line", arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", text: "Text" };
+  // "diamond"/"round-rect" (operator 2026-12-24: "formen zum zeichnen fuer technische abluaefe") are
+  // the two shapes a flowchart/process diagram needs beyond what a sketch already had (decision and
+  // process/terminal boxes) - same stroke-primitive model as rect/ellipse, just a different path.
+  const TOOLS = ["pen", "eraser", "line", "arrow", "rect", "round-rect", "diamond", "ellipse", "text"];
+  const LABEL = { pen: "Pen", eraser: "Eraser", line: "Line", arrow: "Arrow", rect: "Rectangle", "round-rect": "Process box", diamond: "Decision", ellipse: "Ellipse", text: "Text" };
   const WIDTHS = [2, 4, 8, 16];
   const MAX_ZOOM = 3;
+  const ROUND_RADIUS = 10; // px in canvas-document units, fixed - not worth a UI control for an MVP shape
+
+  // A minimal, local icon set (NOT side-chat.js's ICONS map - that lives in a separate script scope
+  // with no shared JS state; this module stays self-contained so any future embed gets the same
+  // icons for free, matching the operator's "allgemeingueltig" ask from earlier in this session).
+  // Same wrapper shape as side-chat.js's own iconSvg(), so it looks identical wherever both appear.
+  const ICONS = {
+    maximize: '<path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/>',
+    minimize: '<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M20 15h-5v5"/><path d="M4 15h5v5"/>',
+  };
+  function iconSvg(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
+  }
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -23,6 +41,35 @@
     return e;
   }
   const css = (n, p) => { Object.assign(n.style, p); return n; };
+
+  /** Traces a rounded-rectangle path between the two diagonal corners `p` bounds - shared by the
+   * stroke and the fill pass so they can never draw slightly different rectangles. */
+  function traceRoundRect(ctx, p) {
+    const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+    const w = Math.abs(p[1][0] - p[0][0]), h = Math.abs(p[1][1] - p[0][1]);
+    const r = Math.min(ROUND_RADIUS, w / 2, h / 2);
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r);
+    else {
+      // roundRect() is Chromium 99+ / all VS Code webviews in practice, but a plain rect is a
+      // perfectly safe degrade for anything older rather than a thrown exception mid-stroke.
+      ctx.rect(x, y, w, h);
+    }
+  }
+
+  /** Traces a diamond (decision shape) path between the two diagonal corners `p` bounds - its four
+   * points are the midpoints of the bounding box's own four edges. */
+  function traceDiamond(ctx, p) {
+    const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+    const w = Math.abs(p[1][0] - p[0][0]), h = Math.abs(p[1][1] - p[0][1]);
+    const cx = x + w / 2, cy = y + h / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, y);
+    ctx.lineTo(x + w, cy);
+    ctx.lineTo(cx, y + h);
+    ctx.lineTo(x, cy);
+    ctx.closePath();
+  }
 
   function drawLayer(ctx, layer, assets) {
     if (layer.hiddenLocal) return;
@@ -40,6 +87,12 @@
         if (s.shape === "rect") {
           const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
           ctx.strokeRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
+        } else if (s.shape === "round-rect") {
+          traceRoundRect(ctx, p);
+          ctx.stroke();
+        } else if (s.shape === "diamond") {
+          traceDiamond(ctx, p);
+          ctx.stroke();
         } else if (s.shape === "ellipse") {
           ctx.beginPath();
           ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
@@ -88,6 +141,12 @@
     if (s.shape === "rect") {
       const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
       ctx.fillRect(x, y, Math.abs(p[1][0] - p[0][0]), Math.abs(p[1][1] - p[0][1]));
+    } else if (s.shape === "round-rect") {
+      traceRoundRect(ctx, p);
+      ctx.fill();
+    } else if (s.shape === "diamond") {
+      traceDiamond(ctx, p);
+      ctx.fill();
     } else if (s.shape === "ellipse") {
       ctx.beginPath();
       ctx.ellipse((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.abs(p[1][0] - p[0][0]) / 2, Math.abs(p[1][1] - p[0][1]) / 2, 0, 0, Math.PI * 2);
@@ -170,6 +229,13 @@
     widthSel.setAttribute("aria-label", "Stroke width");
     for (const w of WIDTHS) { const o = el("option", null, `${w} px`); o.value = String(w); widthSel.append(o); }
     widthSel.addEventListener("change", () => { width = Number(widthSel.value) || WIDTHS[0]; });
+    // "neue Bilder... laden oder speichern soll funktionieren" (operator 2026-12-24): a fresh
+    // canvas reachable without first backing out to the picker, same canvasOpen (no id) the
+    // picker's own "New canvas" sends.
+    const newCanvasBtn = el("button", "canvas-new", "New");
+    newCanvasBtn.type = "button";
+    newCanvasBtn.title = "Start a new, empty canvas";
+    newCanvasBtn.addEventListener("click", () => post({ type: "canvasOpen" }));
     const imageBtn = el("button", "canvas-image", "Insert image...");
     imageBtn.type = "button";
     const fileInput = el("input", "canvas-file-input");
@@ -177,37 +243,20 @@
     fileInput.accept = "image/png,image/jpeg,image/webp";
     fileInput.hidden = true;
     imageBtn.addEventListener("click", () => fileInput.click());
+    // "speichern soll funktionieren": the rendered stage, flattened to a PNG right here (no asset/
+    // layer, no server round-trip) - canvasExportPng asks the host for a native Save dialog, same
+    // shape as the main chat's own saveMedia. Never offered on an empty canvas (nothing to save).
+    const saveBtn = el("button", "canvas-save", "Save as image...");
+    saveBtn.type = "button";
+    saveBtn.addEventListener("click", () => {
+      if (!canvas) return;
+      const dataUrl = stageCanvas.toDataURL("image/png");
+      post({ type: "canvasExportPng", dataB64: dataUrl.split(",")[1] || "", suggestedName: `${canvas.title || "drawing"}.png` });
+    });
     const closeBtn = el("button", "canvas-close", "Back to list");
     closeBtn.type = "button";
     closeBtn.addEventListener("click", () => post({ type: "canvasClose" }));
-    // A full-viewport overlay (operator 2026-12-24: "der Zeichenbereich soll maximierbar sein und
-    // da will ich zeichnen koennen") - generic to this module (no side-chat-specific DOM/state), so
-    // wherever CorvinCanvasPanel.mount() is embedded gets it for free. Toggling a class rather than
-    // moving the DOM: undo-able with one line, and `wrap`'s own event listeners/state never need
-    // re-wiring. `position: fixed` escapes any ancestor's `overflow: hidden` on its own; no portal
-    // needed. ResizeObserver already watches `stage`, but it can lag a frame behind the class
-    // change, so fit() also runs synchronously right after toggling.
-    let maximized = false;
-    const maximizeBtn = el("button", "canvas-maximize", "Maximize");
-    maximizeBtn.type = "button";
-    function setMaximized(on) {
-      maximized = on;
-      wrap.classList.toggle("canvas-panel-maximized", maximized);
-      // `wrap`'s own width/height:100% are inline (mount()'s css() call) and would otherwise win
-      // over the class rule's `inset` - fixed-position percentages resolve against the viewport
-      // with no positioned ancestor here, so "100%" would mean the whole viewport, not the
-      // inset-bordered box the class intends. Cleared while maximized, restored on the way back.
-      wrap.style.width = maximized ? "" : "100%";
-      wrap.style.height = maximized ? "" : "100%";
-      maximizeBtn.textContent = maximized ? "Restore" : "Maximize";
-      maximizeBtn.setAttribute("aria-pressed", String(maximized));
-      fit();
-    }
-    maximizeBtn.addEventListener("click", () => setMaximized(!maximized));
-    // Capture phase, on the panel itself: Escape must restore regardless of which descendant
-    // (a tool button, the stage, a layer checkbox) happens to hold focus.
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && maximized) { e.preventDefault(); setMaximized(false); } }, true);
-    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, maximizeBtn, closeBtn);
+    bar.append(colorInput, fillLabel, widthSel, newCanvasBtn, imageBtn, fileInput, saveBtn, closeBtn);
 
     const body = css(el("div", "canvas-body"), { display: "flex", flex: "1 1 auto", minHeight: "0", gap: "6px" });
     const stage = css(el("div", "canvas-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",
@@ -215,6 +264,36 @@
     const stageCanvas = css(el("canvas", "canvas-stage-canvas"), { display: "block", touchAction: "none" });
     stageCanvas.tabIndex = 0;
     stage.append(stageCanvas);
+    // An icon button floating in the stage's own corner (operator 2026-12-24: "der maximize button
+    // soll in der ecke sein und ein symbol haben"), not a text row entry - `stage` is already
+    // `position: relative`. Maximizing does NOT move or re-parent any DOM (no portal, no
+    // position:fixed overlay - that earlier approach fought the host page's own layout): it tells
+    // the host via `opts.onMaximizeChange(bool)` to hide ITS OTHER sections (the log, the idea
+    // board, ...) so this panel's own `flex: 1 1 auto` (side-chat.html.tpl) simply claims the
+    // freed space - the composer below (mic, attach, send) is a sibling the host never hides, so
+    // it keeps working the whole time, which is what makes a maximized canvas still usable as a
+    // real chat with mic + attachments instead of a drawing-only overlay.
+    let maximized = false;
+    const maximizeBtn = css(el("button", "canvas-maximize icon sm"), { position: "absolute", top: "6px", right: "6px", zIndex: "5" });
+    maximizeBtn.type = "button";
+    function renderMaximizeBtn() {
+      maximizeBtn.innerHTML = iconSvg(maximized ? "minimize" : "maximize");
+      maximizeBtn.title = maximized ? "Restore" : "Maximize";
+      maximizeBtn.setAttribute("aria-label", maximizeBtn.title);
+      maximizeBtn.setAttribute("aria-pressed", String(maximized));
+    }
+    function setMaximized(on) {
+      maximized = on;
+      renderMaximizeBtn();
+      opts.onMaximizeChange?.(maximized);
+      fit();
+    }
+    renderMaximizeBtn();
+    maximizeBtn.addEventListener("click", () => setMaximized(!maximized));
+    // Capture phase, on the panel itself: Escape must restore regardless of which descendant
+    // (a tool button, the stage, a layer checkbox) happens to hold focus.
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && maximized) { e.preventDefault(); setMaximized(false); } }, true);
+    stage.append(maximizeBtn);
     const layersPanel = css(el("div", "canvas-layers"), { width: "160px", flex: "0 0 auto", overflowY: "auto" });
     body.append(stage, layersPanel);
     editor.append(bar, body);
@@ -325,7 +404,8 @@
       stageCanvas.setPointerCapture?.(e.pointerId);
       const shape = tool === "pen" || tool === "eraser" ? null : tool;
       const strokeColor = tool === "eraser" ? BG : color;
-      draft = { points: tool === "pen" || tool === "eraser" ? [p] : [p, p], color: strokeColor, width: tool === "eraser" ? Math.max(width, 12) : width, shape, fill: fillOn && (shape === "rect" || shape === "ellipse"), fillColor: color };
+      const fillableShape = shape === "rect" || shape === "round-rect" || shape === "diamond" || shape === "ellipse";
+      draft = { points: tool === "pen" || tool === "eraser" ? [p] : [p, p], color: strokeColor, width: tool === "eraser" ? Math.max(width, 12) : width, shape, fill: fillOn && fillableShape, fillColor: color };
       paint();
     });
     stageCanvas.addEventListener("pointermove", (e) => {
@@ -419,6 +499,8 @@
       handle,
       isOpen: () => !!canvas,
       importImage: importImageB64,
+      isMaximized: () => maximized,
+      setMaximized,
       destroy() { if (ro) ro.disconnect(); wrap.remove(); },
     };
   }
