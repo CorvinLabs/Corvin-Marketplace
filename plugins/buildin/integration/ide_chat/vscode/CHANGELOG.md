@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.102 (2026-12-24)
+
+- Fixed: the console's area rows (Overview, Messaging, Assistant, Build, Data, System, ...) sat one notch to the left of
+  Chats/Workspace/Plugins after 0.6.101 dissolved the wrapping "Console" group - they carried no icon, and VS Code only
+  reserves the icon gutter for a row that has one. Each area row now has an icon, so the whole list indents uniformly.
+
 ## 0.6.101 (2026-12-24)
 
 - The Windows list's single "Console" group is dissolved (operator request): its areas - Overview, Messaging, Assistant,

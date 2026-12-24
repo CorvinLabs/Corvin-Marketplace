@@ -148,6 +148,10 @@ class WindowsTree {
       const g = this.group(`group:console-vscode:${slug(a)}`, a, { active: list.some((p) => this.windowsIn(p.id) > 0) });
       g.description = `${list.length}`;
       g.consoleArea = a;
+      // an icon, like every other root group (Chats, Workspace, Plugins) has one - without it a row's label sits one notch to the
+      // left of its siblings (VS Code reserves the icon gutter only when a row has one), which is exactly what read as "the console
+      // rows aren't indented the same" once the wrapping "Console" group was dissolved onto the root (operator 2026-12-24)
+      g.iconPath = new vscode.ThemeIcon("dashboard");
       return g;
     });
     const retry = this.retryItem();
