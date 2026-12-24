@@ -1322,7 +1322,10 @@ button.icon.round .svg { width: 18px; height: 18px; }
     // it keeps working the whole time, which is what makes a maximized canvas still usable as a
     // real chat with mic + attachments instead of a drawing-only overlay.
     let maximized = false;
-    const maximizeBtn = css(el("button", "canvas-maximize icon sm"), { position: "absolute", top: "6px", right: "6px", zIndex: "5" });
+    // Plain "icon" (30px/18px svg), not "icon sm" (24px/14px) - operator 2026-12-24: "mach mal den
+    // maximize button etwas groesser" - it floats alone over the canvas with no neighbours to stay
+    // visually consistent with, so there is no reason to keep it at the toolbar's smaller size.
+    const maximizeBtn = css(el("button", "canvas-maximize icon"), { position: "absolute", top: "6px", right: "6px", zIndex: "5" });
     maximizeBtn.type = "button";
     function renderMaximizeBtn() {
       maximizeBtn.innerHTML = iconSvg(maximized ? "minimize" : "maximize");
