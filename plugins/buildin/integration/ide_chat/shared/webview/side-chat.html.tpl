@@ -57,7 +57,10 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
 @keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 #side-mic.starting, #side-mic.transcribing { opacity: .7; }
-#side-canvas-host { max-height: 55%; min-height: 220px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
+/* Flex-grow like #side-log (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit
+   man genug sieht") - without it, a flex item with no intrinsic height collapses to min-height
+   the moment #side-log's own flex:1 claims the free space first. */
+#side-canvas-host { flex: 1 1 auto; max-height: 82%; min-height: 320px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
 #side-canvas-host[hidden] { display: none; }
 #side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
 .canvas-panel { width: 100%; }

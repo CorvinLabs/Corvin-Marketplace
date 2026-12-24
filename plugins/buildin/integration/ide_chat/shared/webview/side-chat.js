@@ -362,11 +362,24 @@
   let canvasPanel = null;
   const canvasHost = $("side-canvas-host");
   const canvasToggle = $("side-canvas-toggle");
+  const boardSection = $("side-board");
+  // Drawing together needs real room (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit man genug sieht") - the
+  // idea board competes for the same vertical space, so it is parked (not destroyed - its own toggle still works) while the canvas
+  // is open and restored to whatever state the person had it in once the canvas closes again.
+  let boardWasHiddenBeforeCanvas = null;
   /** Makes the canvas panel visible and mounted, without touching an already-open one - the
    * toggle button's open half, reused by the lightbox's "Draw on this" button so it does not
    * need its own idea of how the panel gets shown. */
   function ensureCanvasOpen() {
-    if (canvasHost.hidden) { canvasHost.hidden = false; canvasToggle.setAttribute("aria-expanded", "true"); }
+    if (canvasHost.hidden) {
+      canvasHost.hidden = false;
+      canvasToggle.setAttribute("aria-expanded", "true");
+      if (boardWasHiddenBeforeCanvas === null) {
+        boardWasHiddenBeforeCanvas = boardSection.hidden;
+        boardSection.hidden = true;
+        $("side-board-toggle").setAttribute("aria-expanded", "false");
+      }
+    }
     if (!canvasPanel && window.CorvinCanvasPanel) {
       canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m) });
       vscode.postMessage({ type: "canvasList" });
@@ -377,6 +390,11 @@
     if (canvasHost.hidden) { ensureCanvasOpen(); return; }
     canvasHost.hidden = true;
     canvasToggle.setAttribute("aria-expanded", "false");
+    if (boardWasHiddenBeforeCanvas !== null) {
+      boardSection.hidden = boardWasHiddenBeforeCanvas;
+      $("side-board-toggle").setAttribute("aria-expanded", String(!boardSection.hidden));
+      boardWasHiddenBeforeCanvas = null;
+    }
   });
 
   window.addEventListener("message", (e) => {
