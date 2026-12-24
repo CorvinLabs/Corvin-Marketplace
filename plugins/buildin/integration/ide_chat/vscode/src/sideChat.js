@@ -276,25 +276,36 @@ class SideChatController {
     return s.sid;
   }
 
+  /** The canvas's identity, appended to whatever is sent to an agent - the MAIN chat via btw(),
+   * or (CONCEPT-0155) this side session's OWN conversation via send() - so either one can call
+   * assistant.canvas_draw / assistant.canvas_import_image on THIS canvas instead of guessing a
+   * path, or not knowing one is even open. A plain text suffix, since both channels carry text
+   * only. Asks for SEVERAL small calls (one stroke/shape each) rather than one big one - not a
+   * backend requirement, purely a prompting nudge - so a person with the panel open sees the
+   * drawing build up op by op instead of appearing all at once (operator 2026-12-24: "vielleicht
+   * kann man dem agenten ja beim malen zuschauen" - the live per-op broadcast this already
+   * reaches already supports that; the only missing piece was an agent drawing in one shot). */
+  canvasHintSuffix() {
+    if (!this.canvas) return "";
+    return `\n\n[Canvas open: inbox_path=${this.canvas.agent_inbox_path}, base_version=${this.canvas.version}, ` +
+      `owner_scope=chat, owner_ref=${this.canvas.owner_ref}, canvas_id=${this.canvas.canvas_id}. ` +
+      `Use assistant.canvas_draw (and assistant.canvas_import_image first for a new image) to draw on it - ` +
+      `several separate calls, one stroke or shape each, roughly in the order you would actually draw it ` +
+      `(outline first, then details), so the person watching sees it build up instead of appearing all at once.]`;
+  }
+
   async send(text) {
     await this.ensureSide();
     const ok = await Promise.race([this._ready, new Promise((r) => setTimeout(() => r(false), 15000))]);
-    if (!ok || !this.conn || !this.conn.send(text)) throw new Error("The side chat could not reach the console. Try again.");
+    if (!ok || !this.conn || !this.conn.send(text + this.canvasHintSuffix())) throw new Error("The side chat could not reach the console. Try again.");
   }
 
-  /** A /btw note to the MAIN chat's running answer - called only after the page's preview and its explicit "Send to agent".
-   * With a canvas open, appends its identity so the agent can call assistant.canvas_draw / assistant.canvas_import_image on
-   * THIS canvas instead of guessing a path (CONCEPT-0171) - a plain text hint, since the btw channel carries text only. */
+  /** A /btw note to the MAIN chat's running answer - called only after the page's preview and its explicit "Send to agent". */
   async btw(text) {
     const client = this.getClient();
     if (!client || !this.main) return { status: "failed", reason: "no main chat" };
     const clientId = `side${crypto.randomBytes(9).toString("hex")}`;
-    let full = text;
-    if (this.canvas) {
-      full += `\n\n[Canvas open: inbox_path=${this.canvas.agent_inbox_path}, base_version=${this.canvas.version}, ` +
-        `owner_scope=chat, owner_ref=${this.canvas.owner_ref}, canvas_id=${this.canvas.canvas_id}. ` +
-        `Use assistant.canvas_draw (and assistant.canvas_import_image first for a new image) to draw on it.]`;
-    }
+    const full = text + this.canvasHintSuffix();
     try {
       const r = await client.btw(this.main.sid, full, "text", clientId);
       return { status: String(r?.status || "failed"), reason: r?.reason ? String(r.reason) : undefined };

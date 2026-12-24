@@ -115,6 +115,31 @@ test("a /btw note with no canvas open carries no canvas context at all", async (
   assert.equal(sentText, "plain question");
 });
 
+test("CONCEPT-0155: send() to the side session's OWN conversation also carries the canvas's identity when one is open", async () => {
+  let sentText = null;
+  const { ctl } = makeController(makeFakeClient());
+  await ctl.openCanvas({});
+  ctl._ready = Promise.resolve(true);
+  ctl.conn = { send: (text) => { sentText = text; return true; } };
+  await ctl.send("zeichne einen hund");
+  assert.match(sentText, /^zeichne einen hund\n\n\[Canvas open: /);
+  assert.ok(sentText.includes(CANVAS.agent_inbox_path));
+  assert.ok(sentText.includes(`base_version=${CANVAS.version}`));
+  assert.ok(sentText.includes("canvas_id=cv1"));
+  assert.ok(sentText.includes("assistant.canvas_draw"));
+  // the "watch it draw" guidance (operator 2026-12-24) - several small calls, not one big one
+  assert.ok(sentText.includes("several separate calls"));
+});
+
+test("send() with no canvas open carries no canvas context at all", async () => {
+  let sentText = null;
+  const { ctl } = makeController(makeFakeClient());
+  ctl._ready = Promise.resolve(true);
+  ctl.conn = { send: (text) => { sentText = text; return true; } };
+  await ctl.send("plain question");
+  assert.equal(sentText, "plain question");
+});
+
 test("an unexpected socket close reconnects instead of leaving the page silently stale (operator 2026-12-24)", async () => {
   const opens = [];
   const client = makeFakeClient({
