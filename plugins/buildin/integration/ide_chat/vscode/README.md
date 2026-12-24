@@ -10,7 +10,7 @@
 
 [![Video: CorvinOS, the Amplifier (YouTube)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-00-video.jpg)](https://www.youtube.com/watch?v=cOU39DEQNpI&t=18s)
 
-![The chat answering a real question, with its tool calls and sources](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-chat-demo.gif)
+![A full tour: the chat answering a real question, the task board (List, Board, Graph, Table), the knowledge graph (mini, full screen, 3D), CorvinTV generating a real narrated video, and the Agentic Compute and Forge pages of the console](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code. **It sets CorvinOS up by
 itself:** when no CorvinOS console runs, it starts it, or installs it from [github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)
@@ -30,20 +30,6 @@ with the official installer in a terminal you can watch (one attempt at a time; 
   renders it as Markdown next to your code - in a dockable Decision panel by default, or in the chat (`corvinos.decisionView`).
 - **Changes as diffs.** Every edit shows with line numbers; one click opens VS Code's side-by-side diff.
 - **The whole console in your IDE.** The real CorvinOS console as an editor tab, in your theme.
-
-## Live demos
-
-![Task board: an initiative, its epics and every task, with progress](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-tasks-demo.gif)
-
-*Task board: an initiative, its epics and every task, with progress*
-
-![Knowledge graph: the mini view, full screen, and the 3D view](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-knowledge-graph-demo.gif)
-
-*Knowledge graph: the mini view, full screen, and the 3D view*
-
-![CorvinTV: a narrated video of your own project, made from one sentence](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-corvintv-demo.gif)
-
-*CorvinTV: a narrated video of your own project, made from one sentence (real narration plays in the extension)*
 
 ## Screenshots
 
