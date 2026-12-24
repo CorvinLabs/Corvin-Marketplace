@@ -637,8 +637,13 @@ button.icon.round .svg { width: 18px; height: 18px; }
 .canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
 .canvas-picker-open { background: none; border: 0; color: var(--side); text-decoration: underline; cursor: pointer; font: inherit; flex: 1; text-align: left; }
 .canvas-empty, .canvas-layers-empty { font-size: 11px; padding: 6px 0; }
-.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-close { font-size: 11px; padding: 2px 8px; }
+.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-maximize, .canvas-close { font-size: 11px; padding: 2px 8px; }
 .canvas-tool[aria-pressed="true"] { background: var(--side); color: var(--bg); }
+.canvas-maximize[aria-pressed="true"] { background: var(--side); color: var(--bg); }
+/* A full-viewport overlay, generic to the panel module itself (operator 2026-12-24: "der
+   Zeichenbereich soll maximierbar sein und da will ich zeichnen koennen") - `position: fixed`
+   escapes the side chat's own `overflow: hidden` on <body> without any portal/re-parenting. */
+.canvas-panel-maximized { position: fixed; inset: 6px; z-index: 1000; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px color-mix(in srgb, #000 35%, transparent); padding: 6px; }
 .canvas-fill-label { font-size: 11px; display: flex; align-items: center; gap: 3px; }
 .canvas-color { width: 24px; height: 22px; padding: 0; border: 1px solid var(--border); }
 .canvas-stage { background: var(--bg); }
@@ -1223,7 +1228,34 @@ button.icon.round .svg { width: 18px; height: 18px; }
     const closeBtn = el("button", "canvas-close", "Back to list");
     closeBtn.type = "button";
     closeBtn.addEventListener("click", () => post({ type: "canvasClose" }));
-    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, closeBtn);
+    // A full-viewport overlay (operator 2026-12-24: "der Zeichenbereich soll maximierbar sein und
+    // da will ich zeichnen koennen") - generic to this module (no side-chat-specific DOM/state), so
+    // wherever CorvinCanvasPanel.mount() is embedded gets it for free. Toggling a class rather than
+    // moving the DOM: undo-able with one line, and `wrap`'s own event listeners/state never need
+    // re-wiring. `position: fixed` escapes any ancestor's `overflow: hidden` on its own; no portal
+    // needed. ResizeObserver already watches `stage`, but it can lag a frame behind the class
+    // change, so fit() also runs synchronously right after toggling.
+    let maximized = false;
+    const maximizeBtn = el("button", "canvas-maximize", "Maximize");
+    maximizeBtn.type = "button";
+    function setMaximized(on) {
+      maximized = on;
+      wrap.classList.toggle("canvas-panel-maximized", maximized);
+      // `wrap`'s own width/height:100% are inline (mount()'s css() call) and would otherwise win
+      // over the class rule's `inset` - fixed-position percentages resolve against the viewport
+      // with no positioned ancestor here, so "100%" would mean the whole viewport, not the
+      // inset-bordered box the class intends. Cleared while maximized, restored on the way back.
+      wrap.style.width = maximized ? "" : "100%";
+      wrap.style.height = maximized ? "" : "100%";
+      maximizeBtn.textContent = maximized ? "Restore" : "Maximize";
+      maximizeBtn.setAttribute("aria-pressed", String(maximized));
+      fit();
+    }
+    maximizeBtn.addEventListener("click", () => setMaximized(!maximized));
+    // Capture phase, on the panel itself: Escape must restore regardless of which descendant
+    // (a tool button, the stage, a layer checkbox) happens to hold focus.
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && maximized) { e.preventDefault(); setMaximized(false); } }, true);
+    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, maximizeBtn, closeBtn);
 
     const body = css(el("div", "canvas-body"), { display: "flex", flex: "1 1 auto", minHeight: "0", gap: "6px" });
     const stage = css(el("div", "canvas-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",

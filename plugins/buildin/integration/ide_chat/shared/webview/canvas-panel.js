@@ -180,7 +180,34 @@
     const closeBtn = el("button", "canvas-close", "Back to list");
     closeBtn.type = "button";
     closeBtn.addEventListener("click", () => post({ type: "canvasClose" }));
-    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, closeBtn);
+    // A full-viewport overlay (operator 2026-12-24: "der Zeichenbereich soll maximierbar sein und
+    // da will ich zeichnen koennen") - generic to this module (no side-chat-specific DOM/state), so
+    // wherever CorvinCanvasPanel.mount() is embedded gets it for free. Toggling a class rather than
+    // moving the DOM: undo-able with one line, and `wrap`'s own event listeners/state never need
+    // re-wiring. `position: fixed` escapes any ancestor's `overflow: hidden` on its own; no portal
+    // needed. ResizeObserver already watches `stage`, but it can lag a frame behind the class
+    // change, so fit() also runs synchronously right after toggling.
+    let maximized = false;
+    const maximizeBtn = el("button", "canvas-maximize", "Maximize");
+    maximizeBtn.type = "button";
+    function setMaximized(on) {
+      maximized = on;
+      wrap.classList.toggle("canvas-panel-maximized", maximized);
+      // `wrap`'s own width/height:100% are inline (mount()'s css() call) and would otherwise win
+      // over the class rule's `inset` - fixed-position percentages resolve against the viewport
+      // with no positioned ancestor here, so "100%" would mean the whole viewport, not the
+      // inset-bordered box the class intends. Cleared while maximized, restored on the way back.
+      wrap.style.width = maximized ? "" : "100%";
+      wrap.style.height = maximized ? "" : "100%";
+      maximizeBtn.textContent = maximized ? "Restore" : "Maximize";
+      maximizeBtn.setAttribute("aria-pressed", String(maximized));
+      fit();
+    }
+    maximizeBtn.addEventListener("click", () => setMaximized(!maximized));
+    // Capture phase, on the panel itself: Escape must restore regardless of which descendant
+    // (a tool button, the stage, a layer checkbox) happens to hold focus.
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && maximized) { e.preventDefault(); setMaximized(false); } }, true);
+    bar.append(colorInput, fillLabel, widthSel, imageBtn, fileInput, maximizeBtn, closeBtn);
 
     const body = css(el("div", "canvas-body"), { display: "flex", flex: "1 1 auto", minHeight: "0", gap: "6px" });
     const stage = css(el("div", "canvas-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden",
