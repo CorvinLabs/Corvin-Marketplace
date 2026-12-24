@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.103 (2026-12-24)
+
+- The hero GIF's YouTube video link is removed from the README (the GIF above it already shows the real tour; the
+  video stayed as an older, narrower demo).
+- "Also in the box" now names the rest of the platform behind this chat: Infinite Session, the knowledge base and the
+  graph engineered from it, context engineering, self-learning (honestly scoped - a learned component only gets a say
+  once a published evidence gate holds), Forge (build your own tools/skills from a plain-language request), Agentic
+  Compute and the plugin marketplace around it, and the messaging bridges (Discord, Slack, Telegram, WhatsApp, email)
+  that answer through the same console. Voice summary stays the lead feature.
+- JetBrains companion release: see the JetBrains changelog for the same release, which also now builds against
+  PyCharm Community Edition (not Professional) to prove no Ultimate/Pro-only API is used, and documents that this
+  plugin requires no paid JetBrains license on any IDE.
+
 ## 0.6.102 (2026-12-24)
 
 - Fixed: the console's area rows (Overview, Messaging, Assistant, Build, Data, System, ...) sat one notch to the left of

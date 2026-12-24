@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.103 (2026-12-24)
+
+- **The JetBrains package catches up again** (0.6.96 through 0.6.102 only ever shipped as a VS Code `.vsix`):
+  `corvinos-chat-jetbrains-0.6.103.zip` is built and shipped, every manifest/package version re-synced.
+- **JetBrains plugin now builds against PyCharm Community Edition, not Professional.** The plugin's code already
+  used no Ultimate/Pro-only API (it declares only `com.intellij.modules.platform` and `com.intellij.modules.jcef`,
+  and every extension point it registers is generic/no-language-specific); `jetbrains/build.sh`'s default `IDE_HOME`
+  now points at a Community install instead of Professional, which turns that into a compile-time guarantee - a
+  future accidental Pro-only import would fail the build instead of silently linking against a jar only
+  Professional ships. The plugin description now says explicitly that no paid JetBrains license is required, on
+  any of their IDEs.
+- **VS Code "Also in the box" and this plugin's own description both now name the rest of the platform**: Infinite
+  Session, the knowledge base and the graph engineered from it, context engineering, self-learning (honestly
+  scoped), Forge (build your own tools/skills), Agentic Compute and the plugin marketplace, and the messaging
+  bridges (Discord, Slack, Telegram, WhatsApp, email) the same console answers on. Voice summary stays the lead
+  feature in both.
+- VS Code: the hero GIF's YouTube video link is removed from the README (the GIF already shows the real tour).
+
 ## 0.6.95 (2026-12-23)
 
 - A "Retry connecting to the console" row now appears in the Windows list (under Console and

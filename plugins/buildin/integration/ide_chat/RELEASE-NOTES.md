@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.6.103 (2026-12-24)
+
+- The JetBrains package catches up again (0.6.96 through 0.6.102 were VS Code-only) and now builds against PyCharm
+  Community Edition, not Professional - a compile-time guarantee that it uses no Ultimate/Pro-only API. No paid
+  JetBrains license is required, on any of their IDEs.
+- Both plugins' descriptions now cover the rest of the platform: self-learning, Forge (build your own tools/skills),
+  Agentic Compute and the plugin marketplace, and the messaging bridges the same console answers on - alongside
+  Infinite Session, the knowledge graph and context engineering. Voice summary stays the lead feature.
+- VS Code: the hero GIF's YouTube video link is removed from the README.
+
 ## 0.6.101 (2026-12-24)
 
 - The Windows list's "Console" group is dissolved: its areas (Overview, Messaging, Assistant, Build, Data, System, ...) now

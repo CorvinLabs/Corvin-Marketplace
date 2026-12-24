@@ -8,8 +8,6 @@
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
-[![Video: CorvinOS, the Amplifier (YouTube)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-00-video.jpg)](https://www.youtube.com/watch?v=cOU39DEQNpI&t=18s)
-
 ![A full tour: the chat answering a real question, the Tasks board (List, Board, Graph, Table) and the Knowledge Graph showing CorvinOS's own real, 2,000+-entity project data, CorvinTV generating a real narrated video, the console's Agentic Compute, Forge and Marketplace pages, and the plugin's own Settings window](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code. **It sets CorvinOS up by
@@ -21,10 +19,26 @@ with the official installer in a terminal you can watch (one attempt at a time; 
 
 ## Also in the box
 
-- **Task board and knowledge graph.** Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) and the knowledge
-  graph of decisions (ADRs), concepts and plans, with search and a reader, right next to the chat.
-- **Context engineering.** The assistant gets the right context per request instead of everything: your active file, the selection,
-  open editors and your project's knowledge.
+CorvinOS is more than this chat panel; the extension is a window into the whole platform running on your computer.
+
+- **Voice summary, still the first thing you'll notice.** On by default, every answer read back to you as a short summary; speak your
+  side by holding the mic button or Space.
+- **Infinite Session.** Every chat turn is appended to a ledger outside the model's own context window as it happens, so a reset or an
+  auto-compaction of the underlying CLI's transcript can no longer make the conversation forget what was said days ago.
+- **The knowledge base, and the graph engineered from it.** Decisions (ADRs), concepts, plans, initiatives, epics and tasks all live in
+  one knowledge base; a graph of how they relate is rebuilt after every change, and it's what the Knowledge tab, the lightbulb and the
+  hover links in your code read from. Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) sit right next to
+  the chat.
+- **Context engineering.** The assistant gets the context a turn actually needs - your active file, the selection, open editors and the
+  project's knowledge - assembled per request instead of handed over in whole.
+- **Self-learning, honestly scoped.** Every decision and its outcome is recorded as an audited, labelled example; a learned component
+  only gets a say once a published evidence gate holds for it - never silently, and never promoted on its own say-so.
+- **Forge: build your own tools and skills.** The console's Forge page turns a plain-language request into a reusable Tool, Skill,
+  Plugin or Layer, either through a review-and-iterate build loop or from a template.
+- **Agentic Compute, and the plugins around it.** Longer-running batch jobs, pipelines and experiments run through the Agentic Compute
+  page without tying up the chat; CorvinTV, Project Templates and the rest of the plugin Marketplace sit next to it.
+- **One CorvinOS, many front doors.** The same console behind this extension also answers on Discord, Slack, Telegram, WhatsApp and
+  email bridges - one memory, one audit trail, whichever app you're in.
 - **Code and knowledge, linked.** Decision, concept and task ids in any file are links with a hover; line 1 of a file names the decisions
   and tasks that govern it; Find All References on an id; task cards open the code, test and commit of finished work. Opening one
   renders it as Markdown next to your code - in a dockable Decision panel by default, or in the chat (`corvinos.decisionView`).
