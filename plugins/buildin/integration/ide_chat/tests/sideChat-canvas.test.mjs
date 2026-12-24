@@ -114,3 +114,43 @@ test("a /btw note with no canvas open carries no canvas context at all", async (
   await ctl.btw("plain question");
   assert.equal(sentText, "plain question");
 });
+
+test("an unexpected socket close reconnects instead of leaving the page silently stale (operator 2026-12-24)", async () => {
+  const opens = [];
+  const client = makeFakeClient({
+    openCanvasSocket: (ownerRef, canvasId, handlers) => {
+      const sock = { handlers, closed: false, close() { this.closed = true; } };
+      opens.push(sock);
+      return sock;
+    },
+  });
+  const { ctl } = makeController(client);
+  await ctl.openCanvas({});
+  assert.equal(opens.length, 1, "the first socket was opened");
+
+  opens[0].handlers.onClose(); // the drop this fix is for - no deliberate close() call in between
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // first backoff step is 1000ms
+  assert.equal(opens.length, 2, "a second socket was opened without anyone touching the panel");
+
+  opens[1].handlers.onOpen();
+  assert.equal(ctl._canvasReconnectAttempt, 0, "a successful reconnect resets the backoff");
+});
+
+test("closing the canvas on purpose never reconnects", async () => {
+  const opens = [];
+  const client = makeFakeClient({
+    openCanvasSocket: (ownerRef, canvasId, handlers) => {
+      const sock = { handlers, close() {} };
+      opens.push(sock);
+      return sock;
+    },
+  });
+  const { ctl } = makeController(client);
+  await ctl.openCanvas({});
+  assert.equal(opens.length, 1);
+
+  ctl.closeCanvas(); // bumps nothing by itself, but dropConnection()/a fresh openCanvas() bumps _gen - exercise the real close path
+  opens[0].handlers.onClose();
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(opens.length, 1, "no reconnect after a deliberate close");
+});

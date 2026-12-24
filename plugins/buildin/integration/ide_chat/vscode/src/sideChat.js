@@ -47,6 +47,8 @@ class SideChatController {
     // REST response.
     this.canvas = null;      // the open canvas (server shape + agent_inbox_path), or null
     this.canvasWs = null;
+    this._canvasGen = 0;              // bumped by closeCanvas() itself - its own generation, not the chat's _gen
+    this._canvasReconnectAttempt = 0;
   }
 
   html(webview) {
@@ -87,6 +89,7 @@ class SideChatController {
   }
 
   closeCanvas() {
+    this._canvasGen++;  // invalidates any in-flight reconnect timer for the socket just closed, deliberate or not
     if (this.canvasWs) { try { this.canvasWs.close(); } catch { /* gone */ } }
     this.canvasWs = null;
     this.canvas = null;
@@ -108,20 +111,46 @@ class SideChatController {
   async openCanvas({ canvasId, title }) {
     const sid = await this.ensureSide();
     const client = this.getClient();
-    this.closeCanvas();
+    this.closeCanvas();           // bumps _canvasGen - captured fresh below, after the bump
     const gen = this._gen;
+    const canvasGen = this._canvasGen;
     try {
       const canvas = canvasId ? await client.getCanvas(sid, canvasId) : await client.createCanvas(sid, title || "Untitled");
-      if (gen !== this._gen) return;
+      if (gen !== this._gen || canvasGen !== this._canvasGen) return;
       this.canvas = canvas;
       this.post({ type: "canvasState", canvas });
-      this.canvasWs = client.openCanvasSocket(sid, canvas.canvas_id, {
-        onEvent: (ev) => { if (gen === this._gen && this.canvasWs) this.post({ type: "canvasStreamEvent", event: ev }); },
-        onClose: () => { if (gen === this._gen) this.canvasWs = null; },
-      });
+      this._canvasReconnectAttempt = 0;
+      this._connectCanvasSocket(sid, canvas.canvas_id, canvasGen);
     } catch (e) {
       this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
     }
+  }
+
+  /** Opens the canvas's live-broadcast socket, reconnecting with a short backoff on an
+   * unexpected close (operator 2026-12-24: "nach dem zeichnen des agenten soll das bild auch
+   * gleich upgedatet werden") - a dropped socket (a network hiccup, the console restarting,
+   * an idle timeout) used to leave the page silently stale: the canvas still looked "open" but
+   * no OTHER actor's op - the agent's inbox-drain commits included - ever arrived again until
+   * the person closed and reopened the panel by hand. Stops reconnecting on its own the moment
+   * `canvasGen` goes stale - closeCanvas() bumps `_canvasGen` on EVERY close, deliberate (the
+   * toggle button, switching main chats) or not, so a person-initiated close never keeps
+   * silently redialling a canvas they have since left. A dedicated generation counter, not the
+   * chat's own `_gen`: closeCanvas() alone must invalidate THIS without also invalidating
+   * whatever else `_gen` guards for the chat connection. */
+  _connectCanvasSocket(sid, canvasId, canvasGen) {
+    const client = this.getClient();
+    const attempt = this._canvasReconnectAttempt;
+    this.canvasWs = client.openCanvasSocket(sid, canvasId, {
+      onOpen: () => { if (canvasGen === this._canvasGen) this._canvasReconnectAttempt = 0; },
+      onEvent: (ev) => { if (canvasGen === this._canvasGen && this.canvasWs) this.post({ type: "canvasStreamEvent", event: ev }); },
+      onClose: () => {
+        if (canvasGen !== this._canvasGen) return;
+        this.canvasWs = null;
+        this._canvasReconnectAttempt = attempt + 1;
+        const delayMs = Math.min(1000 * 2 ** attempt, 15000);
+        setTimeout(() => { if (canvasGen === this._canvasGen) this._connectCanvasSocket(sid, canvasId, canvasGen); }, delayMs);
+      },
+    });
   }
 
   async canvasOp({ op, layer, baseVersion }) {
