@@ -19,6 +19,10 @@ Accepted (2026-12-21), on the operator's request: "everything is on one level - 
 **Amended by ADR-0032 (0.6.57):** the groups are now Chats, Workspace (formerly CorvinOS, same id `group:core`), Plugins, Console
 (`group:console-vscode`) and the Settings row. The collapsing and remembering described here is unchanged.
 
+**Amended by ADR-0032 (2026-12-24):** the single "Console panels" group is dissolved - its sub-groups (one per console area) are
+now root-level groups of the list directly, not nested under a `group:console-vscode` parent. The collapsing and remembering
+described here (point 3-4) still applies to each area group individually; only the nesting in point 1 is gone.
+
 ## Context
 
 With every console panel in it (ADR-0028), the Windows list grew past 40 entries. Three of its four groups were hard-set to

@@ -80,13 +80,14 @@ async function run() {
     assert.ok(parseFloat(neu.headingSize) < parseFloat(old.headingSize), `the VS Code look's heading is smaller: ${neu.headingSize} vs ${old.headingSize}`);
     if (neu.radius && old.radius) assert.ok(parseFloat(neu.radius) <= 3 && parseFloat(old.radius) > 3, `corners: ${neu.radius} vs ${old.radius}`);
     console.log(`[look-e2e] compare: Workflows twice, side by side - VS Code look: font "${neu.heading.slice(0, 40)}" ${neu.headingSize}, corners ${neu.radius}; classic: font "${old.heading.slice(0, 40)}" ${old.headingSize}, corners ${old.radius}`);
-    const entry = (gid) => ctl.windowsTree.getChildren(ctl.windowsTree.getChildren().find((g) => g.id === gid))
-      .flatMap((g) => (g.consoleArea ? ctl.windowsTree.getChildren(g) : [g])).find((t) => t.consolePanelId === "workflows");
-    // one menu (ADR-0032): one Console group, its row says "open" whichever look the window has; the classic look is no second list
-    const inVs = entry("group:console-vscode");
+    // one menu (ADR-0032): the console's areas sit directly at the root (no wrapping "Console" group, operator request 2026-12-24); its
+    // row says "open" whichever look the window has; the classic look is no second list
+    const findPanel = (pid) => ctl.windowsTree.getChildren()
+      .flatMap((g) => (g.consoleArea ? ctl.windowsTree.getChildren(g) : [g])).find((t) => t.consolePanelId === pid);
+    const inVs = findPanel("workflows");
     assert.ok(inVs.description === "open", inVs.description);
-    assert.ok(!ctl.windowsTree.getChildren().some((g) => g.id === "group:console"), "no second (classic) console group");
-    console.log(`[look-e2e] Windows list: Workflows is "open" under "Console" (one group; the classic look is a per-window switch)`);
+    assert.ok(!ctl.windowsTree.getChildren().some((g) => g.id === "group:console" || g.id === "group:console-vscode"), "no wrapping (or second, classic) console group");
+    console.log(`[look-e2e] Windows list: Workflows is "open" under its area, directly at the root (the classic look is a per-window switch)`);
     if (process.env.CORVIN_E2E_SHOT_DIR) { await vscode.commands.executeCommand("notifications.clearAll"); await sleep(2500); await cdp.shot("corvin-console-panel-vscode-look-vs-classic.png"); }
 
     // the switch in the bar flips one window live

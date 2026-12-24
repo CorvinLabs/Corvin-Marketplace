@@ -18,12 +18,15 @@ class VoiceSummaryLens {
 
   provideCodeLenses(document) {
     if (document.uri.scheme !== "file") return [];
+    // The master on/off switch (user feedback 2026-12-24): invalidate() is called wherever the setting
+    // changes (extension.js's status bar item), so toggling it off removes this lens live, not just on reload.
+    if (vscode.workspace.getConfiguration("corvinos").get("voiceSummary.enabled") === false) return [];
     const filePath = document.uri.fsPath;
     const content = document.getText();
     if (isExcluded(filePath) || !content.trim()) return [];
     const kind = detectKind(filePath, content);
     const profile = this.engine.profile();
-    const key = this.engine.cacheKeyFor({ filePath, profile, content });
+    const key = this.engine.cacheKeyFor({ filePath, profile, content, lengthMinutes: this.engine.lengthMinutes() });
     const hit = this.engine.cache.get(key);
     const title = hit ? `Voice Summary: show (${profile})` : `Voice Summary: generate (${profile})`;
     const range = new vscode.Range(0, 0, 0, 0);

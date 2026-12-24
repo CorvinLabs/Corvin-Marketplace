@@ -4,6 +4,7 @@
 const vscode = require("vscode");
 const {
   PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  DEFAULT_LENGTH_MINUTES, MIN_LENGTH_MINUTES, MAX_LENGTH_MINUTES,
   detectKind, isExcluded, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
 } = require("./voiceSummary");
@@ -23,6 +24,14 @@ class VoiceSummaryEngine {
     this.cache = new VoiceSummaryCache();
     this.session = null;
     this._generation = 0;
+    /** The last spoken clip ({mime, data: Buffer, at: ms}), from whichever caller last went through
+     * `postAudio` - lets a standalone-style popup (the quickpick) offer a replay without a second TTS call. */
+    this.lastClip = null;
+    /** Optional callback, set by whichever standalone popup is currently open, fired every time `postAudio`
+     * stores a new `lastClip` - so that popup's own replay row can refresh without polling. At most one
+     * popup is ever open through this engine, so a single slot (not a list) is enough; the popup clears it
+     * on close. */
+    this.onClip = null;
   }
 
   profile() {
@@ -37,7 +46,23 @@ class VoiceSummaryEngine {
     this.renderActive();
   }
 
-  cacheKeyFor({ filePath, profile, content }) { return cacheKey({ filePath, profile, content }); }
+  /** Target length in minutes (user feedback 2026-12-24: "die länge der voice summary soll einstellbar
+   * sein... in minuten"), clamped the same way whether it came from Settings or the quickpick's own +/-
+   * buttons - an out-of-range or non-numeric stored value falls back to the default rather than reaching
+   * the model as something like "about -3 minutes". */
+  lengthMinutes() {
+    const n = Number(cfg().get("voiceSummary.lengthMinutes"));
+    return Number.isFinite(n) ? Math.max(MIN_LENGTH_MINUTES, Math.min(MAX_LENGTH_MINUTES, Math.round(n))) : DEFAULT_LENGTH_MINUTES;
+  }
+
+  setLengthMinutes(n) {
+    const clamped = Math.max(MIN_LENGTH_MINUTES, Math.min(MAX_LENGTH_MINUTES, Math.round(n)));
+    cfg().update("voiceSummary.lengthMinutes", clamped, vscode.ConfigurationTarget.Global);
+    this.lens.invalidate();
+    this.renderActive();
+  }
+
+  cacheKeyFor({ filePath, profile, content, lengthMinutes }) { return cacheKey({ filePath, profile, content, lengthMinutes }); }
 
   activeTarget() {
     // The file in front - or, while Voice Summary's own tab (or another webview) is the active editor, the file still visible beside
@@ -68,7 +93,7 @@ class VoiceSummaryEngine {
     const t = this.activeTarget();
     const profile = this.profile();
     if (!t) { this.view.show({ filePath: null, status: "idle" }); return; }
-    const key = this.cacheKeyFor({ filePath: t.filePath, profile, content: t.content });
+    const key = this.cacheKeyFor({ filePath: t.filePath, profile, content: t.content, lengthMinutes: this.lengthMinutes() });
     const hit = this.cache.get(key);
     if (hit) this.view.show({ filePath: t.filePath, kind: t.kind, profile, status: "ready", sections: hit.sections });
     else this.view.show({ filePath: t.filePath, kind: t.kind, profile, status: "idle" });
@@ -94,7 +119,8 @@ class VoiceSummaryEngine {
   /** Generates (or returns the cached) summary for `target` at `profile`; always updates the view and the lens. */
   async generate(target, { force = false } = {}) {
     const profile = this.profile();
-    const key = this.cacheKeyFor({ filePath: target.filePath, profile, content: target.content });
+    const lengthMinutes = this.lengthMinutes();
+    const key = this.cacheKeyFor({ filePath: target.filePath, profile, content: target.content, lengthMinutes });
     if (!force) {
       const hit = this.cache.get(key);
       if (hit) { this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "ready", sections: hit.sections }); return hit; }
@@ -105,7 +131,7 @@ class VoiceSummaryEngine {
     let text;
     try {
       const session = await this._ensureSession();
-      const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content });
+      const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content, lengthMinutes });
       text = await session.ask(prompt);
     } catch (e) {
       // A generation the person has since switched away from (renderActive bumped `_generation`) must not pop an
@@ -130,6 +156,15 @@ class VoiceSummaryEngine {
    * webview dependency) - what the Voice Summary panel's own button uses, since it must not depend on the chat view
    * being open. At most one of the two is meaningful per call. */
   async generateForActive({ force = false, speak = false, speakStandalone = false } = {}) {
+    // The master on/off switch (user feedback 2026-12-24: "die voice summary soll auch abschaltbar sein") -
+    // every entry point (CodeLens, status bar, chat megaphone, the quickpick's own empty+Enter) calls this one
+    // method, so gating it here is the single place that actually turns the feature off, rather than hiding
+    // the triggers (which it ALSO does - see the status bar item and the CodeLens provider) and leaving the
+    // commands themselves still live underneath.
+    if (cfg().get("voiceSummary.enabled") === false) {
+      vscode.window.showInformationMessage("Voice Summary is turned off (corvinos.voiceSummary.enabled).");
+      return;
+    }
     const t = this.activeTarget();
     if (!t) { vscode.window.showInformationMessage("Open a file to generate a Voice Summary."); return; }
     try {
@@ -146,10 +181,15 @@ class VoiceSummaryEngine {
 
   /** Forwards a spoken clip to the view's thin replay player (user feedback 2026-12-21: "wenn die Voice Summary
    * fertig ist soll ein kleiner Mediaplayer... aufgehen, damit User sich die Voice Summary nochmal anhören
-   * können") - `heard` is exactly what ctl.speakStandalone already fetched for the one-time native playback, so
-   * this costs no second TTS call. Silently does nothing without a clip (speak was off, or it failed). */
+   * können") and stashes it as `lastClip` for a standalone popup's own replay row (user feedback 2026-12-23: same
+   * request for the quickpick style, which has no webview to show the view's player in) - `heard` is exactly what
+   * ctl.speakStandalone already fetched for the one-time native playback, so this costs no second TTS call in
+   * either case. Silently does nothing without a clip (speak was off, or it failed) - `lastClip`/`onClip` are
+   * then left untouched, so a popup's replay row keeps showing whatever it last had. */
   postAudio(heard) {
     if (!heard || !heard.data) return;
+    this.lastClip = { mime: heard.mime, data: heard.data, at: Date.now() };
+    this.onClip?.(this.lastClip);
     this.view.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64") });
   }
 
@@ -167,6 +207,7 @@ class VoiceSummaryEngine {
   }
 
   async askAboutActive(question, opts) {
+    if (cfg().get("voiceSummary.enabled") === false) throw Object.assign(new Error("Voice Summary is turned off (corvinos.voiceSummary.enabled)."), { voiceSummaryDisabled: true });
     const t = this.activeTarget();
     if (!t) throw new Error("Open a file to ask about it.");
     return this.askAbout(t, question, opts);

@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.101 (2026-12-24)
+
+- The Windows list's "Console" group is dissolved: its areas (Overview, Messaging, Assistant, Build, Data, System, ...) now
+  sit directly at the root of the list, beside Chats, Workspace and Plugins, instead of nested one level deeper.
+
 ## 0.6.95 (2026-12-23)
 
 - A retry button for the Windows list when no console panel is available (Tasks, Knowledge,

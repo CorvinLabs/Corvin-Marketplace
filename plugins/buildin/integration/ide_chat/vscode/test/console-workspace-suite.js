@@ -2,7 +2,7 @@
 // CORVIN_URL names (8765 only with CORVIN_E2E_ALLOW_LIVE_CONSOLE=1). Tasks, Projects, Knowledge and CorvinTV are the console's own pages in
 // the VS Code look (plugin ADR-0034):
 //   1. the Windows list: Workspace = Tasks, Projects, Knowledge (console pages), Decision, Voice Summary (IDE-built); CorvinTV is under
-//      Plugins as its console page; none of the four is also listed under Console;
+//      Plugins as its console page; none of the four is also listed under one of the console's own areas (root-level groups);
 //   2. a real click on each of the four rows opens the console's page in a window, and the page itself (read over CDP) runs in the
 //      VS Code look (data-ide-look="vscode") with its content;
 //   3. the IDE-built Task Manager is still there for what a console page cannot do (files, evidence, knowledge references in the
@@ -76,7 +76,7 @@ async function run() {
     const plugins = tree.getChildren(r["group:plugins"]);
     const tv = plugins.find((t) => t.label === "CorvinTV");
     assert.ok(tv && tv.consolePanelId === "plugin-video_producer", `CorvinTV is under Plugins as its console page: ${plugins.map((t) => `${t.label}:${t.consolePanelId || t.coreId}`)}`);
-    const inConsole = leaves(r["group:console-vscode"]).map((t) => t.consolePanelId);
+    const inConsole = Object.values(r).filter((g) => g.consoleArea).flatMap((g) => leaves(g)).map((t) => t.consolePanelId);
     for (const id of ["initiatives", "projects", "plugin-corvin_knowledge", "plugin-video_producer"]) assert.ok(!inConsole.includes(id), `${id} is not listed twice`);
     const all = Object.values(r).flatMap((g) => (g.collapsibleState === LEAF ? [g] : leaves(g))).filter((t) => t.id !== "chats:new" && !/^chatwin:/.test(t.id)).map((t) => String(t.label));
     assert.deepStrictEqual(all.filter((l, i) => all.indexOf(l) !== i), [], "no label twice in the menu");

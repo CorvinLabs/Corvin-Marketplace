@@ -51,12 +51,12 @@ async function run() {
     // (the side bar holds the Windows list; a row's aria-label is its label, then its description or tooltip)
     const row = (label) => page.locator(`.part.sidebar .monaco-list-row[aria-label^="${label} "]`).first();
     const focusList = async () => { await vscode.commands.executeCommand("corvinos.windows.focus"); await sleep(700); };
-    // every group open, so every row is drawn
+    // every group open, so every row is drawn (the console's areas are root-level groups directly, operator request 2026-12-24)
     await focusList();
-    for (const id of ["group:chats", "group:core", "group:plugins", "group:console-vscode"]) {
+    for (const id of ["group:chats", "group:core", "group:plugins"]) {
       if (roots()[id].collapsibleState !== vscode.TreeItemCollapsibleState.Expanded) { await row(roots()[id].label).click(); await sleep(700); }
     }
-    const build = tree.getChildren(roots()["group:console-vscode"]).find((g) => g.label === "Build");
+    const build = Object.values(roots()).find((g) => g.consoleArea === "Build");
     if (build && build.collapsibleState !== vscode.TreeItemCollapsibleState.Expanded) { await row("Build").click(); await sleep(700); }
     const targets = [
       ...tree.getChildren(roots()["group:chats"]).filter((t) => t.id !== "chats:new"),

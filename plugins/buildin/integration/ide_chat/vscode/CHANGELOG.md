@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.6.101 (2026-12-24)
+
+- The Windows list's single "Console" group is dissolved (operator request): its areas - Overview, Messaging, Assistant,
+  Build, Data, System, ... - are now root-level groups of their own, siblings of Chats, Workspace and Plugins, instead of
+  nested one level deeper under a "Console" entry you had to open first. The sensitive-panel allow row moves up with them.
+  Remembered open/closed state per area carries over (the area ids are unchanged).
+- Separately, in the console itself: "Audit & Compliance" moved out of the System area into Overview, directly under
+  Learnings - so it now shows in the Overview area here too.
+
+## 0.6.100 (2026-12-24)
+
+- The target length of a generated Voice Summary is now adjustable, in minutes
+  (`corvinos.voiceSummary.lengthMinutes`, default 2): a row in the quickpick popup shows the current
+  value and has +/- buttons, alongside Settings. Threaded into the generation prompt as a word-count
+  target (~150 words/minute) and into the cache key, so changing it and regenerating never returns a
+  summary written for a different length.
+
+## 0.6.99 (2026-12-24)
+
+- Voice Summary now has a master on/off switch: `corvinos.voiceSummary.enabled` (default on), also
+  reachable from the Command Palette as "CorvinOS: Toggle Voice Summary On/Off". Off hides the
+  status bar button, removes the CodeLens, and every generate/ask path refuses with a message.
+- The status bar's Voice Summary button now animates (`$(megaphone~spin)`) and switches to a stop
+  affordance while something is actually being read aloud, from any entry point (status bar, the
+  CodeLens, the chat's megaphone, the quickpick popup's own transport) - clicking it then stops the
+  clip instead of opening a popup. Driven by one shared "is the native player busy" signal on
+  `Player` so every surface agrees with every other.
+- The quickpick popup's replay row now has rewind/forward 10s buttons alongside play/stop, when
+  ffplay is installed (the only native player here with a seek flag at all - VS Code's Quick Input
+  API has no slider control, so this is the closest real equivalent; a true click-anywhere scrub
+  bar already exists in the "panel"/"window" styles via their webview's `<audio>` element).
+- The chat's own megaphone button now opens the Voice Summary panel (if not already open) instead
+  of only producing audio with nothing to look at - it shows the fresh summary the moment it's
+  ready, not just after the person goes looking for the panel afterwards.
+
+## 0.6.98 (2026-12-24)
+
+- The quickpick Voice Summary popup now shows a small replay row under the text field once a clip
+  has been spoken (generated summary or a follow-up answer): a play/stop button to hear it again,
+  no second TTS call. Reachable only through its own button, never through Enter or clicking the
+  row, so it can't interfere with "empty input + Enter = fresh summary" or "typed text + Enter =
+  ask a question" - both unchanged.
+
 ## 0.6.97 (2026-12-24)
 
 - Adversarial review of the Voice Summary system: a dead chat session (console restart, or the

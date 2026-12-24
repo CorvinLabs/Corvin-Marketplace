@@ -1,7 +1,8 @@
 // "Windows" - the list under the CorvinOS icon in the activity bar (plugin ADR-0022, ADR-0023), one menu since 0.6.57 (ADR-0032):
 // Chats (chat, side chat, chat windows) · Workspace (Tasks, Projects, Knowledge - the console's pages, ADR-0034 - Decision, Voice Summary)
-// · Plugins (each plugin once: its IDE window or its console page - CorvinTV among them - and the Marketplace) · Console (the console's
-// own pages by area) · Settings. Every console page opens in the VS Code look (standing rule, ADR-0034).
+// · Plugins (each plugin once: its IDE window or its console page - CorvinTV among them - and the Marketplace) · the console's own areas
+// (Overview, Assistant, Build, Data, Messaging, System, ... - one root-level group per area, no longer nested under a "Console" wrapper -
+// operator request 2026-12-24) · Settings. Every console page opens in the VS Code look (standing rule, ADR-0034).
 // Nothing is offered twice: a console page a CorvinOS window already is (NATIVE_TWIN) is not listed. A click opens a window where `corvinos.windows.openIn` says - embedded in this VS Code
 // window (side bar / tab, the default since 0.6.41, operator correction) or in a window of its own, only when chosen; every entry also has "Open in own window" and a docked counterpart as
 // inline actions.
@@ -49,7 +50,7 @@ const CONSOLE_PAGE_OF = {
   video: { page: "plugin-video_producer", label: "CorvinTV", description: "short narrated videos" },
 };
 const PAGE_ROW = Object.fromEntries(Object.entries(CONSOLE_PAGE_OF).map(([core, m]) => [m.page, { core, ...m }]));
-/** Console pages the list does not show in Console/Plugins: the chat (the Chats group is it), and those shown as a CorvinOS row above. */
+/** Console pages the list does not show in the console areas/Plugins: the chat (the Chats group is it), and those shown as a CorvinOS row above. */
 const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-corvin_knowledge": "kb" };
 /** Console pages whose own title would read like a CorvinOS window of the list: named after what they are. */
 const CONSOLE_LABEL = { settings: "Console settings", rag: "Knowledge (RAG)" };
@@ -57,8 +58,8 @@ const CONSOLE_LABEL = { settings: "Console settings", rag: "Knowledge (RAG)" };
 /** The memento key of which groups the person opened or closed (kept across restarts, like the window layout of ADR-0025). */
 const GROUP_STATE_KEY = "corvinos.windows.groupState";
 /**
- * Where a console panel sits: plugin pages and the Marketplace in Plugins (beside the plugins' IDE windows), everything else in Console under
- * its console sidebar group ("Overview" for the console's unnamed first one).
+ * Where a console panel sits: plugin pages and the Marketplace in Plugins (beside the plugins' IDE windows), everything else under its own
+ * console sidebar group, each a root-level entry of the menu ("Overview" for the console's unnamed first one).
  */
 const pluginSide = (p) => p.source === "plugin" || p.id === "marketplace";
 const areaOf = (p) => (pluginSide(p) ? "Plugins" : !p.group || p.group === "primary" ? "Overview" : String(p.group));
@@ -135,17 +136,11 @@ class WindowsTree {
     return { panels: v.panels.filter((p) => !NATIVE_TWIN[p.id] && !surfaces.has(p.id) && !HIDDEN_FROM_WINDOWS.has(p.id)), held: v.held.filter((p) => !HIDDEN_FROM_WINDOWS.has(p.id)) };
   }
 
-  /** Console: the console's own pages by their sidebar group - always opened in the VS Code look (plugin ADR-0032). */
-  consoleGroup() {
-    const v = this.offered();
-    const pages = v.panels.filter((p) => !pluginSide(p));
-    const g = this.group("group:console-vscode", "Console", { active: pages.some((p) => this.windowsIn(p.id) > 0) });
-    g.description = pages.length ? `${pages.length} pages${v.held.length ? `, ${v.held.length} sensitive held back` : ""}` : this.consolePanels.reason || "connect the chat to list them";
-    g.iconPath = new vscode.ThemeIcon("dashboard");
-    return g;
-  }
-
-  /** The console's areas (Overview, Assistant, Build, Data, Messaging, System, ...) - each a group of its own - and the allow entry. */
+  /**
+   * The console's areas (Overview, Assistant, Build, Data, Messaging, System, ...) - each its own root-level group of the menu
+   * (dissolved out of a single wrapping "Console" group, operator request 2026-12-24) - and the allow entry. Always opened in the
+   * VS Code look (plugin ADR-0032).
+   */
   consoleAreas() {
     const areas = new Map();
     for (const p of this.offered().panels.filter((x) => !pluginSide(x))) { const a = areaOf(p); if (!areas.has(a)) areas.set(a, []); areas.get(a).push(p); }
@@ -243,9 +238,11 @@ class WindowsTree {
   getTreeItem(el) { return el; }
 
   /**
-   * The one menu (plugin ADR-0032): Chats · Workspace · Plugins · Console · Settings. Every group closes and opens on its own and remembers it
-   * (ADR-0029); Chats and Workspace start open, Plugins and Console only when they hold an open window. The person's order of the first three
-   * (setting corvinos.windows.listOrder, ADR-0025) still holds; Console and Settings always come last.
+   * The one menu (plugin ADR-0032): Chats · Workspace · Plugins · the console's own areas (Overview, Assistant, Build, Data, Messaging,
+   * System, ...; a group per area, no wrapping "Console" entry any more) · Settings. Every group closes and opens on its own and
+   * remembers it (ADR-0029); Chats and Workspace start open, Plugins and each console area only when they hold an open window. The
+   * person's order of the first three (setting corvinos.windows.listOrder, ADR-0025) still holds; the console areas and Settings
+   * always come last.
    */
   getChildren(el) {
     if (!el) {
@@ -267,9 +264,8 @@ class WindowsTree {
       const seq = order.split("-").map((x) => byName[x]).filter(Boolean);
       const out = seq.length === 3 ? seq : [chats, workspace, plugins];
       const settings = BUILT_IN.filter((b) => b.home === "root").map((b) => this.coreItem(b));
-      return [...out, ...(this.consolePanels ? [this.consoleGroup()] : []), ...settings];
+      return [...out, ...(this.consolePanels ? this.consoleAreas() : []), ...settings];
     }
-    if (el.id === "group:console-vscode" && this.consolePanels) return this.consoleAreas();
     if (typeof el.consoleArea === "string" && this.consolePanels) return this.consoleItems(el.consoleArea);
     if (el.id === "group:chats") {
       const add = new vscode.TreeItem("New chat window", vscode.TreeItemCollapsibleState.None);

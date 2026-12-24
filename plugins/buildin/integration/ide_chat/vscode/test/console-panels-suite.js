@@ -76,16 +76,17 @@ async function run() {
     assert.ok(plugin, "a plugin panel is in the catalog");
     console.log(`[cp-e2e] catalog from the running console: ${ids.length} panels (${cp.catalog.filter((p) => p.source === "plugin").length} plugin panels), sensitive: ${cp.catalog.filter((p) => p.sensitive).map((p) => p.id).join(", ")}`);
 
-    // the Windows list
+    // the Windows list - the console's areas are root-level groups directly (no wrapping "Console" entry, operator request 2026-12-24)
     const tree = ctl.windowsTree;
     const roots = tree.getChildren();
-    const group = roots.find((r) => r.id === "group:console-vscode");
-    assert.ok(group, "the Windows list has a Console group (ADR-0032)");
-    const items = tree.getChildren(group).flatMap((g) => (g.consoleArea ? tree.getChildren(g) : [g]));     // the areas' panels (ADR-0029)
+    const areaGroups = roots.filter((r) => r.consoleArea);
+    assert.ok(areaGroups.length, "the Windows list has console-area groups directly at the root (ADR-0032)");
+    const held = roots.find((r) => r.id === "console:held");
+    const items = [...areaGroups.flatMap((g) => tree.getChildren(g)), ...(held ? [held] : [])];     // the areas' panels (ADR-0029)
     const labels = items.map((i) => String(i.label));
     assert.ok(labels.includes("Workflows") && labels.includes("Forge") && !labels.includes("API Keys"), labels.join(","));
     assert.ok(items.some((i) => i.id === "console:held" && /API Keys/.test(i.description)), "API Keys is held back and said so");
-    console.log(`[cp-e2e] Windows list: "Console panels" with ${labels.length - 1} entries; held back: ${items.find((i) => i.id === "console:held").description}`);
+    console.log(`[cp-e2e] Windows list: console areas at the root with ${labels.length - 1} entries; held back: ${items.find((i) => i.id === "console:held").description}`);
 
     // sensitive: refused before the allow
     await assert.rejects(cp.openPanel("api-keys"), /sensitive panel: allow it first/);

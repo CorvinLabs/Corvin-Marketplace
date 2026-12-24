@@ -27,6 +27,19 @@ VS Code version of the console. Then turn it all into one nice menu."
   offers no page.
 - `NATIVE_TWIN` now holds only the chat.
 
+**Amended (2026-12-24, operator request: "löse Console im Menü auf und mach die Panels, die unter Console angeordnet sind, auf die
+Root-Ebene" - dissolve the "Console" wrapper and put its panels on the root level):**
+
+- The single **Console** group (point 4 below) is gone. Its areas - Overview, Messaging, Assistant, Build, Data, System, ... -
+  are now root-level groups of their own, siblings of Chats, Workspace and Plugins, not children of a wrapping entry. The
+  sensitive-panel allow entry and the "connect the console" retry row move up with them, as root rows.
+- `group:console-vscode` is no longer a row id (`WindowsTree.consoleGroup()` is gone). Each area keeps its existing
+  `group:console-vscode:<area>` id, so a person's remembered open/closed state survives the upgrade.
+- The person's order of the first three groups (`corvinos.windows.listOrder`) still only covers Chats/Workspace/Plugins; the
+  console areas and Settings still always come last, now as several rows instead of one.
+- Separately (core console repo, not this plugin): "Audit & Compliance" moved out of the System area into Overview, directly
+  under Learnings - so it now shows in the Overview area here too.
+
 It partly supersedes ADR-0030 (the two equal console groups) and amends ADR-0029 (which groups exist).
 
 ## Context

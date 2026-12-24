@@ -38,6 +38,16 @@ const PROFILES = Object.freeze({
 
 const DEFAULT_PROFILE = "practitioner";
 
+/** Target length of a generated summary, in minutes read aloud at a natural pace (user feedback 2026-12-24:
+ * "die länge der voice summary soll einstellbar sein... in minuten"). ~150 wpm is the usual estimate for
+ * natural spoken pace; turned into a word-count target because a model has a real sense of word counts and
+ * no real sense of speech duration, so "about N minutes" alone is a much weaker instruction than "about
+ * N*150 words" even though minutes is what the person actually sets and sees. */
+const WORDS_PER_MINUTE = 150;
+const DEFAULT_LENGTH_MINUTES = 2;
+const MIN_LENGTH_MINUTES = 1;
+const MAX_LENGTH_MINUTES = 10;
+
 /** Section headings the model is told to use verbatim - CONCEPT-0149 Abschnitt 5, shortened to what the MVP renders. */
 const CODE_HEADINGS = Object.freeze(["Purpose", "Where it sits", "Main flow", "Watch out for", "Glossary"]);
 const ADR_HEADINGS = Object.freeze(["Decision", "Problem", "What is now forbidden", "Status"]);
@@ -68,26 +78,33 @@ function contentHash(content) {
   return crypto.createHash("sha256").update(String(content || ""), "utf8").digest("hex");
 }
 
-/** One string a Map can key on: content hash + relative path + profile + format version. The path is part of the key only so two
- * identical files at different paths do not share a "Where it sits" answer that names the wrong location. */
-function cacheKey({ filePath, profile, content }) {
-  return [contentHash(content), String(filePath || ""), String(profile || DEFAULT_PROFILE), FORMAT_VERSION].join("\u0000");
+/** One string a Map can key on: content hash + relative path + profile + target length + format version. The path is part of
+ * the key only so two identical files at different paths do not share a "Where it sits" answer that names the wrong
+ * location; the length is part of it so changing `voiceSummary.lengthMinutes` and regenerating never returns a cached
+ * summary written for a different target length. */
+function cacheKey({ filePath, profile, content, lengthMinutes }) {
+  return [contentHash(content), String(filePath || ""), String(profile || DEFAULT_PROFILE), String(lengthMinutes || DEFAULT_LENGTH_MINUTES), FORMAT_VERSION].join("\u0000");
 }
 
 const MAX_CHARS = 60_000; // ~15k tokens of raw text; above this the file is summarised from a truncation, clearly marked (Abschnitt 8)
 
 /** The chat turn's text. Headings are demanded verbatim so the webview and the E2E test can both split the answer into sections
  * without an extra model call - the one piece of structure this MVP asks the model to hold to. */
-function buildPrompt({ kind, profile, filePath, content }) {
+function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
   const p = PROFILES[profile] || PROFILES[DEFAULT_PROFILE];
   const headings = kind === "adr" ? ADR_HEADINGS : CODE_HEADINGS;
   const truncated = String(content || "").length > MAX_CHARS;
   const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
   const what = kind === "adr" ? "an architecture decision record (ADR)" : "a source file";
+  const minutes = Math.max(MIN_LENGTH_MINUTES, Math.min(MAX_LENGTH_MINUTES, Math.round(lengthMinutes) || DEFAULT_LENGTH_MINUTES));
+  const words = minutes * WORDS_PER_MINUTE;
   return [
     `You are writing a short, didactic "Voice Summary" of ${what} for a person reading it in their editor, so they can`,
     "understand AI-generated content instead of only trusting it. Audience and depth:",
     p.instruction,
+    "",
+    `Target length: about ${minutes} minute${minutes === 1 ? "" : "s"} read aloud at a natural pace, roughly ${words} words ` +
+      "total across all sections combined. Shorter is fine if the file is genuinely simple - never pad with filler to reach it.",
     "",
     "Reply in Markdown using EXACTLY these level-2 headings, in this order, and no others:",
     ...headings.map((h) => `## ${h}`),
@@ -252,6 +269,7 @@ class VoiceSummarySession {
 
 module.exports = {
   FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  DEFAULT_LENGTH_MINUTES, MIN_LENGTH_MINUTES, MAX_LENGTH_MINUTES,
   detectKind, isExcluded, contentHash, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
 };
