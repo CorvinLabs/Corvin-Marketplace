@@ -10,7 +10,7 @@
 
 [![Video: CorvinOS, the Amplifier (YouTube)](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-00-video.jpg)](https://www.youtube.com/watch?v=cOU39DEQNpI&t=18s)
 
-![A full tour: the chat answering a real question, the task board (List, Board, Graph, Table), the knowledge graph (mini, full screen, 3D), CorvinTV generating a real narrated video, the console's Agentic Compute, Forge and Marketplace pages, and the plugin's own Settings window](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
+![A full tour: the chat answering a real question, the Tasks board (List, Board, Graph, Table) and the Knowledge Graph showing CorvinOS's own real, 2,000+-entity project data, CorvinTV generating a real narrated video, the console's Agentic Compute, Forge and Marketplace pages, and the plugin's own Settings window](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code. **It sets CorvinOS up by
 itself:** when no CorvinOS console runs, it starts it, or installs it from [github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)
