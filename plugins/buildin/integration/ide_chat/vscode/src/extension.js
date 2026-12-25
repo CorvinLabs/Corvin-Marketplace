@@ -21,6 +21,7 @@ const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = re
 const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
+const { register: registerActiveTasks } = require("./activeTasks");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
@@ -259,6 +260,11 @@ class ChatController {
     this.transcribing = false;
     this.speaking = false;
     this.voiceIn = true;
+    // Which caller's in-flight recording this.recorder is currently holding, as the exact `post`/`poster`
+    // function that call started it with - never a generic "main"/"standalone" label, so two different
+    // standalone callers (the Voice Summary quickpick and the side chat both go through
+    // standaloneStartRecording/standaloneStopRecording) are told apart too. null: nobody's.
+    this._recorderOwner = null;
     this.consoleFfmpeg = context.globalState.get(KEY_FFMPEG, "");
     this.pendingPrefill = null;
     this._ctxTimer = null;
@@ -1253,6 +1259,10 @@ class ChatController {
     }
     const turnId = this._turnId;                  // the turn this summary is for, read now: a newer turn may arrive while it waits
     if (this.speaking) {
+      // The single pending slot holds only the newest waiting request by design - but the request it REPLACES
+      // here must still get its own speakDone, or that id's view is left waiting forever (its only chance at a
+      // terminal message was this slot).
+      if (this._pendingSpeak) this.post({ type: "speakDone", id: this._pendingSpeak.id });
       this._pendingSpeak = { text, id, turnId };
       return;
     }
@@ -1346,7 +1356,9 @@ class ChatController {
       const heard = await this.client.greeting(GREETING[lang], lang);
       let started = false;
       const played = await this.player.play(heard.data, heard.mime, () => { started = true; });
-      if (!played && !started) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), autoplay: true });
+      // id:0 so playAudio()'s staleness guard (`Number.isFinite(id) && id < state.speakSeq`) can actually see this
+      // request - a missing id coerces to NaN there, which silently skips the guard instead of just never being stale.
+      if (!played && !started) this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), autoplay: true, id: 0 });
       await this.context.globalState.update(KEY_GREETED, true);
     } catch (e) {
       console.warn(`CorvinOS: the welcome could not be spoken: ${e.message}`);   // tried again at the next connection
@@ -2915,6 +2927,7 @@ class ChatController {
         maxSeconds: cfg().get("voice.maxSeconds"),
         onAutoStop: () => this.stopRecording().catch((e) => this.post({ type: "error", message: e.message })),
       });
+      this._recorderOwner = this.post;      // claimed: only THIS caller's stopRecording() may stop it now
     } catch (e) {
       if (e.message !== "Recording cancelled.") this.post({ type: "error", message: e.message });
     }
@@ -2927,6 +2940,13 @@ class ChatController {
       return;
     }
     if (!this.recorder.active || this.transcribing) return;
+    if (this._recorderOwner && this._recorderOwner !== this.post) {
+      // the shared recorder is busy with a DIFFERENT caller's recording (the Voice Summary quickpick or the side
+      // chat, via standaloneStartRecording): stealing it would deliver its transcript to the wrong webview and
+      // leave that caller's own mic UI stuck "recording" forever. Resync this view instead of stopping it.
+      this.postState();
+      return;
+    }
     this.transcribing = true;
     this.postState();
     try {
@@ -2939,6 +2959,7 @@ class ChatController {
       this.post({ type: "error", message: e.message });
     } finally {
       this.transcribing = false;
+      if (this._recorderOwner === this.post) this._recorderOwner = null;
       this.postState();
     }
   }
@@ -2951,7 +2972,12 @@ class ChatController {
    * microphone, whichever composer is using it), so the chat's own mic and this one can never record at once.
    */
   async standaloneStartRecording(poster) {
-    if (this.recorder.active || this._standaloneTranscribing) return;
+    if (this.recorder.active || this._standaloneTranscribing) {
+      // busy with someone else's recording (the main chat, or a different standalone caller): say so instead of
+      // leaving this caller's mic button believing the click did nothing.
+      poster({ type: "micState", recording: this.recorder.active, starting: this.recorder.starting });
+      return;
+    }
     if (!this.client) { poster({ type: "error", message: "Not connected to CorvinOS." }); return; }
     try {
       await this.recorder.start({
@@ -2961,6 +2987,7 @@ class ChatController {
         maxSeconds: cfg().get("voice.maxSeconds"),
         onAutoStop: () => this.standaloneStopRecording(poster).catch((e) => poster({ type: "error", message: e.message })),
       });
+      this._recorderOwner = poster;      // claimed by THIS poster - a different standalone caller or the main chat must not steal it
     } catch (e) {
       if (e.message !== "Recording cancelled.") poster({ type: "error", message: e.message });
     }
@@ -2973,7 +3000,16 @@ class ChatController {
       poster({ type: "micState", recording: false, starting: false });
       return;
     }
-    if (!this.recorder.active || this._standaloneTranscribing) return;
+    if (!this.recorder.active || this._standaloneTranscribing) {
+      poster({ type: "micState", recording: this.recorder.active, starting: false, transcribing: this._standaloneTranscribing });
+      return;
+    }
+    if (this._recorderOwner && this._recorderOwner !== poster) {
+      // owned by a DIFFERENT caller (the main chat, or another standalone one): nothing to stop from THIS
+      // caller's point of view - stealing it would deliver the transcript to the wrong webview.
+      poster({ type: "micState", recording: false, starting: false });
+      return;
+    }
     this._standaloneTranscribing = true;
     poster({ type: "micState", recording: false, starting: false, transcribing: true });
     try {
@@ -2985,6 +3021,7 @@ class ChatController {
       poster({ type: "error", message: e.message });
     } finally {
       this._standaloneTranscribing = false;
+      if (this._recorderOwner === poster) this._recorderOwner = null;
       poster({ type: "micState", recording: false, starting: false, transcribing: false });
     }
   }
@@ -3550,8 +3587,15 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
     position = 0;
     refreshItems();
     if (!engine.lastClip) return;
-    if (seekOk === null) seekOk = await ffplayAvailable();
-    if (seekOk) ctl.player.loadSeekable(engine.lastClip.data, engine.lastClip.mime);
+    try {
+      if (seekOk === null) seekOk = await ffplayAvailable();
+      if (seekOk) ctl.player.loadSeekable(engine.lastClip.data, engine.lastClip.mime);
+    } catch {
+      // loadSeekable()'s mkdtempSync/writeFileSync can throw synchronously (a full/locked temp dir): never
+      // worse than "no seek support" - every caller here (the line below, and engine.onClip) fires this
+      // without awaiting or catching, so a throw here would otherwise surface as an unhandled rejection.
+      seekOk = false;
+    }
     refreshItems();
   }
   resetTransport();
@@ -3817,6 +3861,9 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.consolePanels.allow")) consolePanels.refresh().catch(() => {}); }),
   );
   ctl.windowsTree = registerWindows(context, surfaceHost, placesOf, chatWindows, consolePanels);
+  // "Active tasks" (Corvin-Knowledge CONCEPT-0157): a Workspace row, next to Tasks/Projects/Knowledge, that opens
+  // every active run as a read-only Markdown document - no window/dock machinery needed, it is a plain editor tab.
+  registerActiveTasks(context, ctl);
   if (ctl.connState === "connected") consolePanels.refresh().catch(() => {});
   for (const p of [tasksPanel, ...Object.values(viewPanels)]) p.onChange = () => ctl.windowsTree.refresh();
   context.subscriptions.push(

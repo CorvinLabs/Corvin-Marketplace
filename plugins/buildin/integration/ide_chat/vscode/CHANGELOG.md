@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.104 (2026-12-25)
+
+- New Workspace row "Active tasks", next to Tasks/Projects/Knowledge: shows every active run (chat turns,
+  background tasks, A2A, ACS, workflows) as a read-only Markdown document in the editor, one click away - no
+  Command Palette needed. Reuses the already-allowlisted `initiatives/tasks` read the Activity tab-switcher view
+  uses; refreshes every 8s while the tab is visible. Read-only, like every task view (plugin ADR-0007): nothing
+  cancels or resumes a run from here (Corvin-Knowledge CONCEPT-0157).
+
 ## 0.6.103 (2026-12-24)
 
 - The hero GIF's YouTube video link is removed from the README (the GIF above it already shows the real tour; the

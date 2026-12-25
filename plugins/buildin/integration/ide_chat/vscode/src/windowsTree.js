@@ -26,6 +26,11 @@ const BUILT_IN = [
   { id: "chat", label: "Chat", description: "the conversation with the agent", icon: "comment-discussion", home: "chats" },
   { id: "side", label: "Side chat", description: "ask on the side, idea board", icon: "comment", home: "chats" },
   { id: "tasks", label: "Tasks", description: "initiatives, epics, tasks", icon: "checklist", home: "workspace" },
+  // Corvin-Knowledge CONCEPT-0157: every active run (chat turns, background tasks, A2A, ACS, workflows - the same
+  // set the Activity tab-switcher view already shows, plugin ADR-0007) as a read-only Markdown doc, one click away.
+  // A plain command instead of the window/dock/tab places system (ownWindow.js): a Markdown doc is already a VS
+  // Code editor tab, there is nothing to dock or window-ify. See `command` handling in coreItem() below.
+  { id: "activeTasks", label: "Active tasks", description: "running now, as Markdown", icon: "pulse", home: "workspace", command: "corvinos.activeTasks.open" },
   { id: "projects", label: "Projects", description: "switch, open, create", icon: "folder-library", home: "workspace" },
   { id: "kb", label: "Knowledge", description: "decisions, concepts, plans, graph", icon: "type-hierarchy", home: "workspace" },
   { id: "decision", label: "Decision", description: "decisions next to the code", icon: "law", home: "workspace" },
@@ -225,13 +230,17 @@ class WindowsTree {
     return p ? this.consoleItem(p) : this.coreItem(b);
   }
 
-  /** A CorvinOS window as a row. */
+  /**
+   * A CorvinOS window as a row. `b.command` (e.g. "activeTasks"): a plain command instead of the window/dock/tab
+   * places system - for a row that is not a window to place at all (a Markdown doc opened as an ordinary editor
+   * tab has nothing to dock or window-ify).
+   */
   coreItem(b) {
     const t = new vscode.TreeItem(b.label, vscode.TreeItemCollapsibleState.None);
     t.id = `core:${b.id}`;
     t.description = b.description;
     t.iconPath = new vscode.ThemeIcon(b.icon);
-    t.command = { command: "corvinos.windows.open", title: `Open ${b.label}`, arguments: [`core:${b.id}`] };
+    t.command = b.command ? { command: b.command, title: `Open ${b.label}` } : { command: "corvinos.windows.open", title: `Open ${b.label}`, arguments: [`core:${b.id}`] };
     t.contextValue = "core";
     t.coreId = b.id;
     return t;

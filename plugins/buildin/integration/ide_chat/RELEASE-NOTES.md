@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.6.104 (2026-12-25)
+
+- VS Code: a new "Active tasks" entry under Workspace shows every task currently running on the console - chat
+  turns, background tasks, A2A, ACS, workflows - as a Markdown document, one click away, refreshing itself every
+  few seconds while open. It is read-only, like the existing Activity view: nothing here cancels or resumes a run.
+  JetBrains: version catch-up only, no visible change.
+
 ## 0.6.103 (2026-12-24)
 
 - The JetBrains package catches up again (0.6.96 through 0.6.102 were VS Code-only) and now builds against PyCharm

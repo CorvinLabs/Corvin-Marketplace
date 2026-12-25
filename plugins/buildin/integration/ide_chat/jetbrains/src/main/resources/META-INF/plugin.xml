@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.103</version>
+  <version>0.6.104</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="263"/>
   <description><![CDATA[
@@ -32,7 +32,8 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.103: catches up from 0.6.95 - this plugin now builds against PyCharm Community Edition instead of
+  <change-notes><![CDATA[<p>0.6.104: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
+<p>0.6.103: catches up from 0.6.95 - this plugin now builds against PyCharm Community Edition instead of
 Professional (its code already used no Ultimate/Pro-only API; this makes that a compile-time guarantee, not just a
 claim) and the description explicitly says it needs no paid JetBrains license, on any IDE of theirs. The description
 also now names the rest of the platform this chat talks to: self-learning, Forge (build your own tools and skills),

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.104 (2026-12-25)
+
+- VS Code: new Workspace row "Active tasks", next to Tasks/Projects/Knowledge - every active run (chat turns,
+  background tasks, A2A, ACS, workflows) as a read-only Markdown document in the editor, one click away, refreshing
+  every 8s while visible. Reuses the already-allowlisted `initiatives/tasks` read the Activity tab-switcher view
+  uses; read-only like every task view (plugin ADR-0007) - nothing cancels or resumes a run from here
+  (Corvin-Knowledge CONCEPT-0157). JetBrains: version catch-up only, no visible change.
+
 ## 0.6.103 (2026-12-24)
 
 - **The JetBrains package catches up again** (0.6.96 through 0.6.102 only ever shipped as a VS Code `.vsix`):
