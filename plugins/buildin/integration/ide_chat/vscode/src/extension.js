@@ -44,6 +44,7 @@ const { wireAutonomy } = require("./autonomyUi");
 const { BrowserView } = require("./browserview");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
+const { startVersionSync } = require("./versionSync");
 const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
@@ -4208,6 +4209,17 @@ function activate(context) {
     if (typeof vscode.workspace.onDidGrantWorkspaceTrust === "function") {
       context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { if (autoSetupEnabled()) ctl._autoStartPending = true; run(); }));
     }
+  }
+  // A new extension version updates CorvinOS too (versionSync.js). Never in extension tests: it would restart a real console.
+  if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
+    context.subscriptions.push(startVersionSync({
+      version: require("../package.json").version,
+      globalState: context.globalState,
+      makeClient: async () => new (await loadClient()).CorvinClient({ baseUrl: cfg().get("consoleUrl") }),
+      isBusy: () => [...sidStatus.values()].includes("busy"),
+      notify: (m) => { vscode.window.showInformationMessage(m); },
+      log: (line) => console.warn(`CorvinOS: ${line}`),
+    }));
   }
   const nav = registerNavigation(context, ctl);
   // Exposed for the extension's own integration tests (the navigation suite drives `nav`: handleUri, openRef, the index).

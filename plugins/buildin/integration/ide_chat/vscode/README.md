@@ -44,6 +44,9 @@ CorvinOS is more than this chat panel; the extension is a window into the whole 
   renders it as Markdown next to your code - in a dockable Decision panel by default, or in the chat (`corvinos.decisionView`).
 - **Changes as diffs.** Every edit shows with line numbers; one click opens VS Code's side-by-side diff.
 - **The whole console in your IDE.** The real CorvinOS console as an editor tab, in your theme.
+- **Updated together.** When the extension arrives in a new version, it asks CorvinOS to run its own updater (latest `main`, verified,
+  rolled back on failure; the console restarts). Not while one of this window's chats is answering, and not at all with
+  `corvinos.console.autoUpdate` off. A CorvinOS checkout on another branch than `main` keeps its code.
 
 ## Screenshots
 
