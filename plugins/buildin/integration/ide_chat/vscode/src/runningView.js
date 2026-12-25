@@ -29,6 +29,7 @@ function register(context, ctl) {
   let busy = false;
   let files = new Set();      // only what the last answer named can be opened from the page
   let chats = new Set();
+  let kbPages = new Set();
   const heads = new Map();
 
   async function refresh() {
@@ -43,6 +44,7 @@ function register(context, ctl) {
         const runs = (data && Array.isArray(data.active) ? data.active : []).filter(Boolean);
         files = new Set(runs.flatMap((r) => (r.files && r.files.items) || []).map((f) => f.path));
         chats = new Set(runs.map((r) => r.chat_sid).filter(Boolean));
+        kbPages = new Set(runs.flatMap((r) => r.kb || []).flatMap((k) => [k.path, k.epic_path]).filter(Boolean));
         html = board(data, Date.now());
       }
     } catch (e) {
@@ -69,6 +71,16 @@ function register(context, ctl) {
     const left = vscode.Uri.from({ scheme: HEAD_SCHEME, path: file });
     heads.set(left.path, head);
     await vscode.commands.executeCommand("vscode.diff", left, vscode.Uri.file(file), `${path.basename(file)} (last commit ↔ now)`);
+  }
+
+  /** A KB task or epic, rendered to be read. */
+  async function openKb(file) {
+    if (!kbPages.has(file)) return;
+    try {
+      await vscode.commands.executeCommand("markdown.showPreview", vscode.Uri.file(file));
+    } catch {
+      vscode.window.showWarningMessage(`CorvinOS: ${file} cannot be opened on this computer.`);
+    }
   }
 
   async function watch(sid) {
@@ -101,6 +113,7 @@ function register(context, ctl) {
           else if (m && m.file) openFile(m.file);
           else if (m && m.diff) openDiff(m.diff);
           else if (m && m.watch) watch(m.watch);
+          else if (m && m.kb) openKb(m.kb);
         });
         v.onDidChangeVisibility(() => tick());
         v.onDidDispose(() => { view = null; clearTimeout(timer); });

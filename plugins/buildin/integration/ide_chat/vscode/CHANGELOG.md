@@ -3,6 +3,7 @@
 ## 0.6.107 (2026-12-25)
 
 - VS Code: a card in "Running" now says what the run does right now and lists the files it reads and changes (click to open, "diff" against the last commit), with "Watch live" to jump to its chat. Needs a console that reports them. JetBrains: version catch-up only.
+- VS Code: newest runs on top; the card edge tells a working run (green) from a quiet one (orange); each card folds out the knowledge-base tasks the run names or works on, readable by click.
 
 ## 0.6.106 (2026-12-25)
 

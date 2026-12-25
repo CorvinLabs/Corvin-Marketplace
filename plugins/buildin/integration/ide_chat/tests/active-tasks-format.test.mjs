@@ -51,16 +51,16 @@ test("duration() prefers the live clock for a running run, the server's measurem
 
 const H = require(join(root, "vscode/src/runningHtml.js"));
 
-test("the board counts by state, puts what waits for a person first and folds dead records away", () => {
+test("the board counts by state, puts the newest run first and folds dead records away", () => {
   const html = H.board({ active: [
-    { type: "chat", title: "runs", status: "running", duration_s: 5 },
+    { type: "chat", title: "runs", status: "running", duration_s: 5, started_at: "2026-12-25T09:00:00Z" },
     { type: "chat", title: "dead", status: "stale" },
-    { type: "acs", title: "asks", status: "paused", raw_status: "ask_human" },
+    { type: "acs", title: "asks", status: "paused", raw_status: "ask_human", started_at: "2026-12-25T10:00:00Z" },
   ] }, Date.now());
   assert.ok(html.indexOf("asks") < html.indexOf("runs"));
   assert.ok(html.indexOf("runs") < html.indexOf("Stale · 1"));
   assert.ok(html.indexOf("Stale · 1") < html.indexOf("dead"));
-  assert.match(html, /<strong>1<\/strong>waiting.*<strong>1<\/strong>running.*<strong>1<\/strong>stale/);
+  assert.match(html, /<strong>1<\/strong>waiting.*<strong>1<\/strong>active.*<strong>1<\/strong>stale/);
   assert.match(F.PATH, /finished_limit=[1-9]/, "the console answers 0 with HTTP 422");
   assert.match(H.board(null, Date.now()), /Nothing is running/);
 });
@@ -82,6 +82,20 @@ test("a card lists its files and current action, escaped, and offers the chat on
   assert.match(html, /data-watch="s1"/);
   assert.doesNotMatch(html, /<img>/);
   assert.doesNotMatch(H.board({ active: [run] }, Date.now()), /data-watch/);
+});
+
+test("the edge colour tells a working run from a quiet one, and KB tasks are clickable", () => {
+  const now = Date.parse("2026-12-26T10:00:00Z");
+  const run = { id: "t", type: "chat", title: "a", status: "running", active_at: "2026-12-26T09:59:30Z" };
+  assert.match(H.board({ active: [run] }, now), /--c:var\(--vscode-charts-green\)/);
+  const quiet = H.board({ active: [{ ...run, active_at: "2026-12-26T09:50:00Z" }] }, now);
+  assert.match(quiet, /--c:var\(--vscode-charts-orange\)/);
+  assert.match(quiet, /quiet for 10 min/);
+  const html = H.board({ active: [{ ...run, kb: [{ id: "T-0001", title: "<x>", status: "open", via: "named in the request", path: "/kb/T-0001.md", epic: "E-001", epic_title: "Ep", epic_path: "/kb/E-001.md" }] }] }, now);
+  assert.match(html, /KB tasks \(1\): T-0001/);
+  assert.match(html, /data-kb="\/kb\/T-0001\.md"/);
+  assert.match(html, /data-kb="\/kb\/E-001\.md"/);
+  assert.doesNotMatch(html, /<x>/);
 });
 
 test("the Running section is declared directly under Side chat", () => {

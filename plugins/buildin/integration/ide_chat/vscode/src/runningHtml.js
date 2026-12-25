@@ -5,16 +5,24 @@ const { duration } = require("./activeTasksFormat");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const line = (v) => String(v ?? "").replace(/[\r\n]+/g, " ").trim();
 
-// In the order a person has to look: what waits for them, what broke, what runs, what is queued.
+// The colour of a card's edge and tile. A running record is split by its last sign of life, else every card looks alike.
 const STATES = {
-  paused: { rank: 0, tile: "waiting", color: "var(--vscode-charts-yellow)" },
-  failed: { rank: 1, tile: "failed", color: "var(--vscode-charts-red)" },
-  running: { rank: 2, tile: "running", color: "var(--vscode-charts-blue)" },
-  pending: { rank: 3, tile: "queued", color: "var(--vscode-charts-purple)" },
-  stale: { rank: 4, tile: "stale", color: "var(--vscode-disabledForeground)" },
+  paused: { tile: "waiting", color: "var(--vscode-charts-yellow)" },
+  failed: { tile: "failed", color: "var(--vscode-charts-red)" },
+  running: { tile: "active", color: "var(--vscode-charts-green)" },
+  quiet: { tile: "quiet", color: "var(--vscode-charts-orange)" },
+  pending: { tile: "queued", color: "var(--vscode-charts-purple)" },
+  stale: { tile: "stale", color: "var(--vscode-disabledForeground)" },
 };
-const OTHER = { rank: 3, tile: "queued", color: "var(--vscode-descriptionForeground)" };
+const OTHER = { tile: "queued", color: "var(--vscode-descriptionForeground)" };
 const state = (status) => (Object.hasOwn(STATES, status) ? STATES[status] : OTHER);
+const QUIET_MS = 2 * 60 * 1000;
+/** Minutes without a sign of life, or 0 while the run is visibly working. */
+function quietFor(r, now) {
+  const last = Date.parse(r.active_at || "");
+  return r.status === "running" && now - last > QUIET_MS ? Math.round((now - last) / 60000) : 0;
+}
+const toneOf = (r, now) => (quietFor(r, now) ? "quiet" : r.status);
 const dot = (status) => (["done", "completed", "succeeded"].includes(status) ? "var(--vscode-charts-green)" : state(status).color);
 const MARK = { edited: "✎", written: "＋", read: "👁" };
 const VERB = { edited: "editing", written: "writing", read: "reading" };
@@ -23,7 +31,8 @@ const folder = (p) => String(p).split(/[\\/]/).slice(-3, -1).join("/");
 const started = (r) => Date.parse(r.started_at || r.created_at || "") || 0;
 
 function card(r, i, now) {
-  const s = state(r.status);
+  const s = state(toneOf(r, now));
+  const quiet = quietFor(r, now);
   const key = esc(`${r.type || r.type_label}:${r.id ?? i}`);
   const steps = r.steps && Array.isArray(r.steps.items) ? r.steps.items : [];
   const total = Number(r.steps && r.steps.total) || steps.length;
@@ -38,21 +47,24 @@ function card(r, i, now) {
   const more = items.length - 5;
   const files = items.length ? `<div class="files"><div class="head">Files (${Number(r.files.total) || items.length})</div><ul>${items.slice(0, 5).map(row).join("")}</ul>${more > 0 ? `<details data-key="${key}:files"><summary>${more} more</summary><ul>${items.slice(5).map(row).join("")}</ul></details>` : ""}</div>` : "";
   const watch = r.chat_sid ? `<button data-watch="${esc(r.chat_sid)}">Watch live</button>` : "";
+  const tasks = Array.isArray(r.kb) ? r.kb : [];
+  const task = (k) => `<li class="kbtask"><a data-kb="${esc(k.path)}" title="${esc(k.path)}">${esc(k.id)} ${esc(line(k.title))}</a><em>${esc([k.status, k.via].filter(Boolean).join(" · "))}</em>${k.epic ? `<em>Epic ${k.epic_path ? `<a data-kb="${esc(k.epic_path)}">${esc(k.epic)} ${esc(line(k.epic_title))}</a>` : esc(k.epic)}</em>` : ""}</li>`;
+  const kb = tasks.length ? `<details class="files" data-key="${key}:kb"><summary>▸ KB tasks (${tasks.length}): ${esc(tasks.map((k) => k.id).join(", "))}</summary><ul>${tasks.map(task).join("")}</ul></details>` : `<div class="files"><div class="head">No KB task named</div></div>`;
   return `<div class="card" style="--c:${s.color}"><details data-key="${key}"><summary>
 <div class="top"><span class="kind">${esc(r.type_label || r.type || "other")}</span><span class="time">${esc(duration(r, now))}</span></div>
 <div class="title">${esc(line(r.title) || "(untitled)")}</div>
-<div class="sub"><b>${esc(r.raw_status || r.status || "unknown")}</b>${total ? ` · ${total} steps <span class="dots">${dots}</span>` : ""}</div>
+<div class="sub"><b>${esc(r.raw_status || r.status || "unknown")}</b>${quiet ? ` · quiet for ${quiet} min` : ""}${total ? ` · ${total} steps <span class="dots">${dots}</span>` : ""}</div>
 ${now_ ? `<div class="now">Now: ${VERB[now_.action] || ""} ${esc(base(now_.path))}</div>` : ""}
-</summary><dl>${facts}</dl>${stepRows ? `<ul>${stepRows}</ul>` : ""}<button data-open>Open all details</button></details>${files}${watch}</div>`;
+</summary><dl>${facts}</dl>${stepRows ? `<ul>${stepRows}</ul>` : ""}<button data-open>Open all details</button></details>${kb}${files}${watch}</div>`;
 }
 
 /** The body of the section for the console's answer: count tiles, live runs as cards, dead records folded away. */
 function board(data, now) {
   const runs = (Array.isArray(data && data.active) ? data.active : []).filter((r) => r && typeof r === "object");
   if (!runs.length) return `<p class="empty">Nothing is running.</p>`;
-  runs.sort((a, b) => state(a.status).rank - state(b.status).rank || started(a) - started(b));
+  runs.sort((a, b) => started(b) - started(a));      // newest on top
   const count = {};
-  for (const r of runs) { const t = state(r.status).tile; count[t] = (count[t] || 0) + 1; }
+  for (const r of runs) { const t = state(toneOf(r, now)).tile; count[t] = (count[t] || 0) + 1; }
   const tiles = Object.values(STATES).filter((s) => count[s.tile])
     .map((s) => `<div class="tile" style="--c:${s.color}"><strong>${count[s.tile]}</strong>${s.tile}</div>`).join("");
   const live = runs.filter((r) => r.status !== "stale");
@@ -84,7 +96,7 @@ button{background:var(--vscode-button-secondaryBackground);color:var(--vscode-bu
 .stale>summary{list-style:revert;padding:4px 0;color:var(--vscode-descriptionForeground)}
 .empty{color:var(--vscode-descriptionForeground)}
 .now{font-size:11px;margin-top:2px;color:var(--vscode-textLink-foreground)}
-.files{margin-top:4px}.files .head,.files summary{font-size:11px;color:var(--vscode-descriptionForeground)}.files ul{margin:2px 0}.files li{white-space:nowrap}.files em{flex:1;overflow:hidden;text-overflow:ellipsis}.mark{width:12px;flex:none}
+.kbtask{flex-direction:column;gap:0;margin-bottom:4px;white-space:normal!important}.files{margin-top:4px}.files .head,.files summary{font-size:11px;color:var(--vscode-descriptionForeground)}.files ul{margin:2px 0}.files li{white-space:nowrap}.files em{flex:1;overflow:hidden;text-overflow:ellipsis}.mark{width:12px;flex:none}
 a{color:var(--vscode-textLink-foreground);cursor:pointer}a:hover{text-decoration:underline}
 </style></head><body><div id="root"><p class="empty">Reading...</p></div>
 <script nonce="${nonce}">
@@ -95,10 +107,10 @@ addEventListener("message", (e) => {
   for (const d of root.querySelectorAll("details")) d.open = open.has(d.dataset.key);
 });
 root.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-open],[data-file],[data-diff],[data-watch]");
+  const t = e.target.closest("[data-open],[data-file],[data-diff],[data-watch],[data-kb]");
   if (!t) return;
   const d = t.dataset;
-  api.postMessage(d.file ? { file: d.file } : d.diff ? { diff: d.diff } : d.watch ? { watch: d.watch } : "open");
+  api.postMessage(d.file ? { file: d.file } : d.diff ? { diff: d.diff } : d.watch ? { watch: d.watch } : d.kb ? { kb: d.kb } : "open");
 });
 api.postMessage("ready");
 </script></body></html>`;
