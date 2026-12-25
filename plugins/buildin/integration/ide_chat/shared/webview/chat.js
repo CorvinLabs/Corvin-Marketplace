@@ -75,6 +75,9 @@
     // Spoken summaries: only for an answer THIS view asked for (the console fans every running turn out to all views of the chat,
     // so a second IDE sees the same events), and only the newest request is ever played.
     asked: false,
+    voiceClaims: false,         // the host lets the console decide which client speaks a turn: then a turn this view did not send may ask too
+    spoken: "",                 // the turn (its text, when it has no id) last asked for: a replay asks nothing
+    askedText: "",              // the question last sent from here, to find its answer when the connection was lost meanwhile
     speakSeq: 0,
     hostSpeakDone: false,       // the host said (state.speakDone) or showed that it sends speakDone; then no text fallback
     // Onboarding (setup view) and the connection row: the host's setup facts, its console address and the Claude Code check.
@@ -618,6 +621,57 @@
     }
   }
 
+  const squeeze = (t) => String(t || "").replace(/\s+/g, "");
+  const summaries = new Map();       // request id -> { sid, key, node }: where the player belongs once its audio arrives
+
+  /**
+   * Asks the host for the spoken summary of a finished answer. A question sent from here always asks. So does a turn this view only
+   * watched (the chat was reopened while the answer ran): the console grants a turn to one client, so nobody speaks it twice.
+   */
+  function requestSummary(cur) {
+    const text = cur.result || cur.all;
+    const turn = cur.turn || text;
+    if (!state.voiceOut || !text.trim()) return;
+    if (!state.asked && (!state.voiceClaims || turn === state.spoken)) return;
+    state.spoken = turn;
+    state.lastSpeakAt = Date.now();
+    const id = ++state.speakSeq;
+    summaries.set(id, { sid: state.sid, key: squeeze(text), node: cur.node });
+    if (state.asked) setSpeaking(true);
+    post({ type: "speak", text, id, ...(state.asked ? {} : { origin: false }) });
+  }
+
+  /** Remembers what a summary of this answer can be recognised by: its text blocks, when it ended (seconds), its turn. */
+  function markAnswer(node, blocks, at, turn) {
+    const texts = blocks.map(squeeze).filter(Boolean);
+    node.corvinAnswer = { all: texts.join(""), last: texts.at(-1) || "", texts, at, turn: turn || "" };
+  }
+  const answers = () => [...log.querySelectorAll(".msg.assistant:not(.streaming) > .col")].filter((n) => n.corvinAnswer).reverse();
+  /** The newest answer that IS this text; else the one that closes with it; else the one that holds it as a block (a note followed). */
+  function answerNode(key, taken) {
+    const free = key ? answers().filter((n) => !taken || !taken.has(n)) : [];
+    return free.find((n) => n.corvinAnswer.all === key) || free.find((n) => n.corvinAnswer.last === key) || free.find((n) => n.corvinAnswer.texts.includes(key)) || null;
+  }
+  /** The console names the turn of a recording, or when its task ended; without either it is the newest answer. */
+  function recordingNode(ev) {
+    const all = answers();
+    if (ev.turn_id) { const n = all.find((x) => x.corvinAnswer.turn === ev.turn_id); if (n) return n; }
+    if (ev.completed_at) return all.find((x) => x.corvinAnswer.at <= ev.completed_at + 5) || null;
+    return all[0] || null;
+  }
+
+  /** The answer to a question asked here ended while the connection was lost: its summary is asked for from the record. */
+  function summaryAfterReload(turns) {
+    if (!state.asked || state.busy || turns.length < 2) return;
+    const [q, a] = turns.slice(-2);
+    const text = (t) => (Array.isArray(t.parts) ? t.parts : []).filter((p) => p && p.kind === "text" && typeof p.text === "string" && p.text.trim()).map((p) => p.text);
+    if (a.role !== "assistant" || q.role !== "user" || !text(q).join("\n").includes(state.askedText)) return;      // it still runs, or was never sent
+    const node = answers()[0];
+    const spoken = (a.parts || []).some((p) => p && /^voice\b/.test(p.label || "") && /^voice\//.test(p.path || ""));
+    if (node && !spoken && text(a).length) requestSummary({ result: text(a).at(-1), all: "", node });
+    state.asked = false;
+  }
+
   function finishTurn() {
     const cur = state.current;
     if (cur) {
@@ -625,11 +679,8 @@
       cur.timer = null;
       renderMarkdownInto(cur.body, cur.text);
       cur.outer.classList.remove("streaming");
-      if (state.asked && state.voiceOut && cur.all.trim()) {
-        setSpeaking(true);
-        state.lastSpeakAt = Date.now();
-        post({ type: "speak", text: cur.all, id: ++state.speakSeq });
-      }
+      markAnswer(cur.node, [cur.result || cur.all], Date.now() / 1000, cur.turn);
+      requestSummary(cur);
       state.asked = false;                           // one question, one summary: a replay of this turn is silent
     }
     state.current = null;
@@ -665,6 +716,8 @@
       }
       case "result": {
         const cur = currentAssistant();
+        // The text the console files the recording under (its voice_key): speaking anything else loses the player at the next reload.
+        if (!ev.interim && typeof ev.text === "string" && ev.text.trim()) { cur.result = ev.text; cur.turn = typeof ev.turn_id === "string" ? ev.turn_id : ""; }
         if (!cur.all.trim() && typeof ev.text === "string" && ev.text.trim()) {
           segmentFor(cur);
           cur.text = ev.text;
@@ -724,8 +777,18 @@
         // The console pushes a "voice" event for every summary it synthesises, also for the one THIS view asked for and plays itself:
         // a player row for it would be a second, silent copy of what was just spoken. Recordings of other clients and replays stay.
         if (state.voiceOut && Date.now() - state.lastSpeakAt < 180000) break;
-        if (rich()) rich().voice(ev);
+        if (rich()) rich().voice(ev, recordingNode(ev));
         break;
+      case "voice_recap": {
+        // The voice summary of a finished task. It stands in where the answer has no player: nobody spoke it, or speaking it failed.
+        if (!rich() || summaries.size) break;
+        const node = recordingNode(ev);
+        const au = node && rich().voice(ev, node);
+        if (au && node === state.unspoken && state.voiceOut && !state.recording && !state.recStarting) {
+          rich().loadVoice(au).then((url) => { if (url && !player) speakClip(au, url, NaN); });
+        }
+        break;
+      }
       case "bg_status":
         if (rich()) rich().bgStatus(ev);
         break;
@@ -804,6 +867,7 @@
             }
           }
           renderMarkdownInto(cur.body, cur.text);
+          markAnswer(cur.node, parts.map((p) => (p && p.kind === "text" && typeof p.text === "string" ? p.text : "")), Number(t.ts) || 0);
           // generated files belong to the answer that made them: shown below its text
           for (const a of cur.pendingArtifacts || []) rich().artifact(a, cur.node);
           state.current = null;
@@ -848,17 +912,22 @@
   function renderHistory(turns) {
     if (state.current) clearTimeout(state.current.timer);
     if (rich()) rich().reset();
+    if (historySid && historySid !== state.sid) dropClips();      // another chat; the same chat keeps its players across the reload (restoreClips)
+    historySid = state.sid;
     log.textContent = "";
     state.current = null;
     state.tools.clear();
     setBusy(false);
     history = { turns, from: turns.length > HISTORY_ALL ? turns.length - HISTORY_PAGE : 0 };
     if (!turns.length) {
+      dropClips();
       return;
     }
     const frag = buildTurns(history.from ? turns.slice(history.from) : turns);
     if (history.from) log.appendChild(earlierButton());
     log.appendChild(frag);
+    restoreClips();
+    summaryAfterReload(turns);
     scrollDown(true);
   }
 
@@ -919,6 +988,7 @@
     const local = window.CorvinSlash.localAction(text);
     if (local) {
       input.value = "";
+      state.dictated = "";        // the box is empty now; a stale match here would hijack the next Space press into a new recording
       autoGrow();
       post({ type: local });
       return;
@@ -941,6 +1011,7 @@
       const plain = /^\/btw(\s|$)/i.test(text) ? text.replace(/^\/btw\s*/i, "") : text;
       if (!plain && !hasAtt) {
         input.value = "";
+        state.dictated = "";
         return;
       }
       // A slash command is dispatched by the console only as the whole message, so attachments wait for the next plain one.
@@ -952,10 +1023,12 @@
       if (attachments.length) shown.node.append(rich().chipsFor(attachments));
       post({ type: "send", text: plain, includeContext: ctxToggle.checked, attachments });
       state.asked = true;
+      state.askedText = plain;
       setBusy(true);
       currentAssistant();                                  // the answer's row with its dots, as in the console
     }
     input.value = "";
+    state.dictated = "";
     autoGrow();
   }
 
@@ -1092,7 +1165,7 @@
   }
   function startDictation() {
     if (state.transcribing || state.recording || state.recStarting || micBtn.disabled) return;
-    stopSpeaking();                                       // never record the own voice
+    silence();                                            // never record the own voice
     state.dictateInto = front();
     state.recStarting = true;
     post({ type: "recordStart" });
@@ -1322,6 +1395,28 @@
   let hintLine = null;               // the one-line note that says so
   let audioCtx = null;               // unlocked by the first gesture; the way out when an element cannot decode what the console sent
   let swallowSpeakClick = false;     // the press on the Voice summary button that started a waiting summary: its click must not also switch the voice off
+  // The players of this chat's summaries. A history reload (a joined turn's end, a reconnect) redraws the log: they are put back, also
+  // while they play. A blob is freed only when its player is gone for good.
+  let clips = [];                    // { el, row, url, key }
+  let historySid = null;
+  function dropClip(c) {
+    if (player === c.el) stopSpeaking();
+    if (state.heldAudio && state.heldAudio.el === c.el) state.heldAudio = null;
+    c.row.remove();
+    URL.revokeObjectURL(c.url);
+  }
+  function dropClips() { clips.splice(0).forEach(dropClip); }
+  function restoreClips() {
+    const newest = clips[clips.length - 1];
+    const taken = new Set();
+    clips = clips.reverse().filter((c) => {
+      const node = answerNode(c.key, taken) || (c === newest ? log : null);      // the record may lag behind the answer just heard
+      if (!node) { dropClip(c); return false; }
+      if (node !== log) { taken.add(node); rich().dropRecording(node); }
+      node.append(c.row);
+      return true;
+    }).reverse();
+  }
 
   function setSpeaking(on) {
     speakBtn.classList.toggle("speaking", on);
@@ -1331,9 +1426,12 @@
     if (hintLine && hintLine.parentNode) hintLine.parentNode.removeChild(hintLine);
     hintLine = null;
   }
-  function release(el, url) {
-    if (el) { el.onended = null; el.onerror = null; try { el.pause(); } catch { /* gone */ } }
-    if (url) { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }
+  // Never frees the blob: the element is the player in the chat and stays playable.
+  function release(el) {
+    if (!el) return;
+    el.onended = el.onerror = el.onpause = el.onplaying = null;
+    try { el.pause(); } catch { /* gone */ }
+    delete el.pause;                 // decodeFallback() replaced it for the time it played
   }
   function stopSpeaking() {
     const old = player;
@@ -1341,15 +1439,15 @@
     player = null;                    // BEFORE pause(): the pause rejects the element's own play() promise, and that is no failure
     pending = null;
     if (nativeId !== null) { nativeId = null; post({ type: "stopAudio" }); }
-    if (old) release(old, old.src);
-    if (waiting && waiting.el !== old) release(waiting.el, waiting.url);
+    if (old) release(old);
+    if (waiting && waiting.el !== old) release(waiting.el);
     clearHint();
     setSpeaking(false);
   }
   let nativeId = null;                                   // the summary the host plays right now
   function onNativePlaying(id, on) {
     if (on) {
-      if (player && player.corvinId === id) { const el = player; player = null; pending = null; release(el, el.src); }
+      if (player && player.corvinId === id) { const el = player; player = null; pending = null; release(el); }
       clearHint();                  // it speaks: "starts with your next click" is no longer true, also when the element gave up meanwhile
       nativeId = id;
       setSpeaking(true);
@@ -1377,7 +1475,7 @@
     if (ev && ev.type === "pointerdown") swallowSpeakClick = false;     // a press that never became a click must not eat the next real one
     const ctx = ensureContext();
     if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-    if (pending) {
+    if (pending && !(ev && ev.target === pending.el)) {          // on the player itself its own button decides
       if (ev && ev.type === "pointerdown" && ev.target && ev.target.closest && ev.target.closest("#speak")) swallowSpeakClick = true;
       startPending();
     }
@@ -1408,13 +1506,13 @@
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(ctx.destination);
-      src.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
+      src.onended = () => { if (player === el) { release(el); player = null; setSpeaking(false); } };
       el.pause = () => { try { src.stop(); } catch { /* ended */ } };      // stopSpeaking() stops this one the same way
       if (ctx.state === "suspended") await ctx.resume();
       src.start();
     } catch (err) {
       if (el !== player) return;
-      release(el, url);
+      release(el);
       player = null;
       setSpeaking(false);
       line("error", `The voice summary could not be played (${name}${err && err.name && err.name !== name ? `, then ${err.name}` : ""}).`);
@@ -1427,39 +1525,59 @@
     setSpeaking(false);
     line("error", "The voice summary makes no sound: the audio output of this computer is not playing. Choose another output device or restart the computer's audio service.");
   }
+  function silence() {
+    stopSpeaking();
+    for (const a of log.querySelectorAll(".artifact.voice audio")) a.pause();
+  }
+  /** Every summary is shown under its answer the moment it arrives; then it is played, unless a reason says not to. */
   function playAudio(mime, b64, id, autoplay) {
     if (!/^audio\/[\w.+-]+$/.test(mime) || typeof b64 !== "string") return;
-    if (Number.isFinite(id) && id < state.speakSeq) return;       // a newer summary was asked for meanwhile: this one is outdated
-    if (!state.voiceOut) { setSpeaking(false); return; }          // switched off while the summary was being prepared
+    const req = summaries.get(id);
+    summaries.delete(id);
+    const here = !req || req.sid === state.sid;
+    const outdated = Number.isFinite(id) && id < state.speakSeq;          // a newer summary was asked for meanwhile
+    const play = autoplay !== false && state.voiceOut && !outdated;
+    if (!here && !play) return;                                           // its chat was left; the console keeps the recording
     try {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      if (autoplay === false) {
-        // Automatic playback is off (setting): the summary is still made and stays in the chat as an audio message, to be played later.
-        setSpeaking(false);
-        if (rich() && rich().voiceClip) rich().voiceClip(url);
-        return;
-      }
-      stopSpeaking();                                             // the one that spoke before ends here; its interrupted play() stays silent
-      if (state.recording || state.recStarting) {                 // never into an open microphone: spoken once the recording has ended
-        URL.revokeObjectURL(url);
-        state.heldAudio = [mime, b64, id, autoplay];
-        return;
-      }
-      const el = new Audio(url);
-      el.corvinId = id;
-      player = el;
-      setSpeaking(true);
-      el.onended = () => { if (player === el) { release(el, url); player = null; setSpeaking(false); } };
-      el.onerror = () => { if (player === el) fail(el, url, { name: "NotSupportedError" }); };
-      el.play().catch((e) => fail(el, url, e));
-      setTimeout(() => checkAudible(el), STALL_MS);
+      let el;
+      if (here && rich() && rich().voiceClip) {
+        const key = req ? req.key : "";
+        const clip = rich().voiceClip(url, req && req.node.isConnected ? req.node : answerNode(key));
+        clips.push({ ...clip, url, key });
+        el = clip.el;
+      } else el = new Audio(url);
+      if (!play) { if (!outdated) setSpeaking(false); return; }
+      if (state.recording || state.recStarting) state.heldAudio = { el, url, id };      // never into an open microphone: spoken once it closed
+      else speakClip(el, url, id);
     } catch {
       line("error", "The audio answer could not be played.");
     }
   }
+  function speakClip(el, url, id) {
+    stopSpeaking();                                               // the one that spoke before ends here; its interrupted play() stays silent
+    el.corvinId = id;
+    player = el;
+    setSpeaking(true);
+    el.onended = () => { if (player === el) { release(el); player = null; setSpeaking(false); } };
+    el.onerror = () => { if (player === el) fail(el, url, { name: "NotSupportedError" }); };
+    el.onpause = () => { if (player === el && !el.ended) setSpeaking(false); };         // paused with the player's own button
+    el.onplaying = () => {
+      if (player !== el) return;
+      setSpeaking(true);
+      if (pending && pending.el === el) { pending = null; clearHint(); }        // started by its own button
+    };
+    el.play().catch((e) => fail(el, url, e));
+    setTimeout(() => checkAudible(el), STALL_MS);
+  }
+  // One voice at a time: a player started by hand ends the others, and the host's own playback.
+  log.addEventListener("play", (e) => {
+    for (const a of log.querySelectorAll(".artifact.voice audio")) if (a !== e.target && !a.paused) a.pause();
+    if (nativeId !== null && e.target !== player) { nativeId = null; post({ type: "stopAudio" }); setSpeaking(false); }
+  }, true);
 
   // ---- cost and efficiency of this chat (console /efficiency, shown as a chip; model in cost-chip.js) ----
   const costChip = $("cost-chip");
@@ -1541,18 +1659,19 @@
         if (!settingsBox.hidden && state.sid !== prevSid) post({ type: "settingsOpen" });      // another chat: its project, not the old one's
         if (typeof m.recording === "boolean") {
           // started by the shortcut, not by this view: the words go to the field in front
-          if (m.recording && !state.recording && !state.recStarting) { stopSpeaking(); state.dictateInto = front(); }
+          if (m.recording && !state.recording && !state.recStarting) { silence(); state.dictateInto = front(); }
           state.recording = m.recording;
           if (m.recording) state.recStarting = false;
         }
         if (typeof m.transcribing === "boolean") state.transcribing = m.transcribing;
         if (!state.recording && !state.transcribing && !state.recStarting) {
           if (state.recFailed) { state.recFailed = false; state.sendAfter = false; state.dictateInto = null; }
-          if (state.heldAudio) { const held = state.heldAudio; state.heldAudio = null; playAudio(...held); }      // the summary that waited for the microphone
+          if (state.heldAudio) { const held = state.heldAudio; state.heldAudio = null; if (state.voiceOut) speakClip(held.el, held.url, held.id); }      // the summary that waited for the microphone
         }
         if (typeof m.voiceOut === "boolean") state.voiceOut = m.voiceOut;
         if (typeof m.voiceIn === "boolean") state.voiceIn = m.voiceIn;
         if (typeof m.includeContext === "boolean") ctxToggle.checked = m.includeContext;
+        if (typeof m.voiceClaims === "boolean") state.voiceClaims = m.voiceClaims;
         if (m.speakDone === true) state.hostSpeakDone = true;     // the host ends every summary without audio with speakDone (and its id)
         if (Array.isArray(m.sessions)) renderChats(m.sessions);
         if (state.sid && chatSel.value !== state.sid) chatSel.value = state.sid;
@@ -1639,7 +1758,12 @@
         // the host's answer for a summary that brings no audio (speech failed, or the request was dropped): it ends the waiting only
         // for the newest request; one for an older request says nothing about the summary still being prepared
         state.hostSpeakDone = true;
-        if (!(typeof m.id === "number" && m.id < state.speakSeq)) setSpeaking(false);
+        if (m.failed === true && summaries.has(m.id)) state.unspoken = summaries.get(m.id).node;
+        summaries.delete(m.id);
+        if (!(typeof m.id === "number" && m.id < state.speakSeq)) {
+          setSpeaking(false);
+          state.lastSpeakAt = 0;           // nothing is played here: a recording the console announces now is shown
+        }
         break;
       case "settings":
         renderSettings(m);

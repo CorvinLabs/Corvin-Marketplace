@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.107";
+export const CLIENT_VERSION = "0.6.108";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -439,7 +439,7 @@ export class CorvinClient {
   }
 
   async turns(sid, limit = 500) {
-    const d = await this._request("GET", `/v1/console/chat/sessions/${assertSid(sid)}/turns?limit=${Math.max(1, Math.min(limit, 2000))}`);
+    const d = await this._request("GET", `/v1/console/chat/sessions/${assertSid(sid)}/turns?limit=${Math.max(1, Math.min(limit, 2000))}&voice_recaps=true`);
     return Array.isArray(d?.turns) ? d.turns : [];
   }
 
@@ -729,6 +729,7 @@ export class CorvinClient {
       return await this._ttsOnce(text, lang, sid, claim, hint);
     } catch (e) {
       if (!(e?.dropped || e?.status >= 500 || e?.code === "no_audio")) throw e;
+      if (e?.dropped && claim?.origin === false) return null;      // nobody knows whether the claim was granted: a watcher stays silent
       await pause(600);
       return this._ttsOnce(text, lang, sid, undefined, hint);
     }
@@ -754,6 +755,7 @@ export class CorvinClient {
       }
     }
     // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
+    if (claim?.origin === false && this._claimUnsupported) return null;
     const named = sid && SID_RE.test(sid);
     const claimed = named && !this._claimUnsupported && claim?.turnId && /^[A-Za-z0-9_:.-]{1,128}$/.test(claim.turnId);
     const body = {
@@ -771,6 +773,7 @@ export class CorvinClient {
         // A console that predates the claim rejects the unknown fields (HTTP 422, extra=forbid): speak without them, as before, and
         // remember it, so there is neither silence nor a rejected request per turn.
         if (e?.status !== 422) throw e;
+        if (claim.origin === false) return null;      // a watcher never speaks unasked: without claims two clients would
         fellBack = true;
       }
     }

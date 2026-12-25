@@ -747,7 +747,8 @@ class ChatController {
       histErr = e;
     }
     if (myGen !== this._gen) return;
-    this.post({ type: "history", turns });
+    if (!histErr || this._shownSid !== sid) this.post({ type: "history", turns });      // a failed read never empties the chat on screen
+    this._shownSid = sid;
     if (histErr) this.post({ type: "error", message: `History could not be loaded: ${histErr.message}` });
     // After a reconnect the record may hold an answer that finished while the socket was down;
     // reload it unless the console replays a still-running turn (turn_attach follows ready).
@@ -780,7 +781,7 @@ class ChatController {
         if (ev.type === "turn_attach") clearTimeout(reloadTimer);
         // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result` that
         // carries it proves the console knows the claim: an older console refuses a request with the extra fields.
-        if (ev.type === "turn_started" || ev.type === "turn_attach") this._turnId = null;      // never the id of the turn before
+        if (ev.type === "turn_started" || ev.type === "turn_attach") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
         // the side chat's target line and its "To agent (btw)" button follow whether the main chat answers
@@ -976,6 +977,7 @@ class ChatController {
         // The console's attachment block comes first (the server looks for it at the start of the message), then the editor context.
         const base = m.includeContext === true && text.trim() ? withContext(text, editorContext()) : text;
         const prompt = withAttachments(base, attachments);
+        this._turnId = null;                    // a command's reply has no turn: it must not be claimed as the turn before
         this.conn.send(prompt, { voiceOn: this.voiceOut });
         this.publishMain();                     // the side chat may pass notes from now on, not only from the first streamed word
         this.cancelReload?.();
@@ -1288,6 +1290,7 @@ class ChatController {
       while (job) {
         this._pendingSpeak = null;
         let failed = false;
+        let error = false;
         try {
           // The view that sent the turn speaks it unless a claim was made already; a watcher only when the sender is gone (docs/ADR-0010).
           const heard = await this.client.tts(job.text, "auto", job.sid, job.turnId ? { turnId: job.turnId, origin: job.origin } : undefined, voiceLang());
@@ -1297,12 +1300,12 @@ class ChatController {
             await this.noteVoice(heard);
           } else failed = true;             // another client speaks it: no audio here, and no complaint either
         } catch (e) {
-          failed = true;
+          failed = error = true;
           this.post({ type: "info", message: `Speech output failed: ${e.message}` });
         }
         const next = this._pendingSpeak && this.voiceOut ? this._pendingSpeak : null;
         // no audio comes for this one: release the button by message, not by the wording of the info line (unless a newer one runs now)
-        if (failed && !next) this.post({ type: "speakDone", id: job.id });
+        if (failed && !next) this.post({ type: "speakDone", id: job.id, ...(error ? { failed: true } : {}) });
         job = next;
       }
       if (this._pendingSpeak) this.post({ type: "speakDone", id: this._pendingSpeak.id });   // dropped: voice output was switched off meanwhile

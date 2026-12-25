@@ -151,12 +151,22 @@ public final class ChatPanel implements Disposable {
     private volatile String sid;
     /** The console's id of the last answered turn (result.turn_id), null when the console sends none. */
     private volatile String turnId;
+    private volatile String shownSid;           // the chat whose history the view shows
     private volatile JsonArray sessions = new JsonArray();
     private volatile String connState = "connecting";
     /** What the last check of the console's web interface found (ConsoleReady facts); null = not asked yet. */
     private volatile ConsoleReady.Verdict consoleUi;
     private ScheduledFuture<?> uiPoll;
     private volatile boolean transcribing;
+    /**
+     * Set the instant a "recordStop" message is dispatched, cleared only once stopRecording() has actually
+     * finished - the dispatch itself only SUBMITS stopRecording() to the shared pool (pool()) and returns at
+     * once, while "recordStart" runs startRecording() directly on the single-thread serial dispatch queue. A
+     * recordStop immediately followed by a recordStart could otherwise have startRecording() observe
+     * recorder.active() still true (the pooled stop has not run yet) and silently no-op the person's second
+     * dictation attempt instead of waiting for the first stop to actually finish.
+     */
+    private volatile boolean stoppingRecording;
     private final SpeakQueue speech = new SpeakQueue(AppExecutorUtil.getAppExecutorService(), this::post,
             () -> CorvinSettings.get().data().voiceOut, () -> CorvinSettings.get().data().voiceAutoplay);
     private volatile boolean voiceIn = true;
@@ -564,6 +574,7 @@ public final class ChatPanel implements Disposable {
         o.addProperty("recording", recorder.active());
         o.addProperty("transcribing", transcribing);
         o.addProperty("voiceOut", d.voiceOut);
+        o.addProperty("voiceClaims", true);     // speak() passes origin, so the view may ask for a turn it only watched
         o.addProperty("speakDone", true);       // SpeakQueue releases every summary without audio with speakDone: no text fallback in the view
         o.addProperty("voiceIn", voiceIn);
         o.addProperty("includeContext", d.includeContext);
@@ -884,16 +895,21 @@ public final class ChatPanel implements Disposable {
         CorvinSettings.get().data().lastSid = newSid;
         postState();
         JsonObject h = msg("history");
+        boolean read = true;
         try {
             h.add("turns", client.turns(newSid));
         } catch (CorvinClient.CorvinException e) {
+            read = false;
             h.add("turns", new JsonArray());
             info("error", "History could not be loaded: " + e.getMessage());
         }
         if (disposed || !newSid.equals(sid)) {
             return;
         }
-        post(h);
+        if (read || !newSid.equals(shownSid)) {
+            post(h);                    // a failed read never empties the chat on screen
+        }
+        shownSid = newSid;
         AtomicReference<ChatConnection> self = new AtomicReference<>();
         // After a reconnect the record may hold an answer that finished while the socket was down;
         // reload it unless the console replays a still-running turn (turn_attach follows ready).
@@ -915,6 +931,9 @@ public final class ChatPanel implements Disposable {
                     }
                     // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result`
                     // that carries it proves the console knows the claim: an older console refuses a request with the extra fields.
+                    if (evType.equals("turn_started") || evType.equals("turn_attach")) {
+                        turnId = ev.has("turn_id") && ev.get("turn_id").isJsonPrimitive() ? ev.get("turn_id").getAsString() : null;
+                    }
                     if (evType.equals("result")) {
                         turnId = ev.has("turn_id") && ev.get("turn_id").isJsonPrimitive() ? ev.get("turn_id").getAsString() : null;
                     }
@@ -1108,6 +1127,7 @@ public final class ChatPanel implements Disposable {
                 }
                 // The console's attachment block comes first (the server looks for it at the start of the message), then the editor context.
                 String base = bool(m, "includeContext") && !text.isBlank() ? withEditorContext(text) : text;
+                turnId = null;                  // a command's reply has no turn: it must not be claimed as the turn before
                 c.send(CorvinClient.withAttachments(base, attachments), d.voiceOut);
             }
             case "cancel" -> {
@@ -1295,13 +1315,14 @@ public final class ChatPanel implements Disposable {
                 });
             }
             case "recordStart" -> startRecording();
-            case "recordStop" -> pool("Stopping the recording", this::stopRecording);
+            case "recordStop" -> stopRecordingAsync();
             case "setVoiceOut" -> {
                 d.voiceOut = bool(m, "on");
                 postState();
             }
             case "setContext" -> d.includeContext = bool(m, "on");
-            case "speak" -> speak(str(m, "text", 50_000), m.has("id") && m.get("id").isJsonPrimitive() && m.get("id").getAsJsonPrimitive().isNumber() ? m.get("id").getAsLong() : null);
+            case "speak" -> speak(str(m, "text", 50_000), m.has("id") && m.get("id").isJsonPrimitive() && m.get("id").getAsJsonPrimitive().isNumber() ? m.get("id").getAsLong() : null,
+                    !m.has("origin") || bool(m, "origin"));
             case "copy" -> {
                 String text = str(m, "text", 1_000_000);
                 ApplicationManager.getApplication().invokeLater(() -> CopyPasteManager.getInstance().setContents(new StringSelection(text)));
@@ -1338,12 +1359,14 @@ public final class ChatPanel implements Disposable {
     }
 
     /** One summary at a time, the newest waits; every pending one ends in audio or speakDone (SpeakQueue). */
-    private void speak(String text, Long id) {
+    private void speak(String text, Long id, boolean origin) {
         CorvinClient cl = client;
         String s = sid;
         String turn = turnId;               // the turn this summary is for, read now: a newer turn may arrive while it waits
-        // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
-        speech.request(text, id, cl == null ? null : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s, turn, true));
+        // The view that sent the turn speaks it unless a claim was made already; a watcher only when the sender is gone (docs/ADR-0010).
+        // Without a turn id the console cannot decide who speaks it, so a watcher stays silent.
+        speech.request(text, id, cl == null || (!origin && turn == null) ? null
+                : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s, turn, origin));
     }
 
     // ---- attachments, media -------------------------------------------------
@@ -2022,7 +2045,7 @@ public final class ChatPanel implements Disposable {
     // ---- voice --------------------------------------------------------------
 
     private void startRecording() {
-        if (recorder.active() || transcribing) {
+        if (recorder.active() || transcribing || stoppingRecording) {
             return;
         }
         ChatConnection c = conn;
@@ -2031,50 +2054,61 @@ public final class ChatPanel implements Disposable {
             return;
         }
         try {
-            recorder.start(CorvinSettings.get().data().voiceMaxSeconds,
-                    () -> pool("Stopping the recording", this::stopRecording));
+            recorder.start(CorvinSettings.get().data().voiceMaxSeconds, () -> stopRecordingAsync());
         } catch (IOException e) {
             info("error", e.getMessage());
         }
         postState();
     }
 
+    /** Hands stopRecording() to the shared pool, marking it in flight FIRST (on the caller's own thread) so a
+     *  "recordStart" dispatched right after - on the single-thread serial queue, which this submission does not
+     *  block - cannot observe recorder.active() still true from the not-yet-run pooled stop and silently no-op. */
+    private void stopRecordingAsync() {
+        stoppingRecording = true;
+        pool("Stopping the recording", this::stopRecording);
+    }
+
     private void stopRecording() {
-        byte[] wav;
         try {
-            wav = recorder.stop();
-        } catch (IOException e) {
-            info("error", e.getMessage());
-            postState();
-            return;
-        }
-        if (wav == null) {
-            return; // the other stop (time limit or button) already took this recording
-        }
-        transcribing = true;
-        postState();
-        try {
-            CorvinClient cl = client;
-            if (cl == null) {
-                throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
+            byte[] wav;
+            try {
+                wav = recorder.stop();
+            } catch (IOException e) {
+                info("error", e.getMessage());
+                postState();
+                return;
             }
-            String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().speechInputLanguage());
-            JsonObject o = msg("transcript");
-            o.addProperty("text", text);
-            o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);
-            post(o);
-        } catch (CorvinClient.CorvinException e) {
-            info("error", e.getMessage());
-        } finally {
-            transcribing = false;
+            if (wav == null) {
+                return; // the other stop (time limit or button) already took this recording
+            }
+            transcribing = true;
             postState();
+            try {
+                CorvinClient cl = client;
+                if (cl == null) {
+                    throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
+                }
+                String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().speechInputLanguage());
+                JsonObject o = msg("transcript");
+                o.addProperty("text", text);
+                o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);
+                post(o);
+            } catch (CorvinClient.CorvinException e) {
+                info("error", e.getMessage());
+            } finally {
+                transcribing = false;
+                postState();
+            }
+        } finally {
+            stoppingRecording = false;
         }
     }
 
     public void toggleRecording() {
         whenReady(() -> {
             if (recorder.active()) {
-                pool("Stopping the recording", this::stopRecording);
+                stopRecordingAsync();
             } else {
                 startRecording();
             }

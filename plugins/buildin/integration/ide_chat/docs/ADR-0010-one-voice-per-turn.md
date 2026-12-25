@@ -2,6 +2,20 @@
 
 Status: accepted (2026-12-15). Decision record: Corvin-Knowledge ADR-2349 (`kb show ADR-2349`).
 
+**Amendment (2026-12-26, 0.6.108): every summary has a player, and a watcher asks too.**
+
+- The view asks for the summary of every answer that finishes in it. A turn it did not send is asked with `origin: false`, so the console's
+  rule above decides. Before, only the view that sent the turn asked: a chat opened again while the answer ran stayed silent. The host
+  announces `voiceClaims: true` in `state`; without it, without a turn id, or with a console that has no claims, a watcher stays silent.
+- The summary is made from the closing `result.text`. The console files the recording under a hash of that text; narration before a tool
+  call made another hash, and the recording was not found again (115 of 148 recordings on one installation).
+- The player is shown open, under its answer, when the audio arrives; playing it is a second step. Outdated, muted and held summaries are
+  shown without being played. The element that plays IS the player; a history reload puts it back, also while it plays.
+- The `voice` event names its `turn_id`, so a recording lands under the answer it was made for. `voice_recap` announces a finished task's
+  voice summary: it is shown where the answer has no player, and played when speaking that answer failed here.
+- An answer that ended while the connection was lost is asked for from the reloaded record.
+- Histories are read with `voice_recaps=true`: an answer without its own recording brings its task's voice summary.
+
 ## Context
 
 A chat's finished answer is spoken by every client of that chat with Voice on: this plugin's chat, the console tab on the same

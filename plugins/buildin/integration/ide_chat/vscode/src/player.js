@@ -137,7 +137,11 @@ class Player {
       } catch { resolve(false); return; }
       this.child = child;
       child.once("spawn", () => { this._setPlaying(true); onStart?.(); });
-      child.once("error", () => resolve(false));
+      // A post-spawn "error" (the process could not be killed, a stdio failure) is not guaranteed to also fire
+      // "exit" - without this, `_playing`/`this.child` would stay stuck reporting "still playing" forever, which
+      // every `onPlayingChange` subscriber (a status-bar indicator, the Voice Summary quickpick's play/stop icon)
+      // would show as speech that never ends.
+      child.once("error", () => { if (this.child === child) { this.child = null; this._setPlaying(false); } resolve(false); });
       child.once("exit", (code) => { if (this.child === child) { this.child = null; this._setPlaying(false); } resolve(code === 0); });
     });
   }

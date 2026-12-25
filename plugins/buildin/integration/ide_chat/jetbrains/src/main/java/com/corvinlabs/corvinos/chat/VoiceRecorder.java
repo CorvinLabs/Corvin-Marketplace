@@ -128,21 +128,19 @@ public final class VoiceRecorder {
      * Stops recording and returns a WAV file as bytes, or null when the recording was already
      * claimed by another stop (time limit and Stop button at the same moment).
      */
-    public byte[] stop() throws IOException {
-        TargetDataLine l;
-        Thread r;
-        ByteArrayOutputStream out;
-        AudioFormat fmt;
-        synchronized (this) {
-            l = line;
-            r = reader;
-            out = pcm;
-            fmt = captureFormat;
-            line = null;
-            reader = null;
-            pcm = null;
-            captureFormat = null;
-        }
+    // The whole method is synchronized (matching start()/active()/dispose(), all on `this`'s own monitor) -
+    // not just the field hand-off: l.close()/r.join() used to run OUTSIDE any lock, so a concurrent start()
+    // (also synchronized, but only checking `line != null`) could see the already-nulled field and open a
+    // SECOND TargetDataLine while this one was still mid-close, briefly competing for the same microphone.
+    public synchronized byte[] stop() throws IOException {
+        TargetDataLine l = line;
+        Thread r = reader;
+        ByteArrayOutputStream out = pcm;
+        AudioFormat fmt = captureFormat;
+        line = null;
+        reader = null;
+        pcm = null;
+        captureFormat = null;
         if (l == null) {
             return null;
         }

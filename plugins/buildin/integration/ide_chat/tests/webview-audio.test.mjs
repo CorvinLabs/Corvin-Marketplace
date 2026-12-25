@@ -139,12 +139,11 @@ test("the recorded voice summary is one slim line: at most 40 px high before and
   const v = await open(t, [[250, STATE], [400, { type: "event", event: { type: "voice", path: "voice/answer.wav" } }]]);
   await tick(900);
   const box = (sel) => v.page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return Math.round(r.height); }, sel);
-  assert.ok((await box(".artifact.voice")) <= 40, "the row with the play button");
-  await v.page.click(".artifact.voice button");
+  assert.ok((await box(".artifact.voice")) <= 40, "the open player, before its audio is there");
   await v.page.waitForFunction(() => window.__posted.some((m) => m.type === "media"));
   const req = (await v.posted()).find((m) => m.type === "media");
   await v.page.evaluate(([id, b64]) => window.dispatchEvent(new MessageEvent("message", { data: { type: "mediaResult", id, ok: true, mime: "audio/wav", b64 } })), [req.id, wav(2)]);
-  await v.page.waitForSelector(".artifact.voice audio");
+  await v.page.waitForFunction(() => document.querySelector(".artifact.voice audio").src);
   assert.ok((await box(".artifact.voice")) <= 40, `the card with the player was ${await box(".artifact.voice")} px`);
   assert.ok((await box(".artifact.voice audio")) <= 30, "the media control itself");
   assert.deepEqual(v.errors, []);
@@ -166,14 +165,17 @@ test("automatic playback off (setting): the summary is still made and stays in t
   assert.deepEqual(v.errors, []);
 });
 
-test("automatic playback on (default, and a host that says nothing): the summary plays as before", { skip, timeout: 60000 }, async (t) => {
+test("automatic playback on (default, and a host that says nothing): the summary plays as before, and its own row stays for a later replay", { skip, timeout: 60000 }, async (t) => {
   const v = await open(t, [[250, STATE]]);
   await tick(600);
   await v.page.click("#input");
   await v.page.evaluate((b64) => window.dispatchEvent(new MessageEvent("message", { data: { type: "audio", mime: "audio/wav", base64: b64 } })), wav(0.5));
   await tick(300);
   assert.deepEqual(await v.plays(), ["played"]);
-  assert.equal(await v.page.locator(".artifact.voice").count(), 0, "no extra row: it was played");
+  // The row that autoplayed is the SAME one left behind - not a second, invisible player
+  // that vanishes once it ends (the bug this guards against: a spoken summary had nothing
+  // to look at or replay).
+  assert.equal(await v.page.locator(".artifact.voice").count(), 1, "the row that played stays, for a later replay");
 });
 
 test("a voice notice shows as one muted line with the console's reason; the summary itself still plays", { skip, timeout: 60000 }, async (t) => {

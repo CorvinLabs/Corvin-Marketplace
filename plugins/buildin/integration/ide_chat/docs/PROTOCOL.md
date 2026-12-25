@@ -485,6 +485,10 @@ counts, so those two checks are the hosts'. The three implementations (VS Code h
 `tests/secret-rule.json`. A single file the person picks is sent: it was chosen on purpose. In PyCharm a file
 dragged from the Project view is attached by the host (the embedded browser does not receive such a drop).
 
+View → host `speak {text, id, origin?}`: `origin: false` means the view only watched the turn (docs/ADR-0010); sent only to a host whose
+`state` carries `voiceClaims: true`. The answer is `audio {mime, base64, id, autoplay}` or `speakDone {id, failed?}` (`failed`: the
+speech engine failed, not: another client speaks it).
+
 `speakDone {id?}` releases the voice summary button; the hosts send it after a speech failure and for a waiting summary that was dropped.
 
 ## Sketches: `corvin.drawing` v1 (0.6.31, docs/ADR-0019)

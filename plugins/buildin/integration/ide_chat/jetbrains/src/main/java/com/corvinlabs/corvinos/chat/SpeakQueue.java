@@ -63,23 +63,45 @@ public final class SpeakQueue {
             post.accept(msg("speakDone", id));          // the view marked the summary as pending: release it
             return;
         }
+        // The one pending slot holds only the NEWEST waiting request by design (loop() already drops a stale one
+        // the same way) - but the request it REPLACES here must still get its own speakDone, or that id's view
+        // is left waiting forever (it was told "pending", and this is the only place that id is ever reachable).
+        Long replacedId = null;
+        boolean startNow;
         synchronized (lock) {
-            if (speaking) {
+            startNow = !speaking;
+            if (startNow) {
+                speaking = true;
+            } else {
+                if (pendingText != null) {
+                    replacedId = pendingId;
+                }
                 pendingText = text;
                 pendingId = id;
-                return;
             }
-            speaking = true;
+        }
+        if (replacedId != null) {
+            post.accept(msg("speakDone", replacedId));
+        }
+        if (!startNow) {
+            return;
         }
         try {
             executor.execute(() -> run(text, id, tts));
         } catch (RuntimeException e) {
+            Long droppedPending;
             synchronized (lock) {
                 speaking = false;
+                droppedPending = pendingText != null ? pendingId : null;
                 pendingText = null;
                 pendingId = null;
             }
             post.accept(msg("speakDone", id));
+            // a request that arrived (and was queued as pending) in the window between this request() releasing
+            // the lock above and executor.execute() throwing must not be silently dropped either.
+            if (droppedPending != null) {
+                post.accept(msg("speakDone", droppedPending));
+            }
         }
     }
 
@@ -139,7 +161,9 @@ public final class SpeakQueue {
                 }
             } catch (Exception e) {
                 info("Speech output failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-                post.accept(msg("speakDone", id));      // no audio comes for this one: the view stops waiting for it
+                JsonObject done = msg("speakDone", id);      // no audio comes for this one: the view stops waiting for it
+                done.addProperty("failed", true);
+                post.accept(done);
             }
             Long dropped = null;
             boolean drop = false;

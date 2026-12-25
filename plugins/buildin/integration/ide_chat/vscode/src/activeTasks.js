@@ -10,7 +10,6 @@ const vscode = require("vscode");
 const { render, PATH } = require("./activeTasksFormat");
 
 const SCHEME = "corvinos-active-tasks";
-const URI = vscode.Uri.from({ scheme: SCHEME, path: "/Active Tasks.md" });
 const POLL_MS = 8000;
 
 /**
@@ -18,6 +17,7 @@ const POLL_MS = 8000;
  * @param {{client: any, connState: string}} ctl ChatController - only `.client` (CorvinClient) and `.connState` are read
  */
 function register(context, ctl) {
+  const URI = vscode.Uri.from({ scheme: SCHEME, path: "/Active Tasks.md" });
   let content = "Reading active tasks...\n";
   const changed = new vscode.EventEmitter();
   let timer = null;
@@ -62,4 +62,4 @@ function register(context, ctl) {
   );
 }
 
-module.exports = { register, SCHEME, URI };
+module.exports = { register, SCHEME };

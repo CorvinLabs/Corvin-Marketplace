@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.108 (2026-12-26)
+
+- **The voice summary always shows.** Every spoken summary opens as a player under its answer the moment it exists, plays, and stays there.
+  Before, a summary that played by itself left no player at all.
+- It is also made when the chat was opened again while the answer was still running; until now that answer stayed silent.
+- It is still there after a restart: the summary is made from the text the console files it under, and an answer without a recording shows
+  its task's voice summary (needs a console that knows `voice_recaps`).
+- Starting one player ends the other; a summary that arrives while you record is shown at once and spoken afterwards.
+- Dictation: a recording started in the chat, the side chat or the Voice Summary window can no longer be ended by one of the others.
+- A new chat window opens an empty chat, not the most recent one.
+- VS Code: a new extension version asks CorvinOS to update itself too, once per version (not while a chat answers, not with auto-update off).
+- PyCharm / IntelliJ: the same players; stopping and starting a dictation quickly no longer loses the second one.
+
 ## 0.6.107 (2026-12-25)
 
 - VS Code: a card in "Running" now says what the run does right now and lists the files it reads and changes (click to open, "diff" against the last commit), with "Watch live" to jump to its chat. Needs a console that reports them. JetBrains: version catch-up only.

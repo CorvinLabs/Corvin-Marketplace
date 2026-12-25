@@ -466,7 +466,7 @@ test("the page tells the browser whether the IDE is dark or light, so the audio 
   // a voice summary's player really is built, and carries the scheme
   await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "x" }] } })));
   await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "event", event: { type: "voice", name: "v.mp3", path: "voice/v.mp3", mime: "audio/mpeg", size: 100 } } })));
-  assert.equal(await dark.locator(".artifact.voice button").count(), 1);
+  assert.equal(await dark.locator(".artifact.voice audio").count(), 1);
 });
 
 test("the CorvinOS source folder with the built-in project attached shows no banner and no setup row to click", { skip }, async (t) => {

@@ -138,6 +138,35 @@ test("the IDE chat alone, and the console alone, each play their own turn once (
   assert.deepEqual(b.plays, { console: 1 });
 });
 
+// The answer the sandbox console gives has narration and a tool call before the closing text (voice_sandbox_console.py).
+const players = (page) => page.evaluate(() => [...document.querySelectorAll(".msg.assistant .artifact.voice audio")]
+  .map((a) => ({ height: Math.round(a.getBoundingClientRect().height), src: a.src.slice(0, 5), duration: Math.round(a.duration), error: a.error && a.error.code })));
+const OPEN_PLAYER = [{ height: 28, src: "blob:", duration: 2, error: null }];
+
+test("the IDE chat shows the summary's player under the answer and plays it; the player is still there after a restart", { skip, timeout: 120000 }, async (t) => {
+  const r = await scenario(t, async (b, sid) => ({ ide: await openIde(b, sid) }), (c) => c.ide.say("Frage"));
+  assert.deepEqual(r.plays, { ide: 1 });
+  assert.deepEqual(await players(r.clients.ide.page), OPEN_PLAYER);
+  const again = await openIde(r.browser, r.sid);          // a new window: nothing but the console's record is left
+  t.after(() => again.leave());
+  await tick(1500);
+  assert.deepEqual(await players(again.page), OPEN_PLAYER, "found again under its answer");
+  assert.equal(await again.plays(), 0, "a restart does not read old answers aloud");
+});
+
+test("the chat is opened again while the answer runs: the summary is still made, shown and played, once", { skip: skip || !process.env.VOICE_SB_SLOW && "needs a slow turn (VOICE_SB_TURN_S=3, VOICE_SB_SLOW=1)", timeout: 120000 }, async (t) => {
+  const r = await scenario(t, async (b, sid) => ({ ide: await openIde(b, sid) }), async (c) => {
+    await c.ide.say("Frage");
+    await until(() => c.ide.ctl.conn?.busy, 5000, "sent");
+    await tick(500);
+    await c.ide.ctl.openChat(c.ide.ctl.sid);               // what a chat switch and back, or a window reload, does
+    await tick(4000);
+  });
+  assert.deepEqual(r.plays, { ide: 1 });
+  assert.equal(r.syntheses, 1);
+  assert.deepEqual(await players(r.clients.ide.page), OPEN_PLAYER, "the history reload at the end of a joined turn keeps the one player");
+});
+
 test("failover: the IDE chat that asked closes at once - the console tab speaks it, once, so the turn is not silent", { skip, timeout: 120000 }, async (t) => {
   const r = await scenario(t, async (b, sid) => ({ ide: await openIde(b, sid), console: await openConsole(b, sid) }), async (c) => {
     await c.ide.say("Frage");

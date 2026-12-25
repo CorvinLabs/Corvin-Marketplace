@@ -286,6 +286,30 @@ test("a summary asked for while another is prepared is run next, not dropped; ol
   assert.deepEqual(audio.map((m) => [m.id, Buffer.from(m.base64, "base64").toString()]), [[1, "one"], [3, "three"]]);
 });
 
+test("voice claims: each summary is claimed for its own turn; a watcher without a turn, or whose request was lost, stays silent", async () => {
+  const ext = loadExtension();
+  const asked = [];
+  const ctl = Object.create(ext.ChatController.prototype);
+  const posts = [];
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d } }, sid: "s1", speaking: false, post: (m) => posts.push(m), _turnId: null,
+    client: { tts: async (text, _l, sid, claim) => { asked.push([text, sid, claim]); if (text === "boom") throw new Error("no engine"); return { mime: "audio/mpeg", data: Buffer.from("a") }; } } });
+  await ctl.speak("reply of a command", 1);
+  await ctl.speak("watched, no turn", 2, false);
+  ctl._turnId = "t-9";
+  await ctl.speak("watched", 3, false);
+  await ctl.speak("boom", 4);
+  assert.deepEqual(asked, [["reply of a command", "s1", undefined], ["watched", "s1", { turnId: "t-9", origin: false }], ["boom", "s1", { turnId: "t-9", origin: true }]]);
+  assert.deepEqual(posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 2 }, { type: "speakDone", id: 4, failed: true }]);
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  for (const [origin, tries] of [[false, 1], [true, 2]]) {
+    const c = new CorvinClient({ baseUrl: "http://127.0.0.1:1" });
+    let n = 0;
+    c._ttsOnce = async () => { n++; if (n === 1) throw Object.assign(new Error("gone"), { dropped: true }); return { mime: "audio/mpeg" }; };
+    assert.equal((await c.tts("x", "auto", "s1", { turnId: "t", origin })) === null, !origin);
+    assert.equal(n, tries);
+  }
+});
+
 // ---- the person's own docs/ makes room for Corvin's knowledge base -------------------------------------------------------------------
 import { readFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -407,6 +431,7 @@ function mkUri(scheme, p, authority = "") {
 }
 const UriStub = {
   file: (p) => mkUri("file", pathMod.resolve(p)),
+  from: (c) => mkUri(c.scheme, c.path ?? "", c.authority ?? ""),
   joinPath: (u, ...parts) => u.with({ path: pathMod.posix.join(u.path, ...parts) }),
   parse: (s) => ({ toString: () => String(s), s: String(s) }),
 };
@@ -490,6 +515,7 @@ function activateHarness(ext) {
     createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); return b; },
     onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
     registerUriHandler: (handler) => { h.uriHandler = handler; return disp(); }, onDidChangeWindowState: disp,
+    onDidChangeVisibleTextEditors: disp,
     visibleTextEditors: [],   // the lightbulb decorations (kbnav.js::decorateEditor) iterate this on sync() and on an anchor-index change
     createTextEditorDecorationType: () => ({ dispose() {} }),
   });
@@ -546,7 +572,7 @@ test("finding 5: a failed spoken summary releases the button with its id; a wait
   const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => { throw new Error("no engine"); } } });
   setConfig({});
   await ctl.speak("hello", 7);
-  assert.deepEqual(ctl.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 7 }], JSON.stringify(ctl.posts));
+  assert.deepEqual(ctl.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 7, failed: true }], JSON.stringify(ctl.posts));
   // voice switched off while one is prepared and another waits
   let on = true; let release;
   const ctl2 = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: () => new Promise((r) => { release = () => r({ mime: "audio/mpeg", data: Buffer.from("a") }); }) } });

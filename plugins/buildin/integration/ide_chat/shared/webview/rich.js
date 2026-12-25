@@ -189,54 +189,80 @@
   }
 
   function addArtifact(a, host) {
+    if (host && isVoice(a)) { addVoice(a, host, { history: true }); return null; }
     const card = artifactCard(a, { live: !host });      // an event in the live stream (no host node) names a file just written
     (host || ui.log).append(card);
     ui.scrollDown();
     return card;
   }
 
-  // The recorded spoken summary of an answer: a small player that loads on click (it is only worth downloading when played).
-  const voiceRows = new Set();      // paths already shown: the console announces one recording more than once (live push, replay, per segment)
-  function addVoice(ev) {
-    const path = String(ev.path || "");
-    if (!path || voiceRows.has(path)) return;
-    voiceRows.add(path);
-    const row = el("div", "artifact voice");
-    const b = el("button", "icon sm");
-    b.innerHTML = ui.icon("play");
-    b.title = "Play the voice summary";
-    b.setAttribute("aria-label", "Play the voice summary");
-    b.type = "button";
-    b.addEventListener("click", async () => {
-      b.disabled = true;
-      try {
-        const m = await fetchMedia(path);
-        const au = el("audio");
-        au.controls = true;
-        au.src = m.url;
-        b.replaceWith(au);
-        au.play().catch(() => {});
-      } catch (e) {
-        b.disabled = false;
-        b.title = "Play the voice summary (it could not be loaded; try again)";
-      }
-    });
-    row.append(b);
-    ui.log.append(row);
-    ui.scrollDown();
-  }
-
-  /** A voice summary that was made but is not played by itself: a row with the player, the audio already loaded (blob URL, kept alive). */
-  function addVoiceClip(url) {
+  // A voice summary is always shown unfolded, as one slim player row below its answer.
+  const voiceRows = new Set();      // recordings already shown: the console announces one more than once (live push, replay, history)
+  function voiceRow(host) {
     const row = el("div", "artifact voice");
     const au = el("audio");
     au.controls = true;
-    au.src = url;
-    au.preload = "auto";
-    au.setAttribute("aria-label", "Voice summary of the last answer");
+    au.setAttribute("controlslist", "nodownload noplaybackrate");     // no overflow menu: in a narrow side bar it would take the play button's place
+    au.setAttribute("aria-label", "Voice summary of the answer");
     row.append(au);
-    ui.log.append(row);
+    (host || ui.log).append(row);
     ui.scrollDown();
+    return { row, el: au };
+  }
+  const isVoice = (a) => /^voice\b/.test(String(a.label || "")) && /^audio\//.test(String(a.mime || ""));
+
+  // A long chat holds many recordings: each is fetched when its row comes into view.
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); const au = e.target.querySelector("audio"); if (au) loadVoice(au); }
+  }, { root: ui.log, rootMargin: "300px" });
+
+  const RECORDING = ":scope > .artifact.voice:not([data-segment])";
+  const dropRecording = (answer) => answer.querySelectorAll(RECORDING).forEach((r) => r.remove());
+
+  /** Loads a recording's audio once; resolves to its address, or to null when it could not be loaded (the row then offers another try). */
+  function loadVoice(au) {
+    return au.corvinLoad ? (au.corvinLoading ??= au.corvinLoad()) : Promise.resolve(au.src || null);
+  }
+
+  /**
+   * A recording the console keeps with the chat, below the answer it belongs to. One player per answer; the numbered parts of a full
+   * read-aloud ("voice 2/3") are players of their own. Returns the player it added.
+   */
+  function addVoice(ev, answer, { history = false } = {}) {
+    const path = String(ev.path || "");
+    const segment = /\d+\/\d+/.test(String(ev.label || ""));
+    if (!path || (!history && voiceRows.has(path))) return null;
+    voiceRows.add(path);
+    if (answer && !segment && answer.querySelector(RECORDING)) return null;
+    const { row, el: au } = voiceRow(answer);
+    if (segment) row.dataset.segment = "1";
+    au.corvinLoad = async () => {
+      try {
+        au.src = (await fetchMedia(path)).url;
+        return au.src;
+      } catch {
+        au.corvinLoading = null;
+        const b = el("button", "icon sm");
+        b.innerHTML = ui.icon("play");
+        b.type = "button";
+        b.title = "The voice summary could not be loaded. Try again";
+        b.setAttribute("aria-label", b.title);
+        b.addEventListener("click", () => { b.replaceWith(au); loadVoice(au); });
+        au.replaceWith(b);
+        return null;
+      }
+    };
+    seen.observe(row);
+    return au;
+  }
+
+  /** A summary this view received as audio. Returns { row, el } so the caller plays this very player. */
+  function addVoiceClip(url, answer) {
+    if (answer) dropRecording(answer);         // the history may have brought the console's recording of it a moment earlier
+    const clip = voiceRow(answer);
+    clip.el.preload = "auto";
+    clip.el.src = url;
+    return clip;
   }
 
   // ---- attachments -------------------------------------------------------
@@ -535,10 +561,12 @@
     artifact: addArtifact,
     voice: addVoice,
     voiceClip: addVoiceClip,
+    loadVoice,
+    dropRecording,
     bgStatus: onBgStatus,
     splitAttachments,
     chipsFor,
-    reset() { clearMedia(); bg = { open: 0, children: [] }; renderActivity(); },
+    reset() { clearMedia(); voiceRows.clear(); bg = { open: 0, children: [] }; renderActivity(); },
     /** The attachments to send with the next plain message (and forget them). */
     take() { const t = pending; pending = []; renderPending(); return t; },
     hasPending() { return pending.length > 0; },

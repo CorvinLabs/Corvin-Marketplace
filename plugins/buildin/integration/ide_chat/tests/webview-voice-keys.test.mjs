@@ -119,3 +119,27 @@ test("a playback that advances is not reported", { skip }, async (t) => {
   await page.waitForTimeout(5000);
   assert.equal(await page.locator("text=makes no sound").count(), 0);
 });
+
+// A summary that autoplays successfully must leave the SAME visible, loaded player behind for
+// a later replay - not an invisible one-shot Audio() that vanishes the moment it ends. Regression
+// for the bug where only a disabled-autoplay summary got a visible row (ADR-0016's "can be stopped
+// and replayed" was true only on that path).
+test("an autoplayed summary shows its player at once, and the same player - loaded, unrevoked - stays after it ends", { skip }, async (t) => {
+  const { page, send } = await open(t, () => {
+    window.__revokes = 0;
+    const real = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (u) => { window.__revokes++; real(u); };
+    HTMLMediaElement.prototype.play = function () { this.dispatchEvent(new Event("play")); return Promise.resolve(); };
+  });
+  await send({ type: "audio", mime: "audio/wav", base64: wav(), id: 0, autoplay: true });
+  const row = page.locator(".artifact.voice audio");
+  await row.waitFor();
+  assert.equal(await row.count(), 1);                         // one player, visible right away
+  const srcBefore = await row.getAttribute("src");
+  assert.ok(srcBefore && srcBefore.startsWith("blob:"));
+  await page.evaluate(() => document.querySelector(".artifact.voice audio").dispatchEvent(new Event("ended")));
+  await page.waitForTimeout(50);
+  assert.equal(await row.count(), 1);                         // still there - not removed when playback ends
+  assert.equal(await row.getAttribute("src"), srcBefore);      // same element, same source
+  assert.equal(await page.evaluate(() => window.__revokes), 0);// ... and still playable: its blob was never revoked
+});

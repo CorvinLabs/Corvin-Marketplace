@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.6.107";
+    public static final String CLIENT_VERSION = "0.6.108";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -637,7 +637,7 @@ public final class CorvinClient {
     }
 
     public JsonArray turns(String sid) throws CorvinException {
-        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/turns?limit=500", null, true);
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/turns?limit=500&voice_recaps=true", null, true);
         if (d.isJsonObject() && d.getAsJsonObject().has("turns") && d.getAsJsonObject().get("turns").isJsonArray()) {
             return d.getAsJsonObject().getAsJsonArray("turns");
         }
@@ -720,6 +720,28 @@ public final class CorvinClient {
      * the answer is {@code null} when another client speaks it - nothing was synthesised and this client stays silent.
      */
     public Audio tts(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
+        try {
+            return ttsOnce(text, lang, sid, turnId, origin);
+        } catch (CorvinException e) {
+            // once more, like the VS Code host: a hiccup of the engine or the connection must not cost the summary. The claim is spent.
+            boolean lost = "unreachable".equals(e.code);
+            if (text == null || text.isBlank() || !(lost || e.status >= 500 || "bad_answer".equals(e.code))) {
+                throw e;
+            }
+            if (lost && !origin) {
+                return null;            // nobody knows whether the claim was granted: a watcher stays silent
+            }
+            try {
+                Thread.sleep(600);
+            } catch (InterruptedException i) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+            return ttsOnce(text, lang, sid, null, true);
+        }
+    }
+
+    private Audio ttsOnce(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
         String t = text == null ? "" : text.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Nothing to speak");
@@ -731,6 +753,9 @@ public final class CorvinClient {
         boolean named = sid != null && SID.matcher(sid).matches();
         if (named) {
             body.addProperty("sid", sid);
+        }
+        if (!origin && turnId != null && claimUnsupported) {
+            return null;
         }
         HttpResponse<byte[]> r = null;
         boolean fellBack = false;
@@ -746,6 +771,9 @@ public final class CorvinClient {
                 // before, and remember it, so there is neither silence nor a rejected request per turn.
                 if (e.status != 422) {
                     throw e;
+                }
+                if (!origin) {
+                    return null;        // a watcher never speaks unasked: without claims two clients would
                 }
                 fellBack = true;
             }

@@ -142,7 +142,13 @@ test("one question gives one summary, even when the answer is replayed after a r
 
 test("a newer summary replaces an older one: audio of an outdated request is dropped, the newest is played", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
-  await page.evaluate(() => { window.__played = []; window.Audio = class { constructor(u) { this.src = u; window.__played.push(u); } pause() {} play() { return Promise.resolve(); } addEventListener() {} }; });
+  // playAudio() now plays the SAME visible row rich.voiceClip() just added (no separate,
+  // invisible `new Audio()`), so a real play() is what proves this request was actually started.
+  await page.evaluate(() => {
+    window.__played = [];
+    const real = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...a) { window.__played.push(this.src); return real.apply(this, a); };
+  });
   await ask(page, "one");
   await send({ type: "event", event: { type: "delta", text: "First" } });
   await send({ type: "event", event: { type: "done" } });
