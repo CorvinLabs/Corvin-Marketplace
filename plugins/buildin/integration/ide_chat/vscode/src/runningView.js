@@ -1,72 +1,115 @@
-// The "Running" side bar section under "Side chat": every active task and agent run, grouped by kind. Read-only, same
-// read as "Active tasks" (activeTasks.js); it polls only while the section is visible.
+// The "Running" side bar section under "Side chat": every active task and agent run as cards (runningHtml.js), with the
+// files each one touches and a way to watch its chat. Changes nothing; it polls only while the section is visible.
 "use strict";
 const vscode = require("vscode");
-const { groups, PATH } = require("./activeTasksFormat");
+const crypto = require("crypto");
+const path = require("path");
+const { execFile } = require("child_process");
+const { PATH } = require("./activeTasksFormat");
+const { board, page, esc } = require("./runningHtml");
 
 const VIEW_ID = "corvinos.running";
+const HEAD_SCHEME = "corvinos-head";
 const POLL_MS = 5000;
 
-/** @param {{client: any, connState: string}} ctl ChatController - only `.client` and `.connState` are read */
+/** The file as of the last commit, or null when it is not tracked by git. */
+function headOf(file) {
+  return new Promise((resolve) => {
+    execFile("git", ["-C", path.dirname(file), "show", `HEAD:./${path.basename(file)}`], { maxBuffer: 16 * 1024 * 1024 },
+      (err, out) => resolve(err ? null : out));
+  });
+}
+
+/**
+ * @param {{client: any, connState: string, openChat: Function, showChat: Function}} ctl ChatController
+ */
 function register(context, ctl) {
-  let rows = [];
+  let view = null;
   let timer = null;
   let busy = false;
-  const changed = new vscode.EventEmitter();
-  const view = vscode.window.createTreeView(VIEW_ID, {
-    treeDataProvider: {
-      onDidChangeTreeData: changed.event,
-      getChildren: (el) => (el ? el.runs || el.children || [] : rows),
-      getTreeItem: (el) => {
-        const kids = el.runs || el.children;
-        const state = !kids || !kids.length ? vscode.TreeItemCollapsibleState.None
-          : !el.collapsed && (el.runs || el.open) ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed;
-        const item = new vscode.TreeItem(el.label, state);
-        item.id = el.id;
-        item.description = el.description;
-        item.tooltip = el.tooltip;
-        if (el.icon) item.iconPath = new vscode.ThemeIcon(el.icon);
-        if (el.open) item.command = { command: "corvinos.activeTasks.open", title: "Open details" };
-        return item;
-      },
-    },
-  });
+  let files = new Set();      // only what the last answer named can be opened from the page
+  let chats = new Set();
+  const heads = new Map();
 
   async function refresh() {
-    if (busy) return;
+    if (busy || !view) return;
     busy = true;
+    let html;
     try {
       if (!ctl.client || ctl.connState !== "connected") {
-        rows = [];
-        view.message = "Not connected to the console.";
+        html = `<p class="empty">Not connected to the console.</p>`;
       } else {
-        rows = groups(await ctl.client.api("GET", PATH), Date.now());
-        view.message = rows.length ? undefined : "Nothing is running.";
+        const data = await ctl.client.api("GET", PATH);
+        const runs = (data && Array.isArray(data.active) ? data.active : []).filter(Boolean);
+        files = new Set(runs.flatMap((r) => (r.files && r.files.items) || []).map((f) => f.path));
+        chats = new Set(runs.map((r) => r.chat_sid).filter(Boolean));
+        html = board(data, Date.now());
       }
     } catch (e) {
-      rows = [];
-      view.message = `Could not read the running tasks: ${e && e.message ? e.message : String(e)}`;
+      html = `<p class="empty">Could not read the running tasks: ${esc(e && e.message ? e.message : e)}</p>`;
     } finally {
       busy = false;
-      changed.fire();
+    }
+    if (view) view.webview.postMessage({ html });
+  }
+
+  async function openFile(file) {
+    if (!files.has(file)) return;
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+    } catch {
+      vscode.window.showWarningMessage(`CorvinOS: ${file} cannot be opened on this computer.`);
+    }
+  }
+
+  async function openDiff(file) {
+    if (!files.has(file)) return;
+    const head = await headOf(file);
+    if (head === null) return openFile(file);      // new or outside git: there is nothing to compare with
+    const left = vscode.Uri.from({ scheme: HEAD_SCHEME, path: file });
+    heads.set(left.path, head);
+    await vscode.commands.executeCommand("vscode.diff", left, vscode.Uri.file(file), `${path.basename(file)} (last commit ↔ now)`);
+  }
+
+  async function watch(sid) {
+    if (!chats.has(sid)) return;
+    try {
+      await ctl.showChat();
+      await ctl.openChat(sid);
+    } catch (e) {
+      vscode.window.showWarningMessage(`CorvinOS: could not open that chat: ${e && e.message ? e.message : e}`);
     }
   }
 
   async function tick() {
     clearTimeout(timer);
-    if (!view.visible) return;
+    if (!view || !view.visible) return;
     await refresh();
     clearTimeout(timer);
-    if (view.visible) timer = setTimeout(tick, POLL_MS);
+    if (view && view.visible) timer = setTimeout(tick, POLL_MS);
   }
 
   context.subscriptions.push(
-    view,
-    view.onDidChangeVisibility(() => tick()),
+    vscode.workspace.registerTextDocumentContentProvider(HEAD_SCHEME, { provideTextDocumentContent: (uri) => heads.get(uri.path) ?? "" }),
+    vscode.window.registerWebviewViewProvider(VIEW_ID, {
+      resolveWebviewView(v) {
+        view = v;
+        v.webview.options = { enableScripts: true, localResourceRoots: [] };
+        v.webview.onDidReceiveMessage((m) => {
+          if (m === "ready") tick();
+          else if (m === "open") vscode.commands.executeCommand("corvinos.activeTasks.open");
+          else if (m && m.file) openFile(m.file);
+          else if (m && m.diff) openDiff(m.diff);
+          else if (m && m.watch) watch(m.watch);
+        });
+        v.onDidChangeVisibility(() => tick());
+        v.onDidDispose(() => { view = null; clearTimeout(timer); });
+        v.webview.html = page(crypto.randomBytes(16).toString("hex"));
+      },
+    }),
     vscode.commands.registerCommand("corvinos.running.refresh", () => refresh()),
     { dispose: () => clearTimeout(timer) },
   );
-  tick();
 }
 
 module.exports = { register, VIEW_ID };

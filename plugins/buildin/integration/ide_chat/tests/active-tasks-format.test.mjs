@@ -49,29 +49,39 @@ test("duration() prefers the live clock for a running run, the server's measurem
   assert.equal(F.duration({ status: "done", duration_s: null }, now), "—");
 });
 
-test("groups() puts each active run under its kind, for the Running side bar section", () => {
-  const g = F.groups({ active: [
-    { type: "chat", type_label: "Chat", title: "a", status: "running", duration_s: 5 },
-    { type: "acs", type_label: "Agent run", title: "b\nc", status: "paused", raw_status: "ask_human" },
-    { type: "chat", type_label: "Chat", title: "d", status: "stale" },
+const H = require(join(root, "vscode/src/runningHtml.js"));
+
+test("the board counts by state, puts what waits for a person first and folds dead records away", () => {
+  const html = H.board({ active: [
+    { type: "chat", title: "runs", status: "running", duration_s: 5 },
+    { type: "chat", title: "dead", status: "stale" },
+    { type: "acs", title: "asks", status: "paused", raw_status: "ask_human" },
   ] }, Date.now());
-  assert.deepEqual(g.map((k) => [k.label, k.runs.map((r) => r.label)]), [["Chat", ["a"]], ["Agent run", ["b c"]], ["Stale", ["d"]]]);
-  assert.equal(g[2].collapsed, true);
+  assert.ok(html.indexOf("asks") < html.indexOf("runs"));
+  assert.ok(html.indexOf("runs") < html.indexOf("Stale · 1"));
+  assert.ok(html.indexOf("Stale · 1") < html.indexOf("dead"));
+  assert.match(html, /<strong>1<\/strong>waiting.*<strong>1<\/strong>running.*<strong>1<\/strong>stale/);
   assert.match(F.PATH, /finished_limit=[1-9]/, "the console answers 0 with HTTP 422");
-  assert.match(g[1].runs[0].description, /^ask_human · /);
-  assert.deepEqual(F.groups(null, Date.now()), []);
+  assert.match(H.board(null, Date.now()), /Nothing is running/);
 });
 
-test("each run lists its details and sub-steps, and keeps its id when the list order changes", () => {
-  const run = { id: "t1", type: "chat", type_label: "Chat", title: "a", status: "running", started_at: "2026-12-25T10:00:00Z", detail: "x\ny",
-    steps: { total: 2, running: 1, items: [{ title: "search", agent_type: "Explore", status: "running", started_at: "2026-12-25T10:00:00Z" }] } };
-  const now = Date.parse("2026-12-25T10:00:10Z");
-  const row = F.groups({ active: [run] }, now)[0].runs[0];
-  assert.deepEqual(row.children.map((c) => c.label), ["Status", "Duration", "Started", "Detail", "ID", "Steps"]);
-  assert.equal(row.children[3].description, "x y");
-  assert.equal(row.children[5].description, "1 running of 2");
-  assert.equal(row.children[5].children[0].description, "Explore · running · 0m 10s");
-  assert.equal(F.groups({ active: [{ type_label: "Chat", id: "t0" }, run] }, now)[0].runs[1].id, row.id);
+test("a card carries its sub-steps and nothing from the console reaches the page as markup", () => {
+  const html = H.board({ active: [{ id: "t1", type: "chat", title: "<img src=x onerror=1>", status: "constructor", detail: "\"><script>",
+    steps: { total: 1, items: [{ title: "<b>s</b>", agent_type: "Explore", status: "running" }] } }] }, Date.now());
+  assert.doesNotMatch(html, /<img|<script|<b>s/);
+  assert.match(html, /1 steps/);
+  assert.match(html, /Explore · running/);
+});
+
+test("a card lists its files and current action, escaped, and offers the chat only when there is one", () => {
+  const run = { id: "t", type: "chat", title: "a", status: "running", files: { total: 2, last: { path: "/w/a.js", action: "edited" },
+    items: [{ path: "/w/a.js", action: "edited" }, { path: "/w/\"><img>.js", action: "read" }] } };
+  const html = H.board({ active: [{ ...run, chat_sid: "s1" }] }, Date.now());
+  assert.match(html, /Now: editing a\.js/);
+  assert.match(html, /data-diff="\/w\/a\.js"/);
+  assert.match(html, /data-watch="s1"/);
+  assert.doesNotMatch(html, /<img>/);
+  assert.doesNotMatch(H.board({ active: [run] }, Date.now()), /data-watch/);
 });
 
 test("the Running section is declared directly under Side chat", () => {

@@ -18,6 +18,14 @@ docs:
 
 # ADR-0038 - "Active tasks": a Workspace row that opens a read-only Markdown document, not a new window kind
 
+> **Amendment 2 (2026-12-25, 0.6.106/0.6.107): "Running" is a webview board that shows what each run touches.**
+> Cards per run (`vscode/src/runningHtml.js`), waiting ones first, dead records under "Stale". For the operator's own
+> live turns and agent sessions the console reports `files` (tool name and path from the Claude Code transcript,
+> never content or prompt) and `chat_sid` (`task_sources.py`). A click opens the file or a diff against the last
+> commit; only paths and chats named in the last answer can be opened. "Watch live" opens the chat, which receives
+> the running turn's stream. Not built: KB links (tasks, epics, ADRs) and a follow mode in the editor. Changes made
+> through shell commands are not listed.
+
 > **Amendment (2026-12-25, 0.6.105, operator request: list the running tasks in detail in a 4th side bar section).**
 > "Rejected: a new sidebar view" below is overturned: `corvinos.running` ("Running", under "Side chat",
 > `vscode/src/runningView.js`) lists every active run grouped by kind, each with its status, duration, start, kind,

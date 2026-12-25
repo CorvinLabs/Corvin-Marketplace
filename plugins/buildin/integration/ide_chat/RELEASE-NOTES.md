@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.6.107 (2026-12-25)
+
+- VS Code: a card in "Running" now says what the run does right now and lists the files it reads and changes (click to open, "diff" against the last commit), with "Watch live" to jump to its chat. Needs a console that reports them. JetBrains: version catch-up only.
+
+## 0.6.106 (2026-12-25)
+
+- VS Code: the "Running" side bar section is now a board: count tiles per state, one coloured card per run (what waits for you first), step dots, and dead records folded away under "Stale". JetBrains: version catch-up only.
+
 ## 0.6.105 (2026-12-25)
 
 - VS Code: new side bar section "Running" under "Side chat": every running task and agent run, grouped by kind, with status and duration, refreshing while visible. Read-only; a click opens the details. JetBrains: version catch-up only.
