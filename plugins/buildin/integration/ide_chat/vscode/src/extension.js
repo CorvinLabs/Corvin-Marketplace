@@ -346,6 +346,7 @@ class ChatController {
       voiceOut: this.voiceOut,
       voiceIn: this.voiceIn,
       includeContext: this.includeContext,
+      voiceClaims: true,                   // speak() passes `origin`, so the view may ask for a turn it only watched
       speakDone: true,                     // every summary that brings no audio is released with speakDone (the view needs no text fallback)
       consoleUrl: String(cfg().get("consoleUrl") || ""),
       consoleUi: this.consoleUi,
@@ -601,9 +602,12 @@ class ChatController {
     let sid = this.sessions.some((s) => s.sid === remembered) ? remembered : null;
     try {
       if (!sid && this.chatCount() >= AUTO_CREATE_BELOW) {
-        // A new chat would delete the oldest one; open the most recent instead.
-        sid = byActivity(this.sessions)[0].sid;
-        this.post({ type: "info", message: `Opened your most recent chat. The console holds at most ${CHAT_CAP} chats; use New to start another.` });
+        // A new chat would delete the oldest one at the limit. A main chat then opens the most recent one instead. A new chat
+        // WINDOW asked for an empty chat: it is created, and only at the limit the person confirms the deletion (or gets the recent one).
+        if (this.reusesRecentWhenFull() || !(await this.confirmRoomForNewChat())) {
+          sid = byActivity(this.sessions)[0].sid;
+          this.post({ type: "info", message: `Opened your most recent chat. The console holds at most ${CHAT_CAP} chats; use New to start another.` });
+        }
       }
       if (!sid) {
         const created = await this.createChat();
@@ -697,17 +701,24 @@ class ChatController {
   async _newChat() {
     if (!this.client) return this.init();
     this.sessions = await this.client.listSessions();
-    if (this.chatCount() >= CHAT_CAP) {
-      // At the limit the console deletes its least recently used chat that is not answering right
-      // now. The plugin cannot see other windows' running turns, so it names the likely one and
-      // leaves the choice (which spares running turns) to the console.
-      const likely = byActivity(this.sessions).filter((x) => !(x.sid === this.sid && this.conn?.busy)).at(-1);
-      const ok = await vscode.window.showWarningMessage(
-        `The console holds at most ${CHAT_CAP} chats. A new chat permanently deletes your least recently used chat that is not answering right now${likely ? ` (most likely "${likely.title || "Untitled chat"}")` : ""}.`,
-        { modal: true }, "Create and delete the oldest");
-      if (ok !== "Create and delete the oldest") return;
-    }
+    if (!(await this.confirmRoomForNewChat())) return;
     await this.openChat((await this.createChat()).sid);
+  }
+
+  /** Whether a chat without one of its own opens the most recent chat when the console is nearly full (the main chat does). */
+  reusesRecentWhenFull() { return true; }
+
+  /** True when a new chat may be created: below the limit at once, at the limit only after the person agreed to the deletion. */
+  async confirmRoomForNewChat() {
+    if (this.chatCount() < CHAT_CAP) return true;
+    // At the limit the console deletes its least recently used chat that is not answering right
+    // now. The plugin cannot see other windows' running turns, so it names the likely one and
+    // leaves the choice (which spares running turns) to the console.
+    const likely = byActivity(this.sessions).filter((x) => !(x.sid === this.sid && this.conn?.busy)).at(-1);
+    const ok = await vscode.window.showWarningMessage(
+      `The console holds at most ${CHAT_CAP} chats. A new chat permanently deletes your least recently used chat that is not answering right now${likely ? ` (most likely "${likely.title || "Untitled chat"}")` : ""}.`,
+      { modal: true }, "Create and delete the oldest");
+    return ok === "Create and delete the oldest";
   }
 
   async reloadHistory(sid) {
@@ -768,6 +779,7 @@ class ChatController {
         if (ev.type === "turn_attach") clearTimeout(reloadTimer);
         // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result` that
         // carries it proves the console knows the claim: an older console refuses a request with the extra fields.
+        if (ev.type === "turn_started" || ev.type === "turn_attach") this._turnId = null;      // never the id of the turn before
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
         // the side chat's target line and its "To agent (btw)" button follow whether the main chat answers
@@ -1030,7 +1042,7 @@ class ChatController {
         this.player.stop();
         break;
       case "speak":
-        await this.speak(str(m.text, 50_000), Number.isFinite(Number(m.id)) ? Number(m.id) : undefined);
+        await this.speak(str(m.text, 50_000), Number.isFinite(Number(m.id)) ? Number(m.id) : undefined, m.origin !== false);
         break;
       case "voiceSummaryActiveFile":
         // The chat's own megaphone button: generate (or reuse the cached) Voice Summary of the active file/ADR and read it
@@ -1253,29 +1265,31 @@ class ChatController {
    * newest one waits and runs next, older waiting ones are replaced. The id goes back with the audio, so the view can drop audio
    * that was outdated by the time it arrived.
    */
-  async speak(text, id) {
-    if (!this.voiceOut || !text.trim() || !this.client) {
+  async speak(text, id, origin = true) {
+    const turnId = this._turnId;                  // the turn this summary is for, read now: a newer turn may arrive while it waits
+    const sid = this.sid;                         // and its chat: the person may open another one meanwhile
+    // `origin` false: this view only watched the turn. Without a turn id the console cannot decide who speaks it, so nobody here does.
+    if (!this.voiceOut || !text.trim() || !this.client || (!origin && !turnId)) {
       this.post({ type: "speakDone", id });      // the view marked the summary as pending: release it
       return;
     }
-    const turnId = this._turnId;                  // the turn this summary is for, read now: a newer turn may arrive while it waits
     if (this.speaking) {
       // The single pending slot holds only the newest waiting request by design - but the request it REPLACES
       // here must still get its own speakDone, or that id's view is left waiting forever (its only chance at a
       // terminal message was this slot).
       if (this._pendingSpeak) this.post({ type: "speakDone", id: this._pendingSpeak.id });
-      this._pendingSpeak = { text, id, turnId };
+      this._pendingSpeak = { text, id, turnId, sid, origin };
       return;
     }
     this.speaking = true;
     try {
-      let job = { text, id, turnId };
+      let job = { text, id, turnId, sid, origin };
       while (job) {
         this._pendingSpeak = null;
         let failed = false;
         try {
-          // This view asked the turn, so it is the one that sent it: the console lets it speak unless a claim was made already.
-          const heard = await this.client.tts(job.text, "auto", this.sid, job.turnId ? { turnId: job.turnId, origin: true } : undefined, voiceLang());
+          // The view that sent the turn speaks it unless a claim was made already; a watcher only when the sender is gone (docs/ADR-0010).
+          const heard = await this.client.tts(job.text, "auto", job.sid, job.turnId ? { turnId: job.turnId, origin: job.origin } : undefined, voiceLang());
           if (heard) {
             this._lastAudio = { id: job.id, data: heard.data, mime: heard.mime };   // if the view may not play it, the host does
             this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
@@ -3340,6 +3354,8 @@ class ChatWindowController extends ChatController {
 
   rememberedSid() { return this.ownSid; }
   async rememberSid(sid) { this.ownSid = sid; this.onChange(); }
+  // "New chat window" means an empty chat: it never opens an existing one just because the console is nearly full.
+  reusesRecentWhenFull() { return false; }
 
   async goOffline() {
     this.connState = "offline";
