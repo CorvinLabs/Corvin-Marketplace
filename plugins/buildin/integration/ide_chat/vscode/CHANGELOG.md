@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.105 (2026-12-25)
+
+- VS Code: new side bar section "Running" under "Side chat": every running task and agent run, grouped by kind, with status and duration, refreshing while visible. Each run lists its status, duration, start time, detail and sub-steps; runs with no sign of life sit in a collapsed "Stale" group. Read-only; a click on a run opens the Markdown overview. JetBrains: version catch-up only.
+- Fixed: "Active tasks" showed an error instead of the runs (the console refuses `finished_limit=0`).
+
 ## 0.6.104 (2026-12-25)
 
 - New Workspace row "Active tasks", next to Tasks/Projects/Knowledge: shows every active run (chat turns,

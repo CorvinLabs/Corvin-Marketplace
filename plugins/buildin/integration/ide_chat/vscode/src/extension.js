@@ -22,6 +22,7 @@ const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECR
 const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
 const { register: registerActiveTasks } = require("./activeTasks");
+const { register: registerRunningView } = require("./runningView");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
@@ -3864,6 +3865,7 @@ function activate(context) {
   // "Active tasks" (Corvin-Knowledge CONCEPT-0157): a Workspace row, next to Tasks/Projects/Knowledge, that opens
   // every active run as a read-only Markdown document - no window/dock machinery needed, it is a plain editor tab.
   registerActiveTasks(context, ctl);
+  registerRunningView(context, ctl);
   if (ctl.connState === "connected") consolePanels.refresh().catch(() => {});
   for (const p of [tasksPanel, ...Object.values(viewPanels)]) p.onChange = () => ctl.windowsTree.refresh();
   context.subscriptions.push(

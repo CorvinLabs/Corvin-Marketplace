@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.104",
+  "version": "0.6.105",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -141,6 +141,12 @@
           "visibility": "visible"
         },
         {
+          "id": "corvinos.running",
+          "name": "Running",
+          "icon": "media/activity.svg",
+          "visibility": "visible"
+        },
+        {
           "type": "webview",
           "id": "corvinos.surface.1",
           "name": "Corvin window",
@@ -185,6 +191,12 @@
       ]
     },
     "commands": [
+      {
+        "command": "corvinos.running.refresh",
+        "title": "Refresh Running Tasks",
+        "category": "CorvinOS",
+        "icon": "$(refresh)"
+      },
       {
         "command": "corvinos.askSelection",
         "title": "Ask about the selection",
@@ -648,6 +660,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "corvinos.running.refresh",
+          "when": "view == corvinos.running",
+          "group": "navigation"
+        },
         {
           "command": "corvinos.openSettings",
           "when": "view == corvinos.chat || view == corvinos.chatRight",

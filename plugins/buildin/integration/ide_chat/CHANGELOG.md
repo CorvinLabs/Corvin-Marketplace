@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.105 (2026-12-25)
+
+- VS Code: new side bar section "Running" under "Side chat": every running task and agent run, grouped by kind, with status and duration, refreshing while visible. Read-only; a click opens the details. JetBrains: version catch-up only.
+
 ## 0.6.104 (2026-12-25)
 
 - VS Code: new Workspace row "Active tasks", next to Tasks/Projects/Knowledge - every active run (chat turns,

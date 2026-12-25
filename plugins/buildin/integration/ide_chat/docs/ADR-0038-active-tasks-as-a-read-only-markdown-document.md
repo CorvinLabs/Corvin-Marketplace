@@ -18,6 +18,12 @@ docs:
 
 # ADR-0038 - "Active tasks": a Workspace row that opens a read-only Markdown document, not a new window kind
 
+> **Amendment (2026-12-25, 0.6.105, operator request: list the running tasks in detail in a 4th side bar section).**
+> "Rejected: a new sidebar view" below is overturned: `corvinos.running` ("Running", under "Side chat",
+> `vscode/src/runningView.js`) lists every active run grouped by kind, each with its status, duration, start, kind,
+> detail and sub-steps. Same read, same read-only rule; it polls every 5s only while visible. The read asks for
+> `finished_limit=1`: the console refuses `0` with HTTP 422, so 0.6.104 never showed any data.
+
 ## Status
 
 Accepted (2026-12-25), after a Corvin-Knowledge feature request (CONCEPT-0157: "a task manager in the sidebar, with

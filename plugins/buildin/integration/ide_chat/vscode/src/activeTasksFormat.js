@@ -2,7 +2,7 @@
 // so it runs under plain Node (`node --test`, like tasks.js) as well as inside the extension host.
 "use strict";
 
-const PATH = "/v1/console/initiatives/tasks?finished_limit=0";
+const PATH = "/v1/console/initiatives/tasks?finished_limit=1";      // the console refuses 0 (HTTP 422); finished runs are not drawn
 
 /** Markdown-table-safe: one line, `|` escaped so a title or detail can never split a row. */
 function esc(s) {
@@ -47,4 +47,66 @@ function render(data, now) {
   return lines.join("\n");
 }
 
-module.exports = { render, duration, esc, num, PATH };
+const ICONS = { running: "sync~spin", stale: "warning", paused: "debug-pause", pending: "clock", failed: "error" };
+
+const oneLine = (v) => String(v ?? "").replace(/[\r\n]+/g, " ").trim();
+
+/** The lines under one run: what the console knows about it, then its sub-steps. Empty values are left out. */
+function details(r, now, id) {
+  const started = Date.parse(r.started_at || r.created_at || "");
+  const fields = [
+    ["Status", r.raw_status || r.status || "unknown"],
+    ["Duration", duration(r, now)],
+    ["Started", Number.isNaN(started) ? "" : new Date(started).toLocaleString()],
+    ["Kind", r.subtype],
+    ["Detail", r.detail],
+    ["Stale", r.stale_reason],
+    ["ID", r.id],
+  ];
+  const rows = fields.filter(([, v]) => oneLine(v)).map(([k, v]) => ({ id: `${id}:${k}`, label: k, description: oneLine(v), tooltip: String(v) }));
+  const steps = r.steps && Array.isArray(r.steps.items) ? r.steps.items : [];
+  if (steps.length) {
+    rows.push({
+      id: `${id}:steps`,
+      label: "Steps",
+      description: `${num(r.steps.running)} running of ${num(r.steps.total)}`,
+      children: steps.map((s, i) => ({
+        id: `${id}:step:${i}`,
+        label: oneLine(s.title) || "(untitled)",
+        description: [s.agent_type, s.status, duration(s, now)].filter(Boolean).join(" · "),
+        icon: ICONS[s.status] || "circle-outline",
+      })),
+    });
+  }
+  return rows;
+}
+
+/** The same active runs as tree rows: one group per kind of run, one row per run, its details below it. */
+function groups(data, now) {
+  const active = Array.isArray(data && data.active) ? data.active : [];
+  const byKind = new Map();
+  const stale = [];
+  active.forEach((r, i) => {
+    if (!r || typeof r !== "object") return;
+    const kind = String(r.type_label || r.type || "other");
+    const title = String(r.title || "(untitled)").replace(/[\r\n]+/g, " ").trim();
+    const dead = r.status === "stale";      // a record nothing ended: kept apart, so it cannot bury what really runs
+    if (!dead && !byKind.has(kind)) byKind.set(kind, []);
+    const id = `run:${kind}:${r.id ?? i}`;      // no list position in it, so a collapsed run stays collapsed
+    (dead ? stale : byKind.get(kind)).push({
+      id,
+      open: true,
+      collapsed: dead,
+      children: details(r, now, id),
+      label: title,
+      description: `${r.raw_status || r.status || "unknown"} · ${duration(r, now)}`,
+      tooltip: [title, r.subtype, r.detail].filter(Boolean).join("\n"),
+      icon: ICONS[r.status] || "circle-outline",
+    });
+  });
+  const out = [...byKind].map(([kind, runs]) => ({ id: `kind:${kind}`, label: kind, description: String(runs.length), runs }));
+  if (stale.length) out.push({ id: "stale", label: "Stale", description: `${stale.length} · no sign of life`, collapsed: true, runs: stale });
+  return out;
+}
+
+module.exports = { render, groups, duration, esc, num, PATH };
