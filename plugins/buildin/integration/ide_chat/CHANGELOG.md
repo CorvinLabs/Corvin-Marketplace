@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.114 (2026-12-26)
+
+- VS Code: **the side chat canvas is a full paint program**: menus (File, Edit, View, Layer, Shape, Text, Effect), nine shapes
+  (rectangle, process box, decision, ellipse, triangle, star, hexagon, line, arrow), fill, shadow, dashed and dotted lines, opacity, a colour palette.
+- VS Code: **text is typed in a real editor**: several lines, caret and selection, font, size, bold, italic, alignment and colour apply live,
+  Ctrl+Enter places it, Esc cancels. Double-click a text layer to edit it again.
+- VS Code: **layers fold together**: one agent turn or task is one group in the layer panel; merge selected stroke layers, group and ungroup,
+  duplicate, delete, undo your last layer, move text and images by dragging.
+- Fixed: shapes and fills were saved as plain pen strokes and reopened without their shape.
+- Console: the main chat's canvas is the same paint program as the side chat, and the agent gets the open canvas with each message.
+
 ## 0.6.113 (2026-12-26)
 
 - VS Code: **the Voice Summary popup opens right above its yellow button** at the bottom right: new summary, ask by voice or typed, stop,

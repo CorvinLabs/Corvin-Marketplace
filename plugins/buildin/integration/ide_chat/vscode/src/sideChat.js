@@ -466,6 +466,17 @@ class SideChatController {
       await this.canvasList();
     } else if (m.type === "canvasOpen") {
       await this.openCanvas({ canvasId: typeof m.canvasId === "string" ? m.canvasId : undefined, title: typeof m.title === "string" ? m.title : undefined });
+    } else if (m.type === "canvasRefresh") {
+      // The panel asks for a fresh read after another actor merged/removed/changed layers (a "reload" stream event).
+      if (this.canvas) {
+        try {
+          const fresh = await client.getCanvas(this.canvas.owner_ref, this.canvas.canvas_id);
+          this.canvas = fresh;
+          this.post({ type: "canvasState", canvas: fresh });
+        } catch (e) {
+          this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
+        }
+      }
     } else if (m.type === "canvasClose") {
       this.closeCanvas();
       this.post({ type: "canvasState", canvas: null });

@@ -63,7 +63,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-canvas-host { flex: 1 1 auto; max-height: 82%; min-height: 320px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
 #side-canvas-host[hidden] { display: none; }
 #side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
-.canvas-panel { width: 100%; }
+.canvas-panel { width: 100%; --cp-bg: var(--bg); --cp-surface: var(--surface); --cp-fg: var(--fg); --cp-border: var(--border); --cp-accent: var(--side); }
 .canvas-picker-bar, .canvas-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; align-items: center; }
 .canvas-picker-list { padding: 0 8px 8px; overflow-y: auto; }
 .canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
