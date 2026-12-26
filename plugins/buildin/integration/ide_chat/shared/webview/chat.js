@@ -1400,7 +1400,7 @@
   let clips = [];                    // { el, row, url, key }
   let historySid = null;
   function dropClip(c) {
-    if (player === c.el) stopSpeaking();
+    if (player === c.el || (mirror && mirror.el === c.el)) stopSpeaking();
     if (state.heldAudio && state.heldAudio.el === c.el) state.heldAudio = null;
     c.row.remove();
     URL.revokeObjectURL(c.url);
@@ -1438,21 +1438,55 @@
     const waiting = pending;
     player = null;                    // BEFORE pause(): the pause rejects the element's own play() promise, and that is no failure
     pending = null;
-    if (nativeId !== null) { nativeId = null; post({ type: "stopAudio" }); }
+    stopNative();
     if (old) release(old);
     if (waiting && waiting.el !== old) release(waiting.el);
     clearHint();
     setSpeaking(false);
   }
   let nativeId = null;                                   // the summary the host plays right now
+  // While the host speaks (the view may not yet), the player in the chat is its remote control: it runs along and carries a Stop
+  // button. A click on Stop, play or the position bar is the person's first gesture, so from then on the player plays by itself.
+  let mirror = null;                                     // { el, button, timer, at }
+  function startMirror(el) {
+    const row = el.closest(".artifact.voice");
+    if (!row) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon sm voice-stop";
+    setIcon(button, "stop", "Stop the voice summary");
+    button.title = "Stop the voice summary";
+    button.addEventListener("click", () => { stopNative(); setSpeaking(false); });
+    row.prepend(button);
+    const started = performance.now();
+    const m = mirror = { el, button, at: 0, timer: setInterval(() => {
+      const end = Number.isFinite(el.duration) ? el.duration : Infinity;
+      m.at = Math.min((performance.now() - started) / 1000, end);
+      el.currentTime = m.at;
+    }, 200) };
+    el.currentTime = 0;
+  }
+  function endMirror() {
+    if (!mirror) return;
+    clearInterval(mirror.timer);
+    mirror.button.remove();
+    mirror = null;
+  }
+  function stopNative() {
+    endMirror();
+    if (nativeId !== null) { nativeId = null; post({ type: "stopAudio" }); }
+  }
   function onNativePlaying(id, on) {
     if (on) {
-      if (player && player.corvinId === id) { const el = player; player = null; pending = null; release(el); }
+      let el = null;
+      if (player && player.corvinId === id) { el = player; player = null; pending = null; release(el); }
       clearHint();                  // it speaks: "starts with your next click" is no longer true, also when the element gave up meanwhile
       nativeId = id;
       setSpeaking(true);
+      if (el) startMirror(el);
     } else if (nativeId === id) {
       nativeId = null;
+      endMirror();
       setSpeaking(false);
     }
   }
@@ -1576,7 +1610,15 @@
   // One voice at a time: a player started by hand ends the others, and the host's own playback.
   log.addEventListener("play", (e) => {
     for (const a of log.querySelectorAll(".artifact.voice audio")) if (a !== e.target && !a.paused) a.pause();
-    if (nativeId !== null && e.target !== player) { nativeId = null; post({ type: "stopAudio" }); setSpeaking(false); }
+    if (nativeId !== null && e.target !== player) { stopNative(); setSpeaking(false); }
+  }, true);
+  // Spoken by the host and the person drags the position: the player takes over from there.
+  log.addEventListener("seeking", (e) => {
+    if (!mirror || e.target !== mirror.el || Math.abs(e.target.currentTime - mirror.at) < 0.4) return;
+    const el = mirror.el;
+    const at = el.currentTime;
+    speakClip(el, el.src, NaN);
+    el.currentTime = at;
   }, true);
 
   // ---- cost and efficiency of this chat (console /efficiency, shown as a chip; model in cost-chip.js) ----

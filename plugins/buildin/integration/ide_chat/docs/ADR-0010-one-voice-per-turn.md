@@ -14,6 +14,9 @@ Status: accepted (2026-12-15). Decision record: Corvin-Knowledge ADR-2349 (`kb s
 - The `voice` event names its `turn_id`, so a recording lands under the answer it was made for. `voice_recap` announces a finished task's
   voice summary: it is shown where the answer has no player, and played when speaking that answer failed here.
 - An answer that ended while the connection was lost is asked for from the reloaded record.
+- Who sounds: the player in the chat, wherever the view may start audio. A view nobody has clicked into since it opened may not, not even
+  muted (measured in VS Code); there the host speaks and the player is its remote control: it runs along and has a Stop button, and the
+  first click or drag on it hands the sound over to the player.
 - Histories are read with `voice_recaps=true`: an answer without its own recording brings its task's voice summary.
 
 ## Context

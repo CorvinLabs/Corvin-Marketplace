@@ -216,6 +216,44 @@ test("blocked autoplay: the player's own button starts it and settles the note; 
   assert.equal((await v.players())[0].playing, false, "never into an open microphone");
 });
 
+test("when the view may not start audio and the host speaks: the player runs along, stops, and takes over", { skip }, async (t) => {
+  const v = await open(t);
+  await v.page.evaluate(() => { window.__real = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("x", "NotAllowedError")); });
+  const stops = () => v.page.evaluate(() => window.__posted.filter((m) => m.type === "stopAudio").length);
+  const at = () => v.page.evaluate(() => document.querySelector(".artifact.voice audio").currentTime);
+  const speaks = async (id) => {
+    await v.ask("q"); await v.answer(`Answer ${id}.`);
+    await v.send(audio(id, 8));
+    await v.page.waitForFunction(() => window.__posted.some((m) => m.type === "playBlocked"));
+    await v.send({ type: "nativePlaying", id, on: true });
+  };
+  await speaks(1);
+  await tick(900);
+  assert.ok((await at()) > 0.5, "the position runs with the host's voice");
+  let before = await stops();
+  await v.page.click(".voice-stop");
+  assert.equal(await stops(), before + 1, "Stop ends the host's playback");
+  assert.equal(await v.page.locator(".voice-stop").count(), 0);
+  const stopped = await at();
+  await tick(400);
+  assert.equal(await at(), stopped, "and the position stays");
+  // the next one: dragging the position hands the sound to the player
+  await speaks(2);
+  await tick(600);
+  before = await stops();
+  await v.page.evaluate(() => { HTMLMediaElement.prototype.play = window.__real; const a = [...document.querySelectorAll(".artifact.voice audio")].pop(); a.currentTime = 4; });
+  await tick(500);
+  assert.equal(await stops(), before + 1);
+  const moved = await v.page.evaluate(() => { const a = [...document.querySelectorAll(".artifact.voice audio")].pop(); return { playing: !a.paused, at: a.currentTime }; });
+  assert.ok(moved.playing && moved.at >= 4, JSON.stringify(moved));
+  // the third: the host finishes by itself
+  await v.page.evaluate(() => { HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("x", "NotAllowedError")); });
+  await speaks(3);
+  await v.send({ type: "nativePlaying", id: 3, on: false });
+  assert.equal(await v.page.locator(".voice-stop").count(), 0);
+  assert.deepEqual(v.errors, []);
+});
+
 test("the player keeps room for its play button in the narrowest side bar and never widens the chat", { skip }, async (t) => {
   const v = await open(t);
   await v.ask("q"); await v.answer("Answer.");
