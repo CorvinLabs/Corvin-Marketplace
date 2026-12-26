@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.110 (2026-12-26)
+
+- **You can always stop the voice summary and jump back in it.** Where VS Code does not let a freshly opened chat start audio, the summary
+  was spoken by a program outside the chat: the player stood at 0:00 and could not stop it. Now that player runs along, has a Stop button,
+  and takes over at the first click or drag.
+- The setting that plays summaries immediately (`corvinos.voice.autoplay`, on by default) says so in clearer words.
+
 ## 0.6.109 (2026-12-26)
 
 - VS Code: "Running" is grouped by status (Running, Waiting, Failed, Done, Cancelled, Stale) and now lists finished chat runs, with "Open chat". Needs a console that no longer reports finished work as running. JetBrains: version catch-up only.

@@ -51,6 +51,28 @@ async function run() {
   await ctl.newChat();
   await waitFor(() => ctl.conn && ctl.conn.connected, 30000, "the new chat's connection");
   const sid = ctl.sid;
+  const inChat = (fn) => cdp.inWebview("#input", fn);
+  const playerState = () => inChat((d) => {
+    const a = [...d.querySelectorAll(".artifact.voice audio")].pop();
+    return a ? { at: a.currentTime, paused: a.paused, stop: !!d.querySelector(".voice-stop") } : { at: 0, paused: true, stop: false };
+  });
+  // a chat nobody has clicked into: the host speaks, and the player in the chat stops it with one real click
+  const remote = async () => {
+    const n = 16000 * 8;
+    const b = Buffer.alloc(44 + n);
+    b.write("RIFF", 0); b.writeUInt32LE(36 + n, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n, 40);
+    await sleep(4000);                                  // the greeting of a new installation
+    ctl._lastAudio = { id: 0, data: b, mime: "audio/wav" };
+    ctl.post({ type: "audio", mime: "audio/wav", base64: b.toString("base64"), id: 0, autoplay: true });
+    const run = await waitFor(async () => { const s = await playerState(); return s.stop && s.at > 0.8 && ctl.player.isPlaying() && s; }, 20000, "the host speaking with the player running along");
+    await (await cdp.frameWith("#input")).click(".voice-stop");
+    await waitFor(() => !ctl.player.isPlaying(), 5000, "the host's voice stopped");
+    const s = await playerState();
+    assert.ok(!s.stop && s.paused && s.at >= run.at, JSON.stringify(s));
+    console.log(`[voice-e2e] host speaking, stopped from the chat at ${s.at.toFixed(1)} s`);
+  };
+  await remote();
   const open = async (n, what) => {
     const all = await waitFor(async () => { const p = await players(); return p.length === n && p.every((x) => x.length === 1 && x[0].seconds > 0) && p; }, 30000, `${n} open player(s): ${what}`)
       .catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await players())}`); });

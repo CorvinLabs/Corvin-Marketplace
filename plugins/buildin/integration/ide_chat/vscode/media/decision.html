@@ -343,6 +343,7 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 /* The recorded voice summary: one slim line (play button, then a slim player), not a card around a full-height media control. */
 .artifact.voice { border-style: dashed; display: flex; align-items: center; gap: 6px; width: 300px; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 999px; }
 .msg .body + .artifact.voice { margin-top: 6px; }
+.artifact.voice .voice-stop { flex: none; }
 .artifact.voice audio { height: 28px; flex: 1; min-width: 0; border-radius: 999px; }
 /* a narrow side bar: the player takes the avatar's column too, so its play button and position stay visible */
 @media (max-width: 300px) { .artifact.voice { padding: 0; border: 0; } .msg.assistant .artifact.voice { width: calc(100vw - 36px); max-width: none; margin-left: -36px; } }

@@ -41,7 +41,7 @@ public final class CorvinSettingsConfigurable implements Configurable {
                 + " or installs it from github.com/CorvinLabs/CorvinOS (with the Claude Code CLI when it is missing) in the Run window, without a question."
                 + "<br>One attempt at a time; after a failed one the next automatic attempt waits an hour (Retry in the chat tries at once)."
                 + " Never in an untrusted project or a remote-development backend.<br>Off: CorvinOS is installed only after a confirmation.</html>");
-        voiceAutoplay = new JBCheckBox("Play the voice summary by itself");
+        voiceAutoplay = new JBCheckBox("Play every voice summary immediately");
         voiceAutoplay.setToolTipText("<html>On: every finished answer is read to you as a short spoken summary.<br>Off: the summary is still made and added to the chat"
                 + " as an audio message you can play later (the speaker button in the chat switches the summary off completely).</html>");
         consoleInBrowser = new JBCheckBox("Open the console in the system browser instead of the IDE");
