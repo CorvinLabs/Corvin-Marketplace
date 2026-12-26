@@ -792,6 +792,7 @@ class ChatController {
         if (ev.type === "tool_use" && this.ideControl && this.ideControl.mode() !== "off" && /corvin-browser/.test(String(ev.name))) this.ideControl.browser.inUse();
         if (ev.type === "done" || ev.type === "result") this.tasks.poke();
         if (ev.type === "done") this.refreshChatsSoon();         // the first answer gives a new chat its title
+        if (ev.type === "done") this.refreshPanelsSoon();        // a panel or plugin the turn installed shows at once
         // A turn this view joined (reconnect, or started elsewhere) is reconciled with the record.
         if (ev.type === "done" && ev.attached) this.reloadHistory(sid);
       },
@@ -844,6 +845,19 @@ class ChatController {
   }
 
   /** The chat list follows the console by itself: after an answer, and while the view is visible every 30 s (a chat made or renamed elsewhere). */
+  /** The console installs a new panel or plugin when a turn ENDS, so the lists are read again shortly after, and once more a
+   * little later in case the install was still running. The side bar redraws only when something changed. */
+  refreshPanelsSoon(delays = [1500, 6000]) {
+    for (const t of this._panelTimers || []) clearTimeout(t);
+    if (this._disposed) return;
+    this._panelTimers = delays.map((ms) => setTimeout(() => {
+      if (this.connState !== "connected") return;
+      if (this.consolePanels) this.consolePanels.refresh().catch(() => {});
+      if (this.surfaceHost) this.surfaceHost.refresh().catch(() => {});
+    }, ms));
+    for (const t of this._panelTimers) t.unref?.();
+  }
+
   refreshChatsSoon(ms = 1500) {
     clearTimeout(this._chatsTimer);
     if (this._disposed) return;
@@ -3921,6 +3935,13 @@ function activate(context) {
   registerActiveTasks(context, ctl);
   registerRunningView(context, ctl);
   if (ctl.connState === "connected") consolePanels.refresh().catch(() => {});
+  // A panel can also be installed from another chat or window: look again when this window gets the focus, and every 30 s while
+  // it has it.
+  const lookAgain = () => { if (ctl.connState === "connected") consolePanels.refresh().catch(() => {}); };
+  const panelPoll = setInterval(() => { if (vscode.window.state?.focused) lookAgain(); }, 30000);
+  panelPoll.unref?.();                                             // never the reason a process stays alive
+  context.subscriptions.push({ dispose: () => clearInterval(panelPoll) });
+  if (vscode.window.onDidChangeWindowState) context.subscriptions.push(vscode.window.onDidChangeWindowState((s) => { if (s.focused) lookAgain(); }));
   for (const p of [tasksPanel, ...Object.values(viewPanels)]) p.onChange = () => ctl.windowsTree.refresh();
   context.subscriptions.push(
     vscode.commands.registerCommand("corvinos.openTaskManager", () => (openIn() === "window" ? placesOf.tasks.window() : tasksPanel.open())),

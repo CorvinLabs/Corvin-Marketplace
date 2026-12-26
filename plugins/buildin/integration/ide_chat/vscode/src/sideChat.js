@@ -291,7 +291,8 @@ class SideChatController {
       `owner_scope=chat, owner_ref=${this.canvas.owner_ref}, canvas_id=${this.canvas.canvas_id}. ` +
       `Use assistant.canvas_draw (and assistant.canvas_import_image first for a new image) to draw on it - ` +
       `several separate calls, one stroke or shape each, roughly in the order you would actually draw it ` +
-      `(outline first, then details), so the person watching sees it build up instead of appearing all at once.]`;
+      `(outline first, then details), so the person watching sees it build up instead of appearing all at once. ` +
+      `Set layer.group="turn-${Date.now().toString(36)}" on every layer you add in this reply, so it shows as one layer group.]`;
   }
 
   async send(text) {

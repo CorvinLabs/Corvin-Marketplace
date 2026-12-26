@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.115 (2026-12-26)
+
+- VS Code: **a panel or plugin installed during a chat shows in the side bar at once** - the lists are read again after every answer,
+  when the window gets the focus and every 30 seconds; before, only a new window showed it.
+- VS Code: canvas fixes found by testing every function: double-click opens a text block again; an action on several layers
+  (group, shadow, opacity) no longer stops half way; layers merged by the agent keep their shadow and opacity.
+
 ## 0.6.114 (2026-12-26)
 
 - **The side chat canvas is a full paint program**: menus (File, Edit, View, Layer, Shape, Text, Effect), nine shapes

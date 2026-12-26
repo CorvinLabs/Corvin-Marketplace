@@ -80,6 +80,7 @@
 .canvas-group{border-bottom:1px solid var(--cp-border,#d0d7de);padding:2px 0 4px}
 .canvas-group-head{display:flex;align-items:center;gap:4px;font-weight:600;padding:2px 0}
 .canvas-group-head .canvas-group-toggle{background:none;border:0;cursor:pointer;padding:0 2px}
+.canvas-group-head .canvas-layer-kind{text-transform:none}
 .canvas-layer-row{display:flex;align-items:center;gap:4px;padding:2px 2px 2px 14px;border-radius:4px;cursor:pointer}
 .canvas-layer-row.selected{background:color-mix(in srgb,var(--cp-accent,#f5a524) 28%,transparent)}
 .canvas-layer-kind{flex:1;text-transform:capitalize;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -320,6 +321,7 @@
     let pendingImageImport = null;
     let opQueue = [];
     let inFlight = false;
+    let seenVersion = 0;        // newest version the live stream reported while an op was in flight
     let layerSeq = 0;
 
     const wrap = css(el("div", "canvas-panel"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
@@ -923,7 +925,6 @@
       if (tool === "text") { e.preventDefault(); openNewText(p); return; }
       if (tool === "select") {
         const hit = hitLayer(layersOrEmpty(), p, measureCtx);
-        if (hit && e.detail >= 2 && hit.type === "text") { openTextEditor(hit); return; }
         if (hit) {
           activeId = hit.layer_id;
           if (e.shiftKey) { if (selected.has(hit.layer_id)) selected.delete(hit.layer_id); else selected.add(hit.layer_id); }
@@ -950,6 +951,12 @@
         shadow: style.shadowOn ? { color: style.shadowColor, blur: style.shadowBlur, dx: SHADOW_DEFAULT.dx, dy: SHADOW_DEFAULT.dy } : null,
       };
       paint();
+    });
+    // A pointerdown carries no click count, so re-opening a text block needs the real double-click event.
+    stageCanvas.addEventListener("dblclick", (e) => {
+      if (!canvas || textEdit) return;
+      const hit = hitLayer(layersOrEmpty(), at(e), measureCtx);
+      if (hit && hit.type === "text") { drag = null; openTextEditor(hit); }
     });
     stageCanvas.addEventListener("pointermove", (e) => {
       if (drag) {
@@ -1039,16 +1046,25 @@
       if (!m || typeof m !== "object") return;
       if (m.type === "canvasList") { list = Array.isArray(m.canvases) ? m.canvases : []; if (!canvas) renderPicker(); }
       else if (m.type === "canvasState") {
+        const next = m.canvas || null;
+        // A late answer must never roll the document back to an older version of itself.
+        if (next && canvas && next.canvas_id === canvas.canvas_id && next.version < canvas.version) return;
+        if (!next || !canvas || next.canvas_id !== canvas.canvas_id) seenVersion = 0;
         inFlight = false;
-        canvas = m.canvas || null;
+        canvas = next;
         if (canvas) {
           showEditor(); renderLayers(); paint();
           if (m.staleOp) showStatus("The canvas changed meanwhile - your last change was not applied. Reloaded.", true);
           if (pendingImageImport) { const imp = pendingImageImport; pendingImageImport = null; importImageB64(imp.b64, imp.name, imp.mime); }
-          pumpOps();
+          // Someone else committed while our op was in flight: re-read before the next op goes out.
+          if (seenVersion > canvas.version) { inFlight = true; seenVersion = 0; post({ type: "canvasRefresh" }); }
+          else pumpOps();
         } else { showPicker(); renderPicker(); }
       } else if (m.type === "canvasStreamEvent" && m.event && canvas) {
         const ev = m.event;
+        // While our own op is in flight the stream also echoes it, often before the answer arrives. Acting on the echo
+        // would send the next op against a version that is already outdated, so only remember how far the server is.
+        if (inFlight) { seenVersion = Math.max(seenVersion, ev.version || 0); return; }
         if (ev.type === "op" && ev.version > canvas.version && ev.layer) {
           canvas = { ...canvas, version: ev.version, layers: [...canvas.layers, { ...ev.layer, added_by: ev.added_by }] };
           renderLayers(); paint();

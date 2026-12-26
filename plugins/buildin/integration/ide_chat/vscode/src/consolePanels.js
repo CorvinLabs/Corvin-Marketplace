@@ -61,7 +61,9 @@ class ConsolePanels {
       this.log(`console panels: the catalog could not be read (${e.message})`);
     }
     for (const [key, o] of [...this.open]) if (!this.catalog.some((p) => p.id === (o.id || key) && this.offered(p))) o.panel.dispose();     // gone or no longer allowed
-    this.changed();
+    // Redraw only when something differs: this runs after every turn and on a timer, and must not flicker the side bar.
+    const signature = JSON.stringify([this.catalog, this.reason, this.allowList()]);
+    if (signature !== this.signature) { this.signature = signature; this.changed(); }
     await this.restorePending();
     return this.catalog;
   }

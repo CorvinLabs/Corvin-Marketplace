@@ -64,28 +64,6 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-canvas-host[hidden] { display: none; }
 #side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
 .canvas-panel { width: 100%; --cp-bg: var(--bg); --cp-surface: var(--surface); --cp-fg: var(--fg); --cp-border: var(--border); --cp-accent: var(--side); }
-.canvas-picker-bar, .canvas-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; align-items: center; }
-.canvas-picker-list { padding: 0 8px 8px; overflow-y: auto; }
-.canvas-picker-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
-.canvas-picker-open { background: none; border: 0; color: var(--side); text-decoration: underline; cursor: pointer; font: inherit; flex: 1; text-align: left; }
-.canvas-empty, .canvas-layers-empty { font-size: 11px; padding: 6px 0; }
-.canvas-tool, .canvas-new, .canvas-refresh, .canvas-image, .canvas-save, .canvas-close { font-size: 11px; padding: 2px 8px; }
-.canvas-tool[aria-pressed="true"] { background: var(--side); color: var(--bg); }
-/* A corner icon button floating over the stage (operator 2026-12-24: "der maximize button soll in
-   der ecke sein und ein symbol haben") - a semi-opaque backdrop so it reads against light AND dark
-   drawing content, not just the page's own background like every other icon button here. */
-.canvas-maximize { background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--border); }
-.canvas-maximize[aria-pressed="true"] { background: var(--side); color: var(--bg); border-color: var(--side); }
-.canvas-fill-label { font-size: 11px; display: flex; align-items: center; gap: 3px; }
-.canvas-color { width: 24px; height: 22px; padding: 0; border: 1px solid var(--border); }
-.canvas-stage { background: var(--bg); }
-.canvas-stage-canvas { background: #fff; }
-.canvas-layers { border-left: 1px solid var(--border); font-size: 11px; padding: 4px; }
-.canvas-layer-row { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
-.canvas-layer-kind { flex: 1; text-transform: capitalize; }
-.canvas-layer-who { border-radius: 6px; padding: 0 4px; font-size: 9px; }
-.who-agent { background: var(--side); color: var(--bg); }
-.who-user { background: var(--border); }
 .side-card-thumb { display: block; width: 100%; max-height: 160px; margin: 4px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); cursor: zoom-in; overflow: hidden; }
 .side-card-thumb img { display: block; width: 100%; max-height: 160px; object-fit: contain; }
 .side-card-thumb.side-card-thumb-error { padding: 10px; font-size: 11px; color: var(--muted); cursor: default; }
