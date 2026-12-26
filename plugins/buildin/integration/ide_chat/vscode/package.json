@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.111",
+  "version": "0.6.112",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -1058,6 +1058,19 @@
       {
         "title": "CorvinOS > Windows & Layout",
         "properties": {
+          "corvinos.diff.openIn": {
+            "type": "string",
+            "enum": [
+              "window",
+              "tab"
+            ],
+            "default": "window",
+            "enumDescriptions": [
+              "In a VS Code window of its own (default)",
+              "As a tab in this window"
+            ],
+            "description": "Where a comparison of a file opens."
+          },
           "corvinos.windows.openIn": {
             "type": "string",
             "enum": [

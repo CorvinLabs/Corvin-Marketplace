@@ -133,7 +133,25 @@ exports.run = async () => {
     ["a new file", f.fresh, "", "export const fresh = true;\n"], ["a deleted file", f.deleted, "was = 1;\n", ""]]) {
     await step(`diff: ${name}`, async () => { const d = await diffOf(file); assert.deepStrictEqual([d.before, d.after], [before, after]); });
   }
+  await step("diff: opens in a window of its own, side by side, and only one per comparison", async () => {
+    await closeAll();
+    for (let i = 0; i < 2; i++) {
+      await click("data-diff", f.dirty);
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    const views = [];
+    for (const w of await cdp.windows()) {
+      const n = await w.evaluate(() => ({ main: !!document.querySelector(".part.activitybar"), diffs: [...document.querySelectorAll(".monaco-diff-editor")].filter((e) => e.offsetWidth > 0).map((e) => e.classList.contains("side-by-side")) }));
+      views.push(n);
+    }
+    console.log(`[open]      windows ${JSON.stringify(views)}`);
+    const away = views.filter((v) => !v.main && v.diffs.length);
+    assert.ok(away.length >= 1 && away.every((v) => v.diffs.every(Boolean)), JSON.stringify(views));
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => ({ label: t.label, col: g.viewColumn, modified: t.input?.modified?.fsPath, kind: t.input?.constructor?.name })));
+    assert.strictEqual(tabs.filter((t) => t.label.startsWith("dirty.py")).length, 1, JSON.stringify(tabs));
+  });
   await step("diff: side by side, also in a narrow editor", async () => {
+    await vscode.workspace.getConfiguration("corvinos").update("diff.openIn", "tab", vscode.ConfigurationTarget.Global);
     await diffOf(f.committed);
     await vscode.commands.executeCommand("workbench.action.splitEditorRight");
     const page = await cdp.workbench();

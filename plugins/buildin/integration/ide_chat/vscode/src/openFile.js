@@ -38,6 +38,28 @@ function git(repo, ...args) {
 }
 const text = (b) => (b === null ? null : b.toString("utf8").trim());
 
+/**
+ * A comparison in a VS Code window of its own (`corvinos.diff.openIn: tab` keeps it a tab). The same comparison asked for again replaces
+ * its earlier window instead of piling up a second one.
+ */
+async function showDiff(left, right, label, options) {
+  if (vscode.workspace.getConfiguration("corvinos").get("diff.openIn") === "tab") {
+    await vscode.commands.executeCommand("vscode.diff", left, right, label, { ...options, preview: true });
+    return;
+  }
+  const groups = vscode.window.tabGroups;
+  const earlier = (groups && groups.all ? groups.all : []).flatMap((g) => g.tabs)
+    .filter((t) => t.label === label && t.input && t.input.modified && t.input.modified.path === right.path);
+  if (earlier.length) await groups.close(earlier);      // its window closes with it
+  // First the empty window, then the comparison into it: moving a finished tab depends on which window has the focus.
+  let own = true;
+  try { await vscode.commands.executeCommand("workbench.action.newEmptyEditorWindow"); }
+  catch { own = false; }             // a VS Code without floating windows: a tab
+  // Not a preview tab: the next click would replace what stands in the window.
+  await vscode.commands.executeCommand("vscode.diff", left, right, label,
+    { ...options, ...(own ? { viewColumn: vscode.ViewColumn.Active } : {}), preview: !own, preserveFocus: false });
+}
+
 class FileOpener {
   /** @param {{context: any, ctl: any, view: any, rendered: () => boolean}} deps `rendered`: false when the person wants raw Markdown files */
   constructor({ context, ctl, view, rendered }) {
@@ -208,10 +230,10 @@ class FileOpener {
     }
     const left = this.blob(name, before ? before.toString("utf8") : "");
     const right = here ? vscode.Uri.file(file) : this.blob(name, "");
-    await vscode.commands.executeCommand("vscode.diff", left, right, `${name} (${what})`, { preview: true, viewColumn: this.ctl.editorColumn() });
+    await showDiff(left, right, `${name} (${what})`, { viewColumn: this.ctl.editorColumn() });
     if (before && here && before.equals(fs.readFileSync(file))) say(`${name} is unchanged since ${since ? "the run began" : "the last commit"}.`);
     return undefined;
   }
 }
 
-module.exports = { FileOpener, GIT_SCHEME, repoOf, isMarkdown };
+module.exports = { FileOpener, GIT_SCHEME, repoOf, isMarkdown, showDiff };

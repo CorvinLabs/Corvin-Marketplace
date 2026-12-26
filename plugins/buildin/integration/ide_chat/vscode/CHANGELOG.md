@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.112 (2026-12-26)
+
+- VS Code: a comparison of a file opens in a window of its own, from "Running" and from the chat (`corvinos.diff.openIn: tab` keeps it
+  a tab). JetBrains: version catch-up only.
+
 ## 0.6.111 (2026-12-26)
 
 - **Every link to a file opens it.** The chat, the side chat, plugin windows, the Markdown panel and "Running" now use one opener. Files

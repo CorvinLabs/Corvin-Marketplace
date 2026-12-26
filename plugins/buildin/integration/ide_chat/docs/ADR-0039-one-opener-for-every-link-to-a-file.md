@@ -50,6 +50,8 @@ Each view opened files its own way, and each failed its own way:
    last commit that changed the file. New and deleted files have an empty side.
 6. **Side by side always:** the extension sets the defaults `diffEditor.renderSideBySide: true` and
    `diffEditor.useInlineViewWhenSpaceIsLimited: false`. The person's own setting still wins. It applies to every diff in VS Code.
+8. **Comparisons open in a window of their own** (0.6.112, operator request), from "Running" and from the chat alike
+   (`corvinos.diff.openIn: tab` keeps them tabs). The same comparison asked for again replaces its window.
 7. **Never silent:** what cannot be opened is said, as a notification when the chat is not on screen.
 
 ## Consequences

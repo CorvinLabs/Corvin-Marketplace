@@ -23,7 +23,7 @@ const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
 const { register: registerActiveTasks } = require("./activeTasks");
 const { register: registerRunningView } = require("./runningView");
-const { FileOpener, GIT_SCHEME } = require("./openFile");
+const { FileOpener, GIT_SCHEME, showDiff } = require("./openFile");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
@@ -1991,9 +1991,7 @@ class ChatController {
     const name = path.basename(uri.path);
     const left = vscode.Uri.from({ scheme: BEFORE_SCHEME, path: `/${name}`, query: id });
     const pos = new vscode.Position(Math.max(at - 1, 0), 0);
-    await vscode.commands.executeCommand("vscode.diff", left, uri, `${name} (before the change) ↔ ${name}`, {
-      preview: true, viewColumn: this.editorColumn(), selection: new vscode.Range(pos, pos),
-    });
+    await showDiff(left, uri, `${name} (before the change) ↔ ${name}`, { viewColumn: this.editorColumn(), selection: new vscode.Range(pos, pos) });
   }
 
   /** Go to a name from the answer with the IDE's own symbol search: one match opens it, several are offered, none opens Go to Symbol prefilled. */
