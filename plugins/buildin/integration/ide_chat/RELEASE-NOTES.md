@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.109 (2026-12-26)
+
+- VS Code: "Running" is grouped by status (Running, Waiting, Failed, Done, Cancelled, Stale) and now lists finished chat runs, with "Open chat". Needs a console that no longer reports finished work as running. JetBrains: version catch-up only.
+
 ## 0.6.108 (2026-12-26)
 
 - **The voice summary always shows.** Every spoken summary opens as a player under its answer the moment it exists, plays, and stays there.

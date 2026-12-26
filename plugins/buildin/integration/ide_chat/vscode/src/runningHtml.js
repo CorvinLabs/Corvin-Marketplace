@@ -13,9 +13,12 @@ const STATES = {
   quiet: { tile: "quiet", color: "var(--vscode-charts-orange)" },
   pending: { tile: "queued", color: "var(--vscode-charts-purple)" },
   stale: { tile: "stale", color: "var(--vscode-disabledForeground)" },
+  done: { tile: "done", color: "var(--vscode-charts-blue)" },
+  cancelled: { tile: "cancelled", color: "var(--vscode-descriptionForeground)" },
 };
 const OTHER = { tile: "queued", color: "var(--vscode-descriptionForeground)" };
 const state = (status) => (Object.hasOwn(STATES, status) ? STATES[status] : OTHER);
+const FINISHED = ["done", "failed", "cancelled"];
 const QUIET_MS = 2 * 60 * 1000;
 /** Minutes without a sign of life, or 0 while the run is visibly working. */
 function quietFor(r, now) {
@@ -46,10 +49,11 @@ function card(r, i, now) {
   const row = (f) => `<li><span class="mark">${MARK[f.action] || "·"}</span><a data-file="${esc(f.path)}" title="${esc(f.path)}">${esc(base(f.path))}</a><em>${esc(folder(f.path))}</em>${f.action === "read" ? "" : `<a data-diff="${esc(f.path)}">diff</a>`}</li>`;
   const more = items.length - 5;
   const files = items.length ? `<div class="files"><div class="head">Files (${Number(r.files.total) || items.length})</div><ul>${items.slice(0, 5).map(row).join("")}</ul>${more > 0 ? `<details data-key="${key}:files"><summary>${more} more</summary><ul>${items.slice(5).map(row).join("")}</ul></details>` : ""}</div>` : "";
-  const watch = r.chat_sid ? `<button data-watch="${esc(r.chat_sid)}">Watch live</button>` : "";
+  const over = FINISHED.includes(r.status);
+  const watch = r.chat_sid ? `<button data-watch="${esc(r.chat_sid)}">${over ? "Open chat" : "Watch live"}</button>` : "";
   const tasks = Array.isArray(r.kb) ? r.kb : [];
   const task = (k) => `<li class="kbtask"><a data-kb="${esc(k.path)}" title="${esc(k.path)}">${esc(k.id)} ${esc(line(k.title))}</a><em>${esc([k.status, k.via].filter(Boolean).join(" · "))}</em>${k.epic ? `<em>Epic ${k.epic_path ? `<a data-kb="${esc(k.epic_path)}">${esc(k.epic)} ${esc(line(k.epic_title))}</a>` : esc(k.epic)}</em>` : ""}</li>`;
-  const kb = tasks.length ? `<details class="files" data-key="${key}:kb"><summary>▸ KB tasks (${tasks.length}): ${esc(tasks.map((k) => k.id).join(", "))}</summary><ul>${tasks.map(task).join("")}</ul></details>` : `<div class="files"><div class="head">No KB task named</div></div>`;
+  const kb = tasks.length ? `<details class="files" data-key="${key}:kb"><summary>▸ KB tasks (${tasks.length}): ${esc(tasks.map((k) => k.id).join(", "))}</summary><ul>${tasks.map(task).join("")}</ul></details>` : over ? "" : `<div class="files"><div class="head">No KB task named</div></div>`;
   return `<div class="card" style="--c:${s.color}"><details data-key="${key}"><summary>
 <div class="top"><span class="kind">${esc(r.type_label || r.type || "other")}</span><span class="time">${esc(duration(r, now))}</span></div>
 <div class="title">${esc(line(r.title) || "(untitled)")}</div>
@@ -58,20 +62,40 @@ ${now_ ? `<div class="now">Now: ${VERB[now_.action] || ""} ${esc(base(now_.path)
 </summary><dl>${facts}</dl>${stepRows ? `<ul>${stepRows}</ul>` : ""}<button data-open>Open all details</button></details>${kb}${files}${watch}</div>`;
 }
 
-/** The body of the section for the console's answer: count tiles, live runs as cards, dead records folded away. */
+const records = (list) => (Array.isArray(list) ? list : []).filter((r) => r && typeof r === "object");
+/** The finished records that are runs: commits and work items are history, not something that ran. */
+const finishedRuns = (data) => records(data && data.finished).filter((r) => r.type !== "commit" && r.type !== "initiative");
+
+// The sections of the board, in reading order. Anything with an unknown status is waiting, never dropped.
+const GROUPS = [
+  { id: "running", title: "Running", color: STATES.running.color, open: true },
+  { id: "waiting", title: "Waiting", color: STATES.paused.color, open: true },
+  { id: "failed", title: "Failed", color: STATES.failed.color, open: true },
+  { id: "done", title: "Done", color: STATES.done.color, open: true },
+  { id: "cancelled", title: "Cancelled", color: STATES.cancelled.color, open: false },
+  { id: "stale", title: "Stale · no sign of life", color: STATES.stale.color, open: false },
+];
+const groupOf = (status) => (GROUPS.some((g) => g.id === status) ? status : "waiting");
+const SHOWN = 30;
+
+/** The body of the section for the console's answer: count tiles, then one foldable section per status. */
 function board(data, now) {
-  const runs = (Array.isArray(data && data.active) ? data.active : []).filter((r) => r && typeof r === "object");
-  if (!runs.length) return `<p class="empty">Nothing is running.</p>`;
-  runs.sort((a, b) => started(b) - started(a));      // newest on top
-  const count = {};
-  for (const r of runs) { const t = state(toneOf(r, now)).tile; count[t] = (count[t] || 0) + 1; }
-  const tiles = Object.values(STATES).filter((s) => count[s.tile])
-    .map((s) => `<div class="tile" style="--c:${s.color}"><strong>${count[s.tile]}</strong>${s.tile}</div>`).join("");
-  const live = runs.filter((r) => r.status !== "stale");
-  const dead = runs.filter((r) => r.status === "stale");
+  const active = records(data && data.active).sort((a, b) => started(b) - started(a));      // newest on top
+  const all = [...active, ...finishedRuns(data)];                                           // the console sends these newest end first
+  if (!all.length) return `<p class="empty">Nothing is running.</p>`;
+  const by = Object.fromEntries(GROUPS.map((g) => [g.id, []]));
+  for (const r of all) by[groupOf(r.status)].push(r);
+  const used = GROUPS.filter((g) => by[g.id].length);
+  const tiles = used.map((g) => `<div class="tile" style="--c:${g.color}"><strong>${by[g.id].length}</strong>${g.id}</div>`).join("");
+  const section = (g) => {
+    const list = by[g.id];
+    const more = list.length > SHOWN ? `<p class="empty">${list.length - SHOWN} older not shown.</p>` : "";
+    return `<details class="group" style="--c:${g.color}" data-key="group:${g.id}"${g.open ? " open" : ""}><summary>${g.title} <b>${list.length}</b></summary>`
+      + `${list.slice(0, SHOWN).map((r, i) => card(r, i, now)).join("")}${more}</details>`;
+  };
   return `<div class="tiles">${tiles}</div>`
-    + (live.length ? live.map((r, i) => card(r, i, now)).join("") : `<p class="empty">Nothing is running right now.</p>`)
-    + (dead.length ? `<details class="stale" data-key="stale"><summary>Stale · ${dead.length} with no sign of life</summary>${dead.map((r, i) => card(r, i, now)).join("")}</details>` : "");
+    + (by.running.length ? "" : `<p class="empty">Nothing is running right now.</p>`)
+    + used.map(section).join("");
 }
 
 /** The page around it. The script only swaps the body, keeping what the person had unfolded. */
@@ -93,7 +117,7 @@ i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px;f
 dl{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;margin:6px 0;font-size:11px}dt{color:var(--vscode-descriptionForeground)}dd{margin:0;overflow-wrap:anywhere}
 ul{list-style:none;padding:0;margin:4px 0;font-size:11px}li{display:flex;align-items:baseline;gap:4px}li span{flex:1;overflow-wrap:anywhere}li em{color:var(--vscode-descriptionForeground);font-style:normal}
 button{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:3px 8px;cursor:pointer}
-.stale>summary{list-style:revert;padding:4px 0;color:var(--vscode-descriptionForeground)}
+.group>summary{list-style:revert;padding:4px 0;font-weight:600;color:var(--c)}
 .empty{color:var(--vscode-descriptionForeground)}
 .now{font-size:11px;margin-top:2px;color:var(--vscode-textLink-foreground)}
 .kbtask{flex-direction:column;gap:0;margin-bottom:4px;white-space:normal!important}.files{margin-top:4px}.files .head,.files summary{font-size:11px;color:var(--vscode-descriptionForeground)}.files ul{margin:2px 0}.files li{white-space:nowrap}.files em{flex:1;overflow:hidden;text-overflow:ellipsis}.mark{width:12px;flex:none}
@@ -102,9 +126,10 @@ a{color:var(--vscode-textLink-foreground);cursor:pointer}a:hover{text-decoration
 <script nonce="${nonce}">
 const api = acquireVsCodeApi(), root = document.getElementById("root");
 addEventListener("message", (e) => {
-  const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  // what the person folded or unfolded stays; a section seen for the first time keeps its own default
+  const was = new Map([...root.querySelectorAll("details")].map((d) => [d.dataset.key, d.open]));
   root.innerHTML = e.data.html;
-  for (const d of root.querySelectorAll("details")) d.open = open.has(d.dataset.key);
+  for (const d of root.querySelectorAll("details")) if (was.has(d.dataset.key)) d.open = was.get(d.dataset.key);
 });
 root.addEventListener("click", (e) => {
   const t = e.target.closest("[data-open],[data-file],[data-diff],[data-watch],[data-kb]");
@@ -116,4 +141,4 @@ api.postMessage("ready");
 </script></body></html>`;
 }
 
-module.exports = { board, page, esc };
+module.exports = { board, page, esc, finishedRuns };

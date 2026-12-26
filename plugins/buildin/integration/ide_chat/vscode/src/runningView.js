@@ -5,8 +5,10 @@ const vscode = require("vscode");
 const crypto = require("crypto");
 const path = require("path");
 const { execFile } = require("child_process");
-const { PATH } = require("./activeTasksFormat");
-const { board, page, esc } = require("./runningHtml");
+const { board, page, esc, finishedRuns } = require("./runningHtml");
+
+// Finished runs too (the board groups by status); 200 so that commits, which the board leaves out, cannot crowd out the chats.
+const PATH = "/v1/console/initiatives/tasks?finished_limit=200";
 
 const VIEW_ID = "corvinos.running";
 const HEAD_SCHEME = "corvinos-head";
@@ -43,7 +45,7 @@ function register(context, ctl) {
         const data = await ctl.client.api("GET", PATH);
         const runs = (data && Array.isArray(data.active) ? data.active : []).filter(Boolean);
         files = new Set(runs.flatMap((r) => (r.files && r.files.items) || []).map((f) => f.path));
-        chats = new Set(runs.map((r) => r.chat_sid).filter(Boolean));
+        chats = new Set([...runs, ...finishedRuns(data)].map((r) => r.chat_sid).filter(Boolean));
         kbPages = new Set(runs.flatMap((r) => r.kb || []).flatMap((k) => [k.path, k.epic_path]).filter(Boolean));
         html = board(data, Date.now());
       }

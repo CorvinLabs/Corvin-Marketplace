@@ -57,10 +57,10 @@ test("the board counts by state, puts the newest run first and folds dead record
     { type: "chat", title: "dead", status: "stale" },
     { type: "acs", title: "asks", status: "paused", raw_status: "ask_human", started_at: "2026-12-25T10:00:00Z" },
   ] }, Date.now());
-  assert.ok(html.indexOf("asks") < html.indexOf("runs"));
-  assert.ok(html.indexOf("runs") < html.indexOf("Stale · 1"));
-  assert.ok(html.indexOf("Stale · 1") < html.indexOf("dead"));
-  assert.match(html, /<strong>1<\/strong>waiting.*<strong>1<\/strong>active.*<strong>1<\/strong>stale/);
+  assert.ok(html.indexOf("runs") < html.indexOf("asks"), "the Running section comes before Waiting");
+  assert.ok(html.indexOf("asks") < html.indexOf("Stale · "));
+  assert.ok(html.indexOf("Stale · ") < html.indexOf("dead"));
+  assert.match(html, /<strong>1<\/strong>running.*<strong>1<\/strong>waiting.*<strong>1<\/strong>stale/);
   assert.match(F.PATH, /finished_limit=[1-9]/, "the console answers 0 with HTTP 422");
   assert.match(H.board(null, Date.now()), /Nothing is running/);
 });
@@ -96,6 +96,19 @@ test("the edge colour tells a working run from a quiet one, and KB tasks are cli
   assert.match(html, /data-kb="\/kb\/T-0001\.md"/);
   assert.match(html, /data-kb="\/kb\/E-001\.md"/);
   assert.doesNotMatch(html, /<x>/);
+});
+
+test("finished chat runs are listed under their status, commits are not, and the chat can be opened", () => {
+  const data = { active: [], finished: [
+    { id: "a", type: "chat", title: "answered", status: "done", chat_sid: "s1" },
+    { id: "b", type: "chat", title: "broke", status: "failed" },
+    { id: "c", type: "commit", title: "a commit", status: "done" },
+  ] };
+  const html = H.board(data, Date.now());
+  assert.ok(html.indexOf("broke") < html.indexOf("answered"), "Failed comes before Done");
+  assert.match(html, /data-key="group:done" open><summary>Done <b>1<\/b>/);
+  assert.match(html, /data-watch="s1">Open chat</);
+  assert.doesNotMatch(html, /a commit|No KB task named/);
 });
 
 test("the Running section is declared directly under Side chat", () => {
