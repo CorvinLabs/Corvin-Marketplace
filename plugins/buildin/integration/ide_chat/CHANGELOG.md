@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.111 (2026-12-26)
+
+- **Every link to a file opens it.** The chat, the side chat, plugin windows, the Markdown panel and "Running" now use one opener. Files
+  of other checkouts open too (credentials and files outside any repository are asked about first), images, PDFs and binary files get
+  their own viewer, a file whose worktree is gone opens in the lasting checkout. What cannot be opened is said.
+- **Markdown opens rendered** in the CorvinOS panel, at the linked section or line, now with tables; a button opens the source file.
+- **Changes are always side by side**, also in a narrow editor (default for all VS Code diffs; your own setting wins). "Running" compares
+  with the state before the run, so work the run already committed is shown, as are new and deleted files.
+- Links in the side chat and in plugin windows did nothing before. JetBrains: tables in answers.
+
 ## 0.6.110 (2026-12-26)
 
 - **You can always stop the voice summary and jump back in it.** Where VS Code does not let a freshly opened chat start audio, the summary

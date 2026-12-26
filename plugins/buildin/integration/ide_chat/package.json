@@ -1,6 +1,6 @@
 {
   "name": "corvin-ide-chat-core",
-  "version": "0.6.110",
+  "version": "0.6.111",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
