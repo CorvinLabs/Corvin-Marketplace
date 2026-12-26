@@ -40,6 +40,7 @@ const { WorkbenchPanel, PANEL_TYPE: WORKBENCH_PANEL_TYPE } = require("./workbenc
 const { Layout } = require("./layout");
 const { VoiceSummaryLens } = require("./voiceSummaryLens");
 const { VoiceSummaryEngine } = require("./voiceSummaryEngine");
+const { VoiceSummaryPopup, ClipTransport, ACTION: VOICE_POPUP_ACTION } = require("./voiceSummaryPopup");
 const { IdeControl, makeAsk } = require("./ideactions");
 const { wireAutonomy } = require("./autonomyUi");
 const { BrowserView } = require("./browserview");
@@ -1345,7 +1346,8 @@ class ChatController {
       // language (corvin-client.mjs's tts() docs), silently overriding an explicit setting. Empty ("Auto-detect" in
       // the dropdown) keeps exactly that previous behaviour.
       const lang = configuredVoiceLang() || "auto";
-      const heard = await this.client.tts(text.trim(), lang, this.sid, undefined, voiceLang());
+      // without a chat id: this is no answer of the chat, and the console would file it as the recording of its last one
+      const heard = await this.client.tts(text.trim(), lang, undefined, undefined, voiceLang());
       if (!heard) return undefined;
       // player.play() resolves only once the native player process EXITS - i.e. once the clip has played to the
       // end (player.js's run() resolves on the child's "exit" event). Awaiting that here used to block speakStandalone's
@@ -3572,10 +3574,8 @@ async function showRightOnce(context) {
  * Option A (user feedback 2026-12-21: "nur ein Textfeld und ein Sende-Button und ein Mikrofon. mehr nicht."):
  * VS Code's QuickPick, not a plain InputBox - the field and two buttons as before, plus (user feedback
  * 2026-12-23: "ein kleiner Mediaplayer... unter dem Textfeld"; 2026-12-24: "vor und zurück spulen") a one-line
- * transport below it once a clip has been spoken: rewind/play-stop/forward. Still appears at VS Code's fixed
- * quick-input position (top-center) - there is no API that reports a status bar item's screen coordinates, so
- * nothing an extension builds can open "directly above" it; see the chat reply this shipped with for why that
- * is a hard platform wall, not an effort question.
+ * transport below it once a clip has been spoken: rewind/play-stop/forward. It opens at VS Code's fixed place, top center; what opens
+ * above the button is voiceSummaryPopup.js. This one is the `top` style, and the way in without a click on the button.
  * Empty input + accept/send = a fresh summary; typed/dictated text + accept/send = a question about the file -
  * unchanged regardless of what the item list below shows: the transport row is reachable only through its own
  * buttons (`onDidTriggerItemButton`), never through accept or row-selection, so it can never steal either of
@@ -3599,7 +3599,7 @@ async function showRightOnce(context) {
  * keybinding never touches typed text at all. */
 let activeQuickPickMicToggle = null;
 
-async function openVoiceSummaryQuickPick(ctl, engine) {
+async function openVoiceSummaryQuickPick(ctl, engine, transport) {
   const target = engine.activeTarget();
   if (!target) { vscode.window.showInformationMessage("Open a file to use Voice Summary."); return; }
   const box = vscode.window.createQuickPick();
@@ -3616,9 +3616,6 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
   const REWIND_BTN = { iconPath: new vscode.ThemeIcon("triangle-left"), tooltip: "Back 10s" };
   const FORWARD_BTN = { iconPath: new vscode.ThemeIcon("triangle-right"), tooltip: "Forward 10s" };
   const replayItem = { label: "$(unmute) Last Voice Summary clip", alwaysShow: true };
-  let seekOk = null;   // null = not probed yet; true/false once ffplayAvailable() resolves
-  let position = 0;    // seconds - our own best-effort estimate; the native player reports no real position
-  let playStartedAt = 0;
 
   // The length row (user feedback 2026-12-24: "die länge der voice summary soll einstellbar sein unter der
   // quickpick in minuten... und soll angezeigt werden") - always present (even before a first generation),
@@ -3639,49 +3636,15 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
     const items = [lengthItem];
     if (engine.lastClip) {
       const playingNow = ctl.player.isPlaying();
-      replayItem.description = playingNow || position > 0 ? fmtTime(position) : "";
+      replayItem.description = playingNow || transport.position > 0 ? fmtTime(transport.now()) : "";
       const playPauseBtn = { iconPath: new vscode.ThemeIcon(playingNow ? "debug-stop" : "play"), tooltip: playingNow ? "Stop" : "Play" };
-      replayItem.buttons = seekOk ? [REWIND_BTN, playPauseBtn, FORWARD_BTN] : [playPauseBtn];
+      replayItem.buttons = transport.seekOk ? [REWIND_BTN, playPauseBtn, FORWARD_BTN] : [playPauseBtn];
       items.push(replayItem);
     }
     box.items = items;
   }
-  /** A new clip (fresh generation, or an answer to a follow-up question) always starts the transport over at
-   * 0:00 - `engine.onClip` fires this on every one, including ones spoken while this popup is open but
-   * triggered elsewhere (the CodeLens, the chat megaphone). */
-  async function resetTransport() {
-    position = 0;
-    refreshItems();
-    if (!engine.lastClip) return;
-    try {
-      if (seekOk === null) seekOk = await ffplayAvailable();
-      if (seekOk) ctl.player.loadSeekable(engine.lastClip.data, engine.lastClip.mime);
-    } catch {
-      // loadSeekable()'s mkdtempSync/writeFileSync can throw synchronously (a full/locked temp dir): never
-      // worse than "no seek support" - every caller here (the line below, and engine.onClip) fires this
-      // without awaiting or catching, so a throw here would otherwise surface as an unhandled rejection.
-      seekOk = false;
-    }
-    refreshItems();
-  }
-  resetTransport();
-  engine.onClip = resetTransport;
-  // The native player has no position API at all (it is an opaque OS process) - `position` is our own
-  // wall-clock estimate, corrected the moment playback actually stops (naturally, or via any surface's Stop -
-  // the status bar's included, since both share this one `ctl.player`).
-  const unsubscribePlaying = ctl.player.onPlayingChange(({ playing: playingNow }) => {
-    if (!playingNow) position += (Date.now() - playStartedAt) / 1000;
-    refreshItems();
-  });
-  async function playFrom(newPosition) {
-    position = Math.max(0, newPosition);
-    playStartedAt = Date.now();
-    const { data, mime } = engine.lastClip;
-    try {
-      if (seekOk) await ctl.player.seekTo(position, () => {});
-      else await ctl.player.play(data, mime, () => {});
-    } catch { /* best-effort replay */ }
-  }
+  refreshItems();
+  const unsubscribe = transport.onChange(refreshItems);
   async function toggleRecording() {
     if (recording) await ctl.standaloneStopRecording(poster);
     else await ctl.standaloneStartRecording(poster);
@@ -3718,10 +3681,6 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
     if (btn === sendButton) { await send(); return; }
     if (btn === micButton) await toggleRecording();
   });
-  function togglePlayPause() {
-    if (ctl.player.isPlaying()) ctl.player.stop();
-    else playFrom(position);
-  }
   box.onDidTriggerItemButton((e) => {
     if (e.item === lengthItem) {
       if (e.button === LENGTH_DOWN_BTN) engine.setLengthMinutes(engine.lengthMinutes() - 1);
@@ -3730,9 +3689,9 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
       return;
     }
     if (e.item !== replayItem || !engine.lastClip) return;
-    if (e.button === REWIND_BTN) { if (seekOk) playFrom(position - 10); return; }
-    if (e.button === FORWARD_BTN) { if (seekOk) playFrom(position + 10); return; }
-    togglePlayPause();
+    if (e.button === REWIND_BTN) transport.jump(-10);
+    else if (e.button === FORWARD_BTN) transport.jump(10);
+    else transport.toggle();
   });
   // A click (or Enter) on the replay row itself - NOT one of its own buttons, that is onDidTriggerItemButton above -
   // still reaches QuickPick's onDidAccept, exactly like pressing Enter with no item highlighted (bug, user feedback
@@ -3741,15 +3700,14 @@ async function openVoiceSummaryQuickPick(ctl, engine) {
   // before send() ever sees it - only when the field is empty (typed text must still reach send() as a question,
   // even if the replay row happens to be the highlighted one).
   box.onDidAccept(() => {
-    if (box.activeItems[0] === replayItem && !box.value.trim() && engine.lastClip) { togglePlayPause(); return; }
+    if (box.activeItems[0] === replayItem && !box.value.trim() && engine.lastClip) { transport.toggle(); return; }
     send();
   });
   box.onDidHide(() => {
     if (activeQuickPickMicToggle === toggleRecording) activeQuickPickMicToggle = null;
-    if (engine.onClip === resetTransport) engine.onClip = null;
     if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {});
-    unsubscribePlaying();
-    ctl.player.stopSeekable();
+    unsubscribe();
+    ctl.player.stop();
     box.dispose();
   });
   box.show();
@@ -3800,8 +3758,35 @@ function activate(context) {
   const voiceSummaryEngine = new VoiceSummaryEngine({ context, ctl, view: voiceSummaryView, lens: null, loadClient });
   const voiceSummaryLens = new VoiceSummaryLens(voiceSummaryEngine);
   voiceSummaryEngine.lens = voiceSummaryLens;
+  voiceSummaryEngine.markdownView = decisionView;
+  const voiceTransport = new ClipTransport({ player: ctl.player, clip: () => voiceSummaryEngine.lastClip, canSeek: ffplayAvailable });
+  voiceSummaryEngine.onClip = () => voiceTransport.reset();
   voiceSummaryView.engine = voiceSummaryEngine;
   ctl.voiceSummary = voiceSummaryEngine;
+  // The yellow button at the bottom right: the CodeLens on line 1 is easily missed. It opens the popup above itself; while something is
+  // read aloud - whoever started it - it says so, and a click stops it.
+  const voiceSummaryBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
+  voiceSummaryBar.name = "CorvinOS Voice Summary";
+  if (vscode.ThemeColor) voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");     // (a host without ThemeColor: plain)
+  voiceSummaryBar.command = { command: "corvinos.voiceSummary.openFromStatusBar", title: "Voice Summary", arguments: ["button"] };
+  const syncVoiceBar = () => {
+    const playing = ctl.player.isPlaying();
+    const off = cfg().get("voiceSummary.enabled") === false;
+    voiceSummaryBar.text = playing ? "$(megaphone~spin) Reading aloud…" : voiceSummaryEngine.working ? `$(loading~spin) ${voiceSummaryEngine.working}` : "$(megaphone) Voice Summary";
+    if (off || cfg().get("voiceSummary.popupStyle") !== "quickpick") {
+      voiceSummaryBar.tooltip = playing ? "Voice Summary is reading aloud right now - click to stop" : "Read a spoken summary of the active file, document or ADR aloud (always a fresh one)";
+    } else voiceSummaryBar.tooltip = voicePopup.render();
+    if (playing || (!off && (voiceSummaryEngine.working || voiceSummaryEngine.activeTarget()))) voiceSummaryBar.show(); else voiceSummaryBar.hide();
+  };
+  const voicePopup = new VoiceSummaryPopup({ ctl, engine: voiceSummaryEngine, transport: voiceTransport, changed: syncVoiceBar });
+  voiceSummaryEngine.onWorking = syncVoiceBar;
+  decisionView.changed = () => { voiceSummaryEngine.renderActive(); syncVoiceBar(); };
+  context.subscriptions.push(voiceSummaryBar, vscode.window.onDidChangeActiveTextEditor(syncVoiceBar),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.voiceSummary")) { syncVoiceBar(); voiceSummaryLens.invalidate(); } }));
+  // VS Code's Markdown preview: its file is loaded after its tab is there
+  if (vscode.workspace.onDidOpenTextDocument) context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((d) => { if (d.languageId === "markdown") syncVoiceBar(); }));
+  if (vscode.window.tabGroups && vscode.window.tabGroups.onDidChangeTabs) context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncVoiceBar));
+  syncVoiceBar();
   ctl.voiceSummaryView = voiceSummaryView;
   // The console may steer this window (setting corvinos.ide.control: off | view (default) | ask), see src/ideactions.js.
   const ideLog = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("CorvinOS IDE control") : null;
@@ -4091,21 +4076,28 @@ function activate(context) {
       await voiceSummaryEngine.generateForActive({ force: !!(opts && opts.force === true), speak, speakStandalone });
     }),
     vscode.commands.registerCommand("corvinos.voiceSummary.regenerateForActive", () => voiceSummaryEngine.generateForActive({ force: true })),
-    // The status bar button (user feedback 2026-12-21): corvinos.voiceSummary.popupStyle picks the minimal QuickPick
-    // input box (default - smallest, fastest to open), the bottom panel (multiple questions, docked), or the tab/window.
+    // The status bar button: corvinos.voiceSummary.popupStyle picks the popup above it (default), the input line at the top, the bottom
+    // panel (multiple questions, docked), or the tab.
     // While something is already being read aloud, the SAME click stops it instead (user feedback 2026-12-24: the
     // button itself shows a stop icon then, see the status bar item below) - opening a second popup on top of that
     // would be confusing, and the native player can only ever play one clip at a time anyway.
-    vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async () => {
+    vscode.commands.registerCommand("corvinos.voiceSummary.openFromStatusBar", async (from) => {
       if (ctl.player.isPlaying()) { ctl.player.stop(); return; }
       if (cfg().get("voiceSummary.enabled") === false) {
         vscode.window.showInformationMessage("Voice Summary is turned off (corvinos.voiceSummary.enabled).");
         return;
       }
       const style = cfg().get("voiceSummary.popupStyle");
-      if (style === "quickpick") await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine);
+      if (style === "top" || (style === "quickpick" && from !== "button")) await openVoiceSummaryQuickPick(ctl, voiceSummaryEngine, voiceTransport);
+      else if (style === "quickpick") await voicePopup.open();
       else if (style === "window") await openVoiceSummaryWindow(voiceSummaryView, voiceSummaryEngine);
       else await openVoiceSummaryPanel(voiceSummaryEngine);
+    }),
+    vscode.commands.registerCommand(VOICE_POPUP_ACTION, (action) => voicePopup.act(action)),
+    // The Markdown panel's own button: a spoken summary of the document it shows; a second click stops it.
+    vscode.commands.registerCommand("corvinos.voiceSummary.readAloud", async () => {
+      if (ctl.player.isPlaying()) { ctl.player.stop(); return; }
+      if (!voiceSummaryEngine.working) await voiceSummaryEngine.generateForActive({ speakStandalone: true });
     }),
     // A quick on/off switch (user feedback 2026-12-24: "die voice summary soll auch abschaltbar sein") on top of
     // the corvinos.voiceSummary.enabled setting itself - reachable from the Command Palette without hunting through
@@ -4121,43 +4113,7 @@ function activate(context) {
     vscode.commands.registerCommand("corvinos.voiceSummary.quickPickMicToggle", async () => { if (activeQuickPickMicToggle) await activeQuickPickMicToggle(); }),
     vscode.window.onDidChangeActiveTextEditor(() => voiceSummaryEngine.renderActive()),
     { dispose: () => voiceSummaryEngine.dispose() },
-    // A status bar item (CONCEPT-0149, 2026-12-21 feedback: "ich kann das Symbol einfach nicht finden") - the CodeLens above
-    // line 1 is small, theme-colored gray text that easily loses to other CodeLens providers (Pylance, Git) crowding the
-    // same line, or gets missed entirely under a "+N" collapse. The status bar lives in a fixed, always-visible spot and
-    // carries one of the two backgrounds the API actually renders (warning/error - see VS Code's own StatusBarItem.color
-    // docs), so this one is never confused for plain text. Click opens whatever corvinos.voiceSummary.popupStyle picks
-    // (openFromStatusBar above) - with the default "quickpick" that is the minimal input box (empty + Enter = a fresh
-    // summary read aloud); "panel"/"window" generate+speak immediately on click. All three go through speakStandalone
-    // so it is heard whether or not the Voice Summary panel or the chat view happen to be open.
-    // While reading aloud (user feedback 2026-12-24: "soll animiert sein damit der user weiß dass von da
-    // vorgelesen wird" + "der stop und start symbol"): the icon spins and the label/icon switch to a stop
-    // affordance, driven by `ctl.player`'s own playing state - the one place every entry point (this button,
-    // the CodeLens, the chat's megaphone, the quickpick's own transport) already reports through, so this
-    // reacts correctly no matter which of them started the clip. Shown even without an active file while
-    // something is still playing, so there is always something to click to stop it.
-    (() => {
-      const voiceSummaryBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
-      voiceSummaryBar.name = "CorvinOS Voice Summary";
-      if (vscode.ThemeColor) voiceSummaryBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");     // (a host without ThemeColor: plain)
-      voiceSummaryBar.command = "corvinos.voiceSummary.openFromStatusBar";
-      const sync = () => {
-        if (ctl.player.isPlaying()) {
-          voiceSummaryBar.text = "$(megaphone~spin) Reading aloud…";
-          voiceSummaryBar.tooltip = "Voice Summary is reading aloud right now - click to stop";
-          voiceSummaryBar.show();
-          return;
-        }
-        if (cfg().get("voiceSummary.enabled") === false) { voiceSummaryBar.hide(); return; }
-        voiceSummaryBar.text = "$(megaphone) Voice Summary";
-        voiceSummaryBar.tooltip = "Read a spoken summary of the active file or ADR aloud (always a fresh one)";
-        if (voiceSummaryEngine.activeTarget()) voiceSummaryBar.show(); else voiceSummaryBar.hide();
-      };
-      sync();
-      const unsubscribePlaying = ctl.player.onPlayingChange(sync);
-      context.subscriptions.push(voiceSummaryBar, vscode.window.onDidChangeActiveTextEditor(sync), { dispose: unsubscribePlaying },
-        vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("corvinos.voiceSummary.enabled")) { sync(); voiceSummaryLens.invalidate(); } }));
-      return { dispose: () => {} };
-    })(),
+    voiceTransport,
     vscode.commands.registerCommand("corvinos.showDecisionPanel", () => (decisionView.panel ? decisionView.panel.reveal(undefined, false) : decisionView.dock())),
     // Free to move: out of its view into an editor tab (drag it to any group), into a window of its own, and back.
     vscode.commands.registerCommand("corvinos.detachDecisionPanel", () => decisionView.detach()),

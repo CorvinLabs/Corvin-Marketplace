@@ -91,3 +91,14 @@ test("VoiceSummaryCache: invalidatePath removes every profile's entry for one fi
   assert.equal(cache.get(k2), undefined);
   assert.equal(cache.get(k3), 3);
 });
+
+test("a Markdown document that is no decision is a document, with sections of its own and never called a source file", () => {
+  assert.equal(detectKind("/kb/concepts/CONCEPT-0149-voice.md", "---\nid: CONCEPT-0149\n---\n# x"), "doc");
+  assert.equal(detectKind("README.markdown", "# x"), "doc");
+  assert.equal(detectKind("ADR-0042.md", "# x"), "adr", "a decision without a file on this machine");
+  const p = buildPrompt({ kind: "doc", profile: "beginner", filePath: "README.md", content: "x".repeat(70000), lengthMinutes: 1 });
+  assert.match(p, /a Markdown document/);
+  assert.match(p, /## Key points/);
+  assert.match(p, /say so once under "What it is about"/);
+  assert.doesNotMatch(p, /source file|## Main flow/);
+});

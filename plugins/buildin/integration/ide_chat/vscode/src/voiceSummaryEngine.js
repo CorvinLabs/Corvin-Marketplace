@@ -2,8 +2,9 @@
 // Wires the Voice Summary core (voiceSummary.js, vscode-free and unit-tested) to the running extension: the active editor, the
 // shared CorvinClient/ChatConnection the main chat already authenticates (ctl.client), the sidebar view, and the CodeLens.
 const vscode = require("vscode");
+const path = require("path");
 const {
-  PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  PROFILES, DEFAULT_PROFILE, kindOf,
   DEFAULT_LENGTH_MINUTES, MIN_LENGTH_MINUTES, MAX_LENGTH_MINUTES,
   detectKind, isExcluded, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
@@ -32,6 +33,17 @@ class VoiceSummaryEngine {
      * popup is ever open through this engine, so a single slot (not a list) is enough; the popup clears it
      * on close. */
     this.onClip = null;
+    /** The CorvinOS Markdown panel (decisionView.js): a decision or document rendered there is as good a subject as an open file. */
+    this.markdownView = null;
+    /** What is being prepared right now ("" when nothing is), and who wants to know when that changes. */
+    this.working = "";
+    this.onWorking = null;
+  }
+
+  async _work(what, fn) {
+    this.working = what;
+    this.onWorking?.();
+    try { return await fn(); } finally { this.working = ""; this.onWorking?.(); }
   }
 
   profile() {
@@ -57,9 +69,10 @@ class VoiceSummaryEngine {
 
   setLengthMinutes(n) {
     const clamped = Math.max(MIN_LENGTH_MINUTES, Math.min(MAX_LENGTH_MINUTES, Math.round(n)));
-    cfg().update("voiceSummary.lengthMinutes", clamped, vscode.ConfigurationTarget.Global);
+    const saved = cfg().update("voiceSummary.lengthMinutes", clamped, vscode.ConfigurationTarget.Global);
     this.lens.invalidate();
     this.renderActive();
+    return saved;
   }
 
   cacheKeyFor({ filePath, profile, content, lengthMinutes }) { return cacheKey({ filePath, profile, content, lengthMinutes }); }
@@ -68,7 +81,16 @@ class VoiceSummaryEngine {
     // The file in front - or, while Voice Summary's own tab (or another webview) is the active editor, the file still visible beside
     // it (0.6.62, ADR-0033: Voice Summary is a tab now, not a side-bar view, and opening it makes it the active editor; without this
     // it showed "No file open"). The last file it showed wins among several visible ones.
-    let ed = vscode.window.activeTextEditor;
+    // A document rendered in the CorvinOS Markdown panel counts like an open file while it is in front, or was the last one in front.
+    const shown = this.markdownView && this.markdownView.document();
+    const editor = vscode.window.activeTextEditor;
+    if (shown && (shown.active || (!editor && shown.visible && this._lastUri === "panel"))) {
+      this._lastUri = "panel";
+      return { uri: null, filePath: shown.filePath, content: shown.content, kind: detectKind(shown.filePath, shown.content) };
+    }
+    const preview = !editor && this._previewed();
+    if (preview) return { uri: preview.uri, filePath: preview.uri.fsPath, content: preview.getText(), kind: detectKind(preview.uri.fsPath, preview.getText()) };
+    let ed = editor;
     if (!ed || ed.document.uri.scheme !== "file") {
       const visible = (vscode.window.visibleTextEditors || []).filter((e) => e && e.document && e.document.uri.scheme === "file");
       ed = visible.find((e) => this._lastUri && e.document.uri.toString() === this._lastUri) || visible[0] || null;
@@ -79,6 +101,18 @@ class VoiceSummaryEngine {
     if (isExcluded(filePath)) return null;
     const content = ed.document.getText();
     return { uri: ed.document.uri, filePath, content, kind: detectKind(filePath, content) };
+  }
+
+  /** The Markdown file whose built-in VS Code preview is in front, or null. The preview tab names the file only in its label. */
+  _previewed() {
+    const tab = vscode.window.tabGroups && vscode.window.tabGroups.activeTabGroup && vscode.window.tabGroups.activeTabGroup.activeTab;
+    const input = tab && tab.input;
+    if (!input) return null;
+    const docs = (vscode.workspace.textDocuments || []).filter((d) => d.uri.scheme === "file" && d.languageId === "markdown");
+    if (input.uri && input.viewType) return docs.find((d) => d.uri.toString() === input.uri.toString()) || null;
+    if (!/markdown\.preview$/.test(input.viewType || "")) return null;
+    const named = docs.filter((d) => tab.label.endsWith(path.basename(d.uri.fsPath)));
+    return named.length === 1 ? named[0] : null;
   }
 
   /** Pushes the current state of the active file into the sidebar view, without generating anything. Bumps
@@ -99,8 +133,8 @@ class VoiceSummaryEngine {
     else this.view.show({ filePath: t.filePath, kind: t.kind, profile, status: "idle" });
   }
 
-  async _ensureSession() {
-    if (this.session) return this.session;
+  /** The console connection the chat uses, started here when nothing did yet. */
+  async connect() {
     // whenReady() only waits for a connection already under way (ctl.conn): it never starts one. Every OTHER
     // caller in extension.js that hits this same "no client yet" case (e.g. ChatController._newChat's
     // `if (!this.client) return this.init();`) kicks off ctl.init() itself first - Voice Summary never did,
@@ -111,6 +145,11 @@ class VoiceSummaryEngine {
     if (!this.ctl.client && typeof this.ctl.init === "function") this.ctl.init().catch(() => {});
     await this.ctl.whenReady();
     if (!this.ctl.client) throw new Error("Not connected to a CorvinOS console");
+  }
+
+  async _ensureSession() {
+    if (this.session) return this.session;
+    await this.connect();
     const { ChatConnection } = await this.loadClient();
     this.session = new VoiceSummarySession({ client: this.ctl.client, ChatConnection, title: "Voice Summary" });
     return this.session;
@@ -125,7 +164,7 @@ class VoiceSummaryEngine {
       const hit = this.cache.get(key);
       if (hit) { this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "ready", sections: hit.sections }); return hit; }
     }
-    const headings = target.kind === "adr" ? ADR_HEADINGS : CODE_HEADINGS;
+    const { headings } = kindOf(target.kind);
     this.view.show({ filePath: target.filePath, kind: target.kind, profile, status: "loading" });
     const myGen = ++this._generation;
     let text;
@@ -168,14 +207,17 @@ class VoiceSummaryEngine {
     const t = this.activeTarget();
     if (!t) { vscode.window.showInformationMessage("Open a file to generate a Voice Summary."); return; }
     try {
-      const entry = await this.generate(t, { force });
-      if (entry && entry.raw) {
-        if (speak && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
-        else if (speakStandalone && typeof this.ctl.speakStandalone === "function") {
-          const heard = await this.ctl.speakStandalone(entry.raw);
-          this.postAudio(heard);
+      return await this._work("Preparing the summary…", async () => {
+        const entry = await this.generate(t, { force });
+        if (entry && entry.raw) {
+          if (speak && typeof this.ctl.speak === "function") await this.ctl.speak(entry.raw, Date.now());
+          else if (speakStandalone && typeof this.ctl.speakStandalone === "function") {
+            const heard = await this.ctl.speakStandalone(entry.raw);
+            this.postAudio(heard);
+          }
         }
-      }
+        return entry;
+      });
     } catch (e) { if (!(e && e.voiceSummaryStale)) vscode.window.showErrorMessage(`Voice Summary: ${String(e && e.message || e)}`); }
   }
 
@@ -197,9 +239,8 @@ class VoiceSummaryEngine {
    * cached. `speak`: read the answer aloud via `ctl.speakStandalone` (fire-and-forget - the text answer is what the caller
    * awaits; the spoken read-out runs alongside it, not before it). */
   async askAbout(target, question, { speak = false } = {}) {
-    const session = await this._ensureSession();
     const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question });
-    const answer = await session.ask(prompt);
+    const answer = await this._work("Answering…", async () => (await this._ensureSession()).ask(prompt));
     if (speak && answer && typeof this.ctl.speakStandalone === "function") {
       this.ctl.speakStandalone(answer).then((heard) => this.postAudio(heard)).catch(() => {});
     }

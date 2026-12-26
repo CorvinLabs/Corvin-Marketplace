@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.113 (2026-12-26)
+
+- VS Code: **the Voice Summary popup opens right above its yellow button** at the bottom right: new summary, ask by voice or typed, stop,
+  10 s jumps, length. This is the default, also for new installations. The input line at the top is `corvinos.voiceSummary.popupStyle: top`.
+- VS Code: **Markdown shown in CorvinOS can be read aloud**: decisions, concepts and notes in the Markdown panel (new "Read aloud" button
+  there), and the file of VS Code's own Markdown preview.
+- Fixed: a spoken file summary was filed under the last answer of the open chat.
+- JetBrains: version catch-up only.
+
 ## 0.6.112 (2026-12-26)
 
 - VS Code: a comparison of a file opens in a window of its own, from "Running" and from the chat (`corvinos.diff.openIn: tab` keeps it

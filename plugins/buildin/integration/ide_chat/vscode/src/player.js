@@ -50,13 +50,13 @@ class Player {
 
   isPlaying() { return this._playing; }
 
-  /** Returns an unsubscribe function. `fn({ playing })` on every transition. */
+  /** Returns an unsubscribe function. `fn({ playing, ended })` on every transition; `ended`: it played to the end, nobody stopped it. */
   onPlayingChange(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); }
 
-  _setPlaying(playing) {
+  _setPlaying(playing, ended = false) {
     if (this._playing === playing) return;
     this._playing = playing;
-    for (const fn of this._listeners) { try { fn({ playing }); } catch { /* a listener's own bug, not ours */ } }
+    for (const fn of this._listeners) { try { fn({ playing, ended }); } catch { /* a listener's own bug, not ours */ } }
   }
 
   stop() {
@@ -142,7 +142,7 @@ class Player {
       // every `onPlayingChange` subscriber (a status-bar indicator, the Voice Summary quickpick's play/stop icon)
       // would show as speech that never ends.
       child.once("error", () => { if (this.child === child) { this.child = null; this._setPlaying(false); } resolve(false); });
-      child.once("exit", (code) => { if (this.child === child) { this.child = null; this._setPlaying(false); } resolve(code === 0); });
+      child.once("exit", (code) => { if (this.child === child) { this.child = null; this._setPlaying(false, code === 0); } resolve(code === 0); });
     });
   }
 }

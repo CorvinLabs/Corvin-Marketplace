@@ -51,19 +51,28 @@ const MAX_LENGTH_MINUTES = 10;
 /** Section headings the model is told to use verbatim - CONCEPT-0149 Abschnitt 5, shortened to what the MVP renders. */
 const CODE_HEADINGS = Object.freeze(["Purpose", "Where it sits", "Main flow", "Watch out for", "Glossary"]);
 const ADR_HEADINGS = Object.freeze(["Decision", "Problem", "What is now forbidden", "Status"]);
+const DOC_HEADINGS = Object.freeze(["What it is about", "Key points", "What follows from it", "Glossary"]);
+
+/** What each kind of file is called in the prompt, and the sections its summary has. */
+const KINDS = Object.freeze({
+  code: { what: "a source file", headings: CODE_HEADINGS },
+  adr: { what: "an architecture decision record (ADR)", headings: ADR_HEADINGS },
+  doc: { what: "a Markdown document", headings: DOC_HEADINGS },
+});
+const kindOf = (kind) => KINDS[kind] || KINDS.code;
 
 /** Lockfiles, generated bundles and binaries never get a summary sent to a model (CONCEPT-0149 Abschnitt 8). */
 const EXCLUDED_BASENAME_RE = /^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Cargo\.lock|poetry\.lock)$/i;
 const EXCLUDED_PATH_RE = /[\\/](node_modules|dist|out|build|\.git|__pycache__)[\\/]/;
 const EXCLUDED_EXT_RE = /\.(min\.js|min\.css|map|lock|png|jpg|jpeg|gif|webp|ico|pdf|zip|tar|gz|woff2?|ttf|wasm|so|dylib|dll|exe|bin)$/i;
 
-/** code, when the file is plain source; adr, when it is a Corvin-Knowledge-style decision record. Pure (no fs access: the caller
+/** code, when the file is plain source; doc, when it is any other Markdown document; adr, when it is a Corvin-Knowledge-style decision record. Pure (no fs access: the caller
  * already has the content in hand, from the open editor - never a second read of the file). */
 function detectKind(filePath, content) {
   const base = path.basename(String(filePath || ""));
   if (/^ADR-\d+/i.test(base) || /[\\/]decisions[\\/]/.test(String(filePath || ""))) return "adr";
   if (/^-{3}\s*$/m.test(String(content || "").slice(0, 20)) && /^id:\s*ADR-\d+/m.test(String(content || "").slice(0, 400))) return "adr";
-  return "code";
+  return /\.(md|markdown|mdown)$/i.test(base) ? "doc" : "code";
 }
 
 /** Whether this file should ever be offered a Voice Summary at all (CONCEPT-0149 Abschnitt 8, "binary/generated/lockfile"). */
@@ -92,10 +101,9 @@ const MAX_CHARS = 60_000; // ~15k tokens of raw text; above this the file is sum
  * without an extra model call - the one piece of structure this MVP asks the model to hold to. */
 function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
   const p = PROFILES[profile] || PROFILES[DEFAULT_PROFILE];
-  const headings = kind === "adr" ? ADR_HEADINGS : CODE_HEADINGS;
+  const { what, headings } = kindOf(kind);
   const truncated = String(content || "").length > MAX_CHARS;
   const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
-  const what = kind === "adr" ? "an architecture decision record (ADR)" : "a source file";
   const minutes = Math.max(MIN_LENGTH_MINUTES, Math.min(MAX_LENGTH_MINUTES, Math.round(lengthMinutes) || DEFAULT_LENGTH_MINUTES));
   const words = minutes * WORDS_PER_MINUTE;
   return [
@@ -109,7 +117,7 @@ function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
     "Reply in Markdown using EXACTLY these level-2 headings, in this order, and no others:",
     ...headings.map((h) => `## ${h}`),
     "",
-    truncated ? "The file was too large and is shown truncated below; say so once under \"Purpose\" if that limits your answer." : "",
+    truncated ? `The file was too large and is shown truncated below; say so once under "${headings[0]}" if that limits your answer.` : "",
     `File: ${filePath || "(unsaved)"}`,
     "```",
     body,
@@ -124,7 +132,7 @@ function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
 function buildQuestionPrompt({ kind, filePath, content, question }) {
   const truncated = String(content || "").length > MAX_CHARS;
   const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
-  const what = kind === "adr" ? "an architecture decision record (ADR)" : "a source file";
+  const { what } = kindOf(kind);
   return [
     `A person reading ${what} in their editor has a follow-up question about it. Answer briefly and plainly, in Markdown`,
     "without headings (this is a short chat reply, not another full summary); reference concrete lines or symbols where helpful.",
@@ -268,7 +276,7 @@ class VoiceSummarySession {
 }
 
 module.exports = {
-  FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS,
+  FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS, DOC_HEADINGS, kindOf,
   DEFAULT_LENGTH_MINUTES, MIN_LENGTH_MINUTES, MAX_LENGTH_MINUTES,
   detectKind, isExcluded, contentHash, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
   VoiceSummaryCache, VoiceSummarySession,

@@ -32,7 +32,7 @@ Settings UI under **Extensions > CorvinOS**, and every command in the Command Pa
 | `corvinos.voiceSummary.profile` | `practitioner` | Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for: `beginner` (explains terms and the flow step by step) or `practitioner` (assumes familiarity with the language, focuses on what a change must respect). A CodeLens on line 1 of a code file or an ADR, and the Voice Summary view, offer the same two choices. Changes apply to summaries generated from now on; already-cached ones are not rewritten |
 | `corvinos.voiceSummary.enabled` | `true` | Turns Voice Summary off entirely when unchecked: no status bar button, no CodeLens, and its commands refuse with a message. Also in the Command Palette: **CorvinOS: Toggle Voice Summary On/Off** |
 | `corvinos.voiceSummary.lengthMinutes` | `2` | Target length of a generated Voice Summary in minutes when read aloud (1 to 10, approximate). Also set with +/- in the quickpick popup. Changes apply to summaries generated from now on |
-| `corvinos.voiceSummary.popupStyle` | `panel` | What the status-bar Voice Summary button opens: `panel` (docked at the bottom of the window, next to Terminal/Output, with the full mic + text mini chat and hold-Space-to-talk), `quickpick` (a one-line input box, mic + send, no hold-to-talk) or `window` (the full mini chat as a tab beside your code - never a separate OS window) |
+| `corvinos.voiceSummary.popupStyle` | `quickpick` | What the Voice Summary button at the bottom right opens: `quickpick` (a small popup right above the button: new summary, ask by voice or typed, stop, 10 s jumps, length), `top` (an input line at the top of the window with mic and send), `panel` (docked at the bottom of the window, next to Terminal/Output, with the full mic + text mini chat and hold-Space-to-talk), or `window` (the full mini chat as a tab beside your code - never a separate OS window) |
 | `corvinos.diff.openIn` | `window` | Where a comparison of a file opens: `window` (a VS Code window of its own) or `tab` |
 | `corvinos.windows.openIn` | `docked` | Where a CorvinOS window opens when you open it: `docked` (embedded in this VS Code window - a tab, or its place in the side bar) or `window` (a VS Code window of its own). Any window can still move with "Open in own window" / "Dock" in the CorvinOS "Windows" list |
 | `corvinos.windows.restoreLayout` | `true` | Keep your window arrangement (own window, tab or side bar for each CorvinOS window, every open chat and plugin window) across VS Code restarts |
@@ -56,7 +56,8 @@ lenses, not in the palette: `corvinos.openRef` (`{ref, from?: {uri?, project?}}`
 box; it is never sent by itself) and `corvinos.openKbEntry` (`{uri, project, field, index}`: an entry of a knowledge-base file's `paths:`, `docs:`
 or `commits:`, by position).
 
-Voice Summary (Corvin-Knowledge CONCEPT-0149): `corvinos.voiceSummary.generateForActive` (Command Palette, and the CodeLens on line 1 of
+Voice Summary (Corvin-Knowledge CONCEPT-0149) reads the active file, a decision or other Markdown document shown in the CorvinOS Markdown
+panel (also with its "Read aloud" button), or the file of VS Code's own Markdown preview. `corvinos.voiceSummary.generateForActive` (Command Palette, and the CodeLens on line 1 of
 a code file or an ADR markdown file) opens the Voice Summary view and generates a didactic summary of the active file at the chosen profile,
 or shows the cached one when the file has not changed since; `corvinos.voiceSummary.regenerateForActive` ignores the cache. The summary and a
 later question are ordinary chat turns through the same console connection the chat view uses - no separate model call, no separate login.

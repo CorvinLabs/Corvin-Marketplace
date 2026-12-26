@@ -24,6 +24,7 @@ class DecisionViewProvider {
     this.panel = null;    // the detached editor tab / floating window, while there is one
     this.ctl = null;      // set by activate() once the chat controller exists: owns openAt/resolveFolderOrFile
     this.nav = null;      // set by activate() once KbNav exists: owns openRef (Ctrl+click's own resolver)
+    this.changed = null;  // set by activate(): another document is in front, or none
     this.pending = null;  // the last `show` payload; replayed on the next (re)load so a reopened view is not blank
   }
 
@@ -31,6 +32,14 @@ class DecisionViewProvider {
     const nonce = crypto.randomBytes(18).toString("base64").replace(/[^A-Za-z0-9]/g, "");
     const tpl = fs.readFileSync(path.join(this.context.extensionPath, "media", "decision.html"), "utf8");
     return tpl.split("{{NONCE}}").join(nonce);
+  }
+
+  /** The rendered document, for a reader that wants its text (the Voice Summary); null while there is none. */
+  document() {
+    const p = this.pending;
+    if (!this.panel || !p || !p.markdown.trim()) return null;
+    const name = String(p.entity.id || p.entity.title || "document").replace(/[\\/]/g, "-");
+    return { active: this.panel.active, visible: this.panel.visible, content: p.markdown, filePath: p.file || (/\.(md|markdown|mdown)$/i.test(name) ? name : `${name}.md`) };
   }
 
   /** The webviews that exist now: the view and/or the detached panel. */
@@ -52,8 +61,9 @@ class DecisionViewProvider {
     panel.webview.html = this.html();
     panel.webview.onDidReceiveMessage((m) => { this.onMessage(m, panel).catch(() => {}); });
     panel.onDidDispose(() => {
-      if (this.panel === panel) { this.panel = null; this.setDetachedContext(false); }
+      if (this.panel === panel) { this.panel = null; this.setDetachedContext(false); this.changed?.(); }
     });
+    if (panel.onDidChangeViewState) panel.onDidChangeViewState(() => this.changed?.());
     this.setDetachedContext(true);
   }
 
@@ -113,6 +123,7 @@ class DecisionViewProvider {
       await this.nav.openRef({ ref: m.ref });
       return;
     }
+    if (m.type === "readAloud") { await vscode.commands.executeCommand("corvinos.voiceSummary.readAloud"); return; }
     if (m.type === "revealPath" && this.ctl && typeof m.path === "string") {
       const uri = await this.ctl.resolveFolderOrFile(m.path.slice(0, 1000), this.pending && this.pending.file ? path.dirname(this.pending.file) : undefined);
       if (uri) await (this.ctl.opener ? this.ctl.opener.reveal(uri) : vscode.commands.executeCommand("revealInExplorer", uri));
@@ -132,6 +143,7 @@ class DecisionViewProvider {
     // `file`: the document itself on this machine - links in it start from its folder; `line`: where to look; `keep`: a refresh, no jump
     this.pending = { type: "show", entity: entity || {}, markdown: String(markdown || ""), filePath: filePath || null,
       ...(file ? { file } : {}), ...(line ? { line } : {}), ...(keep ? { keep: true } : {}) };
+    if (this.changed) setTimeout(() => this.changed?.(), 0);
     const title = String(this.pending.entity.id || this.pending.entity.title || "Decision").slice(0, 60);
     if (this.panel) {
       this.panel.title = title;

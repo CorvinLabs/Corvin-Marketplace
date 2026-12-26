@@ -47,6 +47,11 @@
     metaEl.textContent = "";
     if (ent.id) metaEl.appendChild(el("span", `pill${ent.status ? ` st-${ent.status}` : ""}`, ent.status ? `${ent.id} · ${ent.status}` : ent.id));
     if (ent.project) metaEl.appendChild(el("span", "muted", ent.project));
+    const read = el("button", "file-ref d-read", "Read aloud");
+    read.type = "button";
+    read.title = "Read a spoken summary of this document aloud. Click again to stop.";
+    read.addEventListener("click", () => post({ type: "readAloud" }));
+    metaEl.appendChild(read);
     renderMarkdownInto(bodyEl, msg.markdown);
     if (typeof msg.filePath === "string" && msg.filePath) {
       fileBox.hidden = false;
