@@ -11,6 +11,7 @@ const { render, PATH } = require("./activeTasksFormat");
 
 const SCHEME = "corvinos-active-tasks";
 const POLL_MS = 8000;
+const TITLE = "Active tasks";
 
 /**
  * @param {import("vscode").ExtensionContext} context
@@ -46,6 +47,18 @@ function register(context, ctl) {
     timer = setTimeout(async () => { await refresh(); schedule(); }, POLL_MS);
   }
 
+  /** Rendered in the Markdown panel, and kept fresh there until the panel shows something else. */
+  async function show(keep) {
+    const view = ctl.decisionView;
+    await view.show({ entity: { title: TITLE }, markdown: content, keep });
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!view.panel || view.pending.entity.title !== TITLE) return;
+      if (view.panel.visible) await refresh();
+      if (view.panel && view.pending.entity.title === TITLE) await show(true);
+    }, POLL_MS);
+  }
+
   context.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, {
       onDidChange: changed.event,
@@ -53,9 +66,10 @@ function register(context, ctl) {
     }),
     vscode.window.onDidChangeVisibleTextEditors(() => schedule()),
     vscode.commands.registerCommand("corvinos.activeTasks.open", async () => {
+      await refresh();
+      if (ctl.opener && ctl.opener.rendered()) { await show(false); return; }
       const doc = await vscode.workspace.openTextDocument(URI);
       await vscode.window.showTextDocument(doc, { preview: false });
-      await refresh();
       schedule();
     }),
     { dispose: () => clearTimeout(timer) },

@@ -115,6 +115,8 @@ ul, ol { margin: 0 0 8px; padding-left: 20px; }
 li.md-nested { margin-left: 16px; }
 blockquote { margin: 0 0 8px; padding: 2px 10px; border-left: 3px solid var(--accent-line); color: var(--muted); }
 code.md-code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 5px; font-size: .94em; }
+.md-table { border-collapse: collapse; margin: 0 0 8px; display: block; overflow-x: auto; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
 .md-pre { position: relative; margin: 0 0 8px; }
 .md-pre pre, .tool pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 9px 10px; border-radius: 10px; overflow-x: auto; font: 12px/1.5 var(--mono); }
 .code-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .1s; }

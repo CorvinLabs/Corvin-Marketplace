@@ -23,6 +23,7 @@ const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
 const { register: registerActiveTasks } = require("./activeTasks");
 const { register: registerRunningView } = require("./runningView");
+const { FileOpener, GIT_SCHEME } = require("./openFile");
 const { createConsoleProxy } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
@@ -936,7 +937,7 @@ class ChatController {
       }
       case "revealPath": {
         const uri = await this.resolveFolderOrFile(str(m.path, 1000));
-        if (uri) await vscode.commands.executeCommand("revealInExplorer", uri);
+        if (uri) await (this.opener ? this.opener.reveal(uri) : vscode.commands.executeCommand("revealInExplorer", uri));
         break;
       }
       case "openKbFile":
@@ -1713,13 +1714,17 @@ class ChatController {
   async resolveFile(p, hint) {
     const folders = vscode.workspace.workspaceFolders ?? [];
     const quiet = !!(hint && hint.quiet);
-    if (!p || p.includes("\0") || !folders.length) {
+    if (!p || p.includes("\0") || (!folders.length && !this.opener)) {
       if (!quiet) this.post({ type: "info", message: folders.length ? "That path is not a file." : "Open a folder first: there is no project folder to look in." });
       return null;
     }
     const candidates = [];
     let leaves = false;                     // a relative path that resolves (through a link) outside the folder
     const absolute = path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p);
+    if (this.opener && hint && hint.base && !absolute) {      // a link inside a document: from that document's folder first
+      const u = await this.opener.find(p, { base: hint.base, quiet: true });
+      if (u) return u;
+    }
     for (const f of folders) {
       if (absolute) {
         const u = f.uri.scheme === "file" ? vscode.Uri.file(p) : f.uri.with({ path: toUriPath(p) });
@@ -1747,11 +1752,42 @@ class ChatController {
     if (!absolute && !quiet) {
       const tail = DocLink.relativeParts(p).parts.join("/");
       const found = tail ? await this.findByName(tail, hint) : null;
+      if (found && this.opener && hint && hint.diff && !hint.truncated && !(await this.fitsDiff(found, hint.diff))) {
+        // same name, other content: another checkout may hold the file that was really changed
+        const other = await this.opener.find(p, { fits: (u) => this.fitsDiff(u, hint.diff), mustFit: true });
+        if (other) return other;
+      }
       if (found) return found;
       if (found === false) return null;                      // the person was asked and picked nothing: already said
     }
-    if (!quiet) this.post({ type: "info", message: (absolute || leaves) && !candidates.length ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders.` });
+    if (this.opener) {
+      const known = await this.opener.find(p, { quiet, base: hint && hint.base, fits: hint && hint.diff && !hint.truncated ? (u) => this.fitsDiff(u, hint.diff) : null });
+      if (known) return known;
+      if (known === false) return null;                      // the person was asked and said no
+    }
+    if (!quiet) this.say((absolute || leaves) && !candidates.length && !this.opener ? `${p} is outside the open folders, so it is not opened from here.` : `${p} does not exist (any more) in the open folders${this.opener ? " or in a repository this window knows" : ""}.`);
     return null;
+  }
+
+  /** A link clicked in another view (side chat, a plugin's window): handled as if it stood in the chat. */
+  async followLink(m) {
+    if (m.type === "openRef") {
+      if (this.nav && typeof m.ref === "string" && m.ref.length <= 200) await this.nav.openRef({ ref: m.ref });
+      return;
+    }
+    await this.onMessage(m);
+  }
+
+  /** Does the change still sit in this file as the console reported it? */
+  async fitsDiff(uri, diffText) {
+    const { parseUnified, reverseApply } = await loadDiff();
+    try { return reverseApply(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8"), parseUnified(diffText)).ok; } catch { return false; }
+  }
+
+  /** A word to the person: in the chat, and as a notification when the chat is not on screen (a click in another view). */
+  say(message) {
+    this.post({ type: "info", message });
+    if (this.opener && !(this.view && this.view.visible) && !(this.panel && this.panel.visible)) vscode.window.showInformationMessage(message);
   }
 
   /**
@@ -1828,9 +1864,13 @@ class ChatController {
   }
 
   /** Like resolveFile, but a folder is fine too (for "show in the explorer"). Same rules: inside the open folders only, never "..". */
-  async resolveFolderOrFile(p) {
+  async resolveFolderOrFile(p, base) {
     const folders = vscode.workspace.workspaceFolders ?? [];
     const rel = String(p || "").replace(/\\/g, "/").split("/").filter(Boolean);
+    if (this.opener && rel.length && !String(p).includes("\0")) {
+      const u = path.isAbsolute(p) || !folders.length || base ? await this.opener.find(p, { base, quiet: !path.isAbsolute(p) && !!folders.length }) : null;
+      if (u || path.isAbsolute(p)) return u || null;
+    }
     if (!rel.length || rel.includes("..") || String(p).includes("\0") || path.isAbsolute(p) || !folders.length) {
       this.post({ type: "info", message: "That path is not inside the open folders." });
       return null;
@@ -1842,7 +1882,9 @@ class ChatController {
         try { await vscode.workspace.fs.stat(u); return u; } catch { /* try the next */ }
       }
     }
-    this.post({ type: "info", message: `${p} does not exist (any more) in the open folders.` });
+    const known = this.opener ? await this.opener.find(p, { base }) : null;
+    if (known) return known;
+    if (known === null) this.say(`${p} does not exist (any more) in the open folders.`);
     return null;
   }
 
@@ -1887,8 +1929,9 @@ class ChatController {
         ? `The project "${kbProject}" is not registered here; ${p} was resolved in the open folders.`
         : `${p} is not in the folder of "${kbProject}" here; it was resolved in the open folders.` });
     }
-    uri = uri || await this.resolveFile(p, { pick: true });
+    uri = uri || await this.resolveFile(p, { pick: true, base: extra && extra.base });
     if (!uri) return;
+    if (this.opener && await this.opener.present(uri, { line, ...extra })) return;
     if (DocLink.opensInViewer(uri.path)) {
       // an image, a PDF, a notebook: the IDE's own viewer, not the text editor (which refuses a binary file)
       try { await vscode.commands.executeCommand("vscode.open", uri, { preview: true, viewColumn: this.editorColumn() }); }
@@ -1914,7 +1957,9 @@ class ChatController {
       ed.selection = endLine > l ? new vscode.Selection(new vscode.Position(l, 0), new vscode.Position(endLine, doc.lineAt(endLine).text.length)) : new vscode.Selection(pos, pos);
       ed.revealRange(new vscode.Range(pos, endLine > l ? new vscode.Position(endLine, 0) : pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     } catch (e) {
-      this.post({ type: "info", message: `${p} could not be opened: ${e.message}` });
+      // not text after all (an archive, a database): whatever VS Code has for it
+      try { await vscode.commands.executeCommand("vscode.open", uri, { preview: true, viewColumn: this.editorColumn() }); }
+      catch { this.say(`${p} could not be opened: ${e.message}`); }
     }
   }
 
@@ -1935,6 +1980,7 @@ class ChatController {
       }
     }
     if (!rebuilt.ok) {
+      if (this.opener && uri.scheme === "file") { await this.opener.diff(uri.fsPath); return; }      // git still knows the earlier version
       this.post({ type: "info", message: `The side-by-side view is not available (${rebuilt.reason}); the file is opened at the change.` });
       await this.openAt(p, line || at, 1);
       return;
@@ -2194,6 +2240,7 @@ class ChatController {
       // one containment rule for the reader's button, F12, the editor links and the URI handler (kbnav.locateKbFile)
       const found = locateKbFile({ repo, home: proj.path, type: ent.type, file: ent.file });
       if (found) {
+        if (this.opener && await this.opener.present(vscode.Uri.file(found))) return;
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(found));
         await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.editorColumn() });
         return;
@@ -3741,6 +3788,10 @@ function activate(context) {
   const decisionView = new DecisionViewProvider(context);
   ctl.decisionView = decisionView;
   const settingsView = new SettingsPanelProvider(context, { getClient: () => ctl.client, log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); } });
+  // every link to a file ends in this one opener, whichever chat window or view it was clicked in (plugin ADR-0039)
+  const opener = new FileOpener({ context, ctl, view: decisionView, rendered: () => decisionTarget() !== "file" });
+  ChatController.prototype.opener = opener;
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(GIT_SCHEME, opener.provider()));
   // docked CorvinOS panels open as one block in the main window (ADR-0025)
   decisionView.dockColumn = dockColumn;
   settingsView.dockColumn = dockColumn;
@@ -3994,7 +4045,8 @@ function activate(context) {
       await this.showChat();
       this.post({ type: "openDoc", key, pid });
     } else {
-      await this.decisionView.show({ entity: { id: d.label || key, title: d.title || fm.title || d.label || key, status: d.status || fm.status, project: pid }, markdown: doc.markdown, filePath });
+      const own = this.nav ? this.nav.fileOf({ project: pid, type: ent.type || d.type, file: ent.file || d.file }) : null;
+      await this.decisionView.show({ file: own ? own.fsPath : null, entity: { id: d.label || key, title: d.title || fm.title || d.label || key, status: d.status || fm.status, project: pid }, markdown: doc.markdown, filePath });
     }
     return true;
   };

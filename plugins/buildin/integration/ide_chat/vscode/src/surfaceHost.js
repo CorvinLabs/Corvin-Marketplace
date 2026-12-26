@@ -234,6 +234,7 @@ class SurfaceHost {
       if (w) webview.postMessage({ type: "surface", window: w });
       return;
     }
+    if (["openAt", "openRef", "openLink", "revealPath"].includes(m.type)) { if (this.chat && this.chat.followLink) await this.chat.followLink(m); return; }
     if (m.type === "controlResult" && typeof m.id === "string") {
       const p = this.pending.get(m.id);
       if (!p) return;

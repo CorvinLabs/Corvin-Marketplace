@@ -77,6 +77,10 @@
     "virtualWorkspaces": true
   },
   "contributes": {
+    "configurationDefaults": {
+      "diffEditor.renderSideBySide": true,
+      "diffEditor.useInlineViewWhenSpaceIsLimited": false
+    },
     "viewsContainers": {
       "activitybar": [
         {

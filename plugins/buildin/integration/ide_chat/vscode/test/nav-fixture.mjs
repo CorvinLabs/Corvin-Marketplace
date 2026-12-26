@@ -22,7 +22,7 @@ const root = resolve(rootArg);
 const FIX = join(root, "fixture.json");
 const fixture = existsSync(FIX) ? JSON.parse(readFileSync(FIX, "utf8")) : {};
 const save = () => writeFileSync(FIX, `${JSON.stringify(fixture, null, 1)}\n`);
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "nav-e2e", GIT_AUTHOR_EMAIL: "nav-e2e@corvin.local", GIT_COMMITTER_NAME: "nav-e2e",
+const gitEnv = { ...process.env, KB_ACTOR: "nav-e2e", GIT_AUTHOR_NAME: "nav-e2e", GIT_AUTHOR_EMAIL: "nav-e2e@corvin.local", GIT_COMMITTER_NAME: "nav-e2e",
   GIT_COMMITTER_EMAIL: "nav-e2e@corvin.local", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 
 function run(cmd, args, cwd) {

@@ -393,6 +393,7 @@ class KbNav {
       this.notify(`${ent.id} (${ent.title}) is in the knowledge base of "${ent.project}", but its file is not on this machine or not inside the registered folder.`);
       return false;
     }
+    if (this.ctl.opener && await this.ctl.opener.present(uri)) return true;
     const doc = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(doc, { preview: true, viewColumn: this.ctl.editorColumn() });
     return true;
@@ -415,6 +416,13 @@ class KbNav {
   /** A `repo:<Repo>/<path>` reference as a file (or folder) uri inside the folder mapped to that repo; null (and one notice) otherwise. */
   async uriForRepoPath(r) {
     const folder = this.folderForRepo(r.repo);
+    const known = !folder && this.ctl.opener ? this.ctl.opener.repoNamed(r.repo, remoteName) : null;
+    if (known) {
+      const p = r.path.split("/").includes("..") ? null : await this.ctl.opener.find(path.join(known, ...r.path.split("/").filter(Boolean)), { quiet: true });
+      if (p) return p;
+      this.notify(`repo:${r.repo}/${r.path} does not exist in ${known}.`);
+      return null;
+    }
     if (!folder) {
       this.notify(`${r.repo} is not open in this window, so repo:${r.repo}/${r.path} cannot be opened here.`);
       return null;
@@ -484,12 +492,14 @@ class KbNav {
     if (r.kind === "path") {
       const u = await this.uriForPath(r.path, from.uri);
       if (!u) return false;
+      if (this.ctl.opener && await this.ctl.opener.present(u, { line: r.line })) return true;
       await this.showAt(u, r.line, r.col);
       return true;
     }
     if (r.kind === "repoPath") {
       const u = await this.uriForRepoPath(r);
       if (!u) return false;
+      if (this.ctl.opener && await this.ctl.opener.present(u, { line: r.line })) return true;
       if (r.path.endsWith("/")) { await vscode.commands.executeCommand("revealInExplorer", u); return true; }
       await this.showAt(u, r.line, r.col);
       return true;

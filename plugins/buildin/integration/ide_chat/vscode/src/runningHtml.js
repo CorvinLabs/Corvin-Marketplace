@@ -46,7 +46,7 @@ function card(r, i, now) {
   const dots = steps.map((x) => `<i style="background:${dot(x.status)}" title="${esc(line(x.title))}"></i>`).join("");
   const now_ = r.files && r.files.last;
   const items = r.files && Array.isArray(r.files.items) ? r.files.items : [];
-  const row = (f) => `<li><span class="mark">${MARK[f.action] || "·"}</span><a data-file="${esc(f.path)}" title="${esc(f.path)}">${esc(base(f.path))}</a><em>${esc(folder(f.path))}</em>${f.action === "read" ? "" : `<a data-diff="${esc(f.path)}">diff</a>`}</li>`;
+  const row = (f) => `<li><span class="mark">${MARK[f.action] || "·"}</span><a data-file="${esc(f.path)}" title="${esc(f.path)}">${esc(base(f.path))}</a><em>${esc(folder(f.path))}</em>${f.action === "read" ? "" : `<a data-diff="${esc(f.path)}" data-since="${begun || ""}">diff</a>`}</li>`;
   const more = items.length - 5;
   const files = items.length ? `<div class="files"><div class="head">Files (${Number(r.files.total) || items.length})</div><ul>${items.slice(0, 5).map(row).join("")}</ul>${more > 0 ? `<details data-key="${key}:files"><summary>${more} more</summary><ul>${items.slice(5).map(row).join("")}</ul></details>` : ""}</div>` : "";
   const over = FINISHED.includes(r.status);
@@ -135,7 +135,7 @@ root.addEventListener("click", (e) => {
   const t = e.target.closest("[data-open],[data-file],[data-diff],[data-watch],[data-kb]");
   if (!t) return;
   const d = t.dataset;
-  api.postMessage(d.file ? { file: d.file } : d.diff ? { diff: d.diff } : d.watch ? { watch: d.watch } : d.kb ? { kb: d.kb } : "open");
+  api.postMessage(d.file ? { file: d.file } : d.diff ? { diff: d.diff, since: d.since } : d.watch ? { watch: d.watch } : d.kb ? { kb: d.kb } : "open");
 });
 api.postMessage("ready");
 </script></body></html>`;

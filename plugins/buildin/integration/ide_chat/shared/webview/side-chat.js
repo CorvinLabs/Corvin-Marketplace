@@ -52,6 +52,15 @@
     try { node.textContent = ""; node.appendChild(window.CorvinMarkdown.render(text)); } catch { node.textContent = text; }
   };
 
+  // a link in an answer opens like in the main chat: the host decides what it is and shows it
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a.md-link") : null;
+    if (!a) return;
+    e.preventDefault();
+    const m = a.dataset.kbid ? { type: "openRef", ref: a.dataset.kbid } : window.CorvinMarkdown.linkMessage(a);
+    if (m) vscode.postMessage(m);
+  });
+
   function bubble(role, text) {
     const outer = document.createElement("div");
     outer.className = `msg ${role}`;

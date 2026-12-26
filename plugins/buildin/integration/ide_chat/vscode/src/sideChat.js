@@ -422,7 +422,9 @@ class SideChatController {
   async onMessage(m) {
     if (!m || typeof m !== "object") return;
     const cards = () => (this.board.cards || []).slice().sort((a, b) => a.order - b.order);
-    if (m.type === "attachDrawing") {
+    if (["openAt", "openRef", "openLink", "revealPath"].includes(m.type)) {
+      if (this.mainCtl) await this.mainCtl.followLink(m);
+    } else if (m.type === "attachDrawing") {
       await this.attachDrawing(m);
       return;
     } else if (m.type === "fetchMedia" && typeof m.id === "string" && typeof m.ref === "string") {

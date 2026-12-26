@@ -209,11 +209,22 @@
 
   const MAX_QUOTE_DEPTH = 8;
 
-  function render(src, depth = 0) {
+  /** The cells of a table row; `\|` is a literal bar. */
+  function cells(row) {
+    const t = row.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
+    return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+  }
+  const isRule = (row) => row !== undefined && row.length < 2000 && row.includes("-") && row.includes("|") && cells(row).every((c) => /^:?-+:?$/.test(c));
+
+  /** `lines`: every block names the line of the source it starts on (`data-line`), so a reader can be taken to a place. */
+  function render(src, depth = 0, lines_ = false) {
     const frag = document.createDocumentFragment();
     const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
     let i = 0;
+    let at = 0;                                         // where the block being read starts
+    const add = (node, ln = at) => { if (lines_) node.dataset.line = String(ln + 1); frag.appendChild(node); };
     let para = [];
+    let paraAt = 0;
     let list = null;
     let nextNonBlank = -1;
 
@@ -224,13 +235,14 @@
         if (k) p.appendChild(el("br"));
         inline(ln, p);
       });
-      frag.appendChild(p);
+      add(p, paraAt);
       para = [];
     };
     const flushList = () => { list = null; };
 
     while (i < lines.length) {
       const line = lines[i];
+      at = i;
       const fence = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
       if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
         flushPara(); flushList();
@@ -253,7 +265,7 @@
         if (root.CorvinSyntax && lang) root.CorvinSyntax.highlight(code, text, lang[1]); else code.textContent = text;
         pre.appendChild(code);
         wrap.appendChild(pre);
-        frag.appendChild(wrap);
+        add(wrap);
         continue;
       }
       const h = /^(#{1,6})\s+(.*)$/.exec(line);
@@ -261,13 +273,13 @@
         flushPara(); flushList();
         const n = el(`h${Math.min(6, h[1].length + 2)}`, "md-h");
         inline(headingText(h[2]), n);
-        frag.appendChild(n);
+        add(n);
         i++;
         continue;
       }
       if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
         flushPara(); flushList();
-        frag.appendChild(el("hr"));
+        add(el("hr"));
         i++;
         continue;
       }
@@ -285,7 +297,7 @@
         // Deeper levels are shown as text, so nesting cannot exhaust the stack.
         if (depth >= MAX_QUOTE_DEPTH) bq.appendChild(el("p", "", quote.join("\n")));
         else bq.appendChild(render(quote.join("\n"), depth + 1));
-        frag.appendChild(bq);
+        add(bq);
         continue;
       }
       const li = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/.exec(line);
@@ -298,9 +310,10 @@
             const start = parseInt(li[2], 10);
             if (start !== 1) list.node.setAttribute("start", String(start));
           }
-          frag.appendChild(list.node);
+          add(list.node);
         }
         const item = el("li");
+        if (lines_) item.dataset.line = String(at + 1);
         if (li[1].length >= 2) item.className = "md-nested";
         inline(li[3], item);
         list.node.appendChild(item);
@@ -318,7 +331,17 @@
         i++;
         continue;
       }
+      if (line.includes("|") && !para.length && isRule(lines[i + 1])) {
+        flushList();
+        const table = el("table", "md-table");
+        const row = (src_, tag) => { const tr = el("tr"); for (const c of cells(src_)) { const td = el(tag); inline(c, td); tr.appendChild(td); } table.appendChild(tr); };
+        row(line, "th");
+        for (i += 2; i < lines.length && lines[i].includes("|"); i++) row(lines[i], "td");
+        add(table);
+        continue;
+      }
       flushList();
+      if (!para.length) paraAt = i;
       para.push(line);
       i++;
     }

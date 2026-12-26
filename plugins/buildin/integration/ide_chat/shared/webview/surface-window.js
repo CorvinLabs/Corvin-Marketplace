@@ -70,6 +70,14 @@
     });
   }
 
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a.md-link") : null;
+    if (!a) return;
+    e.preventDefault();
+    const m = a.dataset.kbid ? { type: "openRef", ref: a.dataset.kbid } : window.CorvinMarkdown.linkMessage(a);
+    if (m) post(m);
+  });
+
   window.addEventListener("message", (ev) => {
     const m = ev.data || {};
     if (m.type === "surface" && m.window) show(m.window);

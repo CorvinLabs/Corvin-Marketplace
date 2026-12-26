@@ -104,7 +104,9 @@ class DecisionViewProvider {
     }
     if (m.type === "openAt" && this.ctl) {
       const kbp = typeof m.kbProject === "string" && /^[a-z0-9][a-z0-9-]{0,27}$/.test(m.kbProject) ? m.kbProject : undefined;
-      await this.ctl.openAt(typeof m.path === "string" ? m.path.slice(0, 1000) : "", Number(m.line) || 1, Number(m.col) || 1, kbp);
+      const base = this.pending && this.pending.file ? path.dirname(this.pending.file) : undefined;
+      await this.ctl.openAt(typeof m.path === "string" ? m.path.slice(0, 1000) : "", Number(m.line) || 1, Number(m.col) || 1, kbp,
+        { base, source: m.source === true, endLine: Number(m.endLine), anchor: typeof m.anchor === "string" ? m.anchor.slice(0, 200) : "" });
       return;
     }
     if (m.type === "openRef" && this.nav && typeof m.ref === "string" && m.ref.length <= 200) {
@@ -112,8 +114,12 @@ class DecisionViewProvider {
       return;
     }
     if (m.type === "revealPath" && this.ctl && typeof m.path === "string") {
-      const uri = await this.ctl.resolveFolderOrFile(m.path.slice(0, 1000));
-      if (uri) await vscode.commands.executeCommand("revealInExplorer", uri);
+      const uri = await this.ctl.resolveFolderOrFile(m.path.slice(0, 1000), this.pending && this.pending.file ? path.dirname(this.pending.file) : undefined);
+      if (uri) await (this.ctl.opener ? this.ctl.opener.reveal(uri) : vscode.commands.executeCommand("revealInExplorer", uri));
+      return;
+    }
+    if (m.type === "openLink" && typeof m.url === "string" && /^(https?:|mailto:)/i.test(m.url)) {
+      await vscode.env.openExternal(vscode.Uri.parse(m.url.slice(0, 4000), true));
     }
   }
 
@@ -122,9 +128,13 @@ class DecisionViewProvider {
    * revealed - and the chat next to it, should VS Code have it hidden (see ChatController.revealRightIfMissing). Replayed on the next (re)load
    * while still the newest.
    */
-  async show({ entity, markdown, filePath }) {
-    this.pending = { type: "show", entity: entity || {}, markdown: String(markdown || ""), filePath: filePath || null };
+  async show({ entity, markdown, filePath, file, line, keep }) {
+    // `file`: the document itself on this machine - links in it start from its folder; `line`: where to look; `keep`: a refresh, no jump
+    this.pending = { type: "show", entity: entity || {}, markdown: String(markdown || ""), filePath: filePath || null,
+      ...(file ? { file } : {}), ...(line ? { line } : {}), ...(keep ? { keep: true } : {}) };
+    const title = String(this.pending.entity.id || this.pending.entity.title || "Decision").slice(0, 60);
     if (this.panel) {
+      this.panel.title = title;
       try { this.panel.reveal(undefined, true); } catch { /* disposed meanwhile */ }
       this.panel.webview.postMessage(this.pending);
       return;
@@ -132,6 +142,7 @@ class DecisionViewProvider {
     // no panel yet: it opens as a tab beside the code (0.6.62, ADR-0033 - no view beside the chat any more); the new page asks for
     // `pending` with its `ready`
     await this.detach();
+    if (this.panel) this.panel.title = title;
   }
 }
 

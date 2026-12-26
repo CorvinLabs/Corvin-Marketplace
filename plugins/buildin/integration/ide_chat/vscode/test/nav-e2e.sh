@@ -66,7 +66,7 @@ KB_SCRIPTS="$KB_SCRIPTS" "$NODE" "$here/nav-fixture.mjs" kb "$R" || exit 3
 mkdir -p "$R/fh/.config" "$R/home"
 ( cd "$R" && exec env -i PATH="/usr/bin:/bin" HOME="$R/fh" LANG=C.UTF-8 \
     GIT_AUTHOR_NAME=nav-e2e GIT_AUTHOR_EMAIL=nav-e2e@corvin.local GIT_COMMITTER_NAME=nav-e2e GIT_COMMITTER_EMAIL=nav-e2e@corvin.local \
-    CORVIN_HOME="$R/home" XDG_CONFIG_HOME="$R/fh/.config" CORVIN_AUDIT_ANCHOR_KEY="$R/anchor.key" CORVIN_KB_REPO="$R/kb" \
+    CLAUDE_CONFIG_DIR="$R/claude" CORVIN_HOME="$R/home" XDG_CONFIG_HOME="$R/fh/.config" CORVIN_AUDIT_ANCHOR_KEY="$R/anchor.key" CORVIN_KB_REPO="$R/kb" \
     CORVIN_CONSOLE_NO_AUTOBUILD=1 ${PYTHONPATH:+PYTHONPATH="$PYTHONPATH"} "$SERVE" --port "$PORT" --no-browser ) > "$R/console.log" 2>&1 < /dev/null &
 SERVE_PID=$!
 up=""
@@ -84,10 +84,11 @@ if [ -z "$mine" ]; then echo "[nav-e2e] refused: port $PORT answers, but not wit
 echo "[nav-e2e] sandbox console up on $URL (CORVIN_HOME=$R/home)"
 "$NODE" "$here/nav-fixture.mjs" project "$R" "$URL" || exit 3
 
-env -u DISPLAY -u WAYLAND_DISPLAY CORVIN_URL="$URL" CORVIN_E2E_SUITE=nav CORVIN_E2E_FOLDER="$R/nav.code-workspace" NAV_FIXTURE="$R/fixture.json" \
-  "$NODE" "$here/run.js"
+# NAV_E2E_RUN=<runner>: another suite against the same sandbox console (open-run.js: every link to a file)
+env -u DISPLAY -u WAYLAND_DISPLAY CORVIN_E2E_HOME="$R/home" CLAUDE_CONFIG_DIR="$R/claude" CORVIN_KB_REPO="$R/kb" CORVIN_URL="$URL" CORVIN_E2E_SUITE=nav CORVIN_E2E_FOLDER="$R/nav.code-workspace" NAV_FIXTURE="$R/fixture.json" \
+  "$NODE" "${NAV_E2E_RUN:-$here/run.js}"
 rc=$?
-if [ "$rc" = 0 ]; then
+if [ "$rc" = 0 ] && [ -z "${NAV_E2E_RUN:-}" ]; then
   # the same suite once more in Restricted Mode (workspace trust on, no prompt): links stay, git history is off
   env -u DISPLAY -u WAYLAND_DISPLAY CORVIN_URL="$URL" CORVIN_E2E_SUITE=nav NAV_TRUST_CASE=1 CORVIN_E2E_FOLDER="$R/nav.code-workspace" NAV_FIXTURE="$R/fixture.json" \
     "$NODE" "$here/run.js"

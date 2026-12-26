@@ -12,6 +12,7 @@ body { padding: 10px 12px; }
 #d-root .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 /* .rd-box sets display: flex unconditionally (chat.css only ever omits it, never hides it); this view toggles it instead. */
 #d-file-box[hidden] { display: none; }
+.d-hit { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, .33)); }
 </style>
 </head>
 <body>
@@ -21,7 +22,7 @@ body { padding: 10px 12px; }
   <h2 class="rd-title" id="d-title"></h2>
   <div class="md rd-md" id="d-body"></div>
   <div class="rd-box" id="d-file-box" hidden>
-    <div class="rd-h">In the code</div>
+    <div class="rd-h" id="d-file-label">In the code</div>
     <button type="button" class="file-ref" id="d-file-btn"></button>
   </div>
 </div>
