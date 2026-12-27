@@ -14,7 +14,7 @@ notes to a running answer, and CorvinOS sets itself up when no console runs.
   steps and, after a failure, the reason and **Retry** - there is no Start button. Turn it off with *Set CorvinOS up by itself* in
   *Settings | Tools | CorvinOS Chat*; then **Install CorvinOS** asks first.
 
-- Needs a JetBrains IDE 2026.3 or newer (build 263+) with the bundled JCEF browser.
+- Needs a JetBrains IDE 2025.2 or newer (build 252+) with the bundled JCEF browser.
 - Settings: *Settings | Tools | CorvinOS Chat*.
 - Actions: *Tools | CorvinOS* and *Ask CorvinOS About the Selection* in the editor menu.
   No default shortcuts (assign them in the keymap).

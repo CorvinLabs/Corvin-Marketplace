@@ -96,7 +96,9 @@ test("while an answer runs, the input sends a /btw note and Stop cancels", { ski
   await send({ type: "event", event: { type: "delta", text: "working" } });
   await page.fill("#input", "/btw also check tests");
   await page.press("#input", "Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "btw", text: "also check tests" });
+  const { clientId, ...note } = (await posted()).at(-1);
+  assert.deepEqual(note, { type: "btw", text: "also check tests" });
+  assert.match(clientId, /^[A-Za-z0-9_-]{8,64}$/);
   await page.click("#send");
   assert.deepEqual((await posted()).at(-1), { type: "cancel" });
 });

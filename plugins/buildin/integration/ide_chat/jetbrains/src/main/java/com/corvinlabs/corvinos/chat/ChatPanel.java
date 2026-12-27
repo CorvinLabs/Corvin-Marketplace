@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.intellij.execution.ui.ConsoleView;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.RunContentExecutor;
 import com.intellij.execution.configurations.GeneralCommandLine;
@@ -13,8 +14,6 @@ import com.intellij.execution.process.OSProcessHandler;
 import com.intellij.execution.process.ProcessHandler;
 import com.intellij.execution.ui.RunContentDescriptor;
 import com.intellij.execution.ui.RunContentManager;
-import com.intellij.terminal.TerminalExecutionConsole;
-import com.intellij.terminal.TerminalExecutionConsoleBuilder;
 import com.intellij.execution.process.ProcessEvent;
 import com.intellij.execution.process.ProcessListener;
 import com.intellij.ide.BrowserUtil;
@@ -3034,7 +3033,7 @@ public final class ChatPanel implements Disposable {
                 new RunContentExecutor(project, handler).withTitle(title).withActivateToolWindow(true).run();
                 return;
             }
-            TerminalExecutionConsole console = new TerminalExecutionConsoleBuilder(project).build();
+            ConsoleView console = Compat.terminal(project, handler);
             console.attachToProcess(handler);
             RunContentDescriptor descriptor = new RunContentDescriptor(console, handler, console.getComponent(), title);
             RunContentManager.getInstance(project).showRunContent(DefaultRunExecutor.getRunExecutorInstance(), descriptor);
@@ -3452,16 +3451,10 @@ public final class ChatPanel implements Disposable {
 
     /**
      * True in the backend (host) process of a remote-development session: nothing may be installed or started unasked there. The platform's
-     * own product mode answers it ({@code IdeProductMode}, experimental but public); the former {@code AppMode.isRemoteDevHost()} is
-     * {@code @ApiStatus.Internal}, which the JetBrains Marketplace verifier reports. A platform that cannot answer is treated as remote
-     * (fail-closed: the card then offers the confirmed path).
+     * own product mode answers it (Compat); one that cannot answer is treated as remote (the card then offers the confirmed path).
      */
     static boolean remoteWindow() {
-        try {
-            return com.intellij.platform.ide.productMode.IdeProductMode.isBackend();
-        } catch (RuntimeException | LinkageError e) {
-            return true;
-        }
+        return Compat.remoteBackend();
     }
 
     /** The decision (CorvinSetup.autoSetupPlan, the same as VS Code's) on this computer's facts. */

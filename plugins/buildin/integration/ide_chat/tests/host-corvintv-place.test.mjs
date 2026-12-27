@@ -34,11 +34,11 @@ function host(t, conf = {}) {
   return { ext, ctl, posts, ran, conf, vscode, dir };
 }
 
-test("the manifest puts the chat with the Windows menu (ADR-0036): chat on top, menu folded under it; the right view only when chosen; the icon always there (ADR-0022)", () => {
+test("the manifest puts the chat with the Windows menu (ADR-0036): Windows on top, the chat below Running and the side chat; the right view only when chosen; the icon always there (ADR-0022)", () => {
   assert.equal(DEFAULT, "left");
   assert.ok(pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.chatRight" && v.when === "config.corvinos.chat.location == 'right'"), "the chat exists once");
-  // Windows on top, the chat under it - each an ordinary section that folds by its header (0.6.73)
-  assert.deepEqual(pkg.contributes.views.corvinos.slice(0, 2).map((v) => v.id), ["corvinos.windows", "corvinos.chat"]);
+  // Windows, Running, Side chat, then the chat - each an ordinary section that folds by its header (0.6.122)
+  assert.deepEqual(pkg.contributes.views.corvinos.slice(0, 4).map((v) => v.id), ["corvinos.windows", "corvinos.running", "corvinos.sideChat", "corvinos.chat"]);
   assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.windows").visibility, undefined, "the menu starts open");
   assert.equal(pkg.contributes.views.corvinos.find((v) => v.id === "corvinos.chat").visibility, "visible");
   assert.ok(!pkg.contributes.views.corvinosRight.some((v) => v.id === "corvinos.decision"), "the Decision panel no longer stands with the chat (ADR-0033)");

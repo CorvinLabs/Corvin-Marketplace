@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.6.122 (2026-12-27)
+
+- PyCharm / IntelliJ: the plugin runs from 2025.2 on, including the standalone PyCharm Community edition (verified with the
+  Plugin Verifier against PyCharm Community 2025.2 and PyCharm 2026.3, and started in Community 2025.2).
+- A note typed while an answer runs looks like a message of yours, in the side chat's colour. A note the answer can no longer
+  take is sent as a normal message when the answer is done, instead of being dropped.
+- VS Code, after a new installation: a fresh chat opens large in the editor, with the side bar beside it (Windows, Running,
+  Side chat, Chat; the chat open, side chat and Running closed).
+- VS Code: Running opens by itself while a task runs, unless you closed it.
+
 ## 0.6.121 (2026-12-27)
 
 - Paint (and other new console pages) missing after installing over an older CorvinOS: the installer now rebuilds a console

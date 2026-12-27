@@ -1,9 +1,9 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.121</version>
+  <version>0.6.122</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
-  <idea-version since-build="263"/>
+  <idea-version since-build="252"/>
   <description><![CDATA[
     <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. Automatic model routing keeps your model costs down. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
     <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS console running on your computer.</p>
@@ -32,7 +32,8 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.121: VS Code-only in this release.</p>
+  <change-notes><![CDATA[<p>0.6.122: runs from 2025.2 on (also PyCharm Community); notes to a running answer look like messages and are never dropped.</p>
+<p>0.6.121: VS Code-only in this release.</p>
 <p>0.6.120: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
 <p>0.6.119: VS Code-only in this release.</p>
 <p>0.6.118: VS Code-only in this release.</p>
@@ -196,7 +197,7 @@ transcript lands in the message box and holding it again continues); code shown 
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.modules.jcef</depends>
+  <depends optional="true" config-file="corvinos-jcef.xml">com.intellij.modules.jcef</depends>
   <!-- Used for the "show the installer output" run console (ChatPanel's TerminalExecutionConsoleBuilder).
        Bundled in every JetBrains IDE (Community and paid editions alike), not Ultimate/Pro-only - but it is its
        own plugin module, not part of com.intellij.modules.platform, so it must be declared or the class is

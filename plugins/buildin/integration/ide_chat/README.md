@@ -65,13 +65,13 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.6.121.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.6.121.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.121.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.6.122.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.6.122.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2025.2+)**: `dist/corvinos-chat-jetbrains-0.6.122.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
-  One ZIP serves Windows, macOS (Intel and Apple Silicon) and Linux, and every PyCharm 2026.3+ (the single PyCharm that replaced
+  One ZIP serves Windows, macOS (Intel and Apple Silicon) and Linux, and every PyCharm 2025.2+ (the standalone Community edition of 2025.2 and the single PyCharm that replaced
   Community and Professional); `docs/PLATFORMS.md` lists what differs per system and what was checked where.
 
 When no CorvinOS console answers, the plugin sets CorvinOS up by itself (0.6.3, [ADR-0011](docs/ADR-0011-corvinos-installs-itself-with-the-plugin.md),
@@ -144,8 +144,8 @@ window tries again by itself (0.6.11).
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.121.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.120.zip ../dist/corvinos-chat-jetbrains-0.6.121.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.122.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.120.zip ../dist/corvinos-chat-jetbrains-0.6.122.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -159,7 +159,7 @@ VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CO
 CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> CORVIN_SRC=<CorvinOS checkout> ./test.sh)   # Java client against a test console; grammar and glob parity
 KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir> bash jetbrains/test/ide-e2e.sh   # navigation in a real PyCharm on Xvfb, own sandbox console on 8798
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.121.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.122.zip <IDE dir>
 ```
 
 The live tests need a running console and create and delete their own chats. Run them only against a

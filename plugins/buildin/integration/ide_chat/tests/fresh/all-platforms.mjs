@@ -31,7 +31,11 @@ function stopConsole() {
 }
 
 async function page() {
-  try { return (await fetch("http://127.0.0.1:8765/console/", { signal: AbortSignal.timeout(5000) })).status; } catch { return 0; }
+  // a few looks: a pooled connection to a console that was restarted since fails once
+  for (let i = 0; i < 5; i++) {
+    try { return (await fetch("http://127.0.0.1:8765/console/", { signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).status; } catch { await new Promise((r) => setTimeout(r, 2000)); }
+  }
+  return 0;
 }
 
 const results = [];
