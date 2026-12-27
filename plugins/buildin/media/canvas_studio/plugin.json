@@ -1,0 +1,39 @@
+{
+  "id": "plugin:buildin-media-canvas_studio",
+  "type": "plugin",
+  "name": "Canvas Studio",
+  "version": "1.0.0",
+  "author": "CorvinLabs",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "media",
+  "description": "Canvas Studio: a paint program in the console sidebar - shapes, fill, shadow, text, layers and layer groups, image import and PNG export. Drawings stay on this machine; every change is audited. The same program is the canvas of the console chat and the VS Code side chat, where the agent draws together with you.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/canvas_studio/README.md",
+  "documentation": "README.md",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/canvas_studio/src"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+  "tags": ["media", "drawing", "integration"],
+  "capabilities": ["drawing", "shapes", "text", "layers", "image_export"],
+  "entry_points": {
+    "console_panels": [
+      {
+        "id": "canvas-studio-panel",
+        "title": "Canvas Studio",
+        "icon": "pen-tool",
+        "route": "/canvas-studio",
+        "component": "CanvasStudioPage",
+        "category": "media"
+      }
+    ]
+  },
+  "security_audit": {"audited": false}
+}

@@ -8,7 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-new Function(readFileSync(join(root, "shared/webview/canvas-panel.js"), "utf8"))();
+new Function(readFileSync(join(root, "src/canvas-panel.js"), "utf8"))();
 const { _internal: H } = globalThis.CorvinCanvasPanel;
 
 function recorder() {
