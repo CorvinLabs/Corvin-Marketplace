@@ -190,6 +190,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
       TRANSCRIPT,
       // Tools installed after the IDE started are not on its PATH: take the current machine and user PATH too.
       "$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:ProgramFiles + '\\Git\\cmd;' + [Environment]::GetEnvironmentVariable('ProgramFiles(x86)') + '\\Git\\cmd;' + $env:LOCALAPPDATA + '\\Programs\\Git\\cmd'",
+      "if ($PSVersionTable.PSVersion.Major -le 5) { $env:PSModulePath = \"$env:ProgramFiles\\WindowsPowerShell\\Modules;\" + \"$env:windir\\system32\\WindowsPowerShell\\v1.0\\Modules\" }",
       "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
       "$env:GIT_TERMINAL_PROMPT = '0'; $env:GIT_HTTP_LOW_SPEED_LIMIT = '1000'; $env:GIT_HTTP_LOW_SPEED_TIME = '30'",
       `if (-not (Get-Command git -ErrorAction SilentlyContinue)) { ${say(GIT_MISSING)}; exit 1 }`,

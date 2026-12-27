@@ -5,7 +5,6 @@ import com.intellij.codeInsight.codeVision.CodeVisionAnchorKind;
 import com.intellij.codeInsight.codeVision.CodeVisionEntry;
 import com.intellij.codeInsight.codeVision.CodeVisionRelativeOrdering;
 import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry;
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer;
 import com.intellij.codeInsight.hints.codeVision.DaemonBoundCodeVisionProvider;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
@@ -122,7 +121,7 @@ public final class KbLineCodeVisionProvider implements DaemonBoundCodeVisionProv
                 }
             }
         }
-        DaemonCodeAnalyzer.getInstance(nav.project()).restart("CorvinOS line anchors were read");
+        Compat.restartHighlighting(nav.project(), "CorvinOS line anchors were read");
         try {
             com.intellij.codeInsight.codeVision.CodeVisionHost host =
                     nav.project().getService(com.intellij.codeInsight.codeVision.CodeVisionHost.class);

@@ -111,7 +111,7 @@ test("finished chat runs are listed under their status, commits are not, and the
   assert.doesNotMatch(html, /a commit|No KB task named/);
 });
 
-test("the Running section is declared directly under Side chat", () => {
+test("the Running section is declared directly under the Windows list, above the chats", () => {
   const ids = require(join(root, "vscode/package.json")).contributes.views.corvinos.map((v) => v.id);
-  assert.equal(ids[ids.indexOf("corvinos.sideChat") + 1], "corvinos.running");
+  assert.equal(ids[ids.indexOf("corvinos.windows") + 1], "corvinos.running");
 });

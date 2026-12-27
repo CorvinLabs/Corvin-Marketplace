@@ -3,7 +3,7 @@
   <name>CorvinOS</name>
   <version>0.6.123</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
-  <idea-version since-build="263"/>
+  <idea-version since-build="252"/>
   <description><![CDATA[
     <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. Automatic model routing keeps your model costs down. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
     <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS console running on your computer.</p>
@@ -196,7 +196,7 @@ transcript lands in the message box and holding it again continues); code shown 
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.modules.jcef</depends>
+  <depends optional="true" config-file="corvinos-jcef.xml">com.intellij.modules.jcef</depends>
   <!-- Used for the "show the installer output" run console (ChatPanel's TerminalExecutionConsoleBuilder).
        Bundled in every JetBrains IDE (Community and paid editions alike), not Ultimate/Pro-only - but it is its
        own plugin module, not part of com.intellij.modules.platform, so it must be declared or the class is

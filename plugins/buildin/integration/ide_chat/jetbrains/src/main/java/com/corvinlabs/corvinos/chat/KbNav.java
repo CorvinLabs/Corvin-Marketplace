@@ -3,7 +3,6 @@ package com.corvinlabs.corvinos.chat;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
@@ -282,7 +281,7 @@ public final class KbNav implements Disposable {
         }
         ApplicationManager.getApplication().invokeLater(() -> {
             if (!disposed && !project.isDisposed()) {
-                DaemonCodeAnalyzer.getInstance(project).restart("CorvinOS knowledge-base links were read");
+                Compat.restartHighlighting(project, "CorvinOS knowledge-base links were read");
             }
         }, ModalityState.nonModal());
     }

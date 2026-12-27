@@ -645,6 +645,11 @@ public final class CorvinClient {
     }
 
     public JsonObject btw(String sid, String instruction) throws CorvinException {
+        return btw(sid, instruction, null);
+    }
+
+    /** `clientId` (8-64 of [A-Za-z0-9_-]) names the note in `btw_flushed` / `btw_undelivered`. */
+    public JsonObject btw(String sid, String instruction, String clientId) throws CorvinException {
         String t = instruction == null ? "" : instruction.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Empty note");
@@ -652,6 +657,9 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("instruction", t.length() > 4000 ? t.substring(0, 4000) : t);
         body.addProperty("via", "text");
+        if (clientId != null && clientId.matches("[A-Za-z0-9_-]{8,64}")) {
+            body.addProperty("client_id", clientId);
+        }
         JsonElement d = send("POST", "/v1/console/chat/sessions/" + assertSid(sid) + "/btw", body, true);
         return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
     }

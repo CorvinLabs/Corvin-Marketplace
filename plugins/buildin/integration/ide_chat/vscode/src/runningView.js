@@ -73,6 +73,14 @@ function register(context, ctl) {
     if (view && view.visible) timer = setTimeout(tick, POLL_MS);
   }
 
+  const watchers = new Set();
+  const told = (v) => { for (const fn of watchers) fn(v); };
+  // for welcome.js: is the section on screen, and tell it when that changes
+  ctl.runningView = {
+    visible: () => !!view && view.visible,
+    onVisibility: (fn) => { watchers.add(fn); return { dispose: () => watchers.delete(fn) }; },
+  };
+
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW_ID, {
       resolveWebviewView(v) {
@@ -86,8 +94,9 @@ function register(context, ctl) {
           else if (m && m.watch) watch(m.watch);
           else if (m && m.kb) openFile(m.kb);
         });
-        v.onDidChangeVisibility(() => tick());
+        v.onDidChangeVisibility(() => { told(v.visible); tick(); });
         v.onDidDispose(() => { view = null; clearTimeout(timer); });
+        told(v.visible);
         v.webview.html = page(crypto.randomBytes(16).toString("hex"));
       },
     }),

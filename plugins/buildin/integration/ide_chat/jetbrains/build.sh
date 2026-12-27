@@ -15,6 +15,7 @@
 # installed JetBrains IDE that does.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# Compile against the OLDEST supported platform (since-build), so no newer-only call slips in.
 IDE_HOME=${IDE_HOME:-/snap/pycharm-professional/current}
 JAVA_HOME=${JAVA_HOME:-$IDE_HOME/jbr}
 VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$here/src/main/resources/META-INF/plugin.xml" | head -1)
@@ -22,7 +23,7 @@ out="$here/build"
 rm -rf "$out"
 mkdir -p "$out/classes" "$out/dist/corvinos-chat/lib"
 cp="$(find "$IDE_HOME/lib" "$IDE_HOME/plugins/jcef-plugin/lib" "$IDE_HOME/plugins/terminal/lib" -name '*.jar' | tr '\n' ':')"
-"$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -Xlint:all,-processing,-serial,-options -Werror \
+"$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -Xlint:all,-processing,-serial,-options,-classfile -Werror \
   -cp "$cp" -d "$out/classes" $(find "$here/src/main/java" -name '*.java')
 cp -r "$here/src/main/resources/." "$out/classes/"
 # The JBR ships no `jar` tool; Python's zipfile writes the same archive format.
