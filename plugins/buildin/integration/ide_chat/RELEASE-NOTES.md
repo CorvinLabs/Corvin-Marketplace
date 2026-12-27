@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.121 (2026-12-27)
+
+- Paint (and other new console pages) missing after installing over an older CorvinOS: the installer now rebuilds a console
+  that is older than its sources. With this version CorvinOS is updated and rebuilt, which repairs an affected installation.
+
 ## 0.6.120 (2026-12-27)
 
 - The extension keeps itself up to date: it looks in the Marketplace every hour, installs in the background and switches over when
