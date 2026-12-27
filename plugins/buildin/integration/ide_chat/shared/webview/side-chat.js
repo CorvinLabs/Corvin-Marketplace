@@ -410,7 +410,7 @@
       }
     }
     if (!canvasPanel && window.CorvinCanvasPanel) {
-      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m), onMaximizeChange: onCanvasMaximizeChange });
+      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m), onMaximizeChange: onCanvasMaximizeChange, maximizeLabels: ["Maximize", "Restore"] });
       vscode.postMessage({ type: "canvasList" });
     }
     return canvasPanel;

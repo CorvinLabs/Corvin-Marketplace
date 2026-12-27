@@ -63,7 +63,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-canvas-host { flex: 1 1 auto; max-height: 82%; min-height: 320px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
 #side-canvas-host[hidden] { display: none; }
 #side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
-.canvas-panel { width: 100%; --cp-bg: var(--bg); --cp-surface: var(--surface); --cp-fg: var(--fg); --cp-border: var(--border); --cp-accent: var(--side); }
+.canvas-panel { width: 100%; }
 .side-card-thumb { display: block; width: 100%; max-height: 160px; margin: 4px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); cursor: zoom-in; overflow: hidden; }
 .side-card-thumb img { display: block; width: 100%; max-height: 160px; object-fit: contain; }
 .side-card-thumb.side-card-thumb-error { padding: 10px; font-size: 11px; color: var(--muted); cursor: default; }

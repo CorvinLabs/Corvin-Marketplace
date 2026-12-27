@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.116 (2026-12-27)
+
+- VS Code: **the canvas looks like VS Code**: it follows your colour theme, with icon tools, VS Code menus and a Layers section. The
+  maximize button sits in the top right corner, larger and labelled.
+
 ## 0.6.115 (2026-12-26)
 
 - VS Code: **a panel or plugin installed during a chat shows in the side bar at once** - the lists are read again after every answer,
