@@ -4,12 +4,12 @@
 //   node tests/fresh/update-in-fresh-system.mjs [--minutes 30]
 import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { syncOnce } = require(join(root, "vscode/src/versionSync.js"));
-const { CorvinClient } = await import(join(root, "vscode/lib/corvin-client.mjs"));
+const { CorvinClient } = await import(pathToFileURL(join(root, "vscode/lib/corvin-client.mjs")).href);
 const minutes = Number(process.argv.find((a, i) => process.argv[i - 1] === "--minutes") || 30);
 
 const base = "http://127.0.0.1:8765";
