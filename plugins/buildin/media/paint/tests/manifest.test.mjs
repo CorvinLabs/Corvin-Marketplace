@@ -17,14 +17,14 @@ test("the paint program ships with the plugin", () => {
 
 test("manifest, yaml and provider name the same plugin and version", () => {
   const provider = readFileSync(join(root, "provider.py"), "utf8");
-  assert.match(yaml, /^plugin_id: canvas_studio$/m);
-  assert.match(provider, /plugin_id = "canvas_studio"/);
+  assert.match(yaml, /^plugin_id: paint$/m);
+  assert.match(provider, /plugin_id = "paint"/);
   for (const text of [yaml, provider]) assert.ok(text.includes(manifest.version));
 });
 
 test("the console panel names the page the console ships", () => {
-  assert.match(yaml, /component: CanvasStudioPage/);
-  assert.match(yaml, /route: canvas-studio/);
+  assert.match(yaml, /component: PaintPage/);
+  assert.match(yaml, /route: paint/);
 });
 
 test("the marketplace index lists the plugin in every section", () => {

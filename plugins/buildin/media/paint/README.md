@@ -1,4 +1,4 @@
-# Canvas Studio
+# Paint
 
 A paint program in the CorvinOS console sidebar.
 
@@ -12,7 +12,7 @@ A paint program in the CorvinOS console sidebar.
 | Part | Place |
 |---|---|
 | Paint program | `src/canvas-panel.js` (this plugin, the only source) |
-| Console page | CorvinOS `web-next/src/pages/canvas-studio.tsx`, loading a copy made by `scripts/sync-canvas-panel.sh` |
+| Console page | CorvinOS `web-next/src/pages/paint.tsx`, loading a copy made by `scripts/sync-canvas-panel.sh` |
 | VS Code side chat | the `ide_chat` plugin reads `src/canvas-panel.js` at build time |
 | Storage, audit, live updates | CorvinOS `core/canvas` and `/v1/console/canvas` |
 

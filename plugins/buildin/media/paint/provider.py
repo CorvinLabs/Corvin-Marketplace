@@ -1,7 +1,7 @@
-"""Canvas Studio - CorvinOS-loadable provider (first-party plugin, buildin tier).
+"""Paint - CorvinOS-loadable provider (first-party plugin, buildin tier).
 
 ``plugin_type`` is ``web_surface``: the contribution is a console panel (``console_panel`` in
-plugin.yaml - the sidebar entry "Canvas Studio" appears on enable and leaves on disable/uninstall).
+plugin.yaml - the sidebar entry "Paint" appears on enable and leaves on disable/uninstall).
 The paint program is ``src/canvas-panel.js``; drawings are stored and audited by CorvinOS's canvas
 routes (``/v1/console/canvas``). ``on_load`` takes no provider slot and starts nothing.
 """
@@ -12,11 +12,11 @@ from pathlib import Path
 from corvin_plugins.protocol import HealthStatus, PluginContext
 
 
-class CanvasStudioPlugin:
-    plugin_id = "canvas_studio"
+class PaintPlugin:
+    plugin_id = "paint"
     plugin_type = "web_surface"
     version = "1.0.0"
-    display_name = "Canvas Studio"
+    display_name = "Paint"
 
     def __init__(self) -> None:
         self._ctx: PluginContext | None = None

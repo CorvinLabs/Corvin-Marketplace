@@ -1,9 +1,9 @@
 from setuptools import setup
 
 setup(
-    name="corvinos-canvas-studio",
+    name="corvinos-paint",
     version="1.0.0",
-    description="Canvas Studio - paint program plugin for CorvinOS",
+    description="Paint - paint program plugin for CorvinOS",
     license="Apache-2.0",
     py_modules=["provider"],
 )
