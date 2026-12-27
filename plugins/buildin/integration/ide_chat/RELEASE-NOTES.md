@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.118 (2026-12-27)
+
+- VS Code: canvas paths drawn point by point with **fill** are filled now (before, only the outline showed).
+
 ## 0.6.117 (2026-12-27)
 
 - VS Code: **the canvas is styled now**: the side chat blocked its stylesheet, so fields and buttons showed in the browser's white

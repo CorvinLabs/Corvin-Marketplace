@@ -80,3 +80,12 @@ test("the palette and font list are the ones the toolbar shows", () => {
   assert.ok(H.FAMILIES.includes("sans-serif"));
   assert.deepEqual(H.SHAPES.slice(0, 2), ["rect", "round-rect"]);
 });
+
+test("a freehand path with fill is filled, not only outlined", () => {
+  const ctx = recorder();
+  H.drawStroke(ctx, { points: [[10, 10], [60, 10], [35, 60]], color: "#c00", width: 4, fill: true, fill_color: "#f00" });
+  assert.ok(ctx.calls.some(([name]) => name === "fill"), "fill() is called");
+  const plain = recorder();
+  H.drawStroke(plain, { points: [[10, 10], [60, 10], [35, 60]], color: "#c00", width: 4 });
+  assert.ok(!plain.calls.some(([name]) => name === "fill"), "no fill without the flag");
+});
