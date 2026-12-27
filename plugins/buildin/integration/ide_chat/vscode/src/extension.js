@@ -2996,7 +2996,7 @@ class ChatController {
         try {
           const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command",
             "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
-          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 45000 });
+          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline, PSModulePath: undefined }, windowsHide: true, timeout: 45000 });   // 5.1 must not inherit 7's modules
           if (r.status === 0) return true;
         } catch { /* this shell is not installed, or the call itself failed: try the next one, then the plain spawn */ }
       }
