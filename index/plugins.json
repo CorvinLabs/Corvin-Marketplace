@@ -1585,13 +1585,13 @@
       "id": "plugin:buildin-media-paint",
       "type": "plugin",
       "name": "Paint",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "CorvinLabs",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
       "tier": "buildin",
       "category": "media",
-      "description": "Paint: a paint program in the console sidebar - shapes, fill, shadow, text, layers and layer groups, image import and PNG export. Drawings stay on this machine; every change is audited. The same program is the canvas of the console chat and the VS Code side chat, where the agent draws together with you.",
+      "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
       "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
       "documentation": "README.md",
       "distribution": {
@@ -1614,14 +1614,16 @@
         "shapes",
         "text",
         "layers",
-        "image_export"
+        "image_import",
+        "image_export",
+        "agent_drawing"
       ],
       "entry_points": {
         "console_panels": [
           {
             "id": "paint-panel",
             "title": "Paint",
-            "icon": "pen-tool",
+            "icon": "palette",
             "route": "/paint",
             "component": "PaintPage",
             "category": "media"
@@ -3215,13 +3217,13 @@
       "id": "plugin:buildin-media-paint",
       "type": "plugin",
       "name": "Paint",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "CorvinLabs",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
       "tier": "buildin",
       "category": "media",
-      "description": "Paint: a paint program in the console sidebar - shapes, fill, shadow, text, layers and layer groups, image import and PNG export. Drawings stay on this machine; every change is audited. The same program is the canvas of the console chat and the VS Code side chat, where the agent draws together with you.",
+      "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
       "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
       "documentation": "README.md",
       "distribution": {
@@ -3244,14 +3246,16 @@
         "shapes",
         "text",
         "layers",
-        "image_export"
+        "image_import",
+        "image_export",
+        "agent_drawing"
       ],
       "entry_points": {
         "console_panels": [
           {
             "id": "paint-panel",
             "title": "Paint",
-            "icon": "pen-tool",
+            "icon": "palette",
             "route": "/paint",
             "component": "PaintPage",
             "category": "media"
@@ -4001,13 +4005,13 @@
         "id": "plugin:buildin-media-paint",
         "type": "plugin",
         "name": "Paint",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "CorvinLabs",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
         "tier": "buildin",
         "category": "media",
-        "description": "Paint: a paint program in the console sidebar - shapes, fill, shadow, text, layers and layer groups, image import and PNG export. Drawings stay on this machine; every change is audited. The same program is the canvas of the console chat and the VS Code side chat, where the agent draws together with you.",
+        "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
         "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
         "documentation": "README.md",
         "distribution": {
@@ -4030,14 +4034,16 @@
           "shapes",
           "text",
           "layers",
-          "image_export"
+          "image_import",
+          "image_export",
+          "agent_drawing"
         ],
         "entry_points": {
           "console_panels": [
             {
               "id": "paint-panel",
               "title": "Paint",
-              "icon": "pen-tool",
+              "icon": "palette",
               "route": "/paint",
               "component": "PaintPage",
               "category": "media"
@@ -6496,13 +6502,13 @@
         "id": "plugin:buildin-media-paint",
         "type": "plugin",
         "name": "Paint",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "CorvinLabs",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
         "tier": "buildin",
         "category": "media",
-        "description": "Paint: a paint program in the console sidebar - shapes, fill, shadow, text, layers and layer groups, image import and PNG export. Drawings stay on this machine; every change is audited. The same program is the canvas of the console chat and the VS Code side chat, where the agent draws together with you.",
+        "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
         "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
         "documentation": "README.md",
         "distribution": {
@@ -6525,14 +6531,16 @@
           "shapes",
           "text",
           "layers",
-          "image_export"
+          "image_import",
+          "image_export",
+          "agent_drawing"
         ],
         "entry_points": {
           "console_panels": [
             {
               "id": "paint-panel",
               "title": "Paint",
-              "icon": "pen-tool",
+              "icon": "palette",
               "route": "/paint",
               "component": "PaintPage",
               "category": "media"
