@@ -47,6 +47,8 @@ const { BrowserView } = require("./browserview");
 const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const { startVersionSync } = require("./versionSync");
+const { SelfUpdater, marketplaceVersion, EXTENSION_ID } = require("./selfUpdate");
+const { runClaudeFallback } = require("./claudeFallback");
 const KbRefs = require("../lib/kb-refs.js");
 
 let clientModule;
@@ -123,6 +125,25 @@ function cfg() { return vscode.workspace.getConfiguration("corvinos"); }
 function winStartCmdline(serve, args, logPath) {
   const q = (v) => `"${String(v).replace(/"/g, "")}"`;
   return `cmd.exe /d /c "${q(serve)} ${args.map(q).join(" ")} > ${q(logPath)} 2>&1"`;
+}
+
+/**
+ * Starts the service the installer registered (systemd / launchd), when there is one. A corvinos-serve beside it would
+ * keep the port: after an update the service could not bind and the old code would go on answering.
+ */
+function startRegisteredService(port, spawnSync, platform = process.platform, home = os.homedir()) {
+  if (port !== 8765) return false;                      // the registered service always serves the default port
+  const run = (file, args) => spawnSync(file, args, { timeout: 30_000, stdio: "ignore" }).status === 0;
+  try {
+    if (platform === "linux" && fs.existsSync(path.join(home, ".config", "systemd", "user", "corvin-webui.service"))) {
+      run("systemctl", ["--user", "reset-failed", "corvin-webui.service"]);
+      return run("systemctl", ["--user", "start", "corvin-webui.service"]);
+    }
+    if (platform === "darwin" && fs.existsSync(path.join(home, "Library", "LaunchAgents", "com.corvin.webui.plist"))) {
+      return run("launchctl", ["kickstart", `gui/${process.getuid()}/com.corvin.webui`]);
+    }
+  } catch { /* no service manager: corvinos-serve starts it */ }
+  return false;
 }
 
 /** Where a decision, concept or task referenced from code is shown (plugin ADR-0017): the dockable panel (default), the chat's own
@@ -2676,6 +2697,7 @@ class ChatController {
       clearTimeout(this._autoRetryTimer);
       if (setup.readAutoState(stateDir).attempts) setup.writeAutoState(stateDir, null);   // healthy again: the next failure counts afresh
       if (manual && this.connState !== "connected") await this.init();
+      else if (!manual) await this.healWebInterface(base);
       return;
     }
     if (this.setupBusy) return;                                              // a start or an install of this window runs
@@ -2756,17 +2778,118 @@ class ChatController {
         ok = await this.waitForAutoRun(base, plan.action);
         if (!ok && plan.action !== "start") break;
       }
+      if (!ok) ok = await this.claudeFallback("setup", { locked: true });
       const why = (this.setup && this.setup.hint) || "The console did not come up.";
       setup.writeAutoState(stateDir, ok ? null : { ...attempt, lastError: why });
       this._autoHint = ok ? null : { hint: why, kind: "run" };
     } finally {
       setup.releaseAutoLock(stateDir, lock.info);
     }
+    // a console that was just started can answer without its web interface (an interrupted build before it stopped)
+    if (ok && !manual) await this.healWebInterface(base);
     if (ok || manual) return;
     if (this.scheduleAutoRetry()) return;      // the card says what failed; the window tries again by itself, a notification waits for the last failure
     // not awaited: the run is over while the notification is still open
     vscode.window.showErrorMessage(`CorvinOS could not be set up automatically. ${(this.setup && this.setup.hint) || "The console did not come up."}`, "Open CorvinOS chat")
       .then((pick) => { if (pick === "Open CorvinOS chat") this.showChat().catch(() => {}); }, () => {});
+  }
+
+  /**
+   * The console answers but its web interface is missing (an interrupted build): nothing above starts or installs then, so
+   * the installer's repair runs by itself (at most once an hour, shared with the other windows), and Claude Code after it.
+   */
+  async healWebInterface(base) {
+    const BROKEN = ["build_failed", "page_missing"];
+    const setup = await loadSetup();
+    const broken = async () => { const v = await this.probeConsole(base); return v.state === "ui_unavailable" && BROKEN.includes(v.kind); };
+    if (!autoSetupEnabled() || vscode.env.remoteName || this.setupBusy || !(await broken())) return false;
+    await new Promise((r) => setTimeout(r, this.uiGraceMs ?? 20_000));      // an update swaps the build: give it its moment
+    if (this.setupBusy || !(await broken()) || !(await this.repairPossible().catch(() => false))) return false;
+    const dir = String(cfg().get("install.directory") || "").trim() || setup.defaultInstallDir();
+    if (vscode.workspace.isTrusted === false) {
+      const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
+      if (setup.workspaceOverlap({ folders, paths: [dir], realpath: (p) => this.realpath(p) })) return false;
+    }
+    const stateDir = setup.autoStateDir();
+    const state = setup.readAutoState(stateDir);
+    if (state.attempts && Date.now() - state.lastAttemptAt < setup.AUTO_RETRY_MINUTES * 60_000) return false;
+    const lock = setup.acquireAutoLock(stateDir, { host: "vscode" });
+    if (!lock.ok) return false;
+    try {
+      setup.writeAutoState(stateDir, { attempts: (state.attempts || 0) + 1, lastAttemptAt: Date.now(), lastError: "The web interface repair did not finish." });
+      await this.installCorvin({ auto: true, repair: true });
+      const until = Date.now() + (setup.INSTALL_WAIT_MINUTES + setup.AFTER_INSTALL_WAIT_MINUTES) * 60_000;
+      while (this.setupBusy && Date.now() < until) await new Promise((r) => setTimeout(r, 2000));
+      let up = (await this.probeConsole(base)).state === "ready";
+      if (!up) up = await this.claudeFallback("setup", { locked: true });
+      if (up) setup.writeAutoState(stateDir, null);
+      return up;
+    } finally {
+      setup.releaseAutoLock(stateDir, lock.info);
+    }
+  }
+
+  /**
+   * The last step of the ladder (claudeFallback.js): CorvinOS does not answer and its own installer / updater did not help, so
+   * Claude Code repairs it. Only on a CorvinOS checkout of this computer, only signed in, at most once an hour. True when the
+   * console serves afterwards. `reason`: "setup" | "update".
+   */
+  async claudeFallback(reason, { locked = false } = {}) {
+    if (this._fallbackBusy || this.setupBusy || cfg().get("install.claudeFallback") === false || vscode.env.remoteName) return false;
+    const setup = await loadSetup();
+    if (!(await this.repairPossible().catch(() => false))) return false;
+    const dir = String(cfg().get("install.directory") || "").trim() || setup.defaultInstallDir();
+    if (vscode.workspace.isTrusted === false) {
+      const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
+      if (setup.workspaceOverlap({ folders, paths: [dir], realpath: (p) => this.realpath(p) })) return false;
+    }
+    const KEY = "corvinos.claudeFallbackAt";
+    if (Date.now() - (this.context.globalState.get(KEY) || 0) < setup.AUTO_RETRY_MINUTES * 60_000) return false;
+    const claude = setup.findExecutable("claude");
+    const status = claude ? await claudeStatus((n) => setup.findExecutable(n)) : { installed: false };
+    if (!status.installed || (!status.loggedIn && !status.unknown)) {
+      console.warn("CorvinOS: Claude Code cannot repair the installation: it is not installed or not signed in");
+      return false;
+    }
+    const stateDir = setup.autoStateDir();
+    const lock = locked ? null : setup.acquireAutoLock(stateDir, { host: "vscode" });
+    if (lock && !lock.ok) return false;
+    this._fallbackBusy = true;
+    const logPath = path.join(os.tmpdir(), "corvinos-claude-repair.log");
+    try {
+      const base = await this.consoleBase();
+      const port = await this.consolePort();
+      await this.context.globalState.update(KEY, Date.now());
+      const startLog = path.join(os.tmpdir(), setup.START_LOG_NAME);
+      const log = [(this.setup && this.setup.hint) || "", setup.readRunLog(setup.installLogSources({}), 0).slice(-3000), this.startLogTail(startLog)].join("\n");
+      this.setupBusy = "starting";
+      this.postState();
+      const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `CorvinOS: Claude Code is repairing the ${reason === "update" ? "update" : "installation"}`, cancellable: true },
+        (_progress, token) => runClaudeFallback({
+          claude, dir, reason, port, log, logPath,
+          onSpawn: (run) => token?.onCancellationRequested?.(() => run.cancel()),
+        }),
+      );
+      if (!(await this.consoleUp(base))) {
+        const { serve } = setup.setupState();
+        if (serve) this.spawnServeLogged(serve, port, setup.startArgs, startLog);
+      }
+      const up = await this.awaitConsole(base, (result.ok ? setup.SERVED_WAIT_MINUTES : 1) * 60_000, { needReady: true });
+      if (!up) {
+        this.setup = { ...this.setup, hintKind: "run", hint: `Claude Code could not bring CorvinOS up. Its report: ${logPath}` };
+        vscode.window.showErrorMessage(this.setup.hint);
+      }
+      return up;
+    } catch (e) {
+      console.warn(`CorvinOS: Claude Code repair failed: ${e.message}`);
+      return false;
+    } finally {
+      this._fallbackBusy = false;
+      this.setupBusy = null;
+      if (lock) setup.releaseAutoLock(stateDir, lock.info);
+      this.postState();
+    }
   }
 
   /** The setup card's sentence for a plan that runs nothing (setup.mjs autoSetupHint). */
@@ -2853,6 +2976,7 @@ class ChatController {
   spawnServeLogged(serve, port, startArgs, logPath) {
     const { spawn, spawnSync } = require("child_process");
     this._serveExit = null;
+    if (startRegisteredService(port, spawnSync)) return true;
     // Windows: a child of the IDE lives in the IDE's job object and dies with it ("the IDE was closed before the setup ended"), which left an
     // empty log and no console. A process made through WMI belongs to no job of ours, so it survives the window. Exit codes are not observable
     // that way (the wait then ends at its deadline); a failed WMI start falls through to the plain spawn below.
@@ -2966,26 +3090,29 @@ class ChatController {
       return;
     }
     const port = await this.consolePort();
-    const { spawn } = require("child_process");
-    try {
-      // On the port of corvinos.consoleUrl: the console the chat looks for.
-      const child = spawn(serve, startArgs(port), { detached: true, stdio: "ignore", windowsHide: true });
-      const failed = (msg) => {
-        if (this.setupBusy !== "starting") return;
-        clearInterval(this._poll);
-        this._poll = null;
-        this.setupBusy = null;
-        this.setup = { ...this.setup, hint: msg, hintKind: "run" };
-        this.postState();
-      };
-      child.on("error", (e) => failed(`CorvinOS could not be started: ${e.message}`));
-      child.on("exit", (code) => { if (code) failed(startFailedHint(code, port)); });
-      child.unref();
-    } catch (e) {
-      this.setup = { ...this.setup, hint: `CorvinOS could not be started: ${e.message}`, hintKind: "run" };
+    const { START_LOG_NAME } = await loadSetup();
+    const logPath = path.join(os.tmpdir(), START_LOG_NAME);
+    const failed = (msg) => {
+      clearInterval(this._poll);
+      this._poll = null;
+      this.setupBusy = null;
+      this.setup = { ...this.setup, hint: msg, hintKind: "run" };
       this.postState();
+    };
+    // On the port of corvinos.consoleUrl (the console the chat looks for), detached from the IDE, its output kept in a log.
+    if (!this.spawnServeLogged(serve, port, startArgs, logPath)) {
+      failed(`CorvinOS could not be started: ${this._serveExit}`);
       return;
     }
+    const exitWatch = setInterval(() => {
+      if (this.setupBusy !== "starting") { clearInterval(exitWatch); return; }
+      const code = this._serveExit;
+      if (code === null || code === 0 || code === "signal") return;
+      clearInterval(exitWatch);
+      const tail = this.startLogTail(logPath);
+      failed(typeof code === "number" ? `${startFailedHint(code, port)}${tail ? ` ${tail}` : ""}` : `CorvinOS could not be started: ${code}`);
+    }, 200);
+    exitWatch.unref?.();
     this.setupBusy = "starting";
     this.setup = { ...this.setup, errorKind: "unreachable" };   // what fails from here on is the run, not an earlier connection error
     this.setupRun = { startedAt: Date.now(), auto: !!this._autoRun, terminal: "", platform: process.platform };
@@ -4252,7 +4379,23 @@ function activate(context) {
       isBusy: () => [...sidStatus.values()].includes("busy"),
       notify: (m) => { vscode.window.showInformationMessage(m); },
       log: (line) => console.warn(`CorvinOS: ${line}`),
+      fallback: () => ctl.claudeFallback("update"),
     }));
+    // The extension updates itself from the Marketplace in the background and switches over when nothing runs.
+    const updater = new SelfUpdater({
+      enabled: () => cfg().get("extension.autoUpdate") !== false,
+      installedVersion: require("../package.json").version,
+      latestVersion: () => marketplaceVersion(),
+      // no version argument: VS Code pins a version asked for by number
+      install: () => vscode.commands.executeCommand("workbench.extensions.installExtension", EXTENSION_ID),
+      busy: () => [...sidStatus.values()].includes("busy") || !!ctl.setupBusy || !!ctl._autoBusy || !!ctl._fallbackBusy
+        || !!ctl.recorder?.active || !!ctl.transcribing || !!vscode.debug?.activeDebugSession || (vscode.tasks?.taskExecutions?.length || 0) > 0,
+      focused: () => vscode.window.state?.focused !== false,
+      restart: () => vscode.commands.executeCommand("workbench.action.restartExtensionHost"),
+      offer: async (v) => (await vscode.window.showInformationMessage(`CorvinOS ${v} is installed.`, "Switch now")) === "Switch now",
+      log: (line) => console.warn(`CorvinOS: ${line}`),
+    });
+    context.subscriptions.push(updater.start());
   }
   const nav = registerNavigation(context, ctl);
   // Exposed for the extension's own integration tests (the navigation suite drives `nav`: handleUri, openRef, the index).
@@ -4382,4 +4525,4 @@ function registerNavigation(context, ctl) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, showRightOnce, migrateChatPlace, ChatController, toUriPath, uriPathInside, winStartCmdline };
+module.exports = { activate, deactivate, showRightOnce, migrateChatPlace, ChatController, toUriPath, uriPathInside, winStartCmdline, startRegisteredService };

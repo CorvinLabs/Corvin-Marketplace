@@ -151,9 +151,14 @@ The full CorvinOS chat inside VS Code, with a **spoken voice summary of every an
 
 ### Privacy
 
-The extension only talks to the CorvinOS console on this computer. It sends what you type, your selection and the names of your open
+The extension talks to the CorvinOS console on this computer. It sends what you type, your selection and the names of your open
 files (switchable), and the audio you record to that console. It has no telemetry and reads no account data: from Claude Code it reads
 one fact, whether you are signed in.
+
+Once an hour it asks the VS Code Marketplace for the newest version of itself and installs it in the background (nothing about you or
+your project is sent; switch it off with `corvinos.extension.autoUpdate`). CorvinOS is updated with it (`corvinos.console.autoUpdate`).
+If CorvinOS then does not come up and its own repair did not help, Claude Code repairs it on your Claude account: it may only read the
+CorvinOS folder and run its installer, updater and status commands (`corvinos.install.claudeFallback` turns this off).
 
 Once, after your first answer that finished without an error, the extension asks whether you would like to rate it on the
 Marketplace. Nothing is sent: **Rate** opens the listing in your browser, any other answer ends it for good. Switch it off with the

@@ -2,7 +2,7 @@
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
   "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
-  "version": "0.6.119",
+  "version": "0.6.120",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -1156,6 +1156,18 @@
       {
         "title": "CorvinOS > Console",
         "properties": {
+          "corvinos.extension.autoUpdate": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Keep this extension current: it asks the VS Code Marketplace every hour, installs a newer version in the background and switches over when nothing is running (by itself after the window was in the background for 10 minutes, else it asks). CorvinOS is then updated too (`#corvinos.console.autoUpdate#`)."
+          },
+          "corvinos.install.claudeFallback": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "When CorvinOS does not come up, or an update leaves it unreachable, and its own repair did not help: let Claude Code repair it (`claude -p`, at most once an hour, on your Claude account). It may only read the CorvinOS folder and run its installer, its updater and status commands."
+          },
           "corvinos.console.autoUpdate": {
             "type": "boolean",
             "default": true,

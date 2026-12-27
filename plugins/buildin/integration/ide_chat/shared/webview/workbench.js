@@ -106,11 +106,12 @@
     t.addEventListener("click", () => show(t.dataset.view));
     // the tab row is one control: Left/Right (wrapping), Home and End move to a tab and open it
     t.addEventListener("keydown", (e) => {
-      const i = tabs.indexOf(t);
-      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      const shown = tabs.filter((x) => x.offsetParent !== null);      // a hidden tab (moved to its own window) is skipped
+      const i = shown.indexOf(t);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: shown.length - 1 }[e.key];
       if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
-      const next = tabs[(to + tabs.length) % tabs.length];
+      const next = shown[(to + shown.length) % shown.length];
       next.focus();
       show(next.dataset.view);
     });

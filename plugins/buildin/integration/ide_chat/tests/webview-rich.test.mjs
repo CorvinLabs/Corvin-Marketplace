@@ -220,7 +220,7 @@ test("background work of the answer and the tasks of every chat are shown", { sk
   assert.match(text, /recent failure/);
   assert.doesNotMatch(text, /old job/, "a task that ended long ago is not shown");
   assert.match(await page.locator("#chats option[value=s2]").textContent(), /Other\s+\[1 running, 2 queued\]/);
-  assert.equal(await page.locator("#chats option[value=s1]").textContent(), "IDE chat");
+  assert.equal(await page.locator("#chats option[value=s1]").textContent(), "🟢 IDE chat", "its running task marks it");
   await page.click(".act-cancel");
   assert.deepEqual((await posted()).at(-1), { type: "cancelTask", sid: "s1", taskId: "t1" });
   // another chat's change must not empty the open chat's list

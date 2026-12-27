@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.120 (2026-12-27)
+
+- The extension keeps itself up to date: it looks in the Marketplace every hour, installs in the background and switches over when
+  nothing is running. New setting `corvinos.extension.autoUpdate` (on).
+- A failed or cut-off CorvinOS update, or a CorvinOS that does not come up after start and repair, is handed to Claude Code, which
+  may only run the installer, the updater and status commands. New setting `corvinos.install.claudeFallback` (on).
+- A console that answers without its web interface is now repaired at start.
+- The console started by the plugin now keeps a log and, on Windows, outlives the VS Code window.
+
 ## 0.6.119 (2026-12-27)
 
 - VS Code canvas: nothing drawn is lost. Strokes made while the console is away wait and are saved when it is back; what is

@@ -459,11 +459,11 @@ test("13: the tabs move with the arrow keys, Home and End, with one tab stop and
   s = await tabs();
   assert.deepEqual(s.map((x) => x.ti), ["-1", "0", "-1", "-1", "-1"]);
   await page.keyboard.press("End");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "video");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "kb", "the last VISIBLE tab: CorvinTV has its own window");
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "chat", "wraps around");
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "video");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.view), "kb");
   await page.keyboard.press("Home");
   assert.equal(await page.evaluate(() => document.body.dataset.view), "chat");
 });

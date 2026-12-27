@@ -131,6 +131,7 @@ while (Date.now() < deadline) {
   if (ctl.connState === "connected") {
     // the chat says it is connected: the console must really serve its web interface
     const res = await fetch(`${base}/console/`).then((r) => r.status, () => 0);
+    if (res !== 200) continue;                         // answering but still being repaired: the setup is not done yet
     const health = await fetch(`${base}/v1/console/healthz`).then((r) => r.status, () => 0);
     verdict = { connected: true, consoleStatus: res, healthStatus: health };
     break;
