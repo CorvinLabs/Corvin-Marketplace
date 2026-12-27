@@ -25,7 +25,8 @@ while (result !== "done" && Date.now() < deadline) {
     notify: (m) => events.push(m), log: (l) => { events.push(l); console.error(l); },
     fallback: async () => { fallbacks++; return false; },
   });
-  if (result !== "done") await new Promise((r) => setTimeout(r, 15_000));
+  // the extension looks every 5 minutes; a minute here keeps "away for long" meaning minutes, not one restart
+  if (result !== "done") await new Promise((r) => setTimeout(r, 60_000));
 }
 const client = new CorvinClient({ baseUrl: base });
 const check = await client._request("GET", "/v1/console/settings/update/check", undefined, { timeoutMs: 120_000 });
