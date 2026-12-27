@@ -131,3 +131,24 @@ test("sending a note to the agent while a canvas is open hands it the canvas's i
   assert.equal(btw.text, "look at my drawing");
   assert.deepEqual(v.errors, []);
 });
+
+// The page allows only nonce-carrying stylesheets. A panel stylesheet without it is silently dropped by VS Code and every
+// control falls back to the browser's white defaults (0.6.114-0.6.116).
+test("the panel is styled under the page's real content security policy", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#side-canvas-toggle");
+  await v.send({ type: "canvasState", canvas: CANVAS_EMPTY });
+  const look = await v.page.evaluate(() => {
+    const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor;
+    const max = document.querySelector(".canvas-maximize").getBoundingClientRect();
+    const img = document.querySelector(".canvas-stage-canvas").getBoundingClientRect();
+    return { select: bg(".canvas-panel select"), tool: bg(".canvas-tool:not([aria-pressed=true])"),
+      text: document.querySelector(".canvas-maximize").textContent, beside: Math.round(max.left - img.right), top: Math.round(max.top - img.top) };
+  });
+  assert.notEqual(look.select, "rgb(255, 255, 255)", "drop-downs use the theme, not the browser default");
+  assert.equal(look.tool, "rgba(0, 0, 0, 0)", "tool buttons are flat");
+  assert.equal(look.text, "", "the maximize button is only a symbol");
+  assert.ok(look.beside >= 0 && look.beside <= 12, `the button sits right beside the drawing (${look.beside}px)`);
+  assert.ok(Math.abs(look.top) <= 2, `and level with its top edge (${look.top}px)`);
+  assert.deepEqual(v.errors, []);
+});

@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.6.117 (2026-12-27)
+
+- VS Code: **the canvas is styled now**: the side chat blocked its stylesheet, so fields and buttons showed in the browser's white
+  defaults. The maximize button is a symbol right beside the drawing.
+
 ## 0.6.116 (2026-12-27)
 
 - VS Code: **the canvas looks like VS Code**: it follows your colour theme, with icon tools, VS Code menus and a Layers section. The
