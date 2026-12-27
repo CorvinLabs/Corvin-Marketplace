@@ -548,6 +548,15 @@ public final class ChatPanel implements Disposable {
         return o;
     }
 
+    /** What became of a note the view sent: "undelivered" (the view sends it as a message) or "refused". */
+    private void noteState(String clientId, String status, String reason) {
+        JsonObject o = msg("btwState");
+        o.addProperty("clientId", clientId);
+        o.addProperty("status", status);
+        o.addProperty("reason", reason);
+        post(o);
+    }
+
     private void info(String type, String text) {
         JsonObject o = msg(type);
         o.addProperty("message", text);
@@ -1143,13 +1152,17 @@ public final class ChatPanel implements Disposable {
                     return;
                 }
                 CorvinClient cl = client;
+                String clientId = str(m, "clientId", 64);
                 pool("The note", () -> {
                     try {
-                        String notice = CorvinClient.btwNotice(cl.btw(s, text));
-                        if (notice != null) {
-                            info("info", notice);
+                        JsonObject answer = cl.btw(s, text, clientId);
+                        if (CorvinClient.btwNotice(answer) != null) {
+                            // no answer is running any more: the view sends it as an ordinary message
+                            String status = answer.get("status").getAsString();
+                            noteState(clientId, "no_active_stream".equals(status) ? "undelivered" : "refused", status);
                         }
                     } catch (CorvinClient.CorvinException e) {
+                        noteState(clientId, "refused", e.getMessage());
                         info("error", e.getMessage());
                     }
                 });

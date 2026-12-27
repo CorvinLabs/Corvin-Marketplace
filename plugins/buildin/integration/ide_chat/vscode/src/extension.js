@@ -48,6 +48,7 @@ const Entry = require("./entrypoints");
 const DocLink = require("./doclink");
 const { startVersionSync } = require("./versionSync");
 const { SelfUpdater, marketplaceVersion, EXTENSION_ID } = require("./selfUpdate");
+const welcome = require("./welcome");
 const { runClaudeFallback } = require("./claudeFallback");
 const KbRefs = require("../lib/kb-refs.js");
 
@@ -656,6 +657,7 @@ class ChatController {
     this.checkConsoleUi();
     this.refreshChatsSoon(30_000);
     this.greetOnce().catch(() => {});
+    this.welcomeOnce?.().catch((e) => console.warn(`CorvinOS: the first chat could not be opened: ${e.message}`));
   }
 
   /** Shows the setup card: install, start or retry. */
@@ -1026,9 +1028,13 @@ class ChatController {
       case "btw": {
         const text = str(m.text, 4000).trim();
         if (!text || !this.sid) return;
-        const r = await this.client.btw(this.sid, text);
+        const clientId = /^[A-Za-z0-9_-]{8,64}$/.test(str(m.clientId, 64)) ? m.clientId : undefined;
+        let r;
+        try { r = await this.client.btw(this.sid, text, "text", clientId); }
+        catch (e) { this.post({ type: "btwState", clientId, status: "refused", reason: e.message }); throw e; }
         if (r?.status && r.status !== "injected" && r.status !== "queued") {
-          this.post({ type: "info", message: `Note not delivered (${r.status}${r.reason ? `: ${r.reason}` : ""}).` });
+          // no answer is running any more: the view sends it as an ordinary message; a gate's refusal stays refused
+          this.post({ type: "btwState", clientId, status: r.status === "no_active_stream" ? "undelivered" : "refused", reason: r.reason || r.status });
         }
         break;
       }
@@ -4340,6 +4346,11 @@ function activate(context) {
     }),
     { dispose: () => ctl.dispose() },
   );
+  // A new installation starts with a fresh chat, large, beside the side bar (welcome.js); Running opens itself while a task runs.
+  if (vscode.ExtensionMode && context.extensionMode !== vscode.ExtensionMode.Test) {
+    welcome.arm(context, ctl);
+    context.subscriptions.push(welcome.autoOpenRunning(context, ctl));
+  }
   // A status bar item that opens the chat where the person chose; the view's own Move button offers the other places.
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   bar.name = "CorvinOS chat";

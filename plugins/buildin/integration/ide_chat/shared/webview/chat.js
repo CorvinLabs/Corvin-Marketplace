@@ -346,6 +346,49 @@
     return { node: col, outer, body, text: text ?? "", all: text ?? "", timer: null, split: false };
   }
 
+  // A note to the running answer: a message of the person's own, in the side chat's colour. One the answer can no longer
+  // take is sent as an ordinary message once that answer is finished - nothing typed is lost.
+  const notes = new Map();          // clientId -> { shown, text }
+  const resend = [];
+  function noteBubble(text, ts) {
+    const b = bubble("user", text, ts);
+    b.outer.classList.add("note");
+    b.outer.querySelector(".role").textContent = "You \u00b7 note to the running answer";
+    return b;
+  }
+  function sendNote(text) {
+    const clientId = `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    stick = true;
+    notes.set(clientId, { shown: noteBubble(text), text });
+    post({ type: "btw", text, clientId });
+  }
+  function noteState(clientId, status, reason) {
+    const n = notes.get(clientId);
+    if (!n) return false;
+    notes.delete(clientId);
+    if (status === "undelivered") {
+      resend.push(n);
+      if (!state.busy) setTimeout(flushNotes, 0);
+    } else if (status === "refused") {
+      n.shown.outer.classList.add("refused");
+      n.shown.outer.querySelector(".role").textContent = `You \u00b7 note not sent${reason ? `: ${reason}` : ""}`;
+    }
+    return true;
+  }
+  function flushNotes() {
+    if (state.busy || !resend.length || state.conn !== "connected") return;
+    const all = resend.splice(0);
+    for (const n of all) n.shown.outer.remove();
+    const text = all.map((n) => n.text).join("\n\n");
+    stick = true;
+    bubble("user", text);
+    post({ type: "send", text, includeContext: ctxToggle.checked, attachments: [] });
+    state.asked = true;
+    state.askedText = text;
+    setBusy(true);
+    currentAssistant();
+  }
+
   // Text that arrives after a tool call goes into a new segment below that call.
   function segmentFor(cur) {
     if (cur.split) {
@@ -764,7 +807,11 @@
         if (ev.message) line("muted", String(ev.message).trim());
         break;
       case "btw_undelivered":
-        line("muted", "A note was not delivered: the answer had already finished.");
+        // a note of another window or client is only mentioned; this view's own is sent again as a message
+        if (!noteState(ev.client_id, "undelivered")) line("muted", "A note was not delivered: the answer had already finished.");
+        break;
+      case "btw_flushed":
+        notes.delete(ev.client_id);
         break;
       case "btw_status":
         line("muted", `Note: ${String(ev.status ?? "")}`);
@@ -845,7 +892,7 @@
           // the console's attachment block comes first, the editor-context block after it (the host builds it in that order)
           const att = rich() ? rich().splitAttachments(joined) : { text: joined, files: [] };
           const shown = stripContext(att.text);
-          const b = bubble("user", shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
+          const b = (t.btw ? noteBubble : (x, ts) => bubble("user", x, ts))(shown.text || (att.files.length ? "(attachments)" : ""), t.ts);
           if (att.files.length) b.node.append(rich().chipsFor(att.files));
           if (shown.ctx) b.node.title = "Sent with editor context";
         } else if (t.role === "assistant") {
@@ -945,6 +992,7 @@
     updateSend();
     input.placeholder = b ? "Add a note to the answer..." : "Ask CorvinOS...";
     input.title = b ? "Sent as a /btw note to the running answer. Esc stops the answer." : "Enter sends, Shift+Enter adds a new line.";
+    if (!b && resend.length) setTimeout(flushNotes, 0);
   }
 
   function updateControls() {
@@ -1004,8 +1052,7 @@
       }
       const note = text.replace(/^\/btw\s*/i, "");
       if (!note) return;
-      post({ type: "btw", text: note });
-      line("muted", `Note sent: ${note}`);
+      sendNote(note);
     } else {
       // A /btw note needs a running answer; with none, the rest is an ordinary message.
       const plain = /^\/btw(\s|$)/i.test(text) ? text.replace(/^\/btw\s*/i, "") : text;
@@ -1683,6 +1730,9 @@
     const m = e.data;
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     switch (m.type) {
+      case "btwState":
+        noteState(m.clientId, m.status, m.reason);
+        break;
       case "efficiency":
         // only the chat on screen: a late answer for the chat left behind is dropped
         if (m.sid === state.sid) { state.eff = m.data && typeof m.data === "object" ? m.data : null; renderCost(); }

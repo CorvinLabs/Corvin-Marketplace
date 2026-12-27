@@ -127,7 +127,24 @@
           "id": "corvinos.windows",
           "name": "Windows",
           "icon": "media/activity.svg",
-          "contextualTitle": "CorvinOS"
+          "contextualTitle": "CorvinOS",
+          "initialSize": 2
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.running",
+          "name": "Running",
+          "icon": "media/activity.svg",
+          "visibility": "collapsed",
+          "initialSize": 2
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.sideChat",
+          "name": "Side chat",
+          "icon": "media/activity.svg",
+          "visibility": "collapsed",
+          "initialSize": 3
         },
         {
           "type": "webview",
@@ -135,21 +152,8 @@
           "name": "Chat",
           "icon": "media/activity.svg",
           "when": "config.corvinos.chat.location == 'left'",
-          "visibility": "visible"
-        },
-        {
-          "type": "webview",
-          "id": "corvinos.sideChat",
-          "name": "Side chat",
-          "icon": "media/activity.svg",
-          "visibility": "visible"
-        },
-        {
-          "type": "webview",
-          "id": "corvinos.running",
-          "name": "Running",
-          "icon": "media/activity.svg",
-          "visibility": "visible"
+          "visibility": "visible",
+          "initialSize": 8
         },
         {
           "type": "webview",
