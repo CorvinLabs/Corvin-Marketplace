@@ -29,8 +29,7 @@ async function show(context, ctl) {
   await context.globalState.update(KEY_PENDING, undefined);
   await run("workbench.view.extension.corvinos");
   await run("workbench.action.closeAuxiliaryBar");      // VS Code's own chat there would take the width
-  ctl.openInEditor();
-  ctl.panel?.reveal(ctl.panel.viewColumn, false);
+  await ctl.chatWindows.open({ float: false });          // a chat of its own: the one in the side bar stays usable
 }
 
 /**

@@ -128,7 +128,7 @@
           "name": "Windows",
           "icon": "media/activity.svg",
           "contextualTitle": "CorvinOS",
-          "initialSize": 2
+          "initialSize": 1
         },
         {
           "type": "webview",
@@ -153,7 +153,7 @@
           "icon": "media/activity.svg",
           "when": "config.corvinos.chat.location == 'left'",
           "visibility": "visible",
-          "initialSize": 8
+          "initialSize": 9
         },
         {
           "type": "webview",

@@ -2,7 +2,7 @@
 // Linux, Windows or macOS). It INSTALLS and BREAKS CorvinOS in this user's home: run it only on a throw-away machine.
 //   CORVIN_FRESH_RUNNER=1 node tests/fresh/all-platforms.mjs
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,9 +45,13 @@ async function phase(name, run) {
   const after = await page();
   results.push({ name, ok: ok && after === 200, consoleAfter: after });
   console.error(`########## ${name}: ${ok && after === 200 ? "PASS" : "FAIL"} (console ${after})`);
+  if (!(ok && after === 200)) {
+    try { console.error(`---- installer output (end):\n${readFileSync(join(homedir(), "host-e2e", "terminal.log"), "utf8").slice(-6000)}`); } catch { /* no installer ran */ }
+  }
+  return ok && after === 200;
 }
 
-await phase("fresh installation", async () => node("host-in-fresh-system.mjs", ["--minutes", "50"]));
+if (!(await phase("fresh installation", async () => node("host-in-fresh-system.mjs", ["--minutes", "25"])))) process.exit(1);
 await phase("console stopped", async () => { stopConsole(); return node("host-in-fresh-system.mjs", ["--minutes", "20"]); });
 await phase("web interface deleted", async () => {
   stopConsole();

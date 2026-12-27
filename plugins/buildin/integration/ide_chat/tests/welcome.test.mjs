@@ -23,7 +23,7 @@ function state(entries = []) {
 
 test("a new installation gets one large fresh chat beside the side bar; an update never", async () => {
   let opened = 0;
-  const ctl = { openInEditor: () => { opened++; }, panel: { reveal: () => {} } };
+  const ctl = { chatWindows: { open: async () => { opened++; } } };
   const context = { globalState: state() };
   welcome.arm(context, ctl);
   await ctl.welcomeOnce();
