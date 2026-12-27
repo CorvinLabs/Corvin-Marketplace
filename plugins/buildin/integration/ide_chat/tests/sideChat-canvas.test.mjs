@@ -179,3 +179,116 @@ test("closing the canvas on purpose never reconnects", async () => {
   await new Promise((resolve) => setTimeout(resolve, 1100));
   assert.equal(opens.length, 1, "no reconnect after a deliberate close");
 });
+
+test("canvasRefresh reads the open canvas again and posts it", async () => {
+  let reads = 0;
+  const { ctl, posts } = makeController(makeFakeClient({ getCanvas: async () => { reads++; return { ...CANVAS, version: 7 }; } }));
+  await ctl.openCanvas({});
+  await ctl.onMessage({ type: "canvasRefresh" });
+  assert.equal(reads, 1);
+  assert.equal(posts.at(-1).type, "canvasState");
+  assert.equal(posts.at(-1).canvas.version, 7);
+});
+
+test("an answer that arrives after the canvas was closed does not bring it back", async () => {
+  for (const [message, method] of [[{ type: "canvasOp", op: "remove_layers", layer: {}, baseVersion: 2 }, "appendCanvasOp"], [{ type: "canvasRefresh" }, "getCanvas"]]) {
+    let answer;
+    const { ctl, posts } = makeController(makeFakeClient({ [method]: () => new Promise((resolve) => { answer = resolve; }) }));
+    await ctl.openCanvas({});
+    const pending = ctl.onMessage(message);
+    ctl.closeCanvas();
+    const before = posts.length;
+    answer({ ...CANVAS, version: 9 });
+    await pending;
+    assert.equal(ctl.canvas, null, message.type);
+    assert.equal(posts.length, before, message.type);
+  }
+});
+
+test("a reconnected live feed reads what was missed; the first connection does not", async () => {
+  const sockets = [];
+  let reads = 0;
+  const { ctl } = makeController(makeFakeClient({ getCanvas: async () => { reads++; return CANVAS; },
+    openCanvasSocket: (sid, id, handlers) => { sockets.push(handlers); return { close() {} }; } }));
+  await ctl.openCanvas({});
+  sockets[0].onOpen();
+  assert.equal(reads, 0);
+  sockets[0].onClose();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  sockets[1].onOpen();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(reads, 1);
+  ctl.closeCanvas();
+});
+
+test("a drawing is renamed and deleted from the list; deleting the open one closes it", async () => {
+  const calls = [];
+  const { ctl, posts } = makeController(makeFakeClient({
+    renameCanvas: async (sid, id, title) => { calls.push(["rename", sid, id, title]); return { ...CANVAS, title }; },
+    deleteCanvas: async (sid, id) => { calls.push(["delete", sid, id]); return {}; } }));
+  await ctl.openCanvas({});
+  await ctl.onMessage({ type: "canvasRename", canvasId: "cv1", title: "Haus" });
+  assert.equal(posts.filter((p) => p.type === "canvasState").at(-1).canvas.title, "Haus");
+  await ctl.onMessage({ type: "canvasDelete", canvasId: "cv1" });
+  assert.deepEqual(calls, [["rename", "s1", "cv1", "Haus"], ["delete", "s1", "cv1"]]);
+  assert.equal(ctl.canvas, null);
+  assert.equal(posts.at(-1).type, "canvasList");
+});
+
+test("whenever the host lets go of a drawing the page is told, so it never waits for an answer that is dropped", async () => {
+  let answer;
+  const { ctl, posts } = makeController(makeFakeClient({ appendCanvasOp: () => new Promise((resolve) => { answer = resolve; }) }));
+  await ctl.openCanvas({});
+  const pending = ctl.onMessage({ type: "canvasOp", op: "add_text_layer", layer: {}, baseVersion: 2 });
+  ctl.dropConnection();                     // the person switched to another main chat
+  answer({ ...CANVAS, version: 3 });
+  await pending;
+  assert.deepEqual(posts.slice(-2).map((p) => [p.type, p.canvas]), [["canvasState", null], ["canvasList", undefined]]);
+});
+
+test("a drawing that cannot be opened leaves the page on the list, with the reason", async () => {
+  let fail = false;
+  const { ctl, posts } = makeController(makeFakeClient({ createCanvas: async () => { if (fail) throw new Error("console is away"); return CANVAS; } }));
+  await ctl.openCanvas({});
+  fail = true;
+  await ctl.openCanvas({});
+  assert.deepEqual(posts.slice(-3).map((p) => p.type), ["canvasState", "canvasError", "canvasList"]);
+  assert.equal(posts.at(-3).canvas, null);
+  assert.equal(posts.at(-2).for, "canvasOpen");
+});
+
+test("only a refusal carries an HTTP status, and every answer names its op", async () => {
+  const errors = [new Error("fetch failed"), Object.assign(new Error("full"), { status: 400 })];
+  const { ctl, posts } = makeController(makeFakeClient({ appendCanvasOp: async () => { if (errors.length) throw errors.shift(); return { ...CANVAS, version: 3 }; } }));
+  await ctl.openCanvas({});
+  for (const opId of ["o1", "o2", "o3"]) await ctl.onMessage({ type: "canvasOp", op: "add_text_layer", layer: {}, baseVersion: 2, opId });
+  assert.deepEqual(posts.slice(-3).map((p) => [p.type, p.opId, p.status]), [["canvasError", "o1", undefined], ["canvasError", "o2", 400], ["canvasState", "o3", undefined]]);
+});
+
+test("what was not saved goes to the drawing and the chat it was made in, in order, once the console answers again", async () => {
+  const saved = [];
+  let down = 2;
+  const { ctl } = makeController(makeFakeClient({ appendCanvasOp: async (sid, id, op, layer) => {
+    if (down-- > 0) throw new Error("fetch failed");
+    if (layer.layer_id === "bad") throw Object.assign(new Error("refused"), { status: 400 });
+    saved.push([sid, id, layer.layer_id]);
+    return CANVAS;
+  } }));
+  ctl.retryMs = 1;
+  await ctl.openCanvas({});
+  const sid = ctl.sideSid;
+  ctl.dropConnection();
+  ctl.sideSid = "another-chat";
+  await ctl.onMessage({ type: "canvasFlush", canvasId: CANVAS.canvas_id, ops: ["a", "bad", "b"].map((layer_id) => ({ op: "add_text_layer", layer: { layer_id } })) });
+  assert.deepEqual(saved, [[sid, CANVAS.canvas_id, "a"], [sid, CANVAS.canvas_id, "b"]]);
+  await ctl.onMessage({ type: "canvasFlush", canvasId: "unknown", ops: [{ op: "add_text_layer", layer: {} }] });
+  assert.equal(saved.length, 2);
+});
+
+test("a drawing deleted in another window is closed, not drawn on", async () => {
+  const { ctl, posts } = makeController(makeFakeClient({ getCanvas: async () => { throw Object.assign(new Error("canvas not found"), { status: 404 }); } }));
+  await ctl.openCanvas({});
+  await ctl.onMessage({ type: "canvasRefresh" });
+  assert.deepEqual(posts.slice(-3).map((p) => p.type), ["canvasState", "canvasList", "canvasError"]);
+  assert.equal(ctl.canvas, null);
+});

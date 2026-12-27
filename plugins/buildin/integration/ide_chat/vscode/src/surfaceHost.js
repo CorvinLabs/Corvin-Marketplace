@@ -123,7 +123,9 @@ class SurfaceHost {
       if (pid && !this.windows.has(pid)) await this.clearSlot(i);
       else if (pid && this.slotViews[i]) this.slotViews[i].webview.postMessage({ type: "surface", window: this.windows.get(pid) });
     }
-    this.changed();
+    // Read again after every answer: tell the lists only when something differs.
+    const signature = JSON.stringify([[...this.windows.values()], this.slots]);
+    if (signature !== this.signature) { this.signature = signature; this.changed(); }
     return [...this.windows.values()];
   }
 

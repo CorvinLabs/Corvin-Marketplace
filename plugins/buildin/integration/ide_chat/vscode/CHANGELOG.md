@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.119 (2026-12-27)
+
+- VS Code canvas: nothing drawn is lost. Strokes made while the console is away wait and are saved when it is back; what is
+  not saved when you switch chats goes to the drawing it was made in; a text that cannot be saved comes back into the editor.
+- VS Code canvas: undo and redo, drawings can be renamed and deleted, an own colour for fill, PNG export at 1920 x 1200.
+- VS Code canvas: missed live updates are fetched, and a drawing deleted elsewhere is closed.
+- VS Code: console windows stay open when the console is rebuilding or briefly away, close when their panel is really gone or no
+  longer allowed, and are not carried over to another console.
+
 ## 0.6.118 (2026-12-27)
 
 - VS Code: canvas paths drawn point by point with **fill** are filled now (before, only the outline showed).

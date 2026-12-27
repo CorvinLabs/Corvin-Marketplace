@@ -3335,6 +3335,7 @@ class ChatController {
     clearTimeout(this._autoRetryTimer);
     clearTimeout(this._recheckTimer);
     clearTimeout(this._chatsTimer);
+    for (const t of this._panelTimers || []) clearTimeout(t);
     this.tasks.stop();
     clearInterval(this._poll);
     clearInterval(this._claudeWatch);
@@ -3937,7 +3938,9 @@ function activate(context) {
   if (ctl.connState === "connected") consolePanels.refresh().catch(() => {});
   // A panel can also be installed from another chat or window: look again when this window gets the focus, and every 30 s while
   // it has it.
-  const lookAgain = () => { if (ctl.connState === "connected") consolePanels.refresh().catch(() => {}); };
+  const lookAgain = () => {
+    if (ctl.connState === "connected" && Date.now() - (consolePanels.refreshedAt || 0) > 10000) consolePanels.refresh().catch(() => {});
+  };
   const panelPoll = setInterval(() => { if (vscode.window.state?.focused) lookAgain(); }, 30000);
   panelPoll.unref?.();                                             // never the reason a process stays alive
   context.subscriptions.push({ dispose: () => clearInterval(panelPoll) });

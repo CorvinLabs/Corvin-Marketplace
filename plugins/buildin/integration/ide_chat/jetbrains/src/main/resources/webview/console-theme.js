@@ -134,7 +134,7 @@
     'html[data-ide-look="vscode"] [class*="gap-6"]{gap:12px!important}html[data-ide-look="vscode"] [class*="gap-8"]{gap:16px!important}',
     'html[data-ide-look="vscode"] [class*="space-y-6"]>*+*{margin-top:12px!important}html[data-ide-look="vscode"] [class*="space-y-8"]>*+*{margin-top:16px!important}',
     'html[data-ide-look="vscode"] button{border-radius:2px!important}',
-    'html[data-ide-look="vscode"] input,html[data-ide-look="vscode"] select,html[data-ide-look="vscode"] textarea{border-radius:2px!important;min-height:26px}',
+    'html[data-ide-look="vscode"] input:not([type="checkbox"]):not([type="radio"]),html[data-ide-look="vscode"] select,html[data-ide-look="vscode"] textarea{border-radius:2px!important;min-height:26px}',
     'html[data-ide-look="vscode"] [role="tablist"]{border-radius:0!important;background:transparent!important;border-bottom:1px solid hsl(var(--border));padding:0!important}',
     'html[data-ide-look="vscode"] [role="tab"]{border-radius:0!important;box-shadow:none!important}',
     'html[data-ide-look="vscode"] [role="tab"][data-state="active"],html[data-ide-look="vscode"] [role="tab"][aria-selected="true"]{background:transparent!important;border-bottom:2px solid hsl(var(--primary))!important}',

@@ -47,6 +47,9 @@ class SideChatController {
     // REST response.
     this.canvas = null;      // the open canvas (server shape + agent_inbox_path), or null
     this.canvasWs = null;
+    this._canvasFrom = new Map();     // canvas id -> { sid, client } it was opened with: what is saved late goes there
+    this._canvasUsed = false;         // the page has asked for drawings
+    this.retryMs = 1000;
     this._canvasGen = 0;              // bumped by closeCanvas() itself - its own generation, not the chat's _gen
     this._canvasReconnectAttempt = 0;
   }
@@ -85,7 +88,42 @@ class SideChatController {
     if (this.conn) { try { this.conn.close(); } catch { /* gone */ } }
     this.conn = null;
     this._ready = null;
+    this.dropCanvas();
+  }
+
+  /** Closes the open drawing AND tells the page: a page that still shows it would wait for answers that never come. */
+  dropCanvas() {
+    const wasOpen = !!this.canvas;
     this.closeCanvas();
+    if (wasOpen) { this.post({ type: "canvasState", canvas: null }); this.post({ type: "canvasList", canvases: [] }); }
+  }
+
+  /** `status` (HTTP) tells the page a refusal from "no answer": only a refused op is given up. */
+  canvasFailed(request, e, extra = {}) {
+    this.post({ type: "canvasError", for: request, message: String((e && e.message) || e).slice(0, 300), ...(e && e.status ? { status: e.status } : {}), ...extra });
+  }
+
+  /** The open drawing no longer exists (deleted in another window). */
+  async canvasGone() {
+    this.closeCanvas();
+    this.post({ type: "canvasState", canvas: null });
+    await this.canvasList();
+    this.canvasFailed("canvasOpen", "This drawing was deleted.");
+  }
+
+  /** What was not saved when the page left a drawing. It belongs to the chat that drawing was opened in, whichever chat is open
+   * now. Every op is safe to repeat; a refused one is skipped, one without an answer is tried again for about a minute. */
+  async canvasFlush({ canvasId, ops }) {
+    const from = this._canvasFrom.get(canvasId);
+    if (!from) return;
+    for (const { op, layer } of ops) {
+      for (let attempt = 0; attempt < 7; attempt++) {
+        try { await from.client.appendCanvasOp(from.sid, canvasId, op, layer, 0); break; } catch (e) {
+          if (e && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) { this.log(`side chat: a change to a drawing was refused (${e.message})`); break; }
+          await new Promise((r) => setTimeout(r, Math.min(this.retryMs * 2 ** attempt, 15000)));
+        }
+      }
+    }
   }
 
   closeCanvas() {
@@ -96,33 +134,39 @@ class SideChatController {
   }
 
   async canvasList() {
+    this._canvasUsed = true;
     if (!this.sideSid) { this.post({ type: "canvasList", canvases: [] }); return; }
     const client = this.getClient();
     try {
       const canvases = await client.listCanvases(this.sideSid);
       this.post({ type: "canvasList", canvases });
     } catch (e) {
-      this.post({ type: "canvasList", canvases: [], error: String(e.message || e).slice(0, 300) });
+      this.post({ type: "canvasList", error: String(e.message || e).slice(0, 300) });   // the page keeps the list it has
     }
   }
 
   /** Opens (or creates, if `canvasId` is omitted) a canvas and starts its live feed. Only one canvas is open per side chat at a
    * time - opening a second one closes the first's socket first. */
   async openCanvas({ canvasId, title }) {
-    const sid = await this.ensureSide();
-    const client = this.getClient();
-    this.closeCanvas();           // bumps _canvasGen - captured fresh below, after the bump
-    const gen = this._gen;
-    const canvasGen = this._canvasGen;
+    let gen = this._gen, canvasGen = this._canvasGen;
     try {
+      const sid = await this.ensureSide();
+      const client = this.getClient();
+      this.closeCanvas();         // bumps _canvasGen - captured fresh, after the bump
+      gen = this._gen;
+      canvasGen = this._canvasGen;
       const canvas = canvasId ? await client.getCanvas(sid, canvasId) : await client.createCanvas(sid, title || "Untitled");
+      this._canvasFrom.set(canvas.canvas_id, { sid, client });
       if (gen !== this._gen || canvasGen !== this._canvasGen) return;
       this.canvas = canvas;
       this.post({ type: "canvasState", canvas });
       this._canvasReconnectAttempt = 0;
       this._connectCanvasSocket(sid, canvas.canvas_id, canvasGen);
     } catch (e) {
-      this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
+      if (gen !== this._gen || canvasGen !== this._canvasGen) return;
+      if (!this.canvas) this.post({ type: "canvasState", canvas: null });      // the previous one is closed: show the list
+      this.canvasFailed("canvasOpen", e);
+      await this.canvasList();
     }
   }
 
@@ -141,7 +185,11 @@ class SideChatController {
     const client = this.getClient();
     const attempt = this._canvasReconnectAttempt;
     this.canvasWs = client.openCanvasSocket(sid, canvasId, {
-      onOpen: () => { if (canvasGen === this._canvasGen) this._canvasReconnectAttempt = 0; },
+      onOpen: () => {
+        if (canvasGen !== this._canvasGen) return;
+        this._canvasReconnectAttempt = 0;
+        if (attempt > 0) this.canvasRefresh().catch(() => {});   // what was drawn while the socket was down
+      },
       onEvent: (ev) => { if (canvasGen === this._canvasGen && this.canvasWs) this.post({ type: "canvasStreamEvent", event: ev }); },
       onClose: () => {
         if (canvasGen !== this._canvasGen) return;
@@ -153,26 +201,68 @@ class SideChatController {
     });
   }
 
-  async canvasOp({ op, layer, baseVersion }) {
-    if (!this.canvas) { this.post({ type: "canvasError", message: "No canvas is open." }); return; }
+  /** Renames or deletes a drawing from the list (or the open one), then sends the list again. */
+  async canvasManage({ type, canvasId, title }) {
+    if (!this.sideSid) return;
     const client = this.getClient();
+    const gen = this._canvasGen;
+    const isOpen = !!this.canvas && this.canvas.canvas_id === canvasId;
+    try {
+      if (type === "canvasRename") {
+        const renamed = await client.renameCanvas(this.sideSid, canvasId, String(title || ""));
+        if (isOpen && gen === this._canvasGen) { this.canvas = renamed; this.post({ type: "canvasState", canvas: renamed }); }
+      } else {
+        await client.deleteCanvas(this.sideSid, canvasId);
+        if (isOpen && gen === this._canvasGen) { this.closeCanvas(); this.post({ type: "canvasState", canvas: null }); }
+      }
+    } catch (e) {
+      this.canvasFailed(type, e);
+    }
+    await this.canvasList();
+  }
+
+  /** Reads the open canvas again: another actor changed layers, or live events were missed. */
+  async canvasRefresh() {
+    if (!this.canvas) return;
+    const client = this.getClient();
+    const gen = this._canvasGen;
+    try {
+      const fresh = await client.getCanvas(this.canvas.owner_ref, this.canvas.canvas_id);
+      if (gen !== this._canvasGen) return;   // closed or switched meanwhile
+      this.canvas = fresh;
+      this.post({ type: "canvasState", canvas: fresh });
+    } catch (e) {
+      if (gen !== this._canvasGen) return;
+      if (e && e.status === 404) await this.canvasGone();
+      else this.canvasFailed("canvasRefresh", e);
+    }
+  }
+
+  async canvasOp({ op, layer, baseVersion, opId }) {
+    if (!this.canvas) { this.post({ type: "canvasState", canvas: null }); this.canvasFailed("canvasOp", "No canvas is open."); return; }
+    const client = this.getClient();
+    const gen = this._canvasGen;
     try {
       const canvas = await client.appendCanvasOp(this.canvas.owner_ref, this.canvas.canvas_id, op, layer, baseVersion);
+      if (gen !== this._canvasGen) return;   // saved, but the person has closed or switched the canvas since
       this.canvas = canvas;
-      this.post({ type: "canvasState", canvas });
+      this.post({ type: "canvasState", canvas, opId });
     } catch (e) {
+      if (gen !== this._canvasGen) return;
+      if (e && e.status === 404) { await this.canvasGone(); return; }
       // A stale base_version (409) means another actor (the agent, another tab) committed meanwhile: re-fetch rather than
       // parse the opaque error text (corvin-client.mjs's generic error shaping does not surface structured 409 detail here),
       // so the page can redraw from the real current state and let the person retry their stroke on top of it.
       if (e && e.status === 409) {
         try {
           const fresh = await client.getCanvas(this.canvas.owner_ref, this.canvas.canvas_id);
+          if (gen !== this._canvasGen) return;
           this.canvas = fresh;
-          this.post({ type: "canvasState", canvas: fresh, staleOp: true });
+          this.post({ type: "canvasState", canvas: fresh, staleOp: true, opId });
           return;
         } catch { /* fall through to the generic error */ }
       }
-      this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
+      this.canvasFailed("canvasOp", e, { opId });
     }
   }
 
@@ -244,6 +334,8 @@ class SideChatController {
     this.board = board;
     this.post({ type: "history", turns });
     this.post({ type: "board", board });
+    if (this._canvasUsed) await this.canvasList();      // the page shows drawings: now those of this chat
+    if (gen !== this._gen) return;
     await this.connect(sid, gen);
   }
 
@@ -468,21 +560,17 @@ class SideChatController {
     } else if (m.type === "canvasOpen") {
       await this.openCanvas({ canvasId: typeof m.canvasId === "string" ? m.canvasId : undefined, title: typeof m.title === "string" ? m.title : undefined });
     } else if (m.type === "canvasRefresh") {
-      // The panel asks for a fresh read after another actor merged/removed/changed layers (a "reload" stream event).
-      if (this.canvas) {
-        try {
-          const fresh = await client.getCanvas(this.canvas.owner_ref, this.canvas.canvas_id);
-          this.canvas = fresh;
-          this.post({ type: "canvasState", canvas: fresh });
-        } catch (e) {
-          this.post({ type: "canvasError", message: String(e.message || e).slice(0, 300) });
-        }
-      }
+      await this.canvasRefresh();
+    } else if ((m.type === "canvasRename" || m.type === "canvasDelete") && typeof m.canvasId === "string") {
+      await this.canvasManage(m);
     } else if (m.type === "canvasClose") {
       this.closeCanvas();
       this.post({ type: "canvasState", canvas: null });
+      await this.canvasList();
     } else if (m.type === "canvasOp" && typeof m.op === "string" && m.layer && typeof m.baseVersion === "number") {
-      await this.canvasOp({ op: m.op, layer: m.layer, baseVersion: m.baseVersion });
+      await this.canvasOp({ op: m.op, layer: m.layer, baseVersion: m.baseVersion, opId: m.opId });
+    } else if (m.type === "canvasFlush" && typeof m.canvasId === "string" && Array.isArray(m.ops)) {
+      await this.canvasFlush(m);
     } else if (m.type === "canvasUploadAsset" && typeof m.id === "string") {
       await this.canvasUploadAsset({ reqId: m.id, dataB64: m.dataB64, name: m.name, mime: m.mime });
     } else if (m.type === "canvasFetchAsset" && typeof m.id === "string" && typeof m.assetId === "string") {

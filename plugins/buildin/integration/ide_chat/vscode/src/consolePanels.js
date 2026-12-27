@@ -48,23 +48,74 @@ class ConsolePanels {
   /** What the Windows list shows: the offered panels, and how many sensitive ones wait for an allow. */
   visible() { return { panels: this.catalog.filter((p) => this.offered(p)), held: this.catalog.filter((p) => p.ide !== false && p.sensitive && !this.offered(p)) }; }
 
-  async refresh() {
+  /** Reads the catalog again. Calls at the same moment for the same console share one request. */
+  refresh() {
+    this.closeForbidden();
     const client = this.getClient();
-    if (!client) return this.catalog;
+    if (!client) return Promise.resolve(this.catalog);
+    if (this.refreshing && this.refreshing.client === client) return this.refreshing.promise;
+    const mine = { client };
+    mine.promise = this._refresh(client).finally(() => {
+      if (this.refreshing === mine) this.refreshing = null;
+      // Not part of the shared request: opening a window may itself ask for the catalog and would wait for itself.
+      if (this.catalog.length) this.restorePending().catch((e) => this.log(`console panels: ${e.message}`));
+    });
+    this.refreshing = mine;
+    return mine.promise;
+  }
+
+  /** A window whose panel the person no longer allows closes at once - that needs no answer from the console. */
+  closeForbidden() {
+    for (const [key, o] of [...this.open]) {
+      const entry = this.catalog.find((p) => p.id === (o.id || key));
+      if (entry && !this.offered(entry)) o.panel.dispose();
+    }
+  }
+
+  /** Another console or tenant: its predecessor's list and windows say nothing about it. */
+  forget() {
+    for (const o of [...this.open.values()]) o.panel.dispose();
+    this.catalog = [];
+    this.reason = null;
+    this.signature = null;
+    this.changed();
+  }
+
+  async _refresh(client) {
+    this.refreshedAt = Date.now();
+    if (this.source && this.source.base !== client.baseUrl) { this.source = null; this.forget(); }
     try {
       const m = await client._request("GET", "/v1/console/capabilities/manifest");
+      if (this.getClient() !== client) return this.catalog;       // connected elsewhere meanwhile: this answer is the old console's
+      const source = { base: client.baseUrl, tenant: client.tenant || null };
+      if (this.source && this.source.tenant !== source.tenant) this.forget();
+      this.source = source;
       const pc = (m && m.panels_catalog) || {};
+      // A console that is being rebuilt answers 200 with no list and a `reason`. That says nothing about the person's
+      // windows: keep what is known, or a rebuild would close every console window they have open.
+      if (!Array.isArray(pc.panels) || (pc.reason && this.catalog.length)) {
+        this.log(`console panels: the console has no complete catalog right now (${pc.reason || "no panel list"})`);
+        this.reason = pc.reason || "no panel list";
+        if (this.catalog.length) return this.catalog;
+      }
       this.catalog = (Array.isArray(pc.panels) ? pc.panels : []).filter((p) => p && typeof p.id === "string" && typeof p.route === "string"
         && /^\/app\/[A-Za-z0-9/_-]+$/.test(p.route) && p.ide !== false);
       this.reason = pc.reason || null;
     } catch (e) {
       this.log(`console panels: the catalog could not be read (${e.message})`);
+      return this.catalog;
     }
-    for (const [key, o] of [...this.open]) if (!this.catalog.some((p) => p.id === (o.id || key) && this.offered(p))) o.panel.dispose();     // gone or no longer allowed
+    this.closeForbidden();
+    for (const [key, o] of [...this.open]) {
+      const entry = this.catalog.find((p) => p.id === (o.id || key));
+      if (entry) { o.missing = 0; continue; }
+      // Gone from the list: only the second complete answer in a row closes the window - one can be a hiccup of the plugin registry.
+      o.missing = (o.missing || 0) + 1;
+      if (o.missing > 1) o.panel.dispose();
+    }
     // Redraw only when something differs: this runs after every turn and on a timer, and must not flicker the side bar.
     const signature = JSON.stringify([this.catalog, this.reason, this.allowList()]);
     if (signature !== this.signature) { this.signature = signature; this.changed(); }
-    await this.restorePending();
     return this.catalog;
   }
 
