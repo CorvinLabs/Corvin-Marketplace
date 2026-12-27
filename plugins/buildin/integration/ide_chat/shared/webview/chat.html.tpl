@@ -276,6 +276,7 @@
   <div id="slash" role="listbox" aria-label="Commands" hidden></div>
   <textarea id="input" rows="1" aria-label="Message"></textarea>
   <button id="mic" type="button" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button id="call" type="button" class="icon round" aria-label="Start voice call" title="Start voice call" aria-pressed="false"><span data-icon="phone"></span></button>
   <button id="send" type="button" class="primary icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </footer>
 <script nonce="{{NONCE}}">{{ONBOARD_MODEL_JS}}</script>

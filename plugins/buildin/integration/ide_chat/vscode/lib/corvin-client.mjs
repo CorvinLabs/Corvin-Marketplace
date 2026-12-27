@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { detectLanguage } from "./lang-detect.mjs";
 
 export const CLIENT_NAME = "CorvinOS-IDE-Chat";
-export const CLIENT_VERSION = "0.6.121";
+export const CLIENT_VERSION = "0.6.123";
 const COOKIE = "corvin_console_sid";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -867,6 +867,21 @@ export class CorvinClient {
     const url = this.baseUrl.replace(/^http/, "ws") + `/v1/console/canvas/chat/${assertSid(ownerRef)}/${encodeURIComponent(canvasId)}/stream`;
     const ws = new this.WebSocket(url, { headers: this._headers(), maxPayload: 16 * 1024 * 1024 });
     ws.on("open", () => onOpen?.());
+    ws.on("message", (d) => {
+      let ev;
+      try { ev = JSON.parse(d.toString()); } catch { return; }
+      if (ev && typeof ev === "object" && typeof ev.type === "string") onEvent?.(ev);
+    });
+    ws.on("error", () => { /* the close handler reports it */ });
+    ws.on("close", (code) => onClose?.(code));
+    return ws;
+  }
+
+  /** The voice call of one chat: binary microphone frames up, events with WAV audio down. */
+  openVoiceCall(sid, { onEvent, onClose } = {}) {
+    assertSid(sid);
+    const url = this.baseUrl.replace(/^http/, "ws") + `/v1/console/chat/sessions/${sid}/voice-call`;
+    const ws = new this.WebSocket(url, { headers: this._headers(), maxPayload: 16 * 1024 * 1024 });
     ws.on("message", (d) => {
       let ev;
       try { ev = JSON.parse(d.toString()); } catch { return; }

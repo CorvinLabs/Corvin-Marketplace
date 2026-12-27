@@ -78,6 +78,7 @@ class SideChatController {
   setMain(main) {
     const next = main && SID_RE.test(main.sid || "") ? { sid: main.sid, title: String(main.title || ""), running: !!main.running } : null;
     const switched = (next && next.sid) !== (this.main && this.main.sid);
+    if (switched && this.sideSid && this.mainCtl?.call?.sid === this.sideSid) this.mainCtl.call.stop();
     this.main = next;
     if (switched) this.switchTo().catch((e) => this.log(`side chat: ${e.message}`));
     else this.postState();
@@ -345,7 +346,11 @@ class SideChatController {
     let resolveReady;
     this._ready = new Promise((r) => { resolveReady = r; });
     const conn = new ChatConnection(this.getClient(), sid, {
-      onEvent: (ev) => { if (this.conn === conn) this.post({ type: "event", event: ev }); },
+      onEvent: (ev) => {
+        if (this.conn !== conn) return;
+        this.post({ type: "event", event: ev });
+        this.mainCtl?.callHears(sid, ev);
+      },
       onState: (st) => { if (st === "connected") resolveReady(true); },
       onGone: () => { if (this.conn === conn) { this.sideSid = null; this.dropConnection(); this.postState(); } },
     });
@@ -536,6 +541,8 @@ class SideChatController {
       await this.send(m.text.slice(0, 20000));
     } else if (m.type === "cancel") {
       if (this.conn) this.conn.cancel();
+    } else if (m.type === "callToggle") {
+      if (this.mainCtl) await this.mainCtl.toggleCall(await this.ensureSide(), (msg) => this.post(msg));
     } else if (m.type === "micStart") {
       if (this.mainCtl) await this.mainCtl.standaloneStartRecording((msg) => this.post(msg));
     } else if (m.type === "micStop") {

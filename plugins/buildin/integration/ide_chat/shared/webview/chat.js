@@ -138,6 +138,7 @@
     speaker: '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
     "speaker-off": '<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
@@ -631,7 +632,7 @@
   function requestSummary(cur) {
     const text = cur.result || cur.all;
     const turn = cur.turn || text;
-    if (!state.voiceOut || !text.trim()) return;
+    if (state.onCall || !state.voiceOut || !text.trim()) return;
     if (!state.asked && (!state.voiceClaims || turn === state.spoken)) return;
     state.spoken = turn;
     state.lastSpeakAt = Date.now();
@@ -1219,6 +1220,25 @@
     updateSlash();
   });
   micBtn.addEventListener("click", () => toggleDictation());
+  const callBtn = $("call");
+  callBtn.addEventListener("click", () => { stopSpeaking(); post({ type: "callToggle" }); });
+  const showCall = (phase, heard) => {
+    state.onCall = phase !== "off";
+    const label = state.onCall ? `End voice call (${phase})${heard ? `: ${heard}` : ""}` : "Start voice call";
+    callBtn.classList.toggle("on", state.onCall);
+    callBtn.setAttribute("aria-pressed", String(state.onCall));
+    callBtn.setAttribute("aria-label", label);
+    callBtn.title = label;
+    input.placeholder = state.onCall ? `Voice call: ${phase}${heard ? ` - "${heard}"` : ""}` : "";
+  };
+  // What the call heard goes out like a typed message; a draft in the box is kept.
+  const sendSpoken = (text) => {
+    const draft = input.value;
+    input.value = text;
+    submit();
+    input.value = draft;
+    autoGrow();
+  };
   speakBtn.addEventListener("click", () => {
     if (swallowSpeakClick) { swallowSpeakClick = false; return; }  // this very press started the waiting summary (the capture handler ran first): it is not a switch
     state.voiceOut = !state.voiceOut;
@@ -1570,7 +1590,7 @@
     summaries.delete(id);
     const here = !req || req.sid === state.sid;
     const outdated = Number.isFinite(id) && id < state.speakSeq;          // a newer summary was asked for meanwhile
-    const play = autoplay !== false && state.voiceOut && !outdated;
+    const play = autoplay !== false && state.voiceOut && !state.onCall && !outdated;
     if (!here && !play) return;                                           // its chat was left; the console keeps the recording
     try {
       const bin = atob(b64);
@@ -1743,6 +1763,12 @@
         break;
       case "event":
         if (m.event && typeof m.event === "object" && typeof m.event.type === "string") handleEvent(m.event);
+        break;
+      case "callState":
+        showCall(String(m.phase), String(m.heard ?? ""));
+        break;
+      case "callDelegate":
+        sendSpoken(String(m.text ?? ""));
         break;
       case "transcript": {
         const t = String(m.text ?? "").trim();

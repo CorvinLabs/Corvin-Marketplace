@@ -219,6 +219,7 @@ footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; al
 textarea { flex: 1; resize: none; min-height: 38px; max-height: 200px; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font: inherit; line-height: 1.45; }
 textarea:focus { border-color: var(--accent-line); }
 footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
+#call.on { background: var(--error); color: #fff; }
 #mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
 #slash { position: absolute; left: 12px; right: 12px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.28); z-index: 5; padding: 4px; }
 #slash[hidden] { display: none; }
@@ -631,6 +632,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
 @keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 #side-mic.starting, #side-mic.transcribing { opacity: .7; }
+#side-call.on { background: var(--error); color: #fff; }
 /* Flex-grow like #side-log (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit
    man genug sieht") - without it, a flex item with no intrinsic height collapses to min-height
    the moment #side-log's own flex:1 claims the free space first. */
@@ -685,6 +687,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 <div id="side-composer">
   <textarea id="side-input" rows="1" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
   <button type="button" id="side-mic" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button type="button" id="side-call" class="icon round" aria-label="Start voice call" title="Start voice call" aria-pressed="false"><span data-icon="phone"></span></button>
   <button type="button" id="side-send" class="icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </div>
 <div id="side-lightbox" hidden role="dialog" aria-modal="true" aria-label="Drawing viewer">
@@ -2624,6 +2627,7 @@ html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canv
   // Same icon shapes as chat.html's own ICONS map (operator request 2026-12-23) - just the five
   // this page actually uses, not the whole set.
   const ICONS = {
+    phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
@@ -2654,6 +2658,7 @@ html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canv
   let state = { main: null, side: null, connection: "" };
   let current = null;     // the answer being streamed: { outer, body, text }
   let busy = false;
+  let spokenWaiting = "";   // heard on a voice call while an answer was running
   let turnNo = 0;
 
   const md = (node, text) => {
@@ -2719,6 +2724,7 @@ html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canv
 
   function setBusy(on) {
     busy = on;
+    if (!on && spokenWaiting) { const t = spokenWaiting; spokenWaiting = ""; setTimeout(() => sendSpoken(t), 0); }
     sendBtn.dataset.state = on ? "stop" : "send";
     sendBtn.classList.toggle("stop", on);
     sendBtn.setAttribute("aria-label", on ? "Stop the answer" : "Send");
@@ -2971,6 +2977,15 @@ html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canv
   micBtn.addEventListener("click", () => {
     vscode.postMessage({ type: micRecording ? "micStop" : "micStart" });
   });
+  const callBtn = $("side-call");
+  callBtn.addEventListener("click", () => vscode.postMessage({ type: "callToggle" }));
+  const sendSpoken = (text) => {
+    if (busy) { spokenWaiting = text; status.textContent = "Voice: sent after this answer."; return; }
+    const draft = input.value;
+    input.value = text;
+    send();
+    input.value = draft;
+  };
   $("side-attach-files").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "files" }));
   $("side-attach-folder").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "folder" }));
 
@@ -3049,6 +3064,17 @@ html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canv
       status.textContent = `Note: ${words[m.status] || m.status}`;
       // every state that did not deliver puts the text back, so nothing is lost (CONCEPT-0107)
       if (m.status !== "injected" && m.status !== "queued" && m.text) openPreview(m.text);
+    } else if (m.type === "callState") {
+      const on = m.phase !== "off";
+      const label = on ? `End voice call (${m.phase})${m.heard ? `: ${m.heard}` : ""}` : "Start voice call";
+      callBtn.classList.toggle("on", on);
+      callBtn.setAttribute("aria-pressed", String(on));
+      callBtn.setAttribute("aria-label", label);
+      callBtn.title = label;
+      status.textContent = on ? `Voice call: ${m.phase}${m.heard ? ` - "${m.heard}"` : ""}` : "";
+      if (!on) spokenWaiting = "";
+    } else if (m.type === "callDelegate" && typeof m.text === "string") {
+      sendSpoken(m.text);
     } else if (m.type === "micState") {
       micRecording = !!m.recording;
       micBtn.classList.toggle("recording", micRecording);

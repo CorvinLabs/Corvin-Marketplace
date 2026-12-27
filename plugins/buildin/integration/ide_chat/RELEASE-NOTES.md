@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.123 (2026-12-27)
+
+- Voice call: a phone button in the chat and the side chat starts a spoken conversation with Corvin. Speech is recognised
+  and spoken on your own machine; what you ask for goes to the chat like a typed message and the answer is read to you.
+  VS Code only. Needs a CorvinOS of the same day or newer.
+
 ## 0.6.121 (2026-12-27)
 
 - Paint (and other new console pages) missing after installing over an older CorvinOS: the installer now rebuilds a console

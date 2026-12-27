@@ -16,6 +16,7 @@
   // Same icon shapes as chat.html's own ICONS map (operator request 2026-12-23) - just the five
   // this page actually uses, not the whole set.
   const ICONS = {
+    phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
@@ -46,6 +47,7 @@
   let state = { main: null, side: null, connection: "" };
   let current = null;     // the answer being streamed: { outer, body, text }
   let busy = false;
+  let spokenWaiting = "";   // heard on a voice call while an answer was running
   let turnNo = 0;
 
   const md = (node, text) => {
@@ -111,6 +113,7 @@
 
   function setBusy(on) {
     busy = on;
+    if (!on && spokenWaiting) { const t = spokenWaiting; spokenWaiting = ""; setTimeout(() => sendSpoken(t), 0); }
     sendBtn.dataset.state = on ? "stop" : "send";
     sendBtn.classList.toggle("stop", on);
     sendBtn.setAttribute("aria-label", on ? "Stop the answer" : "Send");
@@ -363,6 +366,15 @@
   micBtn.addEventListener("click", () => {
     vscode.postMessage({ type: micRecording ? "micStop" : "micStart" });
   });
+  const callBtn = $("side-call");
+  callBtn.addEventListener("click", () => vscode.postMessage({ type: "callToggle" }));
+  const sendSpoken = (text) => {
+    if (busy) { spokenWaiting = text; status.textContent = "Voice: sent after this answer."; return; }
+    const draft = input.value;
+    input.value = text;
+    send();
+    input.value = draft;
+  };
   $("side-attach-files").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "files" }));
   $("side-attach-folder").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "folder" }));
 
@@ -441,6 +453,17 @@
       status.textContent = `Note: ${words[m.status] || m.status}`;
       // every state that did not deliver puts the text back, so nothing is lost (CONCEPT-0107)
       if (m.status !== "injected" && m.status !== "queued" && m.text) openPreview(m.text);
+    } else if (m.type === "callState") {
+      const on = m.phase !== "off";
+      const label = on ? `End voice call (${m.phase})${m.heard ? `: ${m.heard}` : ""}` : "Start voice call";
+      callBtn.classList.toggle("on", on);
+      callBtn.setAttribute("aria-pressed", String(on));
+      callBtn.setAttribute("aria-label", label);
+      callBtn.title = label;
+      status.textContent = on ? `Voice call: ${m.phase}${m.heard ? ` - "${m.heard}"` : ""}` : "";
+      if (!on) spokenWaiting = "";
+    } else if (m.type === "callDelegate" && typeof m.text === "string") {
+      sendSpoken(m.text);
     } else if (m.type === "micState") {
       micRecording = !!m.recording;
       micBtn.classList.toggle("recording", micRecording);

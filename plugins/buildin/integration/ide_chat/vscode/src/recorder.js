@@ -259,4 +259,4 @@ class Recorder {
   }
 }
 
-module.exports = { Recorder, detect, windowsAudioDevice, forgetDevice, findFfmpeg, bundledFfmpeg };
+module.exports = { Recorder, detect, which, windowsAudioDevice, forgetDevice, findFfmpeg, bundledFfmpeg };

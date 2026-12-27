@@ -57,6 +57,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 #side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
 @keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 #side-mic.starting, #side-mic.transcribing { opacity: .7; }
+#side-call.on { background: var(--error); color: #fff; }
 /* Flex-grow like #side-log (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit
    man genug sieht") - without it, a flex item with no intrinsic height collapses to min-height
    the moment #side-log's own flex:1 claims the free space first. */
@@ -111,6 +112,7 @@ button.icon.round .svg { width: 18px; height: 18px; }
 <div id="side-composer">
   <textarea id="side-input" rows="1" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
   <button type="button" id="side-mic" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button type="button" id="side-call" class="icon round" aria-label="Start voice call" title="Start voice call" aria-pressed="false"><span data-icon="phone"></span></button>
   <button type="button" id="side-send" class="icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
 </div>
 <div id="side-lightbox" hidden role="dialog" aria-modal="true" aria-label="Drawing viewer">

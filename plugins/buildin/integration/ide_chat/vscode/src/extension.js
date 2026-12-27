@@ -34,6 +34,7 @@ const { VoiceSummaryViewProvider } = require("./voiceSummaryView");
 const { SurfaceHost, SLOTS: SURFACE_SLOTS } = require("./surfaceHost");
 const { SideChatController } = require("./sideChat");
 const { register: registerWindows } = require("./windowsTree");
+const { VoiceCall } = require("./voiceCall");
 const { ConsolePanels, PANEL_TYPE: CONSOLE_PAGE_TYPE } = require("./consolePanels");
 const { openIn, intoOwnWindow, intoMainWindow, redock, focusMain, detachable, track, placeOfPanel, dockColumn, onPlacesChange } = require("./ownWindow");
 const { WorkbenchPanel, PANEL_TYPE: WORKBENCH_PANEL_TYPE } = require("./workbenchPanel");
@@ -539,6 +540,7 @@ class ChatController {
 
   /** Closes the live connection on purpose; a newer init/openChat makes older ones stop. */
   dropConnection() {
+    if (this.call && this.call.sid === this.sid) this.call.stop();      // the call belongs to the chat that goes
     const c = this.conn;
     this.conn = null;
     this._turnId = null;
@@ -807,6 +809,7 @@ class ChatController {
         if (ev.type === "turn_started" || ev.type === "turn_attach") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         if (ev.type === "result") this._turnId = typeof ev.turn_id === "string" ? ev.turn_id : null;
         this.post({ type: "event", event: ev });
+        this.callHears(sid, ev);
         // the side chat's target line and its "To agent (btw)" button follow whether the main chat answers
         if (ev.type === "delta" || ev.type === "turn_attach" || ev.type === "tool_use" || ev.type === "done") this.publishMain();
         // The assistant started to surf: its browser shows in the editor by itself (and asks there for what needs a yes).
@@ -1064,6 +1067,9 @@ class ChatController {
         break;
       case "recordStart":
         await this.startRecording();
+        break;
+      case "callToggle":
+        await this.toggleCall(this.sid, (msg) => this.post(msg));
         break;
       case "recordStop":
         await this.stopRecording();
@@ -3120,8 +3126,43 @@ class ChatController {
     await this.waitForConsole(START_WAIT_MINUTES);
   }
 
+  /** One voice call at a time (one microphone): for the main chat or the side chat, `poster` is the asking view. */
+  async toggleCall(sid, poster) {
+    const running = this.call;
+    if (running) {
+      running.stop();
+      if (running.sid === sid) return;
+    }
+    if (!sid || !this.client || this.recorder.active) {
+      poster({ type: "error", message: this.recorder.active ? "Stop the recording first." : "Not connected to CorvinOS." });
+      poster({ type: "callState", phase: "off" });
+      return;
+    }
+    this.player.stop();
+    const call = new VoiceCall({
+      client: this.client, sid,
+      onState: (s) => {
+        if (s.phase === "off" && this.call === call) this.call = null;
+        poster({ type: "callState", ...s });
+      },
+      onDelegate: (text) => poster({ type: "callDelegate", text }),
+      onError: (message) => poster({ type: "error", message }),
+    });
+    this.call = call;
+    await call.start({ device: cfg().get("voice.inputDevice"), roots: installRoots(), ffmpeg: this.consoleFfmpeg })
+      .catch((e) => call.fail(e.message));
+  }
+
+  /** Speaks a finished answer of the chat that is on the call; the annotated follow-up of the same turn is not repeated. */
+  callHears(sid, ev) {
+    const call = this.call;
+    if (!call || call.sid !== sid || ev.type !== "result" || !ev.text || ev.interim) return;
+    if (!call.announced) call.announce(ev.text);
+    call.announced = !!ev.annotation_pending;
+  }
+
   async startRecording() {
-    if (this.recorder.active || this.transcribing) return;
+    if (this.recorder.active || this.transcribing || this.call) return;
     if (!this.conn?.connected) {
       this.post({ type: "error", message: "Not connected to CorvinOS." });
       return;
@@ -3459,6 +3500,7 @@ class ChatController {
 
   dispose() {
     this._disposed = true;
+    this.call?.stop();
     clearTimeout(this._autoRetryTimer);
     clearTimeout(this._recheckTimer);
     clearTimeout(this._chatsTimer);
