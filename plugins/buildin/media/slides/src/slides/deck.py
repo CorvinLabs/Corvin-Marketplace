@@ -25,8 +25,8 @@ SHAPES = ("rect", "round-rect", "diamond", "ellipse", "triangle", "star", "hexag
 KINDS = ("text", "shape", "image", "video", "audio", "drawing")
 MEDIA = ("image", "video", "audio", "drawing")
 _FIELDS = {"text", "size", "bold", "bullets", "color", "fill", "shape", "x", "y", "w", "h"}
-# The narration player: one wide start/stop object, bottom right, with room below for PowerPoint's media bar.
-PLAYER_W, PLAYER_H = 260, 44
+# The spoken notes: one speaker symbol bottom right that starts and stops them.
+PLAYER_W, PLAYER_H = 48, 48
 PLAYER_X, PLAYER_Y = WIDTH - 16 - PLAYER_W, HEIGHT - 36 - PLAYER_H
 PLAYER_NAME = "Player"  # name prefix of the separate buttons 1.2.0 wrote; an import drops them
 THEMES = {

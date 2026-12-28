@@ -24,8 +24,8 @@ plugin; "Slides" then appears in the sidebar.
 - Design: themes `light`, `dark`, `paper`, or your company's `.pptx` / `.potx` as design template. The panel
   preview does not show a template's look; the exported file does.
 - Nothing plays by itself. A click on a video or audio starts it, the next click stops (pauses) it.
-- The spoken notes are one start/stop button bottom right (keep x > 684, y > 444 free; the panel warns
-  otherwise). PowerPoint shows its own media bar with a slider under it; LibreOffice has the button only.
+- The spoken notes are one speaker symbol bottom right; a click starts and stops them (keep x > 896, y > 456
+  free; the panel warns otherwise).
 - LibreOffice starts every embedded medium on its own, so each slide stops its media as it appears
   (measured with LibreOffice 24.2: silent until clicked).
 

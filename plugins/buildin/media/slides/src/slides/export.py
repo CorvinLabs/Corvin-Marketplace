@@ -178,30 +178,10 @@ def _speaker_icon() -> io.BytesIO:
     return out
 
 
-def _player_face() -> io.BytesIO:
-    """The narration's start/stop button: play/pause and a loudspeaker. No painted slider - the real one, with
-    seeking, is PowerPoint's media bar under this object, which takes the object's width."""
-    image = Image.new("RGB", (PLAYER_W * 4, PLAYER_H * 4), (232, 155, 44))
-    draw = ImageDraw.Draw(image)
-    white, mid = (255, 255, 255), PLAYER_H * 2
-    draw.polygon([(150, mid - 46), (150, mid + 46), (226, mid)], fill=white)
-    for left in (262, 300):
-        draw.rectangle((left, mid - 46, left + 22, mid + 46), fill=white)
-    x = PLAYER_W * 4 - 330
-    draw.polygon([(x, mid - 24), (x + 30, mid - 24), (x + 74, mid - 62), (x + 74, mid + 62), (x + 30, mid + 24),
-                  (x, mid + 24)], fill=white)
-    for radius in (40, 72):
-        draw.arc((x + 74 - radius, mid - radius, x + 74 + radius, mid + radius), -48, 48, fill=white, width=14)
-    out = io.BytesIO()
-    image.save(out, "PNG")
-    out.seek(0)
-    return out
-
-
 def _audio(shapes, path: Path, x, y, w, h, name: str = "Audio") -> int:
     mime = "audio/wav" if path.suffix == ".wav" else "audio/mpeg"
-    face = _player_face() if name == "Narration" else _speaker_icon()
-    movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), poster_frame_image=face, mime_type=mime)
+    movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), poster_frame_image=_speaker_icon(),
+                             mime_type=mime)
     movie._element.find(qn("p:nvPicPr")).find(qn("p:cNvPr")).set("name", name)  # not the hash file name
     # python-pptx has no add_audio: turn the video reference into an audio reference.
     nv = movie._element.find(qn("p:nvPicPr")).find(qn("p:nvPr"))

@@ -52,20 +52,21 @@ def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
     xml = _xml(tmp_path / "o.pptx")
     assert 'name="Narration"' in xml and "a:audioFile" in xml
     picture = next(s for s in pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes if s.name == "Narration")
-    assert picture.width == 260 * 12700
+    assert picture.width == 48 * 12700
     with zipfile.ZipFile(tmp_path / "o.pptx") as archive:
         posters = [archive.read(n) for n in archive.namelist() if n.startswith("ppt/media/") and n.endswith(".png")]
-    assert len(posters) == 1 and posters[0][16:24] == (1040).to_bytes(4, "big") + (176).to_bytes(4, "big")
+    assert len(posters) == 1 and posters[0][16:24] == (256).to_bytes(4, "big") * 2
 
 
-def test_the_narration_is_one_start_stop_object_and_never_plays_by_itself(tmp_path: Path) -> None:
+def test_the_narration_is_one_speaker_symbol_and_never_plays_by_itself(tmp_path: Path) -> None:
     (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
     path, deck = _deck(tmp_path, {"op": "set_narration", "slide_id": "s1", "file": str(tmp_path / "a.mp3")})
     export(deck, path, tmp_path / "o.pptx")
     shapes = pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes
     narration = next(s for s in shapes if s.name == "Narration")
     assert [s.name for s in shapes if s.name.startswith("Player")] == []  # no extra buttons
-    assert (narration.width, narration.height) == (260 * 12700, 44 * 12700)  # wide: the media bar gets a slider
+    assert (narration.width, narration.height) == (48 * 12700, 48 * 12700)
+    assert (narration.left, narration.top) == (896 * 12700, 456 * 12700)  # bottom right
     xml = _xml(tmp_path / "o.pptx")
     assert "playFrom" not in xml and 'cmd="stop"' in xml  # nothing runs without a click
     trigger, = xml.split('nodeType="interactiveSeq"')[1:]
