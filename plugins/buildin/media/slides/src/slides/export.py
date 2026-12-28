@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
@@ -162,16 +163,35 @@ def _drawing(slide, element: dict, assets: Path, dark: bool) -> None:
                 _dash_and_alpha(item, stroke.get("dash", "solid"), stroke.get("opacity", 1) * layer_alpha)
 
 
+def _speaker_icon() -> io.BytesIO:
+    """What the audio looks like on the slide: a loudspeaker on amber, readable on every theme. Opaque,
+    because LibreOffice paints transparent parts of a media poster dark grey."""
+    image = Image.new("RGB", (256, 256), (232, 155, 44))
+    draw = ImageDraw.Draw(image)
+    white = (255, 255, 255)
+    draw.polygon([(56, 100), (90, 100), (134, 60), (134, 196), (90, 156), (56, 156)], fill=white)
+    for radius in (34, 62):
+        draw.arc((134 - radius, 128 - radius, 134 + radius, 128 + radius), -48, 48, fill=white, width=14)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    out.seek(0)
+    return out
+
+
 def _audio(shapes, path: Path, x, y, w, h) -> int:
     mime = "audio/wav" if path.suffix == ".wav" else "audio/mpeg"
-    movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), mime_type=mime)
+    movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), poster_frame_image=_speaker_icon(),
+                             mime_type=mime)
+    movie._element.find(qn("p:nvPicPr")).find(qn("p:cNvPr")).set("name", "Audio")  # not the hash file name
     # python-pptx has no add_audio: turn the video reference into an audio reference.
     nv = movie._element.find(qn("p:nvPicPr")).find(qn("p:nvPr"))
     video = nv.find(qn("a:videoFile"))
     if video is not None:
         rid = video.get(qn("r:link"))
         nv.replace(video, video.makeelement(qn("a:audioFile"), {qn("r:link"): rid}))
-        shapes.part.rels[rid]._reltype = RT.AUDIO
+        rel = shapes.part.rels[rid]
+        rel._reltype = RT.AUDIO
+        rel.__dict__.pop("reltype", None)  # python-pptx caches it; without this the file still says "video"
     return movie.shape_id
 
 
@@ -291,7 +311,7 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
                         asset(layer["asset"])
                 _drawing(slide, element, assets, dark=not template and deck.get("theme") == "dark")
         if data.get("narration"):  # spoken notes start by themselves when the slide appears
-            media.append((_audio(slide.shapes, asset(data["narration"]), WIDTH - 72, HEIGHT - 72, 48, 48),
+            media.append((_audio(slide.shapes, asset(data["narration"]), WIDTH - 80, HEIGHT - 80, 64, 64),
                           "audio", True))
         apply_timing(slide, media)
         if data["notes"]:

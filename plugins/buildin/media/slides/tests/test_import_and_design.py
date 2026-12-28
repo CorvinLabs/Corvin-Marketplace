@@ -41,6 +41,29 @@ def test_audio_is_audio_in_the_timing_and_narration_starts_by_itself(tmp_path: P
     assert xml.count('cmd="playFrom(0.0)"') == 1  # the narration only, never the video
 
 
+def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
+    (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
+    path, deck = _deck(tmp_path, {"op": "set_narration", "slide_id": "s1", "file": str(tmp_path / "a.mp3")})
+    export(deck, path, tmp_path / "o.pptx")
+    rels = _xml(tmp_path / "o.pptx", "ppt/slides/_rels/slide1.xml.rels")
+    assert "relationships/audio" in rels and "relationships/video" not in rels
+    xml = _xml(tmp_path / "o.pptx")
+    assert 'name="Audio"' in xml and "a:audioFile" in xml
+    picture = pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes[-1]
+    assert picture.width == 64 * 12700
+    with zipfile.ZipFile(tmp_path / "o.pptx") as archive:
+        posters = [archive.read(n) for n in archive.namelist() if n.startswith("ppt/media/") and n.endswith(".png")]
+    assert len(posters) == 1 and posters[0][16:24] == (256).to_bytes(4, "big") * 2  # our 256 px speaker icon
+    # and it opens again as narration-less audio element, not as a video
+    again, _ = import_pptx(tmp_path / "o.pptx", tmp_path / "i.json", "x")
+    assert [e["type"] for e in again["slides"][0]["elements"]] == ["audio"]
+
+
+def test_notes_without_audio_are_reported(tmp_path: Path) -> None:
+    _, deck = _deck(tmp_path)
+    assert any("no spoken audio" in w for w in model.warnings(deck))
+
+
 def test_theme_colours_reach_the_file(tmp_path: Path) -> None:
     path, deck = _deck(tmp_path, {"op": "set_theme", "theme": "dark"})
     export(deck, path, tmp_path / "o.pptx")

@@ -367,6 +367,8 @@ def warnings(deck: dict) -> list[str]:
     """What will probably look wrong in the exported file."""
     out = []
     for number, slide in enumerate(deck["slides"], 1):
+        if slide["notes"].strip() and not slide.get("narration"):
+            out.append(f"slide {number}: the notes have no spoken audio yet (press Speak)")
         for element in slide["elements"]:
             where = f"slide {number}, element {element['element_id']}"
             x, y, w, h = (element[k] for k in "xywh")
