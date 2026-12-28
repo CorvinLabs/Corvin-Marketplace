@@ -13,6 +13,10 @@ plugin; "Slides" then appears in the sidebar.
 - Chat: ask the agent to build or change the deck; its changes appear within seconds. It cannot overwrite what
   you made without having read the latest version.
 - Download `.pptx`: native editable shapes, embedded media, speaker notes. The same deck gives the same bytes.
+- Present from the console: **Present** (full screen on this display, also F5 / Shift+F5) or **Presenter view**
+  (current and next slide, notes, clock) with an audience window for the beamer. Enter or P starts and stops the
+  narration, with a seek bar; arrows, Space, PageUp/PageDown (clickers), a number + Enter, B/W for a black or
+  white screen, V for the video, Esc to end. `?` shows all keys.
 
 - Open `.pptx` / `.potx`: takes over titles, notes, text, common shapes, lines, pictures, embedded video and
   audio, and keeps the file's design for the export (16:9 only). Charts, freeforms, transitions and animations
