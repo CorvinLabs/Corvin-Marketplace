@@ -102,3 +102,13 @@ test("a Markdown document that is no decision is a document, with sections of it
   assert.match(p, /say so once under "What it is about"/);
   assert.doesNotMatch(p, /source file|## Main flow/);
 });
+
+test("the prompts name the language set under Voice, and say nothing when none is set", async () => {
+  const { createRequire } = await import("node:module");
+  const vs = createRequire(import.meta.url)("../vscode/src/voiceSummary.js");
+  const args = { kind: "code", filePath: "a.js", content: "x", question: "why?" };
+  for (const build of [vs.buildPrompt, vs.buildQuestionPrompt]) {
+    assert.match(build({ ...args, language: "de" }), /Write every sentence in German/);
+    assert.doesNotMatch(build({ ...args, language: "" }), /Write every sentence in/);
+  }
+});

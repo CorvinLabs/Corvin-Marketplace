@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.124 (2026-12-28)
+
+- Voice Summary: the summary of a file, the answers to questions about it and their read-out use the language set under
+  CorvinOS > Voice. Spoken chat summaries follow it too.
+
 ## 0.6.123 (2026-12-27)
 
 - Voice call: a phone button in the chat and the side chat starts a spoken conversation with Corvin. Speech is recognised

@@ -75,7 +75,11 @@ class VoiceSummaryEngine {
     return saved;
   }
 
-  cacheKeyFor({ filePath, profile, content, lengthMinutes }) { return cacheKey({ filePath, profile, content, lengthMinutes }); }
+  /** The language set under CorvinOS > Voice ("" = none set). */
+  language() { return String(vscode.workspace.getConfiguration("corvinos").get("voice.language") || "").trim(); }
+
+  // the language is part of the key: changing the setting never shows a summary written in the old one
+  cacheKeyFor({ filePath, profile, content, lengthMinutes }) { return cacheKey({ filePath, profile: `${profile}|${this.language()}`, content, lengthMinutes }); }
 
   activeTarget() {
     // The file in front - or, while Voice Summary's own tab (or another webview) is the active editor, the file still visible beside
@@ -170,7 +174,7 @@ class VoiceSummaryEngine {
     let text;
     try {
       const session = await this._ensureSession();
-      const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content, lengthMinutes });
+      const prompt = buildPrompt({ kind: target.kind, profile, filePath: target.filePath, content: target.content, lengthMinutes, language: this.language() });
       text = await session.ask(prompt);
     } catch (e) {
       // A generation the person has since switched away from (renderActive bumped `_generation`) must not pop an
@@ -239,7 +243,7 @@ class VoiceSummaryEngine {
    * cached. `speak`: read the answer aloud via `ctl.speakStandalone` (fire-and-forget - the text answer is what the caller
    * awaits; the spoken read-out runs alongside it, not before it). */
   async askAbout(target, question, { speak = false } = {}) {
-    const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question });
+    const prompt = buildQuestionPrompt({ kind: target.kind, filePath: target.filePath, content: target.content, question, language: this.language() });
     const answer = await this._work("Answering…", async () => (await this._ensureSession()).ask(prompt));
     if (speak && answer && typeof this.ctl.speakStandalone === "function") {
       this.ctl.speakStandalone(answer).then((heard) => this.postAudio(heard)).catch(() => {});

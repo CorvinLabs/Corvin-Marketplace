@@ -99,7 +99,17 @@ const MAX_CHARS = 60_000; // ~15k tokens of raw text; above this the file is sum
 
 /** The chat turn's text. Headings are demanded verbatim so the webview and the E2E test can both split the answer into sections
  * without an extra model call - the one piece of structure this MVP asks the model to hold to. */
-function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
+/** The sentence that fixes the language of an answer to the one set under Voice; "" when none is set there (the console's
+ * own language setting then applies). */
+function languageRule(language) {
+  const code = String(language || "").trim().split("-")[0].toLowerCase();
+  if (!code) return "";
+  let name = code;
+  try { name = new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch { /* not a language code: said as it is */ }
+  return `Write every sentence in ${name}, whatever language the file or these instructions are in. Keep code names as they are.`;
+}
+
+function buildPrompt({ kind, profile, filePath, content, lengthMinutes, language }) {
   const p = PROFILES[profile] || PROFILES[DEFAULT_PROFILE];
   const { what, headings } = kindOf(kind);
   const truncated = String(content || "").length > MAX_CHARS;
@@ -117,6 +127,7 @@ function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
     "Reply in Markdown using EXACTLY these level-2 headings, in this order, and no others:",
     ...headings.map((h) => `## ${h}`),
     "",
+    languageRule(language) && `${languageRule(language)} Only the headings above stay exactly as written.`,
     truncated ? `The file was too large and is shown truncated below; say so once under "${headings[0]}" if that limits your answer.` : "",
     `File: ${filePath || "(unsaved)"}`,
     "```",
@@ -129,13 +140,14 @@ function buildPrompt({ kind, profile, filePath, content, lengthMinutes }) {
  * default, "Frage oder Anmerkung"). Sent on the SAME hidden session as `buildPrompt`'s turns, so a prior summary of this or
  * another file may already be in that session's history - the file is repeated here anyway so the answer is correct even
  * when no summary was generated first (e.g. a question asked right away, or about a different file than the last summary). */
-function buildQuestionPrompt({ kind, filePath, content, question }) {
+function buildQuestionPrompt({ kind, filePath, content, question, language }) {
   const truncated = String(content || "").length > MAX_CHARS;
   const body = truncated ? `${String(content).slice(0, MAX_CHARS)}\n\n[... truncated: the file continues past this point ...]` : String(content || "");
   const { what } = kindOf(kind);
   return [
     `A person reading ${what} in their editor has a follow-up question about it. Answer briefly and plainly, in Markdown`,
     "without headings (this is a short chat reply, not another full summary); reference concrete lines or symbols where helpful.",
+    ...(languageRule(language) ? [languageRule(language)] : []),
     "",
     `File: ${filePath || "(unsaved)"}`,
     "```",
@@ -278,6 +290,6 @@ class VoiceSummarySession {
 module.exports = {
   FORMAT_VERSION, PROFILES, DEFAULT_PROFILE, CODE_HEADINGS, ADR_HEADINGS, DOC_HEADINGS, kindOf,
   DEFAULT_LENGTH_MINUTES, MIN_LENGTH_MINUTES, MAX_LENGTH_MINUTES,
-  detectKind, isExcluded, contentHash, cacheKey, buildPrompt, buildQuestionPrompt, parseSections,
+  detectKind, isExcluded, contentHash, cacheKey, buildPrompt, buildQuestionPrompt, languageRule, parseSections,
   VoiceSummaryCache, VoiceSummarySession,
 };

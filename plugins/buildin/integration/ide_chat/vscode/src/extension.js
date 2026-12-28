@@ -1336,7 +1336,7 @@ class ChatController {
         let error = false;
         try {
           // The view that sent the turn speaks it unless a claim was made already; a watcher only when the sender is gone (docs/ADR-0010).
-          const heard = await this.client.tts(job.text, "auto", job.sid, job.turnId ? { turnId: job.turnId, origin: job.origin } : undefined, voiceLang());
+          const heard = await this.client.tts(job.text, configuredVoiceLang() || "auto", job.sid, job.turnId ? { turnId: job.turnId, origin: job.origin } : undefined, voiceLang());
           if (heard) {
             this._lastAudio = { id: job.id, data: heard.data, mime: heard.mime };   // if the view may not play it, the host does
             this.post({ type: "audio", mime: heard.mime, base64: Buffer.from(heard.data).toString("base64"), id: job.id, autoplay: cfg().get("voice.autoplay") !== false });
