@@ -20,6 +20,9 @@ plugin; "Slides" then appears in the sidebar.
 - Design: themes `light`, `dark`, `paper`, or your company's `.pptx` / `.potx` as design template. The panel
   preview does not show a template's look; the exported file does.
 - Spoken notes start by themselves when the slide appears; other video and audio start on click.
+- Every audio on a slide has a small player: speaker icon and buttons for play, pause/resume and stop. The
+  buttons are click triggers inside the `.pptx` and work in the slide show. Narration's player sits bottom
+  right (keep x > 770, y > 470 free; the panel warns otherwise).
 
 ## Where it lives
 

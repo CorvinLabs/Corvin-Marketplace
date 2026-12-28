@@ -32,8 +32,31 @@ def _autoplay(shape_ids: list[int], ids) -> str:
             f'<p:nextCondLst><p:cond evt="onNext" delay="0">{slide}</p:cond></p:nextCondLst></p:seq>')
 
 
-def apply_timing(slide, media: list[tuple[int, str, bool]]) -> None:
-    """``media``: (shape id, "video"|"audio", start automatically). Replaces what python-pptx wrote."""
+#: The media commands PowerPoint's own "Play / Pause / Stop" triggers use: command and preset id.
+COMMANDS = {"play": ("playFrom(0.0)", 1), "pause": ("togglePause", 2), "stop": ("stop", 3)}
+
+
+def _trigger(button_id: int, action: str, media_id: int, ids) -> str:
+    """A click on the button shape runs the command on the medium (an "interactive sequence")."""
+    command, preset = COMMANDS[action]
+    click = f'<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="{button_id}"/></p:tgtEl></p:cond>'
+    start = '<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+    sequence, outer, inner, effect, behaviour = (next(ids) for _ in range(5))
+    return (f'<p:seq concurrent="1" nextAc="seek"><p:cTn id="{sequence}" restart="whenNotActive" fill="hold" '
+            f'evtFilter="cancelBubble" nodeType="interactiveSeq"><p:stCondLst>{click}</p:stCondLst>'
+            f'<p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst>'
+            f'<p:par><p:cTn id="{outer}" fill="hold">{start}<p:childTnLst>'
+            f'<p:par><p:cTn id="{inner}" fill="hold">{start}<p:childTnLst>'
+            f'<p:par><p:cTn id="{effect}" presetID="{preset}" presetClass="mediacall" presetSubtype="0" fill="hold" '
+            f'nodeType="clickEffect">{start}<p:childTnLst><p:cmd type="call" cmd="{command}"><p:cBhvr>'
+            f'<p:cTn id="{behaviour}" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="{media_id}"/></p:tgtEl>'
+            f'</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst>'
+            f'</p:cTn></p:par></p:childTnLst></p:cTn><p:nextCondLst>{click}</p:nextCondLst></p:seq>')
+
+
+def apply_timing(slide, media: list[tuple[int, str, bool]], controls: list[tuple[int, str, int]] = ()) -> None:
+    """``media``: (shape id, "video"|"audio", start automatically). ``controls``: (button shape id, "play"|
+    "pause"|"stop", media shape id). Replaces what python-pptx wrote."""
     root = slide._element
     for old in root.findall(qn("p:timing")):
         root.remove(old)
@@ -41,7 +64,8 @@ def apply_timing(slide, media: list[tuple[int, str, bool]]) -> None:
         return
     ids = count(2)
     automatic = [spid for spid, _, auto in media if auto]
-    body = (_autoplay(automatic, ids) if automatic else "") + "".join(_player(k, s, ids) for s, k, _ in media)
+    body = ((_autoplay(automatic, ids) if automatic else "") + "".join(_player(k, s, ids) for s, k, _ in media)
+            + "".join(_trigger(button, action, medium, ids) for button, action, medium in controls))
     timing = parse_xml(
         f'<p:timing {nsdecls("p", "a", "r")}><p:tnLst><p:par>'
         f'<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>{body}</p:childTnLst>'

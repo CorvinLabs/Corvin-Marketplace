@@ -25,6 +25,10 @@ SHAPES = ("rect", "round-rect", "diamond", "ellipse", "triangle", "star", "hexag
 KINDS = ("text", "shape", "image", "video", "audio", "drawing")
 MEDIA = ("image", "video", "audio", "drawing")
 _FIELDS = {"text", "size", "bold", "bullets", "color", "fill", "shape", "x", "y", "w", "h"}
+# The media player on a slide: speaker icon plus play / pause / stop buttons, bottom right for narration.
+PLAYER_ICON, PLAYER_BUTTON, PLAYER_GAP, PLAYER_MARGIN = 48, 36, 6, 16
+PLAYER_WIDTH = 3 * PLAYER_BUTTON + 2 * PLAYER_GAP
+PLAYER_NAME = "Player"
 THEMES = {
     "light": {"bg": "#ffffff", "ink": "#1c1f2a", "accent": "#e89b2c", "font": "Calibri"},
     "dark": {"bg": "#14182a", "ink": "#f4f5f8", "accent": "#e89b2c", "font": "Calibri"},
@@ -369,6 +373,12 @@ def warnings(deck: dict) -> list[str]:
     for number, slide in enumerate(deck["slides"], 1):
         if slide["notes"].strip() and not slide.get("narration"):
             out.append(f"slide {number}: the notes have no spoken audio yet (press Speak)")
+        if slide.get("narration"):
+            left = WIDTH - PLAYER_MARGIN - PLAYER_WIDTH - PLAYER_GAP - PLAYER_ICON
+            top = HEIGHT - PLAYER_MARGIN - PLAYER_ICON
+            for element in slide["elements"]:
+                if element["x"] + element["w"] > left and element["y"] + element["h"] > top:
+                    out.append(f"slide {number}, element {element['element_id']}: lies under the audio player")
         for element in slide["elements"]:
             where = f"slide {number}, element {element['element_id']}"
             x, y, w, h = (element[k] for k in "xywh")

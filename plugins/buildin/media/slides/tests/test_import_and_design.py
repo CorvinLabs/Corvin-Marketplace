@@ -38,7 +38,8 @@ def test_audio_is_audio_in_the_timing_and_narration_starts_by_itself(tmp_path: P
     export(deck, path, tmp_path / "o.pptx")
     xml = _xml(tmp_path / "o.pptx")
     assert xml.count("<p:video>") == 1 and xml.count("<p:audio>") == 1
-    assert xml.count('cmd="playFrom(0.0)"') == 1  # the narration only, never the video
+    automatic = xml.split('nodeType="interactiveSeq"')[0]  # what runs without a click
+    assert automatic.count('cmd="playFrom(0.0)"') == 1  # the narration only, never the video
 
 
 def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
@@ -48,15 +49,29 @@ def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
     rels = _xml(tmp_path / "o.pptx", "ppt/slides/_rels/slide1.xml.rels")
     assert "relationships/audio" in rels and "relationships/video" not in rels
     xml = _xml(tmp_path / "o.pptx")
-    assert 'name="Audio"' in xml and "a:audioFile" in xml
-    picture = pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes[-1]
-    assert picture.width == 64 * 12700
+    assert 'name="Narration"' in xml and "a:audioFile" in xml
+    picture = next(s for s in pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes if s.name == "Narration")
+    assert picture.width == 48 * 12700
     with zipfile.ZipFile(tmp_path / "o.pptx") as archive:
         posters = [archive.read(n) for n in archive.namelist() if n.startswith("ppt/media/") and n.endswith(".png")]
     assert len(posters) == 1 and posters[0][16:24] == (256).to_bytes(4, "big") * 2  # our 256 px speaker icon
-    # and it opens again as narration-less audio element, not as a video
-    again, _ = import_pptx(tmp_path / "o.pptx", tmp_path / "i.json", "x")
-    assert [e["type"] for e in again["slides"][0]["elements"]] == ["audio"]
+
+
+def test_the_slide_has_a_player_that_starts_pauses_and_stops_the_audio(tmp_path: Path) -> None:
+    (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
+    path, deck = _deck(tmp_path, {"op": "set_narration", "slide_id": "s1", "file": str(tmp_path / "a.mp3")})
+    export(deck, path, tmp_path / "o.pptx")
+    shapes = {s.name: s.shape_id for s in pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes}
+    xml = _xml(tmp_path / "o.pptx")
+    triggers = xml.split('nodeType="interactiveSeq"')[1:]
+    assert len(triggers) == 3
+    for trigger, (action, command) in zip(triggers, [("play", "playFrom(0.0)"), ("pause", "togglePause"),
+                                                     ("stop", "stop")]):
+        assert f'spid="{shapes["Player " + action]}"' in trigger.split("<p:childTnLst>")[0]  # clicked
+        assert f'cmd="{command}"' in trigger and f'spid="{shapes["Narration"]}"' in trigger  # acts on
+    # opened again: the narration is the slide's narration and the buttons are not copied as shapes
+    again, report = import_pptx(tmp_path / "o.pptx", tmp_path / "i.json", "x")
+    assert report == [] and again["slides"][0]["elements"] == [] and again["slides"][0]["narration"].endswith(".mp3")
 
 
 def test_notes_without_audio_are_reported(tmp_path: Path) -> None:

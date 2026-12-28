@@ -17,11 +17,13 @@ from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
-from .deck import HEIGHT, THEMES, WIDTH, DeckError, assets_dir, warnings
+from .deck import (HEIGHT, PLAYER_BUTTON, PLAYER_GAP, PLAYER_ICON, PLAYER_MARGIN, PLAYER_NAME, PLAYER_WIDTH,
+                   THEMES, WIDTH, DeckError, assets_dir, warnings)
 from .importer import open_presentation
 from .timing import apply_timing
 
@@ -178,11 +180,11 @@ def _speaker_icon() -> io.BytesIO:
     return out
 
 
-def _audio(shapes, path: Path, x, y, w, h) -> int:
+def _audio(shapes, path: Path, x, y, w, h, name: str = "Audio") -> int:
     mime = "audio/wav" if path.suffix == ".wav" else "audio/mpeg"
     movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), poster_frame_image=_speaker_icon(),
                              mime_type=mime)
-    movie._element.find(qn("p:nvPicPr")).find(qn("p:cNvPr")).set("name", "Audio")  # not the hash file name
+    movie._element.find(qn("p:nvPicPr")).find(qn("p:cNvPr")).set("name", name)  # not the hash file name
     # python-pptx has no add_audio: turn the video reference into an audio reference.
     nv = movie._element.find(qn("p:nvPicPr")).find(qn("p:nvPr"))
     video = nv.find(qn("a:videoFile"))
@@ -193,6 +195,21 @@ def _audio(shapes, path: Path, x, y, w, h) -> int:
         rel._reltype = RT.AUDIO
         rel.__dict__.pop("reltype", None)  # python-pptx caches it; without this the file still says "video"
     return movie.shape_id
+
+
+def _buttons(shapes, audio_id: int, x: float, y: float) -> list[tuple[int, str, int]]:
+    """Play, pause and stop beside the speaker: ordinary shapes that trigger the audio on click."""
+    controls = []
+    for index, (action, label) in enumerate((("play", "►"), ("pause", "II"), ("stop", "■"))):
+        button = _preset(shapes, "round-rect", x + index * (PLAYER_BUTTON + PLAYER_GAP), y, PLAYER_BUTTON,
+                         PLAYER_BUTTON, "#1c1f2a", AMBER, 1.5)
+        button.name = f"{PLAYER_NAME} {action}"
+        frame = button.text_frame
+        frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        _write(frame, label, 16, "#ffffff", True)
+        frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+        controls.append((button.shape_id, action, audio_id))
+    return controls
 
 
 def _from_template(path: Path):
@@ -280,6 +297,7 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
             box = slide.shapes.add_textbox(_emu(48), _emu(24), _emu(864), _emu(72))
             _write(box.text_frame, data["title"], 32, ink, True, font=font)
         media: list[tuple[int, str, bool]] = []
+        controls: list[tuple[int, str, int]] = []
         for element in data["elements"]:
             kind = element["type"]
             x, y, w, h = (element[k] for k in "xywh")
@@ -304,16 +322,23 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
                     mime_type="video/mp4")
                 media.append((movie.shape_id, "video", False))
             elif kind == "audio":
-                media.append((_audio(slide.shapes, asset(element["asset"]), x, y, w, h), "audio", False))
+                audio_id = _audio(slide.shapes, asset(element["asset"]), x, y, w, h)
+                media.append((audio_id, "audio", False))
+                # beside the speaker, or before it when there is no room to the right
+                left = x + w + PLAYER_GAP if x + w + PLAYER_WIDTH + PLAYER_GAP <= WIDTH else x - PLAYER_WIDTH - PLAYER_GAP
+                controls += _buttons(slide.shapes, audio_id, left, y + (h - PLAYER_BUTTON) / 2)
             else:
                 for layer in element["layers"]:
                     if layer.get("type") == "image":
                         asset(layer["asset"])
                 _drawing(slide, element, assets, dark=not template and deck.get("theme") == "dark")
         if data.get("narration"):  # spoken notes start by themselves when the slide appears
-            media.append((_audio(slide.shapes, asset(data["narration"]), WIDTH - 80, HEIGHT - 80, 64, 64),
-                          "audio", True))
-        apply_timing(slide, media)
+            left, top = WIDTH - PLAYER_MARGIN - PLAYER_WIDTH, HEIGHT - PLAYER_MARGIN - PLAYER_ICON
+            narration = _audio(slide.shapes, asset(data["narration"]), left - PLAYER_GAP - PLAYER_ICON, top,
+                               PLAYER_ICON, PLAYER_ICON, "Narration")
+            media.append((narration, "audio", True))
+            controls += _buttons(slide.shapes, narration, left, top + (PLAYER_ICON - PLAYER_BUTTON) / 2)
+        apply_timing(slide, media, controls)
         if data["notes"]:
             slide.notes_slide.notes_text_frame.text = data["notes"]
     buffer = io.BytesIO()

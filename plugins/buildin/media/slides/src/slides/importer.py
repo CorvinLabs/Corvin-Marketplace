@@ -12,7 +12,8 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 
-from .deck import (MAX_ELEMENTS, MAX_SLIDES, MAX_TEXT, DeckError, _sniff, add_asset, new_deck, save)
+from .deck import (MAX_ELEMENTS, MAX_SLIDES, MAX_TEXT, PLAYER_NAME, DeckError, _sniff, add_asset, new_deck,
+                   save)
 
 MAX_UNPACKED, MAX_ENTRIES = 600 * 1024 * 1024, 5000
 _SHAPES = {
@@ -222,10 +223,16 @@ def import_pptx(source: Path, deck_path: Path, title: str) -> tuple[dict, list[s
         for source_slide in slides[:MAX_SLIDES]:
             elements: list[dict] = []
             heading = source_slide.shapes.title
+            narration = None
             for shape in source_slide.shapes:
                 if heading is not None and shape.shape_id == heading.shape_id:
                     continue
+                if shape.name.startswith(f"{PLAYER_NAME} "):  # our own buttons; the export writes new ones
+                    continue
+                before = len(elements)
                 reader.shape(shape, (0, 0, 1, 1), elements)
+                if shape.name == "Narration" and len(elements) > before and elements[-1]["type"] == "audio":
+                    narration = elements.pop()["asset"]
             if len(elements) > MAX_ELEMENTS:
                 reader.lost["elements over the per-slide limit"] += len(elements) - MAX_ELEMENTS
             for element in elements[:MAX_ELEMENTS]:
@@ -237,6 +244,8 @@ def import_pptx(source: Path, deck_path: Path, title: str) -> tuple[dict, list[s
             deck["slides"].append({
                 "slide_id": uuid.uuid4().hex[:8], "title": _clean(heading.text if heading is not None else ""),
                 "notes": _clean(notes), "added_by": "user", "elements": elements[:MAX_ELEMENTS]})
+            if narration:
+                deck["slides"][-1]["narration"] = narration
     if abs(width / height - 16 / 9) < 0.02:
         deck["template"] = add_asset(deck_path, str(source))
     else:
