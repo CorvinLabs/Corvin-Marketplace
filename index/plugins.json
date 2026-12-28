@@ -2,7 +2,7 @@
   "version": "2.0",
   "schema": "ADR-0511",
   "generated_at": "2026-12-19T13:31:57Z",
-  "plugin_count": 43,
+  "plugin_count": 44,
   "plugins": [
     {
       "id": "plugin:contributor-integration-slack_notifier",
@@ -1626,6 +1626,54 @@
             "icon": "palette",
             "route": "/paint",
             "component": "PaintPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-slides",
+      "type": "plugin",
+      "name": "Slides",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "presentation_editing",
+        "pptx_export",
+        "narration"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "slides-panel",
+            "title": "Slides",
+            "icon": "layers",
+            "route": "/slides",
+            "component": "SlidesPage",
             "category": "media"
           }
         ]
@@ -3265,6 +3313,54 @@
       "security_audit": {
         "audited": false
       }
+    },
+    "plugin:buildin-media-slides": {
+      "id": "plugin:buildin-media-slides",
+      "type": "plugin",
+      "name": "Slides",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "presentation_editing",
+        "pptx_export",
+        "narration"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "slides-panel",
+            "title": "Slides",
+            "icon": "layers",
+            "route": "/slides",
+            "component": "SlidesPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
     }
   },
   "by_category": {
@@ -4046,6 +4142,54 @@
               "icon": "palette",
               "route": "/paint",
               "component": "PaintPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-slides",
+        "type": "plugin",
+        "name": "Slides",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "presentation_editing",
+          "pptx_export",
+          "narration"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "slides-panel",
+              "title": "Slides",
+              "icon": "layers",
+              "route": "/slides",
+              "component": "SlidesPage",
               "category": "media"
             }
           ]
@@ -6543,6 +6687,54 @@
               "icon": "palette",
               "route": "/paint",
               "component": "PaintPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-slides",
+        "type": "plugin",
+        "name": "Slides",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "presentation_editing",
+          "pptx_export",
+          "narration"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "slides-panel",
+              "title": "Slides",
+              "icon": "layers",
+              "route": "/slides",
+              "component": "SlidesPage",
               "category": "media"
             }
           ]
