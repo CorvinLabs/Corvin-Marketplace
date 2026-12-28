@@ -1,0 +1,86 @@
+"""Opening existing presentations, themes, templates and the media timing, with the real python-pptx."""
+from __future__ import annotations
+
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+pptx = pytest.importorskip("pptx")
+
+from pptx.util import Inches  # noqa: E402
+
+from slides import deck as model  # noqa: E402
+from slides.export import export  # noqa: E402
+from slides.importer import import_pptx  # noqa: E402
+
+
+def _deck(tmp_path: Path, *ops) -> tuple[Path, dict]:
+    path = tmp_path / "d.json"
+    model.save(path, model.new_deck("T"))
+    slide = {"op": "add_slide", "slide_id": "s1", "title": "Title", "notes": "say this"}
+    return path, model.apply(path, [slide, *ops], "user")
+
+
+def _xml(path: Path, name: str = "ppt/slides/slide1.xml") -> str:
+    with zipfile.ZipFile(path) as archive:
+        return archive.read(name).decode()
+
+
+def test_audio_is_audio_in_the_timing_and_narration_starts_by_itself(tmp_path: Path) -> None:
+    (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
+    (tmp_path / "v.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 64)
+    video = {"type": "video", "file": str(tmp_path / "v.mp4"), "x": 0, "y": 0, "w": 100, "h": 60}
+    path, deck = _deck(tmp_path, {"op": "add_element", "slide_id": "s1", "element": video},
+                       {"op": "set_narration", "slide_id": "s1", "file": str(tmp_path / "a.mp3")})
+    export(deck, path, tmp_path / "o.pptx")
+    xml = _xml(tmp_path / "o.pptx")
+    assert xml.count("<p:video>") == 1 and xml.count("<p:audio>") == 1
+    assert xml.count('cmd="playFrom(0.0)"') == 1  # the narration only, never the video
+
+
+def test_theme_colours_reach_the_file(tmp_path: Path) -> None:
+    path, deck = _deck(tmp_path, {"op": "set_theme", "theme": "dark"})
+    export(deck, path, tmp_path / "o.pptx")
+    xml = _xml(tmp_path / "o.pptx")
+    assert "14182A" in xml and "F4F5F8" in xml
+    with pytest.raises(model.DeckError):
+        model.apply(path, [{"op": "set_theme", "theme": "neon"}], "user")
+
+
+def test_an_existing_presentation_opens_keeps_its_design_and_says_what_was_lost(tmp_path: Path) -> None:
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+
+    source = pptx.Presentation()
+    source.slide_width, source.slide_height = 12192000, 6858000
+    slide = source.slides.add_slide(source.slide_layouts[1])
+    slide.shapes.title.text = "Quarter"
+    slide.placeholders[1].text = "one\ntwo"
+    slide.shapes.add_textbox(Inches(1), Inches(5), Inches(4), Inches(1)).text_frame.text = "free text"
+    data = CategoryChartData()
+    data.categories = ["a"]
+    data.add_series("s", [1])
+    slide.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, 0, 0, Inches(2), Inches(2), data)
+    slide.notes_slide.notes_text_frame.text = "note"
+    source.save(tmp_path / "in.pptx")
+
+    path = tmp_path / "i.json"
+    deck, report = import_pptx(tmp_path / "in.pptx", path, "Imported")
+    got = deck["slides"][0]
+    assert (got["title"], got["notes"]) == ("Quarter", "note")
+    assert [e["text"] for e in got["elements"]] == ["one\ntwo", "free text"]
+    assert got["elements"][0]["bullets"] is True
+    assert report == ["1× chart"]
+    assert deck["template"].endswith(".pptx")
+    export(deck, path, tmp_path / "o.pptx")
+    reopened = pptx.Presentation(str(tmp_path / "o.pptx"))
+    assert len(reopened.slides) == 1 and reopened.slides[0].shapes.title.text == "Quarter"
+
+
+def test_a_file_that_is_not_a_presentation_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "x.pptx").write_bytes(b"not a zip")
+    with pytest.raises(model.DeckError):
+        import_pptx(tmp_path / "x.pptx", tmp_path / "i.json", "x")

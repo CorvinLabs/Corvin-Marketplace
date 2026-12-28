@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import fcntl
 import hashlib
 import json
 import math
@@ -26,6 +25,11 @@ SHAPES = ("rect", "round-rect", "diamond", "ellipse", "triangle", "star", "hexag
 KINDS = ("text", "shape", "image", "video", "audio", "drawing")
 MEDIA = ("image", "video", "audio", "drawing")
 _FIELDS = {"text", "size", "bold", "bullets", "color", "fill", "shape", "x", "y", "w", "h"}
+THEMES = {
+    "light": {"bg": "#ffffff", "ink": "#1c1f2a", "accent": "#e89b2c", "font": "Calibri"},
+    "dark": {"bg": "#14182a", "ink": "#f4f5f8", "accent": "#e89b2c", "font": "Calibri"},
+    "paper": {"bg": "#f7f1e3", "ink": "#2b2a27", "accent": "#b4552d", "font": "Georgia"},
+}
 
 
 class DeckError(ValueError):
@@ -54,9 +58,22 @@ def save(path: Path, deck: dict) -> None:
 
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[None]:
-    with open(f"{path}.lock", "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        yield
+    with open(f"{path}.lock", "a+") as fh:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
 
 
 def assets_dir(deck_path: Path) -> Path:
@@ -211,6 +228,20 @@ def _apply_one(deck_path: Path, deck: dict, op: dict, actor: str, stale: bool) -
     name = op.get("op")
     if name == "set_title":
         deck["title"] = _text(op.get("title"), "title")
+    elif name == "set_theme":
+        if op.get("theme") not in THEMES:
+            raise DeckError(f"theme must be one of {', '.join(THEMES)}")
+        deck["theme"] = op["theme"]
+        deck.pop("template", None)
+    elif name == "set_template":
+        source = op.get("file")
+        if not isinstance(source, str) or not Path(source).is_file():
+            raise DeckError("set_template needs a .pptx or .potx file")
+        if Path(source).read_bytes()[:4] != b"PK\x03\x04":
+            raise DeckError("this is not a PowerPoint file")
+        deck["template"] = add_asset(deck_path, source)
+    elif name == "remove_template":
+        deck.pop("template", None)
     elif name == "add_slide":
         if len(deck["slides"]) >= MAX_SLIDES:
             raise DeckError(f"a deck holds at most {MAX_SLIDES} slides")

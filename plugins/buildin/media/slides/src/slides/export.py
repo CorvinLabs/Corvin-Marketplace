@@ -1,4 +1,8 @@
-"""Deck -> .pptx with native shapes, embedded video and embedded audio. Same deck, same bytes."""
+"""Deck -> .pptx with native shapes, embedded video and audio. Same deck, same bytes.
+
+The deck's theme sets background, text colour and font. A deck with a design template (a company .pptx or
+.potx) takes all of that from the template instead; only what the person set explicitly is written.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -16,7 +20,9 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
-from .deck import HEIGHT, WIDTH, DeckError, assets_dir, warnings
+from .deck import HEIGHT, THEMES, WIDTH, DeckError, assets_dir, warnings
+from .importer import open_presentation
+from .timing import apply_timing
 
 PX = 12700  # EMU per slide pixel
 INK, AMBER = "#1c1f2a", "#e89b2c"
@@ -41,14 +47,22 @@ def _rgb(colour: str, default: str = INK) -> RGBColor:
         return RGBColor.from_string(default.lstrip("#").upper())
 
 
-def _write(frame, text: str, size: float, colour: str, bold: bool = False, bullets: bool = False) -> None:
+def _write(frame, text: str, size: float | None, colour: str | None, bold: bool = False, bullets: bool = False,
+           font: str | None = None) -> None:
+    """``None`` for size, colour or font means: inherit from the design."""
     frame.word_wrap = True
     for index, line in enumerate(text.split("\n")):
         paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
         run = paragraph.add_run()
         run.text = f"• {line}" if bullets and line else line
-        run.font.size, run.font.bold = Pt(size), bold
-        run.font.color.rgb = _rgb(colour)
+        if size:
+            run.font.size = Pt(size)
+        if bold:
+            run.font.bold = True
+        if colour:
+            run.font.color.rgb = _rgb(colour)
+        if font:
+            run.font.name = font
 
 
 def _line(shapes, shape: str, x1, y1, x2, y2, colour: str, width: float):
@@ -83,7 +97,7 @@ def _dash_and_alpha(item, dash: str, opacity: float) -> None:
             colour.append(colour.makeelement(qn("a:alpha"), {"val": str(int(max(opacity, 0) * 100000))}))
 
 
-def _drawing(slide, element: dict, assets: Path) -> None:
+def _drawing(slide, element: dict, assets: Path, dark: bool) -> None:
     """A Paint canvas as native shapes, scaled into the element's box."""
     points = []
     for layer in element["layers"]:
@@ -105,6 +119,9 @@ def _drawing(slide, element: dict, assets: Path) -> None:
         return element["x"] + (x - left) * scale, element["y"] + (y - top) * scale
 
     shapes = slide.shapes
+    if dark:  # Paint draws on white with dark ink: keep that sheet under the drawing
+        _preset(shapes, "rect", element["x"] - 8, element["y"] - 8, span_x * scale + 16, span_y * scale + 16,
+                "#ffffff", "#ffffff", 0.25)
     for layer in element["layers"]:
         layer_alpha = layer.get("opacity", 1)
         if layer.get("type") == "image":
@@ -133,7 +150,7 @@ def _drawing(slide, element: dict, assets: Path) -> None:
                     fill = (stroke.get("fill_color") or colour) if stroke.get("fill") else None
                     item = _preset(shapes, kind, min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1),
                                    fill, colour, width)
-                else:  # pen, and the eraser, which is a white stroke on a white slide
+                else:  # pen, and the eraser, which is a white stroke on white
                     if len(pts) == 1:
                         pts.append((pts[0][0] + 0.5, pts[0][1]))
                     builder = shapes.build_freeform(pts[0][0], pts[0][1], scale=PX)
@@ -145,15 +162,42 @@ def _drawing(slide, element: dict, assets: Path) -> None:
                 _dash_and_alpha(item, stroke.get("dash", "solid"), stroke.get("opacity", 1) * layer_alpha)
 
 
-def _audio(shapes, path: Path, x, y, w, h) -> None:
+def _audio(shapes, path: Path, x, y, w, h) -> int:
     mime = "audio/wav" if path.suffix == ".wav" else "audio/mpeg"
     movie = shapes.add_movie(str(path), _emu(x), _emu(y), _emu(w), _emu(h), mime_type=mime)
     # python-pptx has no add_audio: turn the video reference into an audio reference.
     nv = movie._element.find(qn("p:nvPicPr")).find(qn("p:nvPr"))
     video = nv.find(qn("a:videoFile"))
-    rid = video.get(qn("r:link"))
-    nv.replace(video, video.makeelement(qn("a:audioFile"), {qn("r:link"): rid}))
-    shapes.part.rels[rid]._reltype = RT.AUDIO
+    if video is not None:
+        rid = video.get(qn("r:link"))
+        nv.replace(video, video.makeelement(qn("a:audioFile"), {qn("r:link"): rid}))
+        shapes.part.rels[rid]._reltype = RT.AUDIO
+    return movie.shape_id
+
+
+def _from_template(path: Path):
+    """The template's design without its slides, at the deck's 16:9 size."""
+    prs = open_presentation(path)
+    if abs(prs.slide_width / prs.slide_height - WIDTH / HEIGHT) > 0.02:
+        raise DeckError("the design template must have the 16:9 format")
+    ids = prs.slides._sldIdLst
+    for slide_id in list(ids):
+        prs.part.drop_rel(slide_id.get(qn("r:id")))
+        ids.remove(slide_id)
+    prs.slide_width, prs.slide_height = _emu(WIDTH), _emu(HEIGHT)
+    return prs
+
+
+def _layout(prs):
+    """The template's "title only" layout, else any with a title, else its last one."""
+    def types(layout):
+        return [p.placeholder_format.type for p in layout.placeholders]
+
+    for layout in prs.slide_layouts:
+        if layout.name == "Title Only":
+            return layout
+    titled = [layout for layout in prs.slide_layouts if 1 in types(layout) or 3 in types(layout)]
+    return min(titled, key=lambda la: len(types(la))) if titled else prs.slide_layouts[len(prs.slide_layouts) - 1]
 
 
 def _normalise(data: bytes) -> bytes:
@@ -172,61 +216,93 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
     if not deck["slides"]:
         raise DeckError("the deck has no slides")
     assets = assets_dir(deck_path)
-    prs = Presentation()
-    prs.slide_width, prs.slide_height = _emu(WIDTH), _emu(HEIGHT)
+
+    def asset(name: str) -> Path:
+        path = assets / name
+        if not path.is_file():
+            raise DeckError("a media file of this deck is missing; add it again")
+        return path
+
+    template = deck.get("template")
+    theme = THEMES[deck.get("theme", "light")]
+    ink = None if template else theme["ink"]
+    font = None if template else theme["font"]
+    if template:
+        prs = _from_template(asset(template))
+        layout = _layout(prs)
+    else:
+        prs = Presentation()
+        prs.slide_width, prs.slide_height = _emu(WIDTH), _emu(HEIGHT)
+        layout = prs.slide_layouts[5]  # "Title Only": titles show in the outline view
     fixed = dt.datetime(2000, 1, 1)
     props = prs.core_properties
     props.title, props.author, props.last_modified_by = deck["title"], "CorvinOS Slides", "CorvinOS Slides"
     props.created = props.modified = fixed
+
     for data in deck["slides"]:
-        slide = prs.slides.add_slide(prs.slide_layouts[5])  # "Title Only": titles show in the outline view
+        slide = prs.slides.add_slide(layout)
         title = slide.shapes.title
-        if data["title"]:
-            title.left, title.top, title.width, title.height = _emu(48), _emu(24), _emu(864), _emu(72)
-            _write(title.text_frame, data["title"], 32, INK, bold=True)
-        else:
+        for placeholder in list(slide.placeholders):
+            if title is None or placeholder.shape_id != title.shape_id:
+                placeholder._element.getparent().remove(placeholder._element)
+        if not template:
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = _rgb(theme["bg"])
+        if title is not None and data["title"]:
+            if not template:
+                title.left, title.top, title.width, title.height = _emu(48), _emu(24), _emu(864), _emu(72)
+                _write(title.text_frame, data["title"], 32, ink, True, font=font)
+            else:
+                title.text_frame.text = data["title"]
+        elif title is not None:
             title._element.getparent().remove(title._element)
+        elif data["title"]:
+            box = slide.shapes.add_textbox(_emu(48), _emu(24), _emu(864), _emu(72))
+            _write(box.text_frame, data["title"], 32, ink, True, font=font)
+        media: list[tuple[int, str, bool]] = []
         for element in data["elements"]:
             kind = element["type"]
             x, y, w, h = (element[k] for k in "xywh")
-            for key in ("asset",):
-                if key in element and not (assets / element[key]).is_file():
-                    raise DeckError(f"media file of element {element['element_id']} is missing")
             if kind == "text":
                 box = slide.shapes.add_textbox(_emu(x), _emu(y), _emu(w), _emu(h))
-                _write(box.text_frame, element["text"], element.get("size", 24), element.get("color", INK),
-                       element.get("bold", False), element.get("bullets", False))
+                _write(box.text_frame, element["text"], element.get("size", 24), element.get("color", ink),
+                       element.get("bold", False), element.get("bullets", False), font)
             elif kind == "shape" and element["shape"] in ("line", "arrow"):
-                _line(slide.shapes, element["shape"], x, y, x + w, y + h, element.get("color", INK), 2)
+                _line(slide.shapes, element["shape"], x, y, x + w, y + h, element.get("color", theme["ink"]), 2)
             elif kind == "shape":
-                item = _preset(slide.shapes, element["shape"], x, y, w, h, element.get("fill", AMBER), INK, 1.5)
+                item = _preset(slide.shapes, element["shape"], x, y, w, h, element.get("fill", theme["accent"]),
+                               theme["ink"], 1.5)
                 if element.get("text"):
-                    _write(item.text_frame, element["text"], element.get("size", 20), element.get("color", INK))
+                    _write(item.text_frame, element["text"], element.get("size", 20), element.get("color", INK),
+                           font=font)
             elif kind == "image":
-                slide.shapes.add_picture(str(assets / element["asset"]), _emu(x), _emu(y), _emu(w), _emu(h))
+                slide.shapes.add_picture(str(asset(element["asset"])), _emu(x), _emu(y), _emu(w), _emu(h))
             elif kind == "video":
-                video = assets / element["asset"]
-                slide.shapes.add_movie(str(video), _emu(x), _emu(y), _emu(w), _emu(h),
-                                       poster_frame_image=str(assets / element["poster"]) if element.get("poster") else None,
-                                       mime_type="video/mp4")
+                movie = slide.shapes.add_movie(
+                    str(asset(element["asset"])), _emu(x), _emu(y), _emu(w), _emu(h),
+                    poster_frame_image=str(asset(element["poster"])) if element.get("poster") else None,
+                    mime_type="video/mp4")
+                media.append((movie.shape_id, "video", False))
             elif kind == "audio":
-                _audio(slide.shapes, assets / element["asset"], x, y, w, h)
+                media.append((_audio(slide.shapes, asset(element["asset"]), x, y, w, h), "audio", False))
             else:
-                _drawing(slide, element, assets)
-        if data.get("narration"):
-            audio = assets / data["narration"]
-            if not audio.is_file():
-                raise DeckError("a narration file is missing; attach it again")
-            _audio(slide.shapes, audio, WIDTH - 72, HEIGHT - 72, 48, 48)
+                for layer in element["layers"]:
+                    if layer.get("type") == "image":
+                        asset(layer["asset"])
+                _drawing(slide, element, assets, dark=not template and deck.get("theme") == "dark")
+        if data.get("narration"):  # spoken notes start by themselves when the slide appears
+            media.append((_audio(slide.shapes, asset(data["narration"]), WIDTH - 72, HEIGHT - 72, 48, 48),
+                          "audio", True))
+        apply_timing(slide, media)
         if data["notes"]:
             slide.notes_slide.notes_text_frame.text = data["notes"]
     buffer = io.BytesIO()
     prs.save(buffer)
     payload = _normalise(buffer.getvalue())
     fd, tmp_out = tempfile.mkstemp(dir=out.resolve().parent, suffix=".tmp")
-    os.fchmod(fd, 0o644)
     with os.fdopen(fd, "wb") as fh:
         fh.write(payload)
+    os.chmod(tmp_out, 0o644)
     os.replace(tmp_out, out)
     return {"path": str(out), "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest(),
             "slides": len(deck["slides"]), "warnings": warnings(deck)}

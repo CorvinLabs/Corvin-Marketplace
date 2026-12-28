@@ -14,6 +14,13 @@ plugin; "Slides" then appears in the sidebar.
   you made without having read the latest version.
 - Download `.pptx`: native editable shapes, embedded media, speaker notes. The same deck gives the same bytes.
 
+- Open `.pptx` / `.potx`: takes over titles, notes, text, common shapes, lines, pictures, embedded video and
+  audio, and keeps the file's design for the export (16:9 only). Charts, freeforms, transitions and animations
+  are not taken over; the panel lists what was left out.
+- Design: themes `light`, `dark`, `paper`, or your company's `.pptx` / `.potx` as design template. The panel
+  preview does not show a template's look; the exported file does.
+- Spoken notes start by themselves when the slide appears; other video and audio start on click.
+
 ## Where it lives
 
 | Part | Place |
@@ -34,12 +41,12 @@ agents on such a host.
 
 ## Limits
 
-- Existing `.pptx` files cannot be opened; no themes or templates; media do not autoplay.
+- Importing is not lossless (see above).
 - The panel preview is not pixel exact; PowerPoint breaks text with its own fonts.
 - Eraser strokes of a drawing become white strokes, correct on a white slide only.
-- LibreOffice renders the export and keeps the media. Playback and Microsoft PowerPoint are not verified by tests.
-- GDPR Art. 17: decks live in the tenant folder and are deleted from the panel; there is no dedicated erasure
-  handler for them yet.
+- LibreOffice renders the export and keeps the media; exports pass the ISO 29500 schema check. Playback and
+  Microsoft PowerPoint itself are not verified by tests.
+- GDPR Art. 17: CorvinOS erases every deck that names the subject (layer `L-slides`).
 
 ## Tests
 
