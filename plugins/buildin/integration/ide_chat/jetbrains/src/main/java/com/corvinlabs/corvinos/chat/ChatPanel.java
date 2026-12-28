@@ -148,6 +148,7 @@ public final class ChatPanel implements Disposable {
     private volatile CorvinClient client;
     private volatile ChatConnection conn;
     private volatile String sid;
+    private volatile VoiceCall call;
     /** The console's id of the last answered turn (result.turn_id), null when the console sends none. */
     private volatile String turnId;
     private volatile String shownSid;           // the chat whose history the view shows
@@ -866,6 +867,7 @@ public final class ChatPanel implements Disposable {
     }
 
     private void closeConn() {
+        endCall();                      // the call belongs to the chat that goes
         ChatConnection c;
         synchronized (connLock) {
             c = conn;
@@ -954,6 +956,10 @@ public final class ChatPanel implements Disposable {
                     JsonObject m = msg("event");
                     m.add("event", ev);
                     post(m);
+                    VoiceCall onCall = call;
+                    if (onCall != null && evType.equals("result") && newSid.equals(onCall.sid)) {
+                        onCall.hear(ev);
+                    }
                     if (evType.equals("done") || evType.equals("result")) {
                         tasks.poke();
                     }
@@ -1327,6 +1333,7 @@ public final class ChatPanel implements Disposable {
                 });
             }
             case "recordStart" -> startRecording();
+            case "callToggle" -> toggleCall();
             case "recordStop" -> stopRecordingAsync();
             case "setVoiceOut" -> {
                 d.voiceOut = bool(m, "on");
@@ -2056,8 +2063,62 @@ public final class ChatPanel implements Disposable {
 
     // ---- voice --------------------------------------------------------------
 
+    /** Starts or ends the voice call of the open chat. */
+    private void toggleCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+            return;
+        }
+        CorvinClient cl = client;
+        String chat = sid;
+        if (cl == null || chat == null || recorder.active()) {
+            info("error", recorder.active() ? "Stop the recording first." : "Not connected to CorvinOS.");
+            postCallState("off", "");
+            return;
+        }
+        VoiceCall[] self = new VoiceCall[1];
+        self[0] = new VoiceCall(cl, chat, new VoiceCall.Listener() {
+            @Override
+            public void state(String phase, String heard) {
+                if ("off".equals(phase) && call == self[0]) {
+                    call = null;
+                }
+                postCallState(phase, heard);
+            }
+
+            @Override
+            public void delegate(String text) {
+                JsonObject m = msg("callDelegate");
+                m.addProperty("text", text);
+                post(m);
+            }
+
+            @Override
+            public void error(String message) {
+                info("error", message);
+            }
+        });
+        call = self[0];
+        pool("Starting the voice call", self[0]::start);
+    }
+
+    private void postCallState(String phase, String heard) {
+        JsonObject m = msg("callState");
+        m.addProperty("phase", phase);
+        m.addProperty("heard", heard);
+        post(m);
+    }
+
+    private void endCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+        }
+    }
+
     private void startRecording() {
-        if (recorder.active() || transcribing || stoppingRecording) {
+        if (call != null || recorder.active() || transcribing || stoppingRecording) {
             return;
         }
         ChatConnection c = conn;
@@ -3752,6 +3813,7 @@ public final class ChatPanel implements Disposable {
             disposed = true;
         }
         PANELS.remove(this);
+        endCall();
         tasks.stop();
         cancelPoll();
         ScheduledFuture<?> ui = uiPoll;

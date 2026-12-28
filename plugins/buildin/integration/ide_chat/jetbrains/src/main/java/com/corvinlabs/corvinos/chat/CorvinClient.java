@@ -804,8 +804,19 @@ public final class CorvinClient {
     /** Opens the streaming socket. Text frames are reassembled and handed to onEvent as JSON objects. */
     public CompletableFuture<WebSocket> openSocket(String sid, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
             throws CorvinException {
+        return open(sid, "stream", onEvent, onClose);
+    }
+
+    /** The voice call of one chat: microphone frames up, events with WAV audio down. */
+    public CompletableFuture<WebSocket> openVoiceCall(String sid, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
+            throws CorvinException {
+        return open(sid, "voice-call", onEvent, onClose);
+    }
+
+    private CompletableFuture<WebSocket> open(String sid, String kind, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
+            throws CorvinException {
         assertSid(sid);
-        String ws = baseUrl.replaceFirst("^http", "ws") + "/v1/console/chat/sessions/" + sid + "/stream";
+        String ws = baseUrl.replaceFirst("^http", "ws") + "/v1/console/chat/sessions/" + sid + "/" + kind;
         WebSocket.Listener listener = new WebSocket.Listener() {
             private final StringBuilder buf = new StringBuilder();
             private volatile boolean closed;
