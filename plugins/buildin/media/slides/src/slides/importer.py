@@ -178,7 +178,34 @@ class _Reader:
             out.append({"type": "text", **self.text(shape.text_frame, False), **box})
             self.lost["shape outline (its text was kept)"] += 1
         else:
-            self.lost["freeform or special shape"] += 1
+            stroke = self.freeform(shape, box)
+            if stroke:
+                out.append({"type": "drawing", "layers": [{"type": "stroke_group", "strokes": [stroke]}], **box})
+            else:
+                self.lost["special shape"] += 1
+
+    def freeform(self, shape, box: dict) -> dict | None:
+        """A freeform of straight segments (what a pen stroke is) as a Paint stroke."""
+        geometry = shape._element.find(qn("p:spPr"))
+        geometry = None if geometry is None else geometry.find(qn("a:custGeom"))
+        if geometry is None:
+            return None
+        paths = geometry.findall(f"{qn('a:pathLst')}/{qn('a:path')}")
+        if len(paths) != 1 or any(c.tag not in (qn("a:moveTo"), qn("a:lnTo"), qn("a:close")) for c in paths[0]):
+            return None  # curves and multi-part outlines are not pen strokes
+        points = [(int(p.get("x")), int(p.get("y"))) for p in paths[0].iter(qn("a:pt")) if p.get("x", "").isdigit()]
+        if len(points) < 2:
+            return None
+        points = points[:5000]
+        wide = max(int(paths[0].get("w") or 0), max(x for x, _ in points), 1)
+        high = max(int(paths[0].get("h") or 0), max(y for _, y in points), 1)
+        try:
+            colour = "#" + str(shape.line.color.rgb).lower()
+            width = round(shape.line.width.pt * self.font, 2) if shape.line.width else 2
+        except (AttributeError, TypeError):
+            colour, width = "#1c1f2a", 2
+        return {"points": [[round(x / wide * box["w"], 2), round(y / high * box["h"], 2)] for x, y in points],
+                "color": colour, "width": width}
 
 
 def import_pptx(source: Path, deck_path: Path, title: str) -> tuple[dict, list[str]]:

@@ -80,6 +80,19 @@ def test_an_existing_presentation_opens_keeps_its_design_and_says_what_was_lost(
     assert len(reopened.slides) == 1 and reopened.slides[0].shapes.title.text == "Quarter"
 
 
+def test_a_pen_stroke_survives_export_and_import(tmp_path: Path) -> None:
+    (tmp_path / "c.json").write_text('{"layers": [{"type": "stroke_group", "strokes": [{"points": '
+                                     '[[0, 0], [50, 40], [100, 0]], "color": "#c0392b", "width": 4}]}]}')
+    drawing = {"type": "drawing", "file": str(tmp_path / "c.json"), "x": 100, "y": 100, "w": 200, "h": 80}
+    path, deck = _deck(tmp_path, {"op": "add_element", "slide_id": "s1", "element": drawing})
+    export(deck, path, tmp_path / "o.pptx")
+    again, report = import_pptx(tmp_path / "o.pptx", tmp_path / "i.json", "again")
+    element = again["slides"][0]["elements"][0]
+    stroke = element["layers"][0]["strokes"][0]
+    assert report == [] and element["type"] == "drawing" and stroke["color"] == "#c0392b"
+    assert len(stroke["points"]) == 3 and stroke["points"][1][1] == pytest.approx(element["h"], abs=1)
+
+
 def test_a_file_that_is_not_a_presentation_is_refused(tmp_path: Path) -> None:
     (tmp_path / "x.pptx").write_bytes(b"not a zip")
     with pytest.raises(model.DeckError):
