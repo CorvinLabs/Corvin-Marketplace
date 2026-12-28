@@ -29,7 +29,7 @@ def _xml(path: Path, name: str = "ppt/slides/slide1.xml") -> str:
         return archive.read(name).decode()
 
 
-def test_audio_is_audio_in_the_timing_and_narration_starts_by_itself(tmp_path: Path) -> None:
+def test_audio_is_audio_in_the_timing_and_nothing_starts_by_itself(tmp_path: Path) -> None:
     (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
     (tmp_path / "v.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 64)
     video = {"type": "video", "file": str(tmp_path / "v.mp4"), "x": 0, "y": 0, "w": 100, "h": 60}
@@ -38,8 +38,9 @@ def test_audio_is_audio_in_the_timing_and_narration_starts_by_itself(tmp_path: P
     export(deck, path, tmp_path / "o.pptx")
     xml = _xml(tmp_path / "o.pptx")
     assert xml.count("<p:video>") == 1 and xml.count("<p:audio>") == 1
-    automatic = xml.split('nodeType="interactiveSeq"')[0]  # what runs without a click
-    assert automatic.count('cmd="playFrom(0.0)"') == 1  # the narration only, never the video
+    assert "playFrom" not in xml  # neither the narration nor the video starts by itself
+    entry = xml.split('nodeType="mainSeq"')[1].split("</p:seq>")[0]
+    assert entry.count('cmd="stop"') == 2 and "togglePause" not in entry  # LibreOffice would autoplay without it
 
 
 def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
@@ -51,25 +52,24 @@ def test_audio_is_linked_as_audio_and_shows_a_speaker(tmp_path: Path) -> None:
     xml = _xml(tmp_path / "o.pptx")
     assert 'name="Narration"' in xml and "a:audioFile" in xml
     picture = next(s for s in pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes if s.name == "Narration")
-    assert picture.width == 48 * 12700
+    assert picture.width == 260 * 12700
     with zipfile.ZipFile(tmp_path / "o.pptx") as archive:
         posters = [archive.read(n) for n in archive.namelist() if n.startswith("ppt/media/") and n.endswith(".png")]
-    assert len(posters) == 1 and posters[0][16:24] == (256).to_bytes(4, "big") * 2  # our 256 px speaker icon
+    assert len(posters) == 1 and posters[0][16:24] == (1040).to_bytes(4, "big") + (176).to_bytes(4, "big")
 
 
-def test_the_slide_has_a_player_that_starts_pauses_and_stops_the_audio(tmp_path: Path) -> None:
+def test_the_narration_is_one_start_stop_object_and_never_plays_by_itself(tmp_path: Path) -> None:
     (tmp_path / "a.mp3").write_bytes(b"ID3\x04" + b"0" * 64)
     path, deck = _deck(tmp_path, {"op": "set_narration", "slide_id": "s1", "file": str(tmp_path / "a.mp3")})
     export(deck, path, tmp_path / "o.pptx")
-    shapes = {s.name: s.shape_id for s in pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes}
+    shapes = pptx.Presentation(str(tmp_path / "o.pptx")).slides[0].shapes
+    narration = next(s for s in shapes if s.name == "Narration")
+    assert [s.name for s in shapes if s.name.startswith("Player")] == []  # no extra buttons
+    assert (narration.width, narration.height) == (260 * 12700, 44 * 12700)  # wide: the media bar gets a slider
     xml = _xml(tmp_path / "o.pptx")
-    triggers = xml.split('nodeType="interactiveSeq"')[1:]
-    assert len(triggers) == 3
-    for trigger, (action, command) in zip(triggers, [("play", "playFrom(0.0)"), ("pause", "togglePause"),
-                                                     ("stop", "stop")]):
-        assert f'spid="{shapes["Player " + action]}"' in trigger.split("<p:childTnLst>")[0]  # clicked
-        assert f'cmd="{command}"' in trigger and f'spid="{shapes["Narration"]}"' in trigger  # acts on
-    # opened again: the narration is the slide's narration and the buttons are not copied as shapes
+    assert "playFrom" not in xml and 'cmd="stop"' in xml  # nothing runs without a click
+    trigger, = xml.split('nodeType="interactiveSeq"')[1:]
+    assert trigger.count(f'spid="{narration.shape_id}"') >= 2 and 'cmd="togglePause"' in trigger
     again, report = import_pptx(tmp_path / "o.pptx", tmp_path / "i.json", "x")
     assert report == [] and again["slides"][0]["elements"] == [] and again["slides"][0]["narration"].endswith(".mp3")
 

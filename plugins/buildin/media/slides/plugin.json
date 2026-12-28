@@ -2,7 +2,7 @@
   "id": "plugin:buildin-media-slides",
   "type": "plugin",
   "name": "Slides",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "CorvinLabs",
   "license": "Apache-2.0",
   "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
