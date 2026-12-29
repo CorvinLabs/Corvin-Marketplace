@@ -314,6 +314,16 @@ class VideoStorage:
         with open(output_file, "r") as f:
             return VideoOutput.from_dict(json.load(f))
 
+    def drop_intermediate_frames(self, job_id: str) -> None:
+        """Remove the frame directories of a job that ended without a video (cancelled, failed, killed): thousands of
+        images nobody can use, since an ended job is never resumed. Everything else stays: an MP4, the report, the audio."""
+        out = self.videos_dir / job_id
+        dirs = [out / mode / sub for mode in ("website", "cinematic") for sub in ("frames", "seq")]
+        dirs += list((out / "scenes").glob("scene_*_frames")) if (out / "scenes").is_dir() else []
+        for d in dirs:
+            if d.is_dir() and not d.is_symlink():
+                shutil.rmtree(d, ignore_errors=True)
+
     def get_video_path(self, job_id: str) -> Optional[Path]:
         """Get path to video file."""
         video_output = self.get_video_output(job_id)
@@ -346,6 +356,7 @@ class VideoStorage:
             _, applied = self.advance_job(job.id, _close, reason="interrupted")
             if applied:
                 closed.append(job.id)
+                self.drop_intermediate_frames(job.id)
             # a job process killed before it read its config leaves the task text (0600) behind
             shutil.rmtree(self.jobs_dir / f"{job.id}.run", ignore_errors=True)
             try:  # and its stderr capture (ProcessJobRunner), which the dead host never reaped

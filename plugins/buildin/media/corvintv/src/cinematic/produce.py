@@ -194,6 +194,9 @@ async def produce_cinematic(job_id: str, task: str, config: Dict[str, Any]) -> D
         report.configured_tts = tts_engine
         if shutil.which("ffmpeg") is None:
             raise RuntimeError("ffmpeg binary not found on PATH - required for real video assembly")
+        chrome = await asyncio.to_thread(sk.host_env.ensure_chromium_cached)  # before the screenplay costs a model call
+        if not chrome["ok"]:
+            raise RuntimeError(sk.host_env.describe(chrome, pillow_hint=False))
         fps = int(config.get("cinematic_fps", stage.FPS))
         if not 12 <= fps <= 30:
             raise ValueError("cinematic_fps must be between 12 and 30")

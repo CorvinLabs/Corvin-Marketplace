@@ -38,6 +38,7 @@ MAX_OUTPUT_BYTES = 4 * 1024 * 1024
 MAX_JOB_BUDGET_S = 2700.0
 _IS_POSIX = os.name == "posix"
 _POLL_S = 0.1
+_PROC_DIR = "/proc"
 
 
 # The budget of the job running in this context (set by the orchestrator). Every helper below
@@ -159,7 +160,7 @@ class ProcessResult:
 
 # Inside a job process (job_main) the host kills the JOB'S process group on cancel, budget expiry
 # and console death. A child started in a group of its own would be orphaned by that kill, so there
-# a child stays in the job's group and a deadline kills its process TREE (/proc ancestry) instead.
+# a child stays in the job's group and a deadline kills its process TREE (ancestry from /proc, else ``ps``) instead.
 # In the console process (thread mode) every call gets its own session and the group is killed.
 _SHARE_JOB_GROUP = False
 
@@ -171,7 +172,8 @@ def mark_job_process() -> None:
 
 
 def _shares_group() -> bool:
-    return _IS_POSIX and _SHARE_JOB_GROUP and os.path.isdir("/proc")
+    # also without /proc (macOS): a child in a session of its own would survive the host's cancel
+    return _IS_POSIX and _SHARE_JOB_GROUP
 
 
 def _signal_group(pgid: int, sig: int) -> bool:
@@ -453,10 +455,11 @@ async def await_with_deadline(awaitable: Awaitable[Any], deadline_s: float, *, w
 # --------------------------------------------------------------------------------------
 
 def _proc_table() -> Dict[int, Dict[str, Any]]:
+    """``{pid: {ppid, cmdline}}`` of every process, from /proc; on a POSIX host without it (macOS) from ``ps``."""
     table: Dict[int, Dict[str, Any]] = {}
-    if not os.path.isdir("/proc"):
-        return table
-    for d in os.listdir("/proc"):
+    if not os.path.isdir(_PROC_DIR):
+        return _ps_table() if _IS_POSIX else table
+    for d in os.listdir(_PROC_DIR):
         if not d.isdigit():
             continue
         try:
@@ -471,15 +474,29 @@ def _proc_table() -> Dict[int, Dict[str, Any]]:
     return table
 
 
+def _ps_table() -> Dict[int, Dict[str, Any]]:
+    table: Dict[int, Dict[str, Any]] = {}
+    try:
+        r = subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, timeout=5,  # deadline-exempt: bounded here
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return table
+    for line in r.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = {"ppid": int(parts[1]), "cmdline": parts[2] if len(parts) > 2 else ""}
+    return table
+
+
 def find_processes(marker: str) -> List[int]:
-    """Pids whose command line contains ``marker`` (Linux; empty elsewhere)."""
+    """Pids whose command line contains ``marker`` (POSIX; empty on Windows)."""
     me = os.getpid()
     return [pid for pid, p in _proc_table().items() if pid != me and marker in p["cmdline"]]
 
 
 def kill_process_tree(roots: Sequence[int], grace_s: float = KILL_GRACE_S) -> List[int]:
     """SIGTERM (+SIGCONT), then SIGKILL, every process in the trees under ``roots`` (roots
-    included). Linux /proc walk; returns the pids it signalled. Never signals this process."""
+    included), found by ancestry; returns the pids it signalled. Never signals this process."""
     if not _IS_POSIX:
         return []
     me = os.getpid()
@@ -502,7 +519,7 @@ def kill_process_tree(roots: Sequence[int], grace_s: float = KILL_GRACE_S) -> Li
             except OSError:
                 pass
     end = time.monotonic() + grace_s
-    while time.monotonic() < end and any(os.path.exists(f"/proc/{p}") and not _is_zombie(p) for p in victims):
+    while time.monotonic() < end and any(_running(p) for p in victims):
         time.sleep(0.02)
     for pid in victims:
         try:
@@ -510,6 +527,16 @@ def kill_process_tree(roots: Sequence[int], grace_s: float = KILL_GRACE_S) -> Li
         except OSError:
             pass
     return victims
+
+
+def _running(pid: int) -> bool:
+    if os.path.isdir(_PROC_DIR):
+        return os.path.exists(f"/proc/{pid}") and not _is_zombie(pid)
+    try:
+        os.kill(pid, 0)  # an unreaped child still answers: it costs the rest of the grace period, nothing more
+        return True
+    except OSError:
+        return False
 
 
 def _is_zombie(pid: int) -> bool:
@@ -525,7 +552,7 @@ def kill_marked(marker: str, *, driver_hint: str = "run-driver") -> List[int]:
     """Kill every process carrying ``marker`` in its command line together with the Playwright
     driver above it (the node process whose command line has ``driver_hint``) and everything
     below. This is how a hung Chromium is ended: Playwright starts it in its own process group,
-    so no group kill of ours reaches it. Linux only; returns the pids signalled (empty elsewhere)."""
+    so no group kill of ours reaches it. Returns the pids signalled (empty on Windows)."""
     table = _proc_table()
     me = os.getpid()
     roots = set()

@@ -190,7 +190,7 @@ async def draw_frames(source: pg.Source, model: FrameModel, plan: Sequence[Dict[
         await dl.await_with_deadline(launch(), LAUNCH_TIMEOUT_S, what="chromium launch", on_expire=lambda *_: dl.kill_marked(marker))
     except Exception as e:  # noqa: BLE001
         await _close(state, marker)
-        raise RenderError(f"chromium could not be launched: {type(e).__name__}: {e}") from None
+        raise source.launch_error(e) from None
 
     done = 0
     drift = 0.0

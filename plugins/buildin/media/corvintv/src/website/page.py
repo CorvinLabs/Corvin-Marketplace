@@ -240,10 +240,23 @@ class Source:
     @property
     def launch_kwargs(self) -> Dict[str, Any]:
         kw: Dict[str, Any] = {"args": [*DETERMINISM_ARGS, *HARDENING_ARGS]}
+        if self.kind == "url":  # a third party's page and scripts: Playwright's default is NO sandbox
+            kw["chromium_sandbox"] = True
         if self.proxy is not None:
             kw["args"] += [*cap.WEBRTC_FLAGS, "--proxy-bypass-list=<-loopback>"]
             kw["proxy"] = {"server": f"http://127.0.0.1:{self.proxy.port}"}
         return kw
+
+    def launch_error(self, exc: BaseException) -> "SiteError":
+        """The refusal for a browser that did not start. A web address is never opened without the sandbox instead."""
+        text = str(exc)
+        known = re.search(r"No usable sandbox|Running as root without --no-sandbox is not supported", text)
+        why = known.group(0) if known else next((ln.strip() for ln in text.splitlines() if ln.strip()), "")[:200]
+        why = type(exc).__name__ + (f": {why}" if why else "")
+        if self.kind != "url":
+            return SiteError(f"chromium could not be launched ({why})")
+        return SiteError("the page was not opened: Chromium could not be started with its sandbox, which a tour of a web address "
+                         f"requires ({why}). Usual causes: the console runs as root, or the host forbids unprivileged user namespaces")
 
     async def install(self, context: Any, page: Any) -> None:
         """Gate every request of ``context``; a ``url`` source announces the page's own requests to the proxy."""
@@ -417,7 +430,10 @@ async def outline_for(source: Source, *, launch_timeout_s: float = 60.0) -> Dict
             nonlocal pw, browser
             pw = await async_playwright().start()
             browser = await pw.chromium.launch(headless=True, **kw)
-        await dl.await_with_deadline(launch(), launch_timeout_s, what="chromium launch", on_expire=lambda *_: dl.kill_marked(marker))
+        try:
+            await dl.await_with_deadline(launch(), launch_timeout_s, what="chromium launch", on_expire=lambda *_: dl.kill_marked(marker))
+        except Exception as e:  # noqa: BLE001
+            raise source.launch_error(e) from None
         ctx = await browser.new_context(viewport={"width": VIEWPORT[0], "height": VIEWPORT[1]}, device_scale_factor=DSF, bypass_csp=BYPASS_CSP)
         page = await ctx.new_page()
         await source.install(ctx, page)

@@ -261,8 +261,9 @@ async def test_resolution_voice_header_intro_and_start_path_reach_the_finished_v
     assert float(band.max() - strip.mean()) > 80, "the intro text is not readable over the frosted header"
 
 
-async def test_a_tour_opens_on_the_page_without_a_card_and_a_page_without_animation_is_refused(base, tmp_path):
-    """Default opening = the page itself (its top and title), no opening card; a page whose scenes show nothing animated is refused."""
+async def test_a_tour_opens_on_the_page_without_a_card_and_a_static_page_is_refused_only_on_request(base, tmp_path):
+    """Default opening = the page itself (its top and title), no opening card; a page whose scenes show nothing animated
+    is refused only when the operator's tour says animation is required."""
     from PIL import Image
     t = tour()
     t.pop("intro")
@@ -286,7 +287,8 @@ async def test_a_tour_opens_on_the_page_without_a_card_and_a_page_without_animat
     # a static page: remove the animation from the served copy
     css = Path(base) / "websites" / "orbit" / "style.css"
     css.write_text(css.read_text(encoding="utf-8").split("/* every section carries")[0], encoding="utf-8")
-    job2, _, _ = await run_job(base, tmp_path, "job_w11", website_langs=["en"], tour=t, expect="error")
+    job2, _, _ = await run_job(base, tmp_path, "job_w11", website_langs=["en"], tour={**t, "animation": "required"}, expect="error")
     assert "no animation" in job2.error_message
-    t["animation"] = "off"
-    await run_job(base, tmp_path, "job_w12", website_langs=["en"], tour=t)
+    # without that word the same page is toured and the report says what stands still
+    _, out3, _ = await run_job(base, tmp_path, "job_w12", website_langs=["en"], tour=t)
+    assert json.loads((out3 / "report.json").read_text(encoding="utf-8"))["media"]["static_scenes"] == 3  # the loop figure of s3 still moves

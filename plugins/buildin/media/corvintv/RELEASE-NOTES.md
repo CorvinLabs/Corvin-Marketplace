@@ -1,5 +1,16 @@
 # CorvinTV (formerly Video Producer) — Release Notes
 
+## 1.13.1 (2026-12-29) — fixes from an adversarial review
+
+- **A tour of a web address opens the page in a sandboxed browser** and is refused, with the reason, on a host where the sandbox cannot start.
+- **A static page can be toured.** Scenes without motion are counted in the report (`static_scenes`); only a tour you supply with `"animation": "required"` is refused for them. The default of that key is now `"preferred"`.
+- **A job never downloads Chromium.** The console's Settings or `scripts/corvintv_doctor.py` installs it; films check their browser before the screenplay is paid for.
+- **A cancelled or failed job removes its intermediate frames**, and a job that dies before it could record anything ends as `error` instead of staying open.
+- **macOS:** cancelling a job also reaches its helper processes (no `/proc` needed).
+- **Films:** every number of a screenplay is checked (finite, bounded), and a frame that never finishes ends the render after 30 s.
+- `plugin.yaml` declares all hosts, also those for the Piper voice models, the YouTube channel list and the browser download.
+- Tests: `tests/test_review_2026_12_29.py` (33).
+
 ## 1.13.0 — one screen, a channel you can fold, one settings window
 
 The CorvinTV page of the console (CorvinOS `main`, 2026-12-19) changed; this release carries it.

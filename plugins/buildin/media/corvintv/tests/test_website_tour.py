@@ -446,8 +446,9 @@ def test_a_tour_opens_on_the_page_itself_by_default_without_an_opening_card():
     assert fx.card_state(0.0, {"end": 0.0, "line2_at": 0.0}, {"start": 50.0})["kind"] is None
 
 
-def test_a_website_tour_must_explain_through_animation_unless_it_says_otherwise():
-    tour = pl.validate_tour(_tour(), {"k1", "k2"}, ["en"], "12")
+def test_only_a_tour_that_requires_animation_is_refused_on_a_static_page():
+    assert pl.validate_tour(_tour(), {"k1", "k2"}, ["en"], "12")["animation"] == "preferred"
+    tour = pl.validate_tour({**_tour(), "animation": "required"}, {"k1", "k2"}, ["en"], "12")
     entries = [{"key": "k1", "animated": 3}, {"key": "k2", "animated": 0}]
     target = tour["scenes"][0]["target"]
     entries_static = [{"key": k, "animated": 0} for k in ("k1", "k2")]

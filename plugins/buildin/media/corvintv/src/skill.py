@@ -1876,13 +1876,10 @@ async def orchestrate_video(
             raise ValueError("web_fps must be an integer between 12 and 60")
         if web_slides:
             # Preflight BEFORE the storyboard costs an LLM call: a host whose Chromium cannot start used to
-            # render every scene as a plain Pillow slide without a word. Repairs in user space, else names why.
+            # render every scene as a plain Pillow slide without a word. It names why; a job never downloads a browser.
             chrome = await asyncio.to_thread(host_env.ensure_chromium_cached)
             if not chrome["ok"] and not host_env.pillow_allowed():
                 raise RuntimeError(host_env.describe(chrome))
-            if chrome.get("repaired"):
-                _update_job_progress(storage, job, "storyboard_generating", 0,
-                                     "Web renderer repaired automatically (Chromium installed)")
         web_tokens = load_tokens(Path(web_tokens_path)) if web_tokens_path else None
         if web_style is not None:
             # the host resolved it from the tenant's own store; validated again here, never trusted

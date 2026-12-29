@@ -141,6 +141,14 @@ async def capture_frames(page_path: Path, plan: Sequence[Dict[str, Any]], *, wor
     lock = asyncio.Lock()
     errors: List[str] = []
 
+    async def bounded(step: Any, limit_s: float, what: str) -> None:
+        """A script that never returns has no timeout in Playwright: end the browser and name the step."""
+        try:
+            await asyncio.wait_for(step, limit_s)
+        except asyncio.TimeoutError:
+            hard_kill()
+            raise CinematicError(f"{what} was not drawn within {limit_s:g} s") from None
+
     async def worker(k: int) -> None:
         nonlocal done
         ctx = await state["browser"].new_context(viewport={"width": 1920, "height": 1080}, device_scale_factor=1,
@@ -153,15 +161,22 @@ async def capture_frames(page_path: Path, plan: Sequence[Dict[str, Any]], *, wor
         await ctx.route("**/*", gate)
         page = await ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)[:300]))
-        await page.goto(page_path.resolve().as_uri())
-        await page.evaluate("window.preload()")
-        for e in plan[k::workers]:
+
+        async def open_page() -> None:
+            await page.goto(page_path.resolve().as_uri())
+            await page.evaluate("window.preload()")
+
+        async def draw(e: Dict[str, Any]) -> None:
             await page.evaluate("([s, t, l]) => window.show(s, t, l)", [e["s"], e["t"], e.get("l", "en")])
             f = str(e["f"])
             if f.endswith(".png"):
                 await page.locator("#cv").screenshot(path=f, type="png")
             else:
                 await page.locator("#cv").screenshot(path=f, type="jpeg", quality=92)
+
+        await bounded(open_page(), LAUNCH_TIMEOUT_S, "the stage page")
+        for e in plan[k::workers]:
+            await bounded(draw(e), FRAME_TIMEOUT_S, f"one frame of act {e['s']} at {float(e['t']):.2f} s")
             if errors:
                 raise CinematicError(f"page error while drawing: {errors[0]}")
             async with lock:

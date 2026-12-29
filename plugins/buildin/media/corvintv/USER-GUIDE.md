@@ -183,12 +183,13 @@ the result beautiful and the limits: [docs/CINEMATIC.md](docs/CINEMATIC.md).
 
 ### ❌ "Chromium (the web slide renderer) cannot start ..."
 
-**Cause:** The browser that renders the animated slides is missing or does not match the installed Playwright. CorvinTV
-tries to install it itself (no admin rights needed); this message means that did not work (offline, download blocked).
+**Cause:** The browser that renders the animated slides is missing or does not match the installed Playwright. A
+video job never downloads it: the console refuses the job up front and says so.
 
-**Fix:** run `python scripts/corvintv_doctor.py` with the Python of your CorvinOS install - it repairs what it can and
-prints the exact command otherwise (`<python> -m playwright install chromium`). Only if plain, simpler slides are
-acceptable, set `CORVINTV_ALLOW_PILLOW=1`. On an offline host set `CORVINTV_NO_AUTO_REPAIR=1` and install the browser once.
+**Fix:** install the browser from CorvinTV's Settings in the console (one click, no admin rights needed), or run
+`python scripts/corvintv_doctor.py` with the Python of your CorvinOS install - it installs what it can and prints the exact
+command otherwise (`<python> -m playwright install chromium`; `--no-repair` or `CORVINTV_NO_AUTO_REPAIR=1` only checks). Only if
+plain, simpler slides are acceptable, set `CORVINTV_ALLOW_PILLOW=1`; films and website tours always need the browser.
 
 ### ❌ "Job failed"
 
