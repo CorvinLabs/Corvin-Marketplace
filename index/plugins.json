@@ -2,7 +2,7 @@
   "version": "2.0",
   "schema": "ADR-0511",
   "generated_at": "2026-12-19T13:31:57Z",
-  "plugin_count": 45,
+  "plugin_count": 46,
   "plugins": [
     {
       "id": "plugin:contributor-integration-slack_notifier",
@@ -1686,7 +1686,7 @@
       "id": "plugin:buildin-media-documents",
       "type": "plugin",
       "name": "Documents",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "CorvinLabs",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -1723,6 +1723,55 @@
             "icon": "file-text",
             "route": "/documents",
             "component": "DocumentsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-sheets",
+      "type": "plugin",
+      "name": "Sheets",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "spreadsheet_editing",
+        "xlsx",
+        "csv",
+        "charts"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "sheets-panel",
+            "title": "Sheets",
+            "icon": "table",
+            "route": "/sheets",
+            "component": "SheetsPage",
             "category": "media"
           }
         ]
@@ -3415,7 +3464,7 @@
       "id": "plugin:buildin-media-documents",
       "type": "plugin",
       "name": "Documents",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "CorvinLabs",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3452,6 +3501,55 @@
             "icon": "file-text",
             "route": "/documents",
             "component": "DocumentsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    "plugin:buildin-media-sheets": {
+      "id": "plugin:buildin-media-sheets",
+      "type": "plugin",
+      "name": "Sheets",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "spreadsheet_editing",
+        "xlsx",
+        "csv",
+        "charts"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "sheets-panel",
+            "title": "Sheets",
+            "icon": "table",
+            "route": "/sheets",
+            "component": "SheetsPage",
             "category": "media"
           }
         ]
@@ -4300,7 +4398,7 @@
         "id": "plugin:buildin-media-documents",
         "type": "plugin",
         "name": "Documents",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "CorvinLabs",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -4337,6 +4435,55 @@
               "icon": "file-text",
               "route": "/documents",
               "component": "DocumentsPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-sheets",
+        "type": "plugin",
+        "name": "Sheets",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "spreadsheet_editing",
+          "xlsx",
+          "csv",
+          "charts"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "sheets-panel",
+              "title": "Sheets",
+              "icon": "table",
+              "route": "/sheets",
+              "component": "SheetsPage",
               "category": "media"
             }
           ]
@@ -6894,7 +7041,7 @@
         "id": "plugin:buildin-media-documents",
         "type": "plugin",
         "name": "Documents",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "CorvinLabs",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -6931,6 +7078,55 @@
               "icon": "file-text",
               "route": "/documents",
               "component": "DocumentsPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-sheets",
+        "type": "plugin",
+        "name": "Sheets",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "spreadsheet_editing",
+          "xlsx",
+          "csv",
+          "charts"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "sheets-panel",
+              "title": "Sheets",
+              "icon": "table",
+              "route": "/sheets",
+              "component": "SheetsPage",
               "category": "media"
             }
           ]

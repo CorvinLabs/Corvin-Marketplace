@@ -41,7 +41,7 @@ TYPES: dict[str, tuple[str, ...]] = {
     "heading": ("text", "level", "align"),
     "paragraph": ("text", "align", "style"),
     "list": ("items", "ordered"),
-    "table": ("rows", "header"),
+    "table": ("rows", "header", "source"),
     "image": ("width_mm", "caption", "align"),
     "drawing": ("width_mm", "caption", "align"),
     "code": ("text",),
@@ -148,6 +148,13 @@ def _field(kind: str, key: str, value: Any) -> Any:
         return _one_of(value, ("normal", "quote"), key)
     if key in ("ordered", "header"):
         return _flag(value, key)
+    if key == "source":  # the workbook range a table was taken from, so it can be refreshed
+        if value is None:
+            return None
+        if not isinstance(value, dict) or set(value) != {"wb_id", "sheet_id", "range"} \
+                or not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9:]{1,32}", v) for v in value.values()):
+            raise DocumentError("source must name wb_id, sheet_id and range")
+        return value
     if key == "width_mm":
         return _number(value, key, 10, 400)
     if key == "items":
