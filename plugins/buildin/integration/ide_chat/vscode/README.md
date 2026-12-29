@@ -8,9 +8,9 @@
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
-![A tour in VS Code with invented demo data: a report with pictures, a linked table and a chart in Documents, a workbook with three charts in Sheets, a narrated deck in Slides, a drawing in Paint and the shared Storage; the chat with a poster and a chart the agent made; the side chat with its idea board and a picture drawn on the shared canvas; the chat, the tasks and the knowledge base in the side bar next to a document; the Running section with agents at work; then the task board and graph, the knowledge graph, a narrated CorvinTV film, a workflow, Learnings and the Marketplace](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
+![A tour in VS Code with example data: CorvinOS explained in pictures (amplifier, decoder, loss-driven loop) as a report in Documents, a coloured workbook with three charts in Sheets, a narrated deck in Slides, a drawing in Paint and the shared Storage; the chat showing and explaining the schematics; the side chat with its idea board and the loop drawn on the shared canvas; the chat, the tasks and the knowledge base in the side bar; the Running section; then the task board and graph, the knowledge graph, a narrated CorvinTV film, a workflow, Learnings and the Marketplace](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
 
-<sub>Recorded in a real VS Code. The outdoor shop in the pictures is invented.</sub>
+<sub>Recorded in a real VS Code. The data in the pictures is example data.</sub>
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code. **It sets CorvinOS up by
 itself:** when no CorvinOS console runs, it starts it, or installs it from [github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)
