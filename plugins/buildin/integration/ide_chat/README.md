@@ -65,9 +65,9 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.6.124.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.6.124.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.124.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.6.125.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.6.125.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.125.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
@@ -86,7 +86,7 @@ window tries again by itself (0.6.11).
 - **Carries on by itself.** After an automatic attempt that did not bring a console up the window tries again 30 s, 1, 2 and 5 minutes
   later and then every 10 minutes (12 attempts, about an hour and a half); the card names the next one. A new start of the IDE within an hour of
   a failure waits for its turn instead of starting a second run.
-- **Not unasked:** never in a VS Code window in Restricted Mode or a remote / dev container window, never in an untrusted JetBrains project
+- **Where not:** never in a remote / dev container window, and in Restricted Mode only when nothing of what runs lies in the folder you opened (it comes from github.com/CorvinLabs/CorvinOS, not from the folder); never in an untrusted JetBrains project
   or a remote-development backend - the card says why, and **Set CorvinOS up now** asks first there. A folder at the install path that is not a CorvinOS
   checkout is never touched; without git nothing runs. Both are said on the card.
 - **Turn it off** with `corvinos.install.auto` (VS Code, machine scope; an explicit `corvinos.autoInstall: false` from before 0.6.3 still
@@ -144,8 +144,8 @@ window tries again by itself (0.6.11).
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.124.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.124.zip ../dist/corvinos-chat-jetbrains-0.6.124.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.125.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.125.zip ../dist/corvinos-chat-jetbrains-0.6.125.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -159,7 +159,7 @@ VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CO
 CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> CORVIN_SRC=<CorvinOS checkout> ./test.sh)   # Java client against a test console; grammar and glob parity
 KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir> bash jetbrains/test/ide-e2e.sh   # navigation in a real PyCharm on Xvfb, own sandbox console on 8798
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.124.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.125.zip <IDE dir>
 ```
 
 The live tests need a running console and create and delete their own chats. Run them only against a

@@ -1,5 +1,23 @@
 # Release notes
 
+## 0.6.125 (2026-12-29)
+
+- Workspace has a "Storage" row: every document, spreadsheet, presentation, drawing and file of CorvinOS in one place.
+  Needs a CorvinOS with the office suite.
+
+Fixes from a full review of the extension:
+
+- Windows: rename, delete and other questions of a page work (they were silent in VS Code); links that want a browser open
+  there; print previews show; a page keeps its place after a restart; one window that cannot come back no longer keeps the
+  others closed; two windows opened together no longer lose their connection.
+- A sensitive page reached through a link is closed again until you allow it.
+- Voice Summary asks before its chat takes the place of another one, shows a failed answer as an error, never shows a late
+  answer on the next file, and a file's own text cannot end its block in the question.
+- Restricted Mode: the assistant reads no files, file names, open tabs or problems of the folder.
+- An extension update the editor did not install no longer restarts it. Starting CorvinOS no longer freezes the editor.
+- Recording uses an ffmpeg named by the console only when it belongs to you or to the system.
+- Commands that need a list entry are no longer offered in the palette.
+
 ## 0.6.124 (2026-12-28)
 
 - Voice Summary: the summary of a file, the answers to questions about it and their read-out use the language set under

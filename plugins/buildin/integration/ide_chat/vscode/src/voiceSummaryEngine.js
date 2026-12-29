@@ -155,7 +155,8 @@ class VoiceSummaryEngine {
     if (this.session) return this.session;
     await this.connect();
     const { ChatConnection } = await this.loadClient();
-    this.session = new VoiceSummarySession({ client: this.ctl.client, ChatConnection, title: "Voice Summary" });
+    this.session = new VoiceSummarySession({ client: this.ctl.client, ChatConnection, title: "Voice Summary",
+      mayCreate: () => (typeof this.ctl.confirmRoomForNewChat === "function" ? this.ctl.confirmRoomForNewChat() : true) });
     return this.session;
   }
 

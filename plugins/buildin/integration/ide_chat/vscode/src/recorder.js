@@ -43,10 +43,19 @@ function bundledFfmpeg(roots, home = os.homedir(), env = process.env) {
   return null;
 }
 
+/** On a shared machine the port may belong to somebody else's console: only a program of this user or of the system, which nobody else can
+ *  write, is started on its word. (Windows: no owner to read; the file rights of the profile folder apply.) */
+function ownFile(file, uid = process.getuid ? process.getuid() : null) {
+  try {
+    const st = fs.statSync(file);
+    return st.isFile() && (uid === null || ((st.uid === uid || st.uid === 0) && !(st.mode & 0o002)));
+  } catch { return false; }
+}
+
 /** The ffmpeg to record with: one on PATH, else the one the running console names (`hint`, its /voice/status; CorvinOS can be installed
  *  anywhere), else a CorvinOS install in one of the known places. Only a file that is called ffmpeg is ever taken from the console. */
 function findFfmpeg(roots = [], hint = "") {
-  const named = typeof hint === "string" && path.isAbsolute(hint) && /^ffmpeg[\w.-]*$/i.test(path.basename(hint)) && fs.existsSync(hint) ? hint : null;
+  const named = typeof hint === "string" && path.isAbsolute(hint) && /^ffmpeg[\w.-]*$/i.test(path.basename(hint)) && ownFile(hint) ? hint : null;
   return which("ffmpeg") || named || bundledFfmpeg(roots);
 }
 

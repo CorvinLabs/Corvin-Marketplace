@@ -95,6 +95,9 @@ function cacheKey({ filePath, profile, content, lengthMinutes }) {
   return [contentHash(content), String(filePath || ""), String(profile || DEFAULT_PROFILE), String(lengthMinutes || DEFAULT_LENGTH_MINUTES), FORMAT_VERSION].join("\u0000");
 }
 
+/** A code fence longer than any run of backticks in the file, so the file's text cannot end its own block. */
+const fenceFor = (body) => "`".repeat(Math.max(3, ...(String(body).match(/`+/g) || []).map((r) => r.length + 1)));
+
 const MAX_CHARS = 60_000; // ~15k tokens of raw text; above this the file is summarised from a truncation, clearly marked (Abschnitt 8)
 
 /** The chat turn's text. Headings are demanded verbatim so the webview and the E2E test can both split the answer into sections
@@ -130,9 +133,9 @@ function buildPrompt({ kind, profile, filePath, content, lengthMinutes, language
     languageRule(language) && `${languageRule(language)} Only the headings above stay exactly as written.`,
     truncated ? `The file was too large and is shown truncated below; say so once under "${headings[0]}" if that limits your answer.` : "",
     `File: ${filePath || "(unsaved)"}`,
-    "```",
+    fenceFor(body),
     body,
-    "```",
+    fenceFor(body),
   ].filter((l) => l !== "").join("\n");
 }
 
@@ -150,9 +153,9 @@ function buildQuestionPrompt({ kind, filePath, content, question, language }) {
     ...(languageRule(language) ? [languageRule(language)] : []),
     "",
     `File: ${filePath || "(unsaved)"}`,
-    "```",
+    fenceFor(body),
     body,
-    "```",
+    fenceFor(body),
     "",
     `Question: ${String(question || "").trim()}`,
   ].join("\n");
@@ -217,8 +220,9 @@ class VoiceSummaryCache {
  * @param {{client: import("../../../shared/client/corvin-client.mjs").CorvinClient, ChatConnection: Function, title?: string}} opts
  */
 class VoiceSummarySession {
-  constructor({ client, ChatConnection, title = "Voice Summary" }) {
+  constructor({ client, ChatConnection, title = "Voice Summary", mayCreate = null }) {
     this.client = client;
+    this.mayCreate = mayCreate;          // asks before a new chat would push the person's oldest one out of a full console
     this.ChatConnection = ChatConnection;
     this.title = title;
     this.sid = null;
@@ -229,6 +233,7 @@ class VoiceSummarySession {
   async _ensureConnected() {
     if (this.conn && this.conn.connected) return;
     if (!this.sid) {
+      if (this.mayCreate && !(await this.mayCreate())) throw new Error("The console is full of chats and none was given up: no Voice Summary was made.");
       const session = await this.client.createSession(this.title);
       this.sid = session.sid;
     }
@@ -268,14 +273,25 @@ class VoiceSummarySession {
 
   async _askOnce(prompt, timeoutMs) {
     await this._ensureConnected();
-    const events = this.conn._events;
+    const conn = this.conn;
+    const events = conn._events;
     const from = events.length;
-    if (!this.conn.send(prompt)) throw new Error("Voice Summary chat is not ready");
+    if (!conn.send(prompt)) throw new Error("Voice Summary chat is not ready");
     await new Promise((resolve, reject) => {
       const t0 = Date.now();
       const t = setInterval(() => {
-        if (events.slice(from).some((e) => e.type === "done")) { clearInterval(t); resolve(); }
-        else if (Date.now() - t0 > timeoutMs) { clearInterval(t); reject(new Error(`Voice Summary turn timed out after ${timeoutMs}ms`)); }
+        const seen = events.slice(from);
+        const done = seen.find((e) => e.type === "done");
+        const failed = seen.find((e) => e.type === "error");
+        if (done && (failed || done.interrupted)) { clearInterval(t); reject(new Error(failed ? String(failed.message || "the answer failed") : "the connection was lost while the answer ran")); }
+        else if (done) { clearInterval(t); resolve(); }
+        else if (Date.now() - t0 > timeoutMs) {
+          clearInterval(t);
+          // the late answer must never be taken for the reply to the next question: end the turn and this connection
+          try { conn.cancel?.(); conn.close?.(); } catch { /* already gone */ }
+          if (this.conn === conn) this.conn = null;
+          reject(new Error(`Voice Summary turn timed out after ${timeoutMs}ms`));
+        }
       }, 150);
     });
     return events.slice(from).filter((e) => e.type === "delta").map((e) => e.text).join("");

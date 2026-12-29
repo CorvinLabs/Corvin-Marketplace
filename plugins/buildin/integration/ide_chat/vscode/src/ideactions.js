@@ -64,6 +64,8 @@ function buttonBound(...names) {
   if (w.some((x) => CONSENT_WORDS.has(x))) throw refuse("consent", "Corvin never consents, installs, imports or accepts a licence: that is the person's (ADR-2369)");
 }
 
+/** Reads of the opened folder itself: off in Restricted Mode, as the trust text promises. */
+const READS_FOLDER = new Set(["file.read", "diagnostics", "tabs.list", "editor.active"]);
 const err = (message) => { const e = new Error(message); e.ide = true; return e; };
 const str = (v, name, max = 1000) => {
   if (typeof v !== "string" || !v || v.length > max) throw err(`${name} must be a non-empty string of at most ${max} characters`);
@@ -505,6 +507,7 @@ class IdeControl {
       const tier = typeof a.tierOf === "function" ? a.tierOf(args) : a.tier;
       if (!this.allowed(tier, ctl)) throw err(ctl === "off" ? "IDE control is switched off (setting corvinos.ide.control)" : `${tier} actions need the setting corvinos.ide.control = "ask"`);
       if ((tier === "change" || tier === "danger") && !vscode.workspace.isTrusted) throw err("this workspace is not trusted");
+      if (READS_FOLDER.has(action) && !vscode.workspace.isTrusted) throw err("this workspace is not trusted: files, file names and problems are not read in Restricted Mode");
       let asked;
       let busy = false;
       if (tier === "change" || tier === "danger") {

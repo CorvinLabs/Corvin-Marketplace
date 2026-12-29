@@ -330,7 +330,7 @@ test("the capability cookie is bound to the proxy's port: its name carries the p
 });
 
 // ADR-2368 (T-0669): a console window's pages may frame only themselves and the catalogued loopback servers.
-test("frame rule: every HTML page gets frame-src 'self' + the catalogued loopback origins only; no catalog, no rule", async (t) => {
+test("frame rule: every HTML page gets frame-src 'self', blob: + the catalogued loopback origins only; no catalog, no rule", async (t) => {
   const html = http.createServer((req, res) => { res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'self'" }); res.end("<html></html>"); });
   await new Promise((r) => html.listen(0, "127.0.0.1", r));
   let list = ["http://127.0.0.1:8780", "https://evil.example", "http://10.0.0.5:80", "http://localhost:9100"];
@@ -340,9 +340,9 @@ test("frame rule: every HTML page gets frame-src 'self' + the catalogued loopbac
   t.after(async () => { await ruled.close(); await plain.close(); html.close(); });
   const csp = String((await get(rp, "/console/app/trading-agent?embed=1", { cookie: cap(ruled) })).headers["content-security-policy"]);
   assert.match(csp, /default-src 'self'/, "the console's own policy stays");
-  assert.match(csp, /frame-src 'self' https: http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
+  assert.match(csp, /frame-src 'self' blob: https: http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
   assert.doesNotMatch(csp, /evil\.example|10\.0\.0\.5/, "only loopback origins are ever allowed");
   list = [];
-  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self' https:; child-src 'self' https:/, "read per response: an empty catalog frames nothing else");
+  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self' blob: https:; child-src 'self' blob: https:/, "read per response: an empty catalog frames nothing else");
   assert.doesNotMatch(String((await get(pp, "/console/", { cookie: cap(plain) })).headers["content-security-policy"]), /frame-src/, "the plain console tab has no rule");
 });

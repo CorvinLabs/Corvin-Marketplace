@@ -18,13 +18,13 @@ function installerWhere() {
 const { Recorder, detect, findFfmpeg } = require("./recorder");
 const { Player, ffplayAvailable } = require("./player");
 const { claudeStatus, installCommand: claudeInstallCommand, loginTerminal } = require("./claude");
-const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
+const { saveName, uploadPaths, mimeFor, flatten, isSecretName, isSecretDir, isSecretPath, SECRET_LEFT_OUT, SECRET_FOLDER_LEFT_OUT, MAX_FILES, MAX_BYTES, SKIP_DIRS } = require("./attachments");
 const { sourcesFromPaths, sourcesFromData } = require("./videosources");
 const { TaskWatcher } = require("./tasks");
 const { register: registerActiveTasks } = require("./activeTasks");
 const { register: registerRunningView } = require("./runningView");
 const { FileOpener, GIT_SCHEME, showDiff } = require("./openFile");
-const { createConsoleProxy } = require("./console-proxy");
+const { createConsoleProxy, externalUrl, pagePath } = require("./console-proxy");
 const { TurnWatch, maybeAskForReview, SETTING: REVIEW_SETTING } = require("./review");
 const { KbNav, locateKbFile } = require("./kbnav");
 const { LineAnchors } = require("./lineanchors");
@@ -128,20 +128,27 @@ function winStartCmdline(serve, args, logPath) {
   return `cmd.exe /d /c "${q(serve)} ${args.map(q).join(" ")} > ${q(logPath)} 2>&1"`;
 }
 
+/** Runs a program to its end without holding up the editor (spawnSync froze every extension, up to 45 s). Never rejects. */
+const runToEnd = (file, args, opts) => new Promise((resolve) => {
+  try {
+    require("child_process").execFile(file, args, { windowsHide: true, ...opts }, (e) => resolve({ status: e ? (typeof e.code === "number" ? e.code : 1) : 0 }));
+  } catch { resolve({ status: 1 }); }
+});
+
 /**
  * Starts the service the installer registered (systemd / launchd), when there is one. A corvinos-serve beside it would
  * keep the port: after an update the service could not bind and the old code would go on answering.
  */
-function startRegisteredService(port, spawnSync, platform = process.platform, home = os.homedir()) {
+async function startRegisteredService(port, runDone, platform = process.platform, home = os.homedir()) {
   if (port !== 8765) return false;                      // the registered service always serves the default port
-  const run = (file, args) => spawnSync(file, args, { timeout: 30_000, stdio: "ignore" }).status === 0;
+  const run = async (file, args) => (await runDone(file, args, { timeout: 30_000 })).status === 0;
   try {
     if (platform === "linux" && fs.existsSync(path.join(home, ".config", "systemd", "user", "corvin-webui.service"))) {
-      run("systemctl", ["--user", "reset-failed", "corvin-webui.service"]);
-      return run("systemctl", ["--user", "start", "corvin-webui.service"]);
+      await run("systemctl", ["--user", "reset-failed", "corvin-webui.service"]);
+      return await run("systemctl", ["--user", "start", "corvin-webui.service"]);
     }
     if (platform === "darwin" && fs.existsSync(path.join(home, "Library", "LaunchAgents", "com.corvin.webui.plist"))) {
-      return run("launchctl", ["kickstart", `gui/${process.getuid()}/com.corvin.webui`]);
+      return await run("launchctl", ["kickstart", `gui/${process.getuid()}/com.corvin.webui`]);
     }
   } catch { /* no service manager: corvinos-serve starts it */ }
   return false;
@@ -544,6 +551,8 @@ class ChatController {
     const c = this.conn;
     this.conn = null;
     this._turnId = null;
+    // nobody listens to the chat that is left any more: a "busy" would never be taken back, and it holds up both updates
+    if (this.sid && sidStatus.get(this.sid) === "busy") setSidStatus(this.sid, "idle");
     c?.close();
     return ++this._gen;
   }
@@ -1011,6 +1020,7 @@ class ChatController {
         if (!this.conn?.connected) {
           this.post({ type: "event", event: { type: "error", message: "Not connected to CorvinOS. The message was not sent." } });
           this.post({ type: "event", event: { type: "done" } });
+          this.post({ type: "restoreText", text });
           if (attachments.length) this.post({ type: "restoreAttachments", attachments, sid: this.sid });   // they are uploaded: keep them for the retry
           return;
         }
@@ -1623,7 +1633,10 @@ class ChatController {
         this.closeConsoleProxy();
       });
       panel.webview.onDidReceiveMessage(async (m) => {
-        if (m && m.type === "external") await vscode.env.openExternal(vscode.Uri.parse(`${await this.consoleBase().catch(() => base)}/console/`));
+        if (m && (m.type === "external" || m.type === "open")) {
+          const to = externalUrl(m.type === "open" ? m : { path: pagePath(m.path) || "/console/" }, await this.consoleBase().catch(() => base));
+          if (to) await vscode.env.openExternal(vscode.Uri.parse(to, true));
+        }
         if (m && m.type === "retry") this.openConsole().catch(() => {});
         if (m && m.type === "repair") this.repairFromConsoleTab().catch(() => {});
       });
@@ -2879,7 +2892,7 @@ class ChatController {
       );
       if (!(await this.consoleUp(base))) {
         const { serve } = setup.setupState();
-        if (serve) this.spawnServeLogged(serve, port, setup.startArgs, startLog);
+        if (serve) await this.spawnServeLogged(serve, port, setup.startArgs, startLog);
       }
       const up = await this.awaitConsole(base, (result.ok ? setup.SERVED_WAIT_MINUTES : 1) * 60_000, { needReady: true });
       if (!up) {
@@ -2979,10 +2992,10 @@ class ChatController {
    * corvinos-serve, detached, on the console's port, its output kept in a log file in the temp folder (stdio "ignore" threw the reason away).
    * Returns false when it could not be started at all; `this._serveExit` is set when the process ends with a code.
    */
-  spawnServeLogged(serve, port, startArgs, logPath) {
-    const { spawn, spawnSync } = require("child_process");
+  async spawnServeLogged(serve, port, startArgs, logPath) {
+    const { spawn } = require("child_process");
     this._serveExit = null;
-    if (startRegisteredService(port, spawnSync)) return true;
+    if (await startRegisteredService(port, runToEnd)) return true;
     // Windows: a child of the IDE lives in the IDE's job object and dies with it ("the IDE was closed before the setup ended"), which left an
     // empty log and no console. A process made through WMI belongs to no job of ours, so it survives the window. Exit codes are not observable
     // that way (the wait then ends at its deadline); a failed WMI start falls through to the plain spawn below.
@@ -2994,7 +3007,7 @@ class ChatController {
       const cmdline = winStartCmdline(serve, startArgs(port), logPath);
       for (const shell of ["powershell.exe", "pwsh.exe"]) {
         try {
-          const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command",
+          const r = await runToEnd(shell, ["-NoProfile", "-NonInteractive", "-Command",
             "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
           { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 45000 });
           if (r.status === 0) return true;
@@ -3007,11 +3020,11 @@ class ChatController {
         const cmdFile = path.join(os.tmpdir(), "corvinos-console-start.cmd");
         fs.writeFileSync(cmdFile, `@echo off\r\n${cmdline.replace(/^cmd\.exe \/d \/c "(.*)"$/, "$1")}\r\n`);
         const TN = "CorvinOS\\IdeConsoleStart";
-        const sc = (a) => spawnSync("schtasks.exe", a, { windowsHide: true, timeout: 30000 });
-        const c = sc(["/Create", "/TN", TN, "/TR", `"${cmdFile}"`, "/SC", "ONCE", "/ST", "00:00", "/F"]);
+        const sc = (a) => runToEnd("schtasks.exe", a, { timeout: 30000 });
+        const c = await sc(["/Create", "/TN", TN, "/TR", `"${cmdFile}"`, "/SC", "ONCE", "/ST", "00:00", "/F"]);
         if (c.status === 0) {
-          const r = sc(["/Run", "/TN", TN]);
-          setTimeout(() => { try { sc(["/Delete", "/TN", TN, "/F"]); } catch { /* best effort */ } }, 15000).unref?.();
+          const r = await sc(["/Run", "/TN", TN]);
+          setTimeout(() => void sc(["/Delete", "/TN", TN, "/F"]), 15000).unref?.();
           if (r.status === 0) return true;
         }
       } catch { /* no Task Scheduler: the plain spawn is the last resort */ }
@@ -3065,7 +3078,7 @@ class ChatController {
         started = true;
         this.setupBusy = "starting";
         this.postState();
-        if (this.spawnServeLogged(setup.setupState().serve, port, setup.startArgs, logPath)
+        if (await this.spawnServeLogged(setup.setupState().serve, port, setup.startArgs, logPath)
           && await this.awaitConsole(base, setup.SERVED_WAIT_MINUTES * 60_000, { needReady, stop: () => this._serveExit !== null && this._serveExit !== 0 && this._serveExit !== "signal" })) return true;
         continue;
       }
@@ -3106,7 +3119,7 @@ class ChatController {
       this.postState();
     };
     // On the port of corvinos.consoleUrl (the console the chat looks for), detached from the IDE, its output kept in a log.
-    if (!this.spawnServeLogged(serve, port, startArgs, logPath)) {
+    if (!await this.spawnServeLogged(serve, port, startArgs, logPath)) {
       failed(`CorvinOS could not be started: ${this._serveExit}`);
       return;
     }
@@ -3320,7 +3333,7 @@ class ChatController {
       if (st.type & vscode.FileType.SymbolicLink) return;
       if (st.type & vscode.FileType.Directory) {
         // also the folder the person picked itself: a picked ~/.ssh is left out whole, like an .ssh inside a picked folder
-        if (isSecretDir(base)) { failed.push({ name: flatten([...rel, base]), error: rel.length ? SECRET_LEFT_OUT : SECRET_FOLDER_LEFT_OUT }); return; }
+        if (isSecretDir(base) || isSecretPath(uri.path.split("/").filter(Boolean))) { failed.push({ name: flatten([...rel, base]), error: rel.length ? SECRET_LEFT_OUT : SECRET_FOLDER_LEFT_OUT }); return; }
         if (rel.length && SKIP_DIRS.has(base)) return;
         let entries = [];
         try { entries = await fsApi.readDirectory(uri); } catch { failed.push({ name: base, error: "cannot be read" }); return; }
@@ -3541,9 +3554,17 @@ function consoleHtml(nonce, frameOrigin, src, look, secret) {
 <body><div class="bar"><span>CorvinOS Console</span>${lookOn ? `<button id="look" class="look" title="Switch between the classic console look and the VS Code look" aria-label="Switch the look">${look === "vscode" ? "VS Code look" : "Classic"}</button>` : ""}
 <button id="reload" title="Reload the console" aria-label="Reload the console">${svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>')}</button>
 <button id="browser" title="Open the console in the browser" aria-label="Open the console in the browser">${svg('<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>')}</button></div>
-<iframe id="c" src="${src}" title="CorvinOS Console"></iframe>
+<iframe id="c" src="${src}" allow="clipboard-read; clipboard-write; autoplay; microphone; fullscreen" title="CorvinOS Console"></iframe>
 <script nonce="${nonce}">const api=acquireVsCodeApi();const f=document.getElementById("c");const ORIGIN=${JSON.stringify(frameOrigin)};
-document.getElementById("reload").onclick=()=>{f.src=f.src;};document.getElementById("browser").onclick=()=>api.postMessage({type:"external"});
+// A hidden window holds no page: it comes back where it was (its last page is kept in the webview's state), not at its start page.
+const START=${JSON.stringify(src)};const PAGE=/^\\/console\\/app\\/[A-Za-z0-9/_-]+(?:\\?[^\\\\<>"'\\s#]*)?$/;
+const here=()=>{const s=api.getState();const to=s&&typeof s.to==="string"&&PAGE.test(s.to)&&!s.to.includes("//")?s.to:null;if(!to)return START;const u=new URL(START);u.searchParams.set("to",/[?&]embed=1(&|$)/.test(to)||${lookOn ? "false" : "true"}?to:to+(to.includes("?")?"&":"?")+"embed=1");return u.toString();};
+if(here()!==START)f.src=here();
+document.getElementById("reload").onclick=()=>{f.src=here();};document.getElementById("browser").onclick=()=>{const s=api.getState();api.postMessage({type:"external",path:s&&s.to?s.to:undefined});};
+window.addEventListener("message",(e)=>{const d=e.data;if(!d||typeof d!=="object")return;
+if(e.source===f.contentWindow){if(d.type==="corvin-ide-location"&&typeof d.path==="string"){if(PAGE.test(d.path))api.setState({to:d.path});api.postMessage({type:"location",path:d.path});}
+else if(d.type==="corvin-ide-open")api.postMessage({type:"open",path:d.path,url:d.url});}
+else if(d.type==="corvin-ide-home"){api.setState({});f.src=START;}});
 // The console takes the IDE's colours: the webview's own theme variables are sent to it (console-theme.js maps them to the console's tokens), at the start and on every theme change.
 const NAMES={background:"--vscode-editor-background",foreground:"--vscode-editor-foreground",muted:"--vscode-descriptionForeground",border:"--vscode-panel-border",accent:"--vscode-button-background",accentForeground:"--vscode-button-foreground",error:"--vscode-errorForeground",input:"--vscode-input-background"};
 const colors=()=>{const cs=getComputedStyle(document.documentElement);const o={};for(const k in NAMES)o[k]=cs.getPropertyValue(NAMES[k]).trim();return o;};
@@ -3662,6 +3683,7 @@ class ChatWindows {
       if (entry.panel !== panel) return;
       clearTimeout(entry.ctl._retry);
       entry.ctl.dropConnection();
+      try { entry.ctl.dispose?.(); } catch (e) { console.warn(`CorvinOS: ${e.message}`); }
       liveControllers.delete(entry.ctl);
       this.list = this.list.filter((x) => x !== entry);
       this.changed();
@@ -3833,7 +3855,9 @@ async function openVoiceSummaryQuickPick(ctl, engine, transport) {
     if (recording) await ctl.standaloneStopRecording(poster);
     else await ctl.standaloneStartRecording(poster);
   }
+  let closed = false;
   const poster = (msg) => {
+    if (closed) return;                     // the input is gone: the recording is only ended
     if (msg.type === "micTranscript") {
       box.value = (box.value.trim() ? box.value.trim() + " " : "") + msg.text;
       return;
@@ -3889,7 +3913,7 @@ async function openVoiceSummaryQuickPick(ctl, engine, transport) {
   });
   box.onDidHide(() => {
     if (activeQuickPickMicToggle === toggleRecording) activeQuickPickMicToggle = null;
-    if (recording) ctl.standaloneStopRecording(() => {}).catch(() => {});
+    if (recording) { closed = true; ctl.standaloneStopRecording(poster).catch(() => {}); }
     unsubscribe();
     ctl.player.stop();
     box.dispose();
@@ -3942,6 +3966,7 @@ function activate(context) {
   const voiceSummaryEngine = new VoiceSummaryEngine({ context, ctl, view: voiceSummaryView, lens: null, loadClient });
   const voiceSummaryLens = new VoiceSummaryLens(voiceSummaryEngine);
   voiceSummaryEngine.lens = voiceSummaryLens;
+  ctl.voiceSummaryBusy = () => !!voiceSummaryEngine.working;
   voiceSummaryEngine.markdownView = decisionView;
   const voiceTransport = new ClipTransport({ player: ctl.player, clip: () => voiceSummaryEngine.lastClip, canSeek: ffplayAvailable });
   voiceSummaryEngine.onClip = () => voiceTransport.reset();
@@ -4042,6 +4067,13 @@ function activate(context) {
     log: (line) => { if (ideLog) ideLog.appendLine(`${new Date().toISOString()} ${line}`); },
   });
   consolePanels.intoOwnWindow = intoOwnWindow;
+  /** A console page the person opens goes where corvinos.windows.openIn says, like every other CorvinOS window. */
+  const openPage = async (id, opts) => {
+    const r = await consolePanels.openPanel(id, opts);
+    const o = r && r.opened && openIn() === "window" ? consolePanels.open.get(r.key) : null;
+    if (o) await intoOwnWindow(o.panel).catch(() => {});
+    return r;
+  };
   ctl.consolePanels = consolePanels;
   settingsView.consolePanels = consolePanels;
   context.subscriptions.push({ dispose: () => consolePanels.dispose() },
@@ -4058,19 +4090,19 @@ function activate(context) {
           if (!pick) return null;
           id = pick.id;
         }
-        return await consolePanels.openPanel(id);
+        return await openPage(id);
       } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
     }),
     // old and new side by side (plugin ADR-0030): the classic console look stays reachable next to the VS Code look
     vscode.commands.registerCommand("corvinos.consolePanel.openClassic", async (arg) => {
       const id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
       if (!id) return null;
-      try { return await consolePanels.openPanel(id, { look: "classic" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+      try { return await openPage(id, { look: "classic" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
     }),
     vscode.commands.registerCommand("corvinos.consolePanel.openVsLook", async (arg) => {
       const id = typeof arg === "string" ? arg : arg && typeof arg.consolePanelId === "string" ? arg.consolePanelId : null;
       if (!id) return null;
-      try { return await consolePanels.openPanel(id, { look: "vscode" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
+      try { return await openPage(id, { look: "vscode" }); } catch (e) { vscode.window.showErrorMessage(`CorvinOS: ${e.message}`); return null; }
     }),
     vscode.commands.registerCommand("corvinos.consolePanel.compare", async (arg) => {
       try {
@@ -4386,7 +4418,7 @@ function activate(context) {
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   bar.name = "CorvinOS chat";
   bar.text = "$(comment-discussion) CorvinOS";
-  bar.tooltip = "Open the CorvinOS chat (Ctrl+Alt+K). Run \"CorvinOS: Choose where the chat opens\" to choose between the right bar (the default), the left bar and an editor tab.";
+  bar.tooltip = "Open the CorvinOS chat (Ctrl+Alt+K). Run \"CorvinOS: Choose where the chat opens\" to choose between the left bar, the right bar and an editor tab.";
   bar.command = "corvinos.openChat";
   const syncBar = () => (cfg().get("statusBar") === false ? bar.hide() : bar.show());
   syncBar();
@@ -4430,7 +4462,14 @@ function activate(context) {
       latestVersion: () => marketplaceVersion(),
       // no version argument: VS Code pins a version asked for by number
       install: () => vscode.commands.executeCommand("workbench.extensions.installExtension", EXTENSION_ID),
-      busy: () => [...sidStatus.values()].includes("busy") || !!ctl.setupBusy || !!ctl._autoBusy || !!ctl._fallbackBusy
+      onDisk: (v) => {
+        try {
+          return fs.readdirSync(path.dirname(context.extensionPath)).some((d) => d.toLowerCase().startsWith(`${EXTENSION_ID.toLowerCase()}-${v}`));
+        } catch { return true; }                          // a host that does not show its folder: as before
+      },
+      // the restart stops every extension: also while another assistant works in this window, a call runs or a summary is made
+      busy: () => [...sidStatus.values()].includes("busy") || !!ctl.call || !!ctl.sideChat?.conn?.busy || !!ctl.voiceSummaryBusy?.()
+        || ["anthropic.claude-code", "openai.chatgpt"].some((id) => vscode.extensions.getExtension(id)?.isActive) || !!ctl.setupBusy || !!ctl._autoBusy || !!ctl._fallbackBusy
         || !!ctl.recorder?.active || !!ctl.transcribing || !!vscode.debug?.activeDebugSession || (vscode.tasks?.taskExecutions?.length || 0) > 0,
       focused: () => vscode.window.state?.focused !== false,
       restart: () => vscode.commands.executeCommand("workbench.action.restartExtensionHost"),

@@ -56,7 +56,9 @@ const CONSOLE_PAGE_OF = {
 };
 const PAGE_ROW = Object.fromEntries(Object.entries(CONSOLE_PAGE_OF).map(([core, m]) => [m.page, { core, ...m }]));
 /** Console pages the list does not show in the console areas/Plugins: the chat (the Chats group is it), and those shown as a CorvinOS row above. */
-const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-corvin_knowledge": "kb" };
+const NATIVE_TWIN = { chat: "chat", initiatives: "tasks", projects: "projects", "plugin-corvin_knowledge": "kb", storage: "storage" };
+/** Console pages that have no IDE-built twin but belong in Workspace: listed there whenever the console offers them. */
+const WORKSPACE_PAGES = { storage: "documents, spreadsheets, presentations, files" };
 /** Console pages whose own title would read like a CorvinOS window of the list: named after what they are. */
 const CONSOLE_LABEL = { settings: "Console settings", rag: "Knowledge (RAG)" };
 
@@ -224,6 +226,16 @@ class WindowsTree {
     return this.consolePanels.visible().panels.find((p) => p.id === m.page) || null;
   }
 
+  /** The console pages of WORKSPACE_PAGES the console offers now, as Workspace rows. */
+  workspacePages() {
+    if (!this.consolePanels) return [];
+    return this.consolePanels.visible().panels.filter((p) => WORKSPACE_PAGES[p.id]).map((p) => {
+      const row = this.consoleItem(p);
+      if (!this.windowsIn(p.id)) row.description = WORKSPACE_PAGES[p.id];
+      return row;
+    });
+  }
+
   /** A Workspace row: the console page in the VS Code look where there is one (ADR-0034), else the IDE-built window. */
   rowFor(b) {
     const p = this.pageFor(b.id);
@@ -298,7 +310,7 @@ class WindowsTree {
       });
       return [...BUILT_IN.filter((b) => b.home === "chats").map((b) => this.coreItem(b)), ...items, add];
     }
-    if (el.id === "group:core") return BUILT_IN.filter((b) => b.home === "workspace").map((b) => this.rowFor(b));
+    if (el.id === "group:core") return [...BUILT_IN.filter((b) => b.home === "workspace").map((b) => this.rowFor(b)), ...this.workspacePages()];
     if (el.id === "group:plugins") return this.pluginRows();
     return [];
   }
@@ -326,6 +338,7 @@ class WindowsTree {
     // no console page at all (not connected): the Marketplace and every plugin's own console page are both unreachable - say so and
     // offer the same retry the Console group does, instead of a Plugins group that only ever shows the few IDE-built stand-ins.
     const retry = !pages.length && !surfaces.length ? this.retryItem() : null;
+    if (retry) retry.id = "console:retry:plugins";       // the same row stands at the root: every id once
     return [...[...surfaces, ...plugin].sort(byName), ...market, ...(retry ? [retry] : [])];
   }
 }

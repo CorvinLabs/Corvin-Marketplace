@@ -111,6 +111,7 @@
     return d;
   }
 
+  let lastSent = null;                  // the bubble of the message on its way, taken back when it could not be sent
   function setBusy(on) {
     busy = on;
     if (!on && spokenWaiting) { const t = spokenWaiting; spokenWaiting = ""; setTimeout(() => sendSpoken(t), 0); }
@@ -133,6 +134,7 @@
     log.textContent = "";
     current = null;
     turnNo = 0;
+    setBusy(false);                     // another chat, or a page read again: a running answer says so with its next words
     if (!turns.length) line("muted", state.side ? "No messages yet." : "Ask on the side - does not reach the agent. The side chat starts with your first question.");
     for (const t of turns) {
       const parts = Array.isArray(t.parts) ? t.parts : [];
@@ -328,7 +330,7 @@
     if (!text) return;
     log.querySelectorAll(".side-line.muted").forEach((n) => { if (/No messages yet|Ask on the side/.test(n.textContent)) n.remove(); });
     turnNo++;
-    bubble("user", text);
+    lastSent = bubble("user", text);
     input.value = "";
     setBusy(true);
     vscode.postMessage({ type: "send", text });
@@ -477,6 +479,11 @@
       const ok = Array.isArray(m.files) ? m.files.length : 0;
       const bad = Array.isArray(m.failed) ? m.failed.length : 0;
       if (ok || bad) status.textContent = `Attached ${ok} file(s)${bad ? `, ${bad} failed` : ""}.`;
+    } else if (m.type === "sendFailed") {
+      if (lastSent) { lastSent.outer.remove(); lastSent = null; turnNo--; }
+      setBusy(false);
+      if (typeof m.text === "string") input.value = input.value.trim() ? `${m.text}\n${input.value}` : m.text;
+      line("error", String(m.message || "The message was not sent."));
     } else if (m.type === "error") line("error", String(m.message || "Error"));
   });
   renderTarget();

@@ -38,6 +38,9 @@ class VoiceSummaryViewProvider {
     this.post(this.pending);
   }
 
+  /** The recorder knows its owner by this function: start and stop must pass the same one, or the stop is ignored. */
+  micPoster() { return (this._micPoster ||= (msg) => this.post(msg)); }
+
   async onMessage(m) {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") { if (this.pending) this.post(this.pending); return; }
@@ -47,8 +50,8 @@ class VoiceSummaryViewProvider {
     if (m.type === "generate" && this.engine) { await this.engine.generateForActive({ force: !!m.force, speakStandalone: true }); return; }
     // Voice input for the embedded mini chat (user feedback 2026-12-21): the same recording pipeline the main chat's
     // mic button uses, but reporting here instead - see ChatController.standaloneStartRecording/standaloneStopRecording.
-    if (m.type === "micStart" && this.engine) { await this.engine.ctl.standaloneStartRecording((msg) => this.post(msg)); return; }
-    if (m.type === "micStop" && this.engine) { await this.engine.ctl.standaloneStopRecording((msg) => this.post(msg)); return; }
+    if (m.type === "micStart" && this.engine) { await this.engine.ctl.standaloneStartRecording(this.micPoster()); return; }
+    if (m.type === "micStop" && this.engine) { await this.engine.ctl.standaloneStopRecording(this.micPoster()); return; }
     if (m.type === "ask" && typeof m.text === "string" && m.text.trim() && this.engine) {
       // The embedded mini chat (CONCEPT-0149 Abschnitt 6): answered right here, on the same hidden session as the file's
       // summary, instead of handing off to the main chat view. `token` just lets the webview match a reply to its request

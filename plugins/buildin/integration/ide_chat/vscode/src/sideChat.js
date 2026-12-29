@@ -358,17 +358,31 @@ class SideChatController {
     await conn.start();
   }
 
+  /** The recorder knows its owner by this function: start and stop must pass the same one. */
+  micPoster() { return (this._micPoster ||= (msg) => this.post(msg)); }
+
   /** The side session of the main chat, created now if it does not exist yet (lazily, on the first send / pin / note). */
   async ensureSide() {
     if (this.sideSid) return this.sideSid;
+    const gen = this._gen;
+    if (this._ensuring && this._ensuring.gen === gen) return this._ensuring.promise;      // two actions at once share one session
+    const mine = { gen, promise: this._createSide(gen).finally(() => { if (this._ensuring === mine) this._ensuring = null; }) };
+    this._ensuring = mine;
+    return mine.promise;
+  }
+
+  async _createSide(gen) {
     const client = this.getClient();
     if (!client) throw new Error("CorvinOS is not connected.");
     if (!this.main) throw new Error("Open a chat first: the side chat belongs to the main chat.");
     const s = await client.sideSession(this.main.sid);
-    const gen = this._gen;
+    const moved = () => { if (gen !== this._gen) throw new Error("The main chat was changed meanwhile. Nothing was sent; try again."); };
+    moved();
     this.sideSid = s.sid;
     this.postState();
-    this.board = await client.getBoard(s.sid).catch(() => ({ version: 1, cards: [] }));
+    const board = await client.getBoard(s.sid).catch(() => ({ version: 1, cards: [] }));
+    moved();
+    this.board = board;
     await this.connect(s.sid, gen);
     return s.sid;
   }
@@ -482,8 +496,14 @@ class SideChatController {
       return this.attachedReply([], [{ name: "files", error: e.message }]);
     }
     const local = uris.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+    const remote = uris.filter((u) => u.scheme !== "file");
     try {
-      const r = await uploadPaths(client, sid, local);
+      const r = local.length ? await uploadPaths(client, sid, local) : { files: [], failed: [] };
+      if (remote.length && typeof this.mainCtl?.uploadUris === "function") {
+        const far = await this.mainCtl.uploadUris(sid, remote);
+        r.files.push(...far.files);
+        r.failed.push(...far.failed);
+      } else for (const u of remote) r.failed.push({ name: u.path.split("/").pop() || "file", error: "cannot be read from this window" });
       this.attachedReply(r.files, r.failed, sid);
     } catch (e) {
       this.attachedReply([], [{ name: "files", error: e.message }], sid);
@@ -538,15 +558,16 @@ class SideChatController {
       this.post({ type: "canvasState", canvas: this.canvas });
       if (this.sideSid) await this.canvasList();
     } else if (m.type === "send" && typeof m.text === "string") {
-      await this.send(m.text.slice(0, 20000));
+      const text = m.text.slice(0, 20000);
+      try { await this.send(text); } catch (e) { this.post({ type: "sendFailed", text, message: String(e.message || e) }); }
     } else if (m.type === "cancel") {
       if (this.conn) this.conn.cancel();
     } else if (m.type === "callToggle") {
       if (this.mainCtl) await this.mainCtl.toggleCall(await this.ensureSide(), (msg) => this.post(msg));
     } else if (m.type === "micStart") {
-      if (this.mainCtl) await this.mainCtl.standaloneStartRecording((msg) => this.post(msg));
+      if (this.mainCtl) await this.mainCtl.standaloneStartRecording(this.micPoster());
     } else if (m.type === "micStop") {
-      if (this.mainCtl) await this.mainCtl.standaloneStopRecording((msg) => this.post(msg));
+      if (this.mainCtl) await this.mainCtl.standaloneStopRecording(this.micPoster());
     } else if (m.type === "attachPick") {
       await this.attachPick(m.kind === "folder" ? "folder" : "files");
     } else if (m.type === "attachData") {

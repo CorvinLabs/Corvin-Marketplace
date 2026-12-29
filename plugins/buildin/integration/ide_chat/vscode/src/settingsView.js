@@ -322,7 +322,10 @@ class SettingsPanelProvider {
     if (m.type === "update" && typeof m.key === "string" && m.key.startsWith(NS) === false) {
       const full = NS + m.key;
       try {
-        await vscode.workspace.getConfiguration().update(full, m.value, vscode.ConfigurationTarget.Global);
+        // a list is edited as text ("a, b"): saved as the list it is, or every reader of it finds nothing
+        const isList = Array.isArray(vscode.workspace.getConfiguration().inspect?.(full)?.defaultValue);
+        const value = isList && typeof m.value === "string" ? m.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) : m.value;
+        await vscode.workspace.getConfiguration().update(full, value, vscode.ConfigurationTarget.Global);
       } catch (e) {
         vscode.window.showErrorMessage(`CorvinOS Settings: could not set ${full} (${e && e.message || e}).`);
       }

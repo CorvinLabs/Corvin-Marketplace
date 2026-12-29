@@ -26,16 +26,16 @@ function recorder(status = 0) {
   return { calls, run: (file, args) => { calls.push([file, ...args].join(" ")); return { status }; } };
 }
 
-test("linux with the unit: systemctl starts it", () => {
+test("linux with the unit: systemctl starts it", async () => {
   const r = recorder();
-  assert.equal(startRegisteredService(8765, r.run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), true);
+  assert.equal(await startRegisteredService(8765, r.run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), true);
   assert.equal(r.calls.at(-1), "systemctl --user start corvin-webui.service");
 });
 
-test("no unit, another port, or systemctl failing: corvinos-serve is left to start it", () => {
+test("no unit, another port, or systemctl failing: corvinos-serve is left to start it", async () => {
   const r = recorder();
-  assert.equal(startRegisteredService(8765, r.run, "linux", homeWith()), false);
-  assert.equal(startRegisteredService(9000, r.run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), false);
+  assert.equal(await startRegisteredService(8765, r.run, "linux", homeWith()), false);
+  assert.equal(await startRegisteredService(9000, r.run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), false);
   assert.equal(r.calls.length, 0);
-  assert.equal(startRegisteredService(8765, recorder(1).run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), false);
+  assert.equal(await startRegisteredService(8765, recorder(1).run, "linux", homeWith(".config/systemd/user/corvin-webui.service")), false);
 });

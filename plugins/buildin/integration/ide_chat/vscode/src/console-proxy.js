@@ -57,7 +57,7 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
     try { list = frameOrigins() || []; } catch { list = []; }
     const ok = [...new Set(list.filter((o) => typeof o === "string" && /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(o)))];
     // https: stays open (a video embed, a map - as in the browser); plain http - every server on this computer - only where catalogued
-    const src = ["'self'", "https:", ...ok].join(" ");
+    const src = ["'self'", "blob:", "https:", ...ok].join(" ");       // blob: a preview the page made itself
     return `frame-src ${src}; child-src ${src}`;
   };
   const t = new URL(target);
@@ -86,11 +86,33 @@ function createConsoleProxy({ target, themeScript = "", frameAncestors = DEFAULT
     try { navigator.sendBeacon("${"/__ide/applied"}?theme=" + encodeURIComponent(h.getAttribute("data-theme")) + "&bg=" + encodeURIComponent(h.style.getPropertyValue("--background"))); } catch (e) { /* nothing to report to */ }
   }).observe(document.documentElement, { attributes: true });
 })();
+;(function () {
+  // VS Code's webview opens no pop-ups and forgets a hidden page: links that want a new window and the place of the page go to the host.
+  if (window.parent === window) return;
+  var tell = function (m) { try { window.parent.postMessage(m, "*"); } catch (e) { /* no host */ } };
+  var out = function (href) {
+    var u; try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    tell(u.origin === location.origin ? { type: "corvin-ide-open", path: u.pathname + u.search } : { type: "corvin-ide-open", url: u.href });
+    return true;
+  };
+  window.open = function (href) { if (href) out(String(href)); return null; };
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
+    if (a && a.href && out(a.href)) e.preventDefault();
+  }, true);
+  var at = "";
+  var where = function () { var p = location.pathname + location.search; if (p !== at) { at = p; tell({ type: "corvin-ide-location", path: p }); } };
+  ["pushState", "replaceState"].forEach(function (k) { var f = history[k]; history[k] = function () { var r = f.apply(this, arguments); where(); return r; }; });
+  window.addEventListener("popstate", where);
+  where();
+})();
 ${controlScript ? `${controlScript}
 ;(function () { var C = window.CorvinConsoleControl; if (C) C.listen(window); })();
 ` : ""}`;
   const TAG = `<script src="${BRIDGE_PATH}"></script>`;
   const sockets = new Set();
+  const upstream = new Set();
   let port = null;
 
   // The name must be loopback (any port: a remote window reaches this through a forwarded port); anything else is DNS rebinding.
@@ -170,6 +192,9 @@ ${controlScript ? `${controlScript}
     }
     stats.requests++;
     const up = http.request({ host: tHost, port: tPort, method: req.method, path: req.url, headers: outHeaders(req) }, (r) => {
+      // the console went away in the middle of its answer (a restart): end ours too, or the window waits for ever
+      const broken = () => { if (!res.writableEnded) res.destroy(); };
+      r.on("aborted", broken); r.on("error", broken);
       absorb(r.headers["set-cookie"]);
       const h = {};
       // the console's CORS answers are for its own clients; a page served by this proxy never needs them
@@ -198,6 +223,9 @@ ${controlScript ? `${controlScript}
       });
     });
     up.on("error", (e) => { stats.lastError = e.message; if (!res.headersSent) refuse(res, 502, "the console did not answer"); else res.destroy(); });
+    upstream.add(up);
+    up.on("close", () => upstream.delete(up));
+    res.on("close", () => { if (!res.writableFinished) up.destroy(); });      // the page left: a stream nobody reads ends
     req.pipe(up);
   });
   server.on("connection", (s) => { sockets.add(s); s.on("close", () => sockets.delete(s)); });
@@ -232,16 +260,29 @@ ${controlScript ? `${controlScript}
     get port() { return port; },
     /** Where the editor tab's iframe starts: the entry page with the token, going on to `to` (a console path). */
     entryUrl(to = "/console/") { return `http://127.0.0.1:${port}/__ide/enter?t=${token}&to=${encodeURIComponent(to)}`; },
-    listen() {
-      return new Promise((resolve, reject) => {
+    /** `prefer`: the port of the last time, when it is free - the page's own storage belongs to its address. */
+    listen(prefer = 0) {
+      const on = (p) => new Promise((resolve, reject) => {
         server.once("error", reject);
-        server.listen(0, "127.0.0.1", () => { port = server.address().port; server.off("error", reject); resolve(port); });
+        server.listen(p, "127.0.0.1", () => { port = server.address().port; server.off("error", reject); resolve(port); });
       });
+      return Number.isInteger(prefer) && prefer > 1023 && prefer < 65536 ? on(prefer).catch(() => on(0)) : on(0);
     },
     close() {
-      return new Promise((resolve) => { for (const s of sockets) s.destroy(); server.close(() => resolve()); });
+      return new Promise((resolve) => { for (const u of upstream) u.destroy(); for (const s of sockets) s.destroy(); server.close(() => resolve()); });
     },
   };
 }
 
-module.exports = { createConsoleProxy, parseSetCookie, CAP_COOKIE, capCookieName, DEFAULT_FRAME_ANCESTORS };
+/** What a console page asked to open outside: its own paths at the console's real address, other sites only as http(s). null: refused. */
+function externalUrl(m, base) {
+  if (m && typeof m.path === "string" && /^\/console(?:[/?#]|$)/.test(m.path) && !m.path.startsWith("//")) return `${String(base).replace(/\/+$/, "")}${m.path}`;
+  if (!m || typeof m.url !== "string") return null;
+  try { const u = new URL(m.url); return u.protocol === "https:" || u.protocol === "http:" ? u.href : null; } catch { return null; }
+}
+
+/** A page of the console a window may go back to: only its own app pages, nothing that could leave the entry page's quotes. */
+const PAGE_PATH = /^\/console\/app\/[A-Za-z0-9/_-]+(?:\?[^\\<>"'\s#]*)?$/;
+const pagePath = (p) => (typeof p === "string" && p.length < 600 && PAGE_PATH.test(p) && !p.includes("//") ? p : null);
+
+module.exports = { createConsoleProxy, externalUrl, pagePath, parseSetCookie, CAP_COOKIE, capCookieName, DEFAULT_FRAME_ANCESTORS };

@@ -30,7 +30,7 @@ class TurnWatch {
         this.failed = true;
         return false;
       case "done": {
-        const ok = this.answered && !this.failed && !ev.attached && !ev.error;
+        const ok = this.answered && !this.failed && !ev.attached && !ev.error && !ev.interrupted;
         this.reset();
         return ok;
       }

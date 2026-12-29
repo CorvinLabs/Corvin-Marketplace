@@ -48,7 +48,7 @@ class Layout {
     }
     const chats = (this.chats ? this.chats.list : []).filter((c) => c.ctl.ownSid || c.ctl.sid)
       .map((c) => ({ sid: c.ctl.ownSid || c.ctl.sid, place: placeOfPanel(c.panel) }));
-    const surfaces = {};
+    const surfaces = { ...(this.pendingSurfaces || {}) };          // saved windows whose plugin is not there yet are not forgotten
     if (this.host) {
       for (const pid of this.host.windows.keys()) {
         const at = this.host.placeOf(pid);

@@ -994,6 +994,10 @@
       post({ type: local });
       return;
     }
+    if (state.conn !== "connected") {
+      line("muted", "CorvinOS is not connected right now. Your message stays in the box; send it once the header says Connected.");
+      return;
+    }
     if (state.busy) {
       if (!text) {
         line("muted", "The attachments go with your next message, once this answer is done.");
@@ -1877,9 +1881,13 @@
           break;
         }
         hideSlash();
-        input.value = String(m.text ?? "");
+        // a half-written message is kept above what is asked for (a "/" that only opened the command list is none)
+        input.value = !/^\s*(\/\S*)?\s*$/.test(input.value) ?`${input.value.trimEnd()}\n\n${String(m.text ?? "")}` : String(m.text ?? "");
         autoGrow();
         input.focus();
+        break;
+      case "restoreText":
+        if (typeof m.text === "string" && !input.value.trim()) { input.value = m.text; autoGrow(); }
         break;
       case "error":
         // Said where the person speaks. An error of something else while the microphone runs must not take the dictation its field: the

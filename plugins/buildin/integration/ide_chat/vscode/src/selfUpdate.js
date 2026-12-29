@@ -76,6 +76,8 @@ class SelfUpdater {
       h.log(`extension update ${latest}: ${e.message}`);
       return "failed";
     }
+    // the editor's own gallery may hold an older version than the Marketplace: restarting for it would never end
+    if (h.onDisk && !h.onDisk(latest)) { h.log(`extension update ${latest}: this editor did not install it`); return "failed"; }
     this.installed = latest;
     return "installed";
   }

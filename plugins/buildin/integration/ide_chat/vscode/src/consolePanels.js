@@ -17,7 +17,7 @@ const vscode = require("vscode");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { createConsoleProxy } = require("./console-proxy");
+const { createConsoleProxy, externalUrl, pagePath } = require("./console-proxy");
 
 const PANEL_TYPE = "corvinos.consolePage";
 const MAX_OPEN = 6;
@@ -119,7 +119,13 @@ class ConsolePanels {
     return this.catalog;
   }
 
-  async ensureProxy() {
+  /** One at a time: two windows opened together share the pass-through instead of starting one each (the second would be lost, and stay). */
+  ensureProxy() {
+    if (!this._proxying) this._proxying = this._ensureProxy().finally(() => { this._proxying = null; });
+    return this._proxying;
+  }
+
+  async _ensureProxy() {
     const base = await this.consoleBase();
     if (this.proxy && this.proxy.target === base) return this.proxy.p;
     await this.closeProxy();
@@ -130,7 +136,8 @@ class ConsolePanels {
     let controlScript = "";
     try { controlScript = fs.readFileSync(path.join(this.context.extensionPath, "media", "console-control.js"), "utf8"); } catch { /* no element control */ }
     const p = createConsoleProxy({ target: base, themeScript, frameOrigins: () => this.frameOrigins(), controlScript });
-    await p.listen();
+    this.lastPort = await p.listen(this.lastPort || this.context.globalState?.get?.("corvinos.consoleProxyPort") || 0);
+    Promise.resolve(this.context.globalState?.update?.("corvinos.consoleProxyPort", this.lastPort)).catch(() => {});
     this.proxy = { target: base, p };
     return p;
   }
@@ -156,7 +163,7 @@ class ConsolePanels {
    * window (plugin ADR-0035).
    */
   async openPanel(id, opts = {}) {
-    const k = `${String(id)}|${opts.look || ""}`;
+    const k = this.keyOf(id, opts.look).key;          // the window it becomes, however it was asked for
     if (!this._opening) this._opening = new Map();
     const running = this._opening.get(k);
     if (running) { const r = await running; return r ? { ...r, opened: false } : r; }
@@ -165,12 +172,18 @@ class ConsolePanels {
     return p;
   }
 
-  async _openPanel(id, { column, look } = {}) {
-    if (!this.catalog.length) await this.refresh();
+  /** The panel, look and window key that `id` and `look` mean. */
+  keyOf(id, look) {
     const base = String(id).replace(/#(classic|vscode)$/, "");
     const suffix = (/#(classic|vscode)$/.exec(String(id)) || [])[1];
     const lk = suffix || (look === "classic" || look === "vscode" ? look : this.defaultLook());
     const key = lk === "classic" && this.defaultLook() !== "classic" ? `${base}#classic` : lk === "vscode" && this.defaultLook() === "classic" ? `${base}#vscode` : base;
+    return { base, lk, key };
+  }
+
+  async _openPanel(id, { column, look } = {}) {
+    if (!this.catalog.length) await this.refresh();
+    const { base, lk, key } = this.keyOf(id, look);
     id = base;
     const p = this.catalog.find((x) => x.id === id);
     if (!p) throw new Error(`no console panel "${id}" for this session`);
@@ -183,9 +196,13 @@ class ConsolePanels {
       if (!hidden) throw new Error(`at most ${MAX_OPEN} console panels at once - close one first`);
       hidden[1].panel.dispose();
     }
-    const proxy = await this.ensureProxy();
     const route = `/console${p.route}?embed=1`;
-    const ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl(route)));
+    let proxy = await this.ensureProxy();
+    let ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl(route)));
+    if (!this.proxy || this.proxy.p !== proxy) {          // the last other window was closed meanwhile and took the pass-through with it
+      proxy = await this.ensureProxy();
+      ext = await vscode.env.asExternalUri(vscode.Uri.parse(proxy.entryUrl(route)));
+    }
     const title = key === base ? p.title : `${p.title} (${lk === "classic" ? "classic" : "VS Code look"})`;
     const panel = vscode.window.createWebviewPanel(PANEL_TYPE, title, column ?? this.dockColumn(), { enableScripts: true, retainContextWhenHidden: false });
     panel.__corvinConsolePanel = key;
@@ -195,6 +212,8 @@ class ConsolePanels {
     this.open.set(key, entry);
     panel.webview.onDidReceiveMessage((m) => {
       if (m && (m.look === "vscode" || m.look === "classic") && m.type === "look") { entry.look = m.look; this.changed(); }
+      if (m && m.type === "location") this.moved(entry, m.path).catch((e) => this.log(`console panels: ${e.message}`));
+      if (m && (m.type === "external" || m.type === "open")) this.openOutside(entry, m).catch((e) => this.log(`console panels: ${e.message}`));
       // a page's answer to an element request (ADR-2370) - only for a request THIS window has open
       if (m && m.type === "corvin-ide-control-result" && typeof m.id === "string") { const p = this.requests.get(m.id); if (p && p.panel === panel) { this.requests.delete(m.id); clearTimeout(p.timer); if (m.ok) p.resolve(m.result || {}); else p.reject(new Error(String(m.error || "the page refused"))); } }
     });
@@ -206,6 +225,29 @@ class ConsolePanels {
     });
     this.changed();
     return { id, key, look: lk, opened: true };
+  }
+
+  /** The page in a window went to `path`. A sensitive page the person has not allowed is left again: a link must not open what the list holds back. */
+  async moved(entry, path) {
+    const at = pagePath(path);
+    if (!at) return;
+    entry.location = at;
+    const route = at.slice("/console".length).split("?")[0];
+    const p = this.catalog.find((x) => x.sensitive && (route === x.route || route.startsWith(`${x.route}/`)));
+    if (!p || this.offered(p)) return;
+    entry.location = null;
+    entry.panel.webview.postMessage({ type: "corvin-ide-home" });
+    const yes = await vscode.window.showWarningMessage(`"${p.title}" is a sensitive page and is not shown in VS Code until you allow it.`, "Allow and open", "Open in the browser");
+    if (yes === "Allow and open") { await this.allow(p.id); await this.openPanel(p.id); }
+    else if (yes === "Open in the browser") await this.openOutside(entry, { type: "open", path: at });
+  }
+
+  /** The window's "open in the browser", and links of the page that want a window of their own. */
+  async openOutside(entry, m) {
+    const p = this.catalog.find((x) => x.id === entry.id);
+    const own = pagePath(m.path) || entry.location || (p ? `/console${p.route}` : "/console/");
+    const to = externalUrl(m.type === "open" ? m : { path: own.replace(/([?&])embed=1&?/, "$1").replace(/[?&]$/, "") }, await this.consoleBase());
+    if (to) await vscode.env.openExternal(vscode.Uri.parse(to, true));
   }
 
   /** Old and new side by side (operator 2026-12-21: "keep the old console panels so I can compare"): the VS Code look and the classic one. */
@@ -312,7 +354,7 @@ class ConsolePanels {
 
   /** Where each open console window is (layout.js): id -> "tab" | "window". */
   snapshot() {
-    const out = {};
+    const out = { ...(this.pending || {}) };          // saved windows that still wait for the console are not forgotten
     for (const [id, o] of this.open) out[id] = o.panel.__corvinFloating ? "window" : "tab";
     return out;
   }
@@ -321,13 +363,21 @@ class ConsolePanels {
   async restorePending() {
     const want = this.pending;
     if (!want || !this.catalog.length) return;
-    this.pending = null;
-    for (const [id, place] of Object.entries(want)) {
-      const p = this.catalog.find((x) => x.id === id.replace(/#(classic|vscode)$/, ""));
-      if (!p || !this.offered(p) || this.open.has(id)) continue;
-      await this.openPanel(id).catch(() => {});
-      if (place === "window" && this.intoOwnWindow) await this.intoOwnWindow(this.open.get(id).panel).catch(() => {});
-    }
+    if (this._restoring) return;
+    this._restoring = true;
+    try {
+      for (const [id, place] of Object.entries(want)) {
+        const p = this.catalog.find((x) => x.id === id.replace(/#(classic|vscode)$/, ""));
+        if (p && this.offered(p) && !this.open.has(id)) {
+          try {                                           // one window that fails must not keep the others closed
+            const r = await this.openPanel(id);
+            const o = r && this.open.get(r.key);
+            if (o && place === "window" && this.intoOwnWindow) await this.intoOwnWindow(o.panel);
+          } catch (e) { this.log(`console panels: "${id}" did not come back (${e.message})`); }
+        }
+        delete want[id];
+      }
+    } finally { this._restoring = false; if (this.pending === want) this.pending = null; }
   }
 
   /** "Allow in VS Code" for a sensitive panel - the person's act (a command or the settings window, never a message from Corvin). */
