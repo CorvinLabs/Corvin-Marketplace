@@ -8,7 +8,9 @@
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
-![A full tour: the chat answering a real question, the Tasks board (List, Board, Graph, Table) and the Knowledge Graph showing CorvinOS's own real, 2,000+-entity project data, CorvinTV generating a real narrated video, the console's Agentic Compute, Forge and Marketplace pages, and the plugin's own Settings window](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
+![A tour in VS Code with invented demo data: a report with pictures, a linked table and a chart in Documents, a workbook with three charts in Sheets, a narrated deck in Slides, a drawing in Paint, the shared Storage, then the chat, the task board and graph, the knowledge graph, a narrated CorvinTV film, a workflow, Learnings and the Marketplace](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
+
+<sub>Recorded in a real VS Code. The outdoor shop in the pictures is invented.</sub>
 
 CorvinOS runs on your computer and uses your Claude Code sign-in; this extension is its chat in VS Code. **It sets CorvinOS up by
 itself:** when no CorvinOS console runs, it starts it, or installs it from [github.com/CorvinLabs/CorvinOS](https://github.com/CorvinLabs/CorvinOS)
@@ -16,6 +18,20 @@ with the official installer in a terminal you can watch (one attempt at a time; 
 
 <sub>* Measured on our own installation; your savings depend on your work, and the console's cost view shows your own numbers.</sub>
 [corvin-labs.com](https://corvin-labs.com/) · [CorvinOS on GitHub](https://github.com/CorvinLabs/CorvinOS)
+
+## The office suite
+
+Write, calculate and present together with the agent, without leaving the editor. The files stay on your computer.
+
+| App | What it does | Opens and saves |
+|---|---|---|
+| **Documents** | Reports, letters and minutes with headings, tables, pictures and page numbers | Word format `.docx`; saves PDF and Markdown too |
+| **Sheets** | Formulas, number formats and charts | Excel format `.xlsx` and `.csv` |
+| **Slides** | Decks with charts, drawings, speaker notes and a spoken narration | PowerPoint format `.pptx` |
+| **Paint** | Drawings with layers that you and the agent make on one canvas | saves `.png` |
+
+**Storage** holds all of it in one place, so the apps can use each other's work: put a range of a sheet into a report, a chart into a
+slide, a drawing into both. Change a number and refresh the linked table in the report.
 
 ## Also in the box
 
