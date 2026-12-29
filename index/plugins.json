@@ -2,7 +2,7 @@
   "version": "2.0",
   "schema": "ADR-0511",
   "generated_at": "2026-12-19T13:31:57Z",
-  "plugin_count": 44,
+  "plugin_count": 45,
   "plugins": [
     {
       "id": "plugin:contributor-integration-slack_notifier",
@@ -1674,6 +1674,55 @@
             "icon": "layers",
             "route": "/slides",
             "component": "SlidesPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-documents",
+      "type": "plugin",
+      "name": "Documents",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "document_editing",
+        "docx_export",
+        "docx_import",
+        "pdf_export"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "documents-panel",
+            "title": "Documents",
+            "icon": "file-text",
+            "route": "/documents",
+            "component": "DocumentsPage",
             "category": "media"
           }
         ]
@@ -3361,6 +3410,55 @@
       "security_audit": {
         "audited": false
       }
+    },
+    "plugin:buildin-media-documents": {
+      "id": "plugin:buildin-media-documents",
+      "type": "plugin",
+      "name": "Documents",
+      "version": "1.0.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "document_editing",
+        "docx_export",
+        "docx_import",
+        "pdf_export"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "documents-panel",
+            "title": "Documents",
+            "icon": "file-text",
+            "route": "/documents",
+            "component": "DocumentsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
     }
   },
   "by_category": {
@@ -4190,6 +4288,55 @@
               "icon": "layers",
               "route": "/slides",
               "component": "SlidesPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-documents",
+        "type": "plugin",
+        "name": "Documents",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "document_editing",
+          "docx_export",
+          "docx_import",
+          "pdf_export"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "documents-panel",
+              "title": "Documents",
+              "icon": "file-text",
+              "route": "/documents",
+              "component": "DocumentsPage",
               "category": "media"
             }
           ]
@@ -6735,6 +6882,55 @@
               "icon": "layers",
               "route": "/slides",
               "component": "SlidesPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-documents",
+        "type": "plugin",
+        "name": "Documents",
+        "version": "1.0.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "document_editing",
+          "docx_export",
+          "docx_import",
+          "pdf_export"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "documents-panel",
+              "title": "Documents",
+              "icon": "file-text",
+              "route": "/documents",
+              "component": "DocumentsPage",
               "category": "media"
             }
           ]
