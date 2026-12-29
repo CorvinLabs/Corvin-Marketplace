@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.intellij.execution.ui.ConsoleView;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.RunContentExecutor;
 import com.intellij.execution.configurations.GeneralCommandLine;
@@ -13,8 +14,6 @@ import com.intellij.execution.process.OSProcessHandler;
 import com.intellij.execution.process.ProcessHandler;
 import com.intellij.execution.ui.RunContentDescriptor;
 import com.intellij.execution.ui.RunContentManager;
-import com.intellij.terminal.TerminalExecutionConsole;
-import com.intellij.terminal.TerminalExecutionConsoleBuilder;
 import com.intellij.execution.process.ProcessEvent;
 import com.intellij.execution.process.ProcessListener;
 import com.intellij.ide.BrowserUtil;
@@ -149,11 +148,27 @@ public final class ChatPanel implements Disposable {
     private volatile CorvinClient client;
     private volatile ChatConnection conn;
     private volatile String sid;
+    private volatile VoiceCall call;
+    /** The console's id of the last answered turn (result.turn_id), null when the console sends none. */
+    private volatile String turnId;
+    private volatile String shownSid;           // the chat whose history the view shows
     private volatile JsonArray sessions = new JsonArray();
     private volatile String connState = "connecting";
+    /** What the last check of the console's web interface found (ConsoleReady facts); null = not asked yet. */
+    private volatile ConsoleReady.Verdict consoleUi;
+    private ScheduledFuture<?> uiPoll;
     private volatile boolean transcribing;
+    /**
+     * Set the instant a "recordStop" message is dispatched, cleared only once stopRecording() has actually
+     * finished - the dispatch itself only SUBMITS stopRecording() to the shared pool (pool()) and returns at
+     * once, while "recordStart" runs startRecording() directly on the single-thread serial dispatch queue. A
+     * recordStop immediately followed by a recordStart could otherwise have startRecording() observe
+     * recorder.active() still true (the pooled stop has not run yet) and silently no-op the person's second
+     * dictation attempt instead of waiting for the first stop to actually finish.
+     */
+    private volatile boolean stoppingRecording;
     private final SpeakQueue speech = new SpeakQueue(AppExecutorUtil.getAppExecutorService(), this::post,
-            () -> CorvinSettings.get().data().voiceOut);
+            () -> CorvinSettings.get().data().voiceOut, () -> CorvinSettings.get().data().voiceAutoplay);
     private volatile boolean voiceIn = true;
     private volatile JsonObject setup;
     private volatile String setupBusy;
@@ -533,6 +548,15 @@ public final class ChatPanel implements Disposable {
         return o;
     }
 
+    /** What became of a note the view sent: "undelivered" (the view sends it as a message) or "refused". */
+    private void noteState(String clientId, String status, String reason) {
+        JsonObject o = msg("btwState");
+        o.addProperty("clientId", clientId);
+        o.addProperty("status", status);
+        o.addProperty("reason", reason);
+        post(o);
+    }
+
     private void info(String type, String text) {
         JsonObject o = msg(type);
         o.addProperty("message", text);
@@ -559,18 +583,22 @@ public final class ChatPanel implements Disposable {
         o.addProperty("recording", recorder.active());
         o.addProperty("transcribing", transcribing);
         o.addProperty("voiceOut", d.voiceOut);
+        o.addProperty("voiceClaims", true);     // speak() passes origin, so the view may ask for a turn it only watched
         o.addProperty("speakDone", true);       // SpeakQueue releases every summary without audio with speakDone: no text fallback in the view
         o.addProperty("voiceIn", voiceIn);
         o.addProperty("includeContext", d.includeContext);
         o.addProperty("consoleUrl", d.consoleUrl == null ? "" : d.consoleUrl);
-        if ("offline".equals(connState) && setup != null) {
+        ConsoleReady.Verdict ui = consoleUi;
+        o.add("consoleUi", ui == null ? JsonNull.INSTANCE : ui.toJson());
+        if (setupShown() && setup != null) {
             JsonObject s = setup.deepCopy();
+            s.addProperty("autoInstall", d.autoInstall);        // the automatic setup is on: the card shows states and no button, the panel tries again by itself (docs/ADR-0011)
             s.addProperty("busy", setupBusy);
             JsonObject run = setupRun;
             if (run != null) {
                 for (var e : run.entrySet()) {
-                    // a failed run still names its Run window tab; when and what runs only while it runs
-                    if (setupBusy != null || "terminal".equals(e.getKey()) || "platform".equals(e.getKey())) {
+                    // a failed run still names its Run window tab (and whether it was a repair); when and what runs only while it runs
+                    if (setupBusy != null || "terminal".equals(e.getKey()) || "platform".equals(e.getKey()) || "repair".equals(e.getKey())) {
                         s.add(e.getKey(), e.getValue());
                     }
                 }
@@ -584,6 +612,25 @@ public final class ChatPanel implements Disposable {
         post(o);
     }
 
+    /** A repair run (Repair CorvinOS) is going on: it runs while the console answers its API, so the chat may connect meanwhile. */
+    private boolean repairRunning() {
+        JsonObject run = setupRun;
+        return "installing".equals(setupBusy) && run != null && run.has("repair") && run.get("repair").getAsBoolean();
+    }
+
+    /**
+     * Whether the view gets the setup facts: offline, while a start / install / repair runs, and after a repair run while the web interface
+     * is still missing (its result is said there). Mirrors setupShown in the VS Code host.
+     */
+    private boolean setupShown() {
+        if ("offline".equals(connState) || setupBusy != null) {
+            return true;
+        }
+        JsonObject run = setupRun;
+        ConsoleReady.Verdict ui = consoleUi;
+        return run != null && run.has("repair") && run.get("repair").getAsBoolean() && ui != null && ui.unavailable();
+    }
+
     // ---- connection ---------------------------------------------------------
 
     private void init() {
@@ -591,6 +638,7 @@ public final class ChatPanel implements Disposable {
         readinessGen.incrementAndGet();     // a check for the old console must not post or attach after this
         closeConn();
         connState = "connecting";
+        consoleUi = null;                   // "ready" is said only after the web interface was asked for again
         postState();
         CorvinClient c;
         JsonArray list;
@@ -615,13 +663,18 @@ public final class ChatPanel implements Disposable {
             return;
         }
         client = c;
+        autoChecked = true;                 // a console answered: the automatic setup has nothing to do for this panel
+        autoHint = null;
         tasks.reset();
         tasks.start();
         projectInfo = null;
         attachedKey = null;
         sessions = list;
-        setupBusy = null;
-        cancelPoll();
+        // a repair run goes on while the chat connects: it ends when the web interface serves (waitForConsole) or the installer ends
+        if (!repairRunning()) {
+            setupBusy = null;
+            cancelPoll();
+        }
         String remembered = CorvinSettings.get().data().lastSid;
         String pick = null;
         for (JsonElement e : sessions) {
@@ -670,13 +723,14 @@ public final class ChatPanel implements Disposable {
         postState();
         postContext();
         refreshReadiness();
+        checkConsoleUi();
         for (Runnable r : pendingActions) {
             pendingActions.remove(r);
             r.run();
         }
     }
 
-    /** Shows the setup card: install, start or retry. */
+    /** Shows the setup card: what runs, what failed and when the next automatic attempt comes (there is no Retry button). */
     private void goOffline(CorvinClient.CorvinException err) {
         readinessGen.incrementAndGet();     // a late result must not paint a ready card over the offline state
         connState = "offline";
@@ -689,19 +743,121 @@ public final class ChatPanel implements Disposable {
         s.addProperty("canStart", serve != null);
         s.addProperty("canInstall", git != null);
         s.addProperty("place", INSTALL_PLACE);
-        String hint = err == null || "unreachable".equals(err.code)
-                ? (git == null && serve == null ? "Installing needs git. Install git first, then retry." : "")
+        boolean unreachable = err == null || "unreachable".equals(err.code);
+        // what the automatic setup said last (another window installs, the hourly limit, an attempt that failed): kept while nothing answers
+        CorvinSetup.AutoHint auto = unreachable && autoHint != null && !autoHint.hint().isEmpty() ? autoHint : null;
+        String hint = auto != null ? auto.hint() : unreachable
+                ? (git == null && serve == null ? "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself." : "")
                 : err.getMessage();
         s.addProperty("hint", hint);
         // what the hint is about, as in VS Code: "precheck" (nothing ran), "run" (a start or install ended without a console),
         // "connection" (a console answered with an error; errorKind says which)
-        s.addProperty("hintKind", err == null || "unreachable".equals(err.code) ? "precheck" : "connection");
+        s.addProperty("hintKind", auto != null ? auto.kind() : unreachable ? "precheck" : "connection");
+        s.addProperty("needsConsent", auto != null && auto.needsConsent());
+        // the panel's own next attempt and whether it stopped trying (scheduleAutoRetry): kept across the card's rebuilds
+        JsonObject before = setup;
+        s.addProperty("nextAttemptAt", before != null && before.has("nextAttemptAt") ? before.get("nextAttemptAt").getAsLong() : 0L);
+        s.addProperty("gaveUp", before != null && before.has("gaveUp") && before.get("gaveUp").getAsBoolean());
         // "unreachable": no console answers (a setup question); "api": a console answered but refused or failed the chat's login or
         // request (not a setup problem: Start or Install would not change it); "address": the address setting itself is not usable
         s.addProperty("errorKind", CorvinSetup.errorKindOf(err == null ? null : err.code, err == null ? 0 : err.status));
         setup = s;
         refreshProgress(false);
         postState();
+        checkConsoleUi();                   // a console that answers but whose chat API is gone is told apart from one that is not there
+        armRecheck();                       // no Retry button: the panel looks again by itself
+        // The automatic setup (docs/ADR-0011): this panel's first look at the console found none - it starts or installs CorvinOS. Only the
+        // first one starts it; after a failed attempt the panel tries again by itself (scheduleAutoRetry), a console that goes away later is
+        // said on the card and found again by armRecheck.
+        if (!autoChecked) {
+            autoChecked = true;
+            if (unreachable) {
+                pool("Setting up CorvinOS", () -> autoSetup(false));
+            }
+        }
+    }
+
+    /**
+     * Asks the console whether it REALLY serves (ConsoleReady: /v1/console/healthz 200 AND /console/ 200 text/html) and remembers the answer
+     * for the view. While the web interface is missing it is asked again every 3 s, so the view recovers by itself.
+     */
+    private ConsoleReady.Verdict probeConsole(HttpClient http) throws InterruptedException {
+        String base;
+        try {
+            base = CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+        } catch (CorvinClient.CorvinException e) {
+            return ConsoleReady.classify(null, null, null, "");
+        }
+        // Repair CorvinOS is offered only when the install folder holds the CorvinOS checkout (else it would have nothing to run)
+        ConsoleReady.Verdict v = ConsoleReady.probe(http, base, ConsoleReady.platform(), repairPossible());
+        noteConsoleUi(v);
+        return v;
+    }
+
+    /** Repair runs the installer on the install folder: only when it holds the CorvinOS download. */
+    private static boolean repairPossible() {
+        String dir = CorvinSettings.get().data().installDirectory;
+        return CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE);
+    }
+
+    /** Repair CorvinOS asked for from outside the chat (the console tool window's button): the same run as the chat's own button. */
+    public static void requestRepair(Project project) {
+        ChatPanel p = forProject(project);
+        if (p != null) {
+            p.pool("Repairing CorvinOS", () -> p.repairCorvin());
+        }
+    }
+
+    private void repairCorvin() {
+        if (!repairPossible()) {
+            info("info", "Repair runs the installer in the install folder (Settings | Tools | CorvinOS Chat), and that folder holds no"
+                    + " CorvinOS download. Nothing was changed.");
+            if (refreshProgress(false)) {
+                postState();
+            }
+            return;
+        }
+        installCorvin(true);
+    }
+
+    private void noteConsoleUi(ConsoleReady.Verdict v) {
+        ConsoleReady.Verdict before = consoleUi;
+        consoleUi = v;
+        if (v.unavailable()) {
+            if (uiPoll == null && !disposed) {
+                uiPoll = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(this::checkConsoleUi, 3, 3, TimeUnit.SECONDS);
+            }
+        } else {
+            ScheduledFuture<?> p = uiPoll;
+            uiPoll = null;
+            if (p != null) {
+                p.cancel(false);
+            }
+        }
+        if (!v.equals(before)) {
+            postState();
+        }
+    }
+
+    /** The check, off the UI thread; when the web interface came back and the chat is offline, it connects. */
+    private void checkConsoleUi() {
+        if (disposed) {
+            return;
+        }
+        pool("Checking the console", () -> {
+            HttpClient http = ConsoleReady.client();
+            try {
+                ConsoleReady.Verdict before = consoleUi;
+                ConsoleReady.Verdict v = probeConsole(http);
+                if (before != null && before.unavailable() && v.ready() && "offline".equals(connState) && setupBusy == null && !disposed) {
+                    runSerial(this::init);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                http.shutdownNow();
+            }
+        });
     }
 
     private String createChat() throws CorvinClient.CorvinException {
@@ -711,10 +867,12 @@ public final class ChatPanel implements Disposable {
     }
 
     private void closeConn() {
+        endCall();                      // the call belongs to the chat that goes
         ChatConnection c;
         synchronized (connLock) {
             c = conn;
             conn = null;
+            turnId = null;
         }
         if (c != null) {
             c.close();
@@ -747,16 +905,21 @@ public final class ChatPanel implements Disposable {
         CorvinSettings.get().data().lastSid = newSid;
         postState();
         JsonObject h = msg("history");
+        boolean read = true;
         try {
             h.add("turns", client.turns(newSid));
         } catch (CorvinClient.CorvinException e) {
+            read = false;
             h.add("turns", new JsonArray());
             info("error", "History could not be loaded: " + e.getMessage());
         }
         if (disposed || !newSid.equals(sid)) {
             return;
         }
-        post(h);
+        if (read || !newSid.equals(shownSid)) {
+            post(h);                    // a failed read never empties the chat on screen
+        }
+        shownSid = newSid;
         AtomicReference<ChatConnection> self = new AtomicReference<>();
         // After a reconnect the record may hold an answer that finished while the socket was down;
         // reload it unless the console replays a still-running turn (turn_attach follows ready).
@@ -776,6 +939,14 @@ public final class ChatPanel implements Disposable {
                             }
                         }, 800, TimeUnit.MILLISECONDS));
                     }
+                    // The console's id for the turn: the voice summary is claimed under it (one client speaks a turn). Only a `result`
+                    // that carries it proves the console knows the claim: an older console refuses a request with the extra fields.
+                    if (evType.equals("turn_started") || evType.equals("turn_attach")) {
+                        turnId = ev.has("turn_id") && ev.get("turn_id").isJsonPrimitive() ? ev.get("turn_id").getAsString() : null;
+                    }
+                    if (evType.equals("result")) {
+                        turnId = ev.has("turn_id") && ev.get("turn_id").isJsonPrimitive() ? ev.get("turn_id").getAsString() : null;
+                    }
                     if (evType.equals("turn_attach")) {
                         ScheduledFuture<?> f = reload.getAndSet(null);
                         if (f != null) {
@@ -785,6 +956,10 @@ public final class ChatPanel implements Disposable {
                     JsonObject m = msg("event");
                     m.add("event", ev);
                     post(m);
+                    VoiceCall onCall = call;
+                    if (onCall != null && evType.equals("result") && newSid.equals(onCall.sid)) {
+                        onCall.hear(ev);
+                    }
                     if (evType.equals("done") || evType.equals("result")) {
                         tasks.poke();
                     }
@@ -966,6 +1141,7 @@ public final class ChatPanel implements Disposable {
                 }
                 // The console's attachment block comes first (the server looks for it at the start of the message), then the editor context.
                 String base = bool(m, "includeContext") && !text.isBlank() ? withEditorContext(text) : text;
+                turnId = null;                  // a command's reply has no turn: it must not be claimed as the turn before
                 c.send(CorvinClient.withAttachments(base, attachments), d.voiceOut);
             }
             case "cancel" -> {
@@ -981,13 +1157,17 @@ public final class ChatPanel implements Disposable {
                     return;
                 }
                 CorvinClient cl = client;
+                String clientId = str(m, "clientId", 64);
                 pool("The note", () -> {
                     try {
-                        String notice = CorvinClient.btwNotice(cl.btw(s, text));
-                        if (notice != null) {
-                            info("info", notice);
+                        JsonObject answer = cl.btw(s, text, clientId);
+                        if (CorvinClient.btwNotice(answer) != null) {
+                            // no answer is running any more: the view sends it as an ordinary message
+                            String status = answer.get("status").getAsString();
+                            noteState(clientId, "no_active_stream".equals(status) ? "undelivered" : "refused", status);
                         }
                     } catch (CorvinClient.CorvinException e) {
+                        noteState(clientId, "refused", e.getMessage());
                         info("error", e.getMessage());
                     }
                 });
@@ -1059,7 +1239,61 @@ public final class ChatPanel implements Disposable {
                 String path = str(m, "path", 1000);
                 int line = ProjectPaths.position(number(m, "line"));
                 int col = ProjectPaths.position(number(m, "col"));
-                pool("Opening the file", () -> openAt(path, line, col));
+                String kbp = str(m, "kbProject", 28);
+                pool("Opening the file", () -> openAt(path, line, col, KbNav.PID_RE.matcher(kbp).matches() ? kbp : null));
+            }
+            case "resolveRef" -> {
+                // the Knowledge reader asks the editor's resolver (ADR-2351 decision 9): same order, same "never guess" pick as a Ctrl+click
+                JsonElement ridE = m.get("rid");
+                if (ridE == null || !ridE.isJsonPrimitive() || !ridE.getAsJsonPrimitive().isNumber()) {
+                    return;
+                }
+                double ridD = ridE.getAsDouble();
+                if (ridD != Math.rint(ridD) || Math.abs(ridD) > 9007199254740991d) {
+                    return;
+                }
+                long rid = (long) ridD;
+                String ref = str(m, "ref", 201);
+                String pid = str(m, "project", 28);
+                pool("Resolving " + KbNav.cut(ref, 40), () -> {
+                    JsonObject out;
+                    KbRefs.Ref parsed = ref.length() <= 200 ? KbRefs.parseRef(ref) : null;
+                    if (parsed == null || !KbRefs.isEntity(parsed)) {
+                        out = new JsonObject();
+                        out.add("hits", new JsonArray());
+                        out.add("chosen", JsonNull.INSTANCE);
+                        out.addProperty("ambiguous", false);
+                    } else {
+                        out = KbNav.get(project).resolveForView(ref, KbNav.PID_RE.matcher(pid).matches() ? pid : null);
+                    }
+                    JsonObject o = msg("refResolved");
+                    o.addProperty("rid", rid);
+                    for (String k : out.keySet()) {
+                        o.add(k, out.get(k));
+                    }
+                    post(o);
+                });
+            }
+            case "navEvidenceGet" -> {
+                // the task board asks which of a project's tasks carry done evidence (T-0604): file names only, never paths
+                String pid = str(m, "project", 28);
+                if (KbNav.PID_RE.matcher(pid).matches()) {
+                    pool("Reading the task evidence", () -> {
+                        JsonObject o = new JsonObject();
+                        o.addProperty("type", "navEvidence");
+                        o.addProperty("project", pid);
+                        o.add("items", KbNav.get(project).evidenceChips(pid));
+                        post(o);
+                    });
+                }
+            }
+            case "openEvidence" -> {
+                // an evidence chip of a task card (T-0604 contract): the uid only; the path comes from the anchor index, never from the page
+                String uid = str(m, "uid", 26);
+                String kind = str(m, "kind", 12);
+                if (KbRefs.ULID_RE.matcher(uid).matches() && KbAnchorContract.isEvidenceKind(kind)) {
+                    pool("Opening the evidence", () -> KbNav.get(project).openEvidence(uid, kind));
+                }
             }
             case "openDiff" -> {
                 String path = str(m, "path", 1000);
@@ -1072,6 +1306,7 @@ public final class ChatPanel implements Disposable {
             case "moveDocs" -> pool("Moving docs/", this::moveDocs);
             case "attachBuiltin" -> pool("Choosing the project", this::attachBuiltin);
             case "settingsOpen" -> pool("Reading the settings", this::postSettings);
+            case "refreshEfficiency" -> pool("Reading the cost", this::postEfficiency);
             case "setLocation" -> {
                 // the IDE moves its tool windows itself (canPlace is false): nothing to do
             }
@@ -1098,13 +1333,15 @@ public final class ChatPanel implements Disposable {
                 });
             }
             case "recordStart" -> startRecording();
-            case "recordStop" -> pool("Stopping the recording", this::stopRecording);
+            case "callToggle" -> toggleCall();
+            case "recordStop" -> stopRecordingAsync();
             case "setVoiceOut" -> {
                 d.voiceOut = bool(m, "on");
                 postState();
             }
             case "setContext" -> d.includeContext = bool(m, "on");
-            case "speak" -> speak(str(m, "text", 50_000), m.has("id") && m.get("id").isJsonPrimitive() && m.get("id").getAsJsonPrimitive().isNumber() ? m.get("id").getAsLong() : null);
+            case "speak" -> speak(str(m, "text", 50_000), m.has("id") && m.get("id").isJsonPrimitive() && m.get("id").getAsJsonPrimitive().isNumber() ? m.get("id").getAsLong() : null,
+                    !m.has("origin") || bool(m, "origin"));
             case "copy" -> {
                 String text = str(m, "text", 1_000_000);
                 ApplicationManager.getApplication().invokeLater(() -> CopyPasteManager.getInstance().setContents(new StringSelection(text)));
@@ -1126,20 +1363,14 @@ public final class ChatPanel implements Disposable {
             case "api" -> relayApi(m);
             case "openFolder" -> openFolder(str(m, "path", 1000));
             case "installCorvin" -> {
-                // Repair runs the installer on the install folder: only when it holds the CorvinOS download (else a second copy is cloned)
-                String dir = CorvinSettings.get().data().installDirectory;
-                if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()
-                        && !CorvinSetup.checkoutPresent(dir == null ? null : dir.trim(), CorvinSetup.windows(), CorvinSetup.REAL_PROBE)) {
-                    info("info", "Repair runs the installer in the install folder (Settings | Tools | CorvinOS Chat), and that folder holds no"
-                            + " CorvinOS download. Nothing was changed.");
-                    if (refreshProgress(false)) {
-                        postState();
-                    }
+                // Repair runs the installer on the install folder in repair mode: only when it holds the CorvinOS download (else a second
+                // copy is cloned). Otherwise it is Retry / Install on the setup card: the setup decision, pressed by the person (ADR-0011).
+                if (m.has("repair") && m.get("repair").isJsonPrimitive() && m.get("repair").getAsBoolean()) {
+                    repairCorvin();
                 } else {
-                    installCorvin();
+                    setupNow();
                 }
             }
-            case "startCorvin" -> startCorvin();
             case "showInstaller" -> showInstaller();
             default -> {
             }
@@ -1147,10 +1378,14 @@ public final class ChatPanel implements Disposable {
     }
 
     /** One summary at a time, the newest waits; every pending one ends in audio or speakDone (SpeakQueue). */
-    private void speak(String text, Long id) {
+    private void speak(String text, Long id, boolean origin) {
         CorvinClient cl = client;
         String s = sid;
-        speech.request(text, id, cl == null ? null : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s));
+        String turn = turnId;               // the turn this summary is for, read now: a newer turn may arrive while it waits
+        // The view that sent the turn speaks it unless a claim was made already; a watcher only when the sender is gone (docs/ADR-0010).
+        // Without a turn id the console cannot decide who speaks it, so a watcher stays silent.
+        speech.request(text, id, cl == null || (!origin && turn == null) ? null
+                : t -> cl.tts(t, CorvinSettings.get().voiceLanguage(), s, turn, origin));
     }
 
     // ---- attachments, media -------------------------------------------------
@@ -1409,8 +1644,14 @@ public final class ChatPanel implements Disposable {
         return resolveFile(path, null);
     }
 
-    private static final java.util.Set<String> SKIP_DIRS = java.util.Set.of(
-            "node_modules", ".git", "dist", "build", "out", ".venv", "venv", "__pycache__", ".idea", ".corvin");
+    /** The folders a name lookup never walks: shared/nav/walk-skip.json (ONE list for both hosts, KbWalk) plus the IDE's own .idea. */
+    private static final java.util.Set<String> SKIP_DIRS = skipDirs();
+
+    private static java.util.Set<String> skipDirs() {
+        java.util.Set<String> s = new java.util.HashSet<>(KbWalk.SKIP_NAMES);
+        s.add(".idea");
+        return java.util.Set.copyOf(s);
+    }
 
     /**
      * A bare file name looked up in the open folders. The console shortens the file of a tool card to its NAME (its own privacy rule), so
@@ -1429,7 +1670,8 @@ public final class ChatPanel implements Disposable {
                     @Override
                     public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path dir, java.nio.file.attribute.BasicFileAttributes a) {
                         java.nio.file.Path n = dir.getFileName();
-                        boolean skip = !dir.equals(root) && (a.isSymbolicLink() || (n != null && SKIP_DIRS.contains(n.toString())));
+                        boolean skip = !dir.equals(root) && (a.isSymbolicLink() || (n != null && SKIP_DIRS.contains(n.toString()))
+                                || KbWalk.SKIP_PATHS.contains(root.relativize(dir).toString().replace('\\', '/')));
                         return skip ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
                     }
 
@@ -1521,6 +1763,77 @@ public final class ChatPanel implements Disposable {
         if (vf != null) {
             openEditorAt(vf, line, col);
         }
+    }
+
+    /**
+     * {@code openAt} with the reader's {@code kbProject} (ADR-2351: a path from a knowledge base is never resolved against "any open
+     * folder" when the reference names a KB): a {@code repo:<Repo>/} path only in that repository's folder; a relative path first in the
+     * folder of the project the knowledge base belongs to (its registered folder, or for {@code corvin} the folders the repo map gives
+     * it), then - said - in the open folders.
+     */
+    private void openAt(String path, int line, int col, String kbProject) {
+        KbNav nav = KbNav.get(project);
+        if (path.startsWith("repo:")) {
+            KbRefs.Ref r = KbRefs.parseRef(path);
+            if (r == null || !r.kind.equals("repoPath")) {
+                info("info", path + " is not a path this window can open.");
+                return;
+            }
+            nav.ready();
+            nav.openRef(path, null, kbProject, "openAt");
+            return;
+        }
+        if (kbProject == null || path.isEmpty() || path.startsWith("/") || path.matches("^[A-Za-z]:[\\\\/].*")) {
+            openAt(path, line, col);
+            return;
+        }
+        nav.ready();
+        List<java.nio.file.Path> bases = kbProjectBases(nav, kbProject);
+        if (bases != null && !path.replace('\\', '/').contains("../")) {
+            // ADR-2353 rule 2: a file of the project's folder opens only when a folder open in this window holds it too
+            ProjectPaths.Resolved r = bases.isEmpty()
+                    ? new ProjectPaths.Resolved(null, "the folder of \"" + kbProject + "\" is not in a folder open in this window")
+                    : ProjectPaths.resolveConfined(bases, projectRoots(), path, false);
+            if (KbNav.E2E) {
+                KbNav.LOG.info("CorvinOS nav e2e: openAt kbProject=" + kbProject + " bases=" + bases + " open=" + projectRoots() + " -> "
+                        + (r.file() != null ? r.file() : r.info()));
+            }
+            if (r.file() != null) {
+                VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(r.file());
+                if (vf != null && !vf.isDirectory()) {
+                    openEditorAt(vf, line, col);
+                    return;
+                }
+            }
+        }
+        info("info", bases == null ? "The project \"" + kbProject + "\" is not registered here; " + path + " was resolved in the open folders."
+                : bases.isEmpty() ? "The folder of \"" + kbProject + "\" is not open in this window; " + path + " was resolved in the open folders."
+                : path + " is not in the folder of \"" + kbProject + "\" here; it was resolved in the open folders.");
+        openAt(path, line, col);
+    }
+
+    /** The folders a path of {@code pid}'s knowledge base is relative to; null when the console does not list the project. */
+    private List<java.nio.file.Path> kbProjectBases(KbNav nav, String pid) {
+        List<java.nio.file.Path> out = new ArrayList<>();
+        if ("corvin".equals(pid)) {
+            for (java.nio.file.Path r : projectRoots()) {
+                KbNav.RepoEntry e = nav.repoEntryOf(KbNav.real(r));
+                if ((e != null && "corvin".equals(e.kb())) || DocsMove.isCorvinSource(r)) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+        JsonObject p = nav.projectById(pid);
+        if (p == null) {
+            return null;
+        }
+        String home = KbNav.str(p, "path");
+        // only a project folder that is, or lies in, a folder open in this window (an open subfolder does not open the rest of it)
+        if (!home.isEmpty() && java.nio.file.Path.of(home).isAbsolute() && ProjectPaths.insideOpen(java.nio.file.Path.of(home), projectRoots())) {
+            out.add(java.nio.file.Path.of(home));
+        }
+        return out;
     }
 
     private void openEditorAt(VirtualFile vf, int line, int col) {
@@ -1750,8 +2063,62 @@ public final class ChatPanel implements Disposable {
 
     // ---- voice --------------------------------------------------------------
 
+    /** Starts or ends the voice call of the open chat. */
+    private void toggleCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+            return;
+        }
+        CorvinClient cl = client;
+        String chat = sid;
+        if (cl == null || chat == null || recorder.active()) {
+            info("error", recorder.active() ? "Stop the recording first." : "Not connected to CorvinOS.");
+            postCallState("off", "");
+            return;
+        }
+        VoiceCall[] self = new VoiceCall[1];
+        self[0] = new VoiceCall(cl, chat, new VoiceCall.Listener() {
+            @Override
+            public void state(String phase, String heard) {
+                if ("off".equals(phase) && call == self[0]) {
+                    call = null;
+                }
+                postCallState(phase, heard);
+            }
+
+            @Override
+            public void delegate(String text) {
+                JsonObject m = msg("callDelegate");
+                m.addProperty("text", text);
+                post(m);
+            }
+
+            @Override
+            public void error(String message) {
+                info("error", message);
+            }
+        });
+        call = self[0];
+        pool("Starting the voice call", self[0]::start);
+    }
+
+    private void postCallState(String phase, String heard) {
+        JsonObject m = msg("callState");
+        m.addProperty("phase", phase);
+        m.addProperty("heard", heard);
+        post(m);
+    }
+
+    private void endCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+        }
+    }
+
     private void startRecording() {
-        if (recorder.active() || transcribing) {
+        if (call != null || recorder.active() || transcribing || stoppingRecording) {
             return;
         }
         ChatConnection c = conn;
@@ -1760,50 +2127,61 @@ public final class ChatPanel implements Disposable {
             return;
         }
         try {
-            recorder.start(CorvinSettings.get().data().voiceMaxSeconds,
-                    () -> pool("Stopping the recording", this::stopRecording));
+            recorder.start(CorvinSettings.get().data().voiceMaxSeconds, () -> stopRecordingAsync());
         } catch (IOException e) {
             info("error", e.getMessage());
         }
         postState();
     }
 
+    /** Hands stopRecording() to the shared pool, marking it in flight FIRST (on the caller's own thread) so a
+     *  "recordStart" dispatched right after - on the single-thread serial queue, which this submission does not
+     *  block - cannot observe recorder.active() still true from the not-yet-run pooled stop and silently no-op. */
+    private void stopRecordingAsync() {
+        stoppingRecording = true;
+        pool("Stopping the recording", this::stopRecording);
+    }
+
     private void stopRecording() {
-        byte[] wav;
         try {
-            wav = recorder.stop();
-        } catch (IOException e) {
-            info("error", e.getMessage());
-            postState();
-            return;
-        }
-        if (wav == null) {
-            return; // the other stop (time limit or button) already took this recording
-        }
-        transcribing = true;
-        postState();
-        try {
-            CorvinClient cl = client;
-            if (cl == null) {
-                throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
+            byte[] wav;
+            try {
+                wav = recorder.stop();
+            } catch (IOException e) {
+                info("error", e.getMessage());
+                postState();
+                return;
             }
-            String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().voiceLanguage());
-            JsonObject o = msg("transcript");
-            o.addProperty("text", text);
-            o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);
-            post(o);
-        } catch (CorvinClient.CorvinException e) {
-            info("error", e.getMessage());
-        } finally {
-            transcribing = false;
+            if (wav == null) {
+                return; // the other stop (time limit or button) already took this recording
+            }
+            transcribing = true;
             postState();
+            try {
+                CorvinClient cl = client;
+                if (cl == null) {
+                    throw new CorvinClient.CorvinException("Not connected to CorvinOS. The recording was discarded.");
+                }
+                String text = cl.transcribe(wav, "audio/wav", CorvinSettings.get().speechInputLanguage());
+                JsonObject o = msg("transcript");
+                o.addProperty("text", text);
+                o.addProperty("autoSend", CorvinSettings.get().data().voiceAutoSend);
+                post(o);
+            } catch (CorvinClient.CorvinException e) {
+                info("error", e.getMessage());
+            } finally {
+                transcribing = false;
+                postState();
+            }
+        } finally {
+            stoppingRecording = false;
         }
     }
 
     public void toggleRecording() {
         whenReady(() -> {
             if (recorder.active()) {
-                pool("Stopping the recording", this::stopRecording);
+                stopRecordingAsync();
             } else {
                 startRecording();
             }
@@ -1930,7 +2308,7 @@ public final class ChatPanel implements Disposable {
         if (st.unknown()) {
             items.add(item("claude", "Claude Code", "warn", "did not answer in time, so its state is unknown. Check it in a terminal (claude auth status).", null, null));
         } else if (!st.installed()) {
-            items.add(item("claude", "Claude Code", "todo", st.broken() ? "does not start. Reinstall it." : "is not installed. The chat runs on it.",
+            items.add(item("claude", "Claude Code", "todo", st.broken() ? "does not start. Reinstall it." : "is not installed. The chat runs on it. One click runs Anthropic\u2019s installer (" + ClaudeCheck.installCommand().display() + ").",
                     "claude_install", "Install Claude Code"));
         } else if (!st.loggedIn()) {
             items.add(item("claude", "Claude Code", "todo", "is installed but not signed in.", "claude_login", "Sign in"));
@@ -1955,32 +2333,52 @@ public final class ChatPanel implements Disposable {
         JsonObject proj = null;
         boolean projectKnown = true;
         boolean docsOccupied = false;
+        JsonObject builtinPending = null;
         if (folder == null) {
             items.add(item("project", "Project", "warn", "No folder is open.", "project", "New project..."));
         } else {
+            boolean source = DocsMove.isCorvinSource(java.nio.file.Path.of(folder));
             try {
-                proj = cl.projectAt(folder);
+                // Corvin's own source folder is no project: its knowledge and tasks live in the built-in Corvin project, which this chat gets instead.
+                if (source) {
+                    JsonObject b = builtinProject(cl);
+                    if (b != null && b.has("state") && "pending".equals(b.get("state").getAsString())) {
+                        builtinPending = b;
+                    } else {
+                        proj = b;
+                    }
+                } else {
+                    proj = cl.projectAt(folder);
+                }
             } catch (CorvinClient.CorvinException e) {
                 // A console that cannot answer is not "this folder is not a project": no setup is offered on a guess.
                 projectKnown = false;
                 items.add(item("project", "Project", "warn", "The project status could not be read: " + e.getMessage(), null, null));
             }
-            docsOccupied = projectKnown && "occupied".equals(CorvinSetup.docsState(folder))
+            docsOccupied = projectKnown && !source && "occupied".equals(CorvinSetup.docsState(folder))
                     && !(proj != null && proj.has("kb") && proj.get("kb").isJsonPrimitive() && proj.get("kb").getAsBoolean());
             if (projectKnown && docsOccupied) {
                 items.add(item("project", "Project", "warn", DOCS_OCCUPIED, "recheck", "Check again"));
             } else if (projectKnown) {
-                if (proj == null) {
+                if (proj == null && source) {
+                    String why = builtinPending != null && builtinPending.has("reason") && builtinPending.get("reason").isJsonPrimitive()
+                            ? builtinPending.get("reason").getAsString()
+                            : "The console has no built-in Corvin project, so this chat cannot be connected to Corvin's knowledge and tasks.";
+                    items.add(item("project", "Project", "warn", why, null, null));
+                } else if (proj == null) {
                     items.add(item("project", "Project", "warn", "\"" + folderName + "\" is not a Corvin project yet: no knowledge base, tasks or rules.",
                             "project", "Set up project"));
                 } else {
                     String title = proj.has("title") && proj.get("title").isJsonPrimitive() ? proj.get("title").getAsString() : proj.get("id").getAsString();
                     boolean kb = proj.has("kb") && proj.get("kb").isJsonPrimitive() && proj.get("kb").getAsBoolean();
                     boolean write = proj.has("assistant_access") && "write".equals(proj.get("assistant_access").getAsString());
-                    if (!kb) {
+                    boolean builtin = proj.has("builtin") && proj.get("builtin").isJsonPrimitive() && proj.get("builtin").getAsBoolean();
+                    if (builtin) {
+                        items.add(item("project", "Project", "ok", "\"" + title + "\" is attached to this chat: Corvin's own knowledge base and tasks.", null, null));
+                    } else if (!kb) {
                         items.add(item("project", "Project", "warn", "\"" + title + "\" has no knowledge base yet.", "project", "Complete setup"));
                     } else if (!write) {
-                        items.add(item("project", "Project", "warn", "\"" + title + "\" is set up, but Corvin may only read it.", "allow_write", "Allow edits"));
+                        items.add(item("project", "Project", "warn", "\"" + title + "\" is set up, but Corvin may only read it. Allowing edits lets the assistant create and change files in this folder; the console\u2019s data rules still apply.", "allow_write", "Allow Corvin to edit files"));
                     } else {
                         items.add(item("project", "Project", "ok", "\"" + title + "\" is set up with a knowledge base and tasks.", null, null));
                     }
@@ -2033,6 +2431,24 @@ public final class ChatPanel implements Disposable {
         return forSid == null ? null : PropertiesComponent.getInstance().getValue("corvinos.project." + forSid);
     }
 
+    /** The cost and efficiency figures of the chat on screen for its chip. A failed read clears the chip (data: null): a figure is never invented. */
+    private void postEfficiency() {
+        CorvinClient cl = client;
+        String s = sid;
+        if (cl == null || s == null) return;
+        JsonElement data = JsonNull.INSTANCE;
+        try {
+            data = cl.chatEfficiency(s);
+        } catch (CorvinClient.CorvinException ignored) {
+            // a console without the route, or offline: no chip
+        }
+        if (!s.equals(sid)) return;   // another chat came on screen meanwhile
+        JsonObject o = msg("efficiency");
+        o.addProperty("sid", s);
+        o.add("data", data);
+        post(o);
+    }
+
     /** What the Settings area shows: which project this chat works in (the location is the IDE's business here). */
     private void postSettings() {
         CorvinClient cl = client;
@@ -2073,6 +2489,9 @@ public final class ChatPanel implements Disposable {
         caps.addProperty("fullscreen", true);
         caps.addProperty("openKbFile", true);
         caps.addProperty("pickFolder", true);
+        // IDE navigation (ADR-2351/2352): the Knowledge reader asks this host's resolver, and evidence chips open through the anchor index
+        caps.addProperty("resolveRef", true);
+        caps.addProperty("navChips", true);
         JsonObject o = msg("caps");
         o.add("caps", caps);
         post(o);
@@ -2099,6 +2518,7 @@ public final class ChatPanel implements Disposable {
                             ? a.get("title").getAsString() : id);
                     attached = p;
                 }
+                KbNav.get(project).setChatProject(attached.isJsonObject() ? attached.getAsJsonObject().get("id").getAsString() : null);
             } catch (CorvinClient.CorvinException ignored) {
                 // shown as none
             }
@@ -2368,6 +2788,17 @@ public final class ChatPanel implements Disposable {
         }, ModalityState.any());
     }
 
+    /** The console's built-in Corvin project (listed with builtin: true), or null when the console has none. */
+    private static JsonObject builtinProject(CorvinClient cl) throws CorvinClient.CorvinException {
+        for (JsonObject p : cl.listProjects()) {
+            boolean builtin = p.has("builtin") && p.get("builtin").isJsonPrimitive() && p.get("builtin").getAsJsonPrimitive().isBoolean() && p.get("builtin").getAsBoolean();
+            if (builtin || "corvin".equals(idOf(p))) {
+                return p;
+            }
+        }
+        return null;
+    }
+
     /** The built-in Corvin project (its knowledge and tasks) for this chat, instead of turning the source folder into a project. */
     private void attachBuiltin() {
         CorvinClient cl = client;
@@ -2621,6 +3052,11 @@ public final class ChatPanel implements Disposable {
      * interactive program gets a TTY and its screen is drawn; otherwise the plain Run console.
      */
     private void runVisible(String title, GeneralCommandLine cmd, boolean terminal, java.util.function.Consumer<Integer> onExit) {
+        runVisible(title, cmd, terminal, null, onExit);
+    }
+
+    /** {@code output}: also keeps what the process prints (the Run window shows it either way). */
+    private void runVisible(String title, GeneralCommandLine cmd, boolean terminal, RunOutput output, java.util.function.Consumer<Integer> onExit) {
         OSProcessHandler handler;
         try {
             handler = terminal ? new KillableProcessHandler(cmd) : new OSProcessHandler(cmd);
@@ -2630,6 +3066,15 @@ public final class ChatPanel implements Disposable {
                 onExit.accept(-1);
             }
             return;
+        }
+        if (output != null) {
+            handler.addProcessListener(new ProcessListener() {
+                @Override
+                @SuppressWarnings("rawtypes")       // the platform's own signature takes a raw Key
+                public void onTextAvailable(@NotNull ProcessEvent event, @NotNull com.intellij.openapi.util.Key outputType) {
+                    output.add(event.getText());
+                }
+            });
         }
         if (onExit != null) {
             handler.addProcessListener(new ProcessListener() {
@@ -2649,7 +3094,7 @@ public final class ChatPanel implements Disposable {
                 new RunContentExecutor(project, handler).withTitle(title).withActivateToolWindow(true).run();
                 return;
             }
-            TerminalExecutionConsole console = new TerminalExecutionConsoleBuilder(project).build();
+            ConsoleView console = Compat.terminal(project, handler);
             console.attachToProcess(handler);
             RunContentDescriptor descriptor = new RunContentDescriptor(console, handler, console.getComponent(), title);
             RunContentManager.getInstance(project).showRunContent(DefaultRunExecutor.getRunExecutorInstance(), descriptor);
@@ -2671,16 +3116,7 @@ public final class ChatPanel implements Disposable {
                 }
                 claudeInstalling = true;
                 ClaudeCheck.Install ci = ClaudeCheck.installCommand();
-                boolean[] ok = {false};
-                ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
-                        "The CorvinOS chat runs on Claude Code. This runs Anthropic's own installer in the Run window:\n\n"
-                                + ci.display(), "Install Claude Code", "Install", "Cancel", Messages.getQuestionIcon()) == Messages.YES,
-                        ModalityState.any());
-                if (!ok[0]) {
-                    claudeInstalling = false;
-                    refreshReadiness();
-                    return;
-                }
+                // No second question: the person pressed "Install Claude Code" and the row names the exact installer command.
                 // The listener unlocks the button as soon as the installer ends: a failure says so at once (it used to lock it for 30 min).
                 runVisible("Claude Code install", ci.command(), code -> {
                     claudeInstalling = false;
@@ -2710,11 +3146,8 @@ public final class ChatPanel implements Disposable {
                     return;
                 }
                 String title = p.has("title") && p.get("title").isJsonPrimitive() ? p.get("title").getAsString() : pid;
-                boolean[] ok = {false};
-                ApplicationManager.getApplication().invokeAndWait(() -> ok[0] = Messages.showYesNoDialog(project,
-                        "The assistant can then create and change files in this project folder when you ask it to. The console's data-class rules still apply.",
-                        "Let Corvin edit files in \"" + title + "\"?", "Allow Edits", "Cancel", Messages.getWarningIcon()) == Messages.YES,
-                        ModalityState.any());
+                // No dialog: pressing "Allow Corvin to edit files" is the explicit choice; the console still gets its own confirm: true.
+                boolean[] ok = {true};
                 CorvinClient cl = client;
                 if (ok[0] && cl == null) {
                     info("error", "Not connected to CorvinOS. Nothing was changed.");
@@ -2747,7 +3180,11 @@ public final class ChatPanel implements Disposable {
         }
     }
 
-    private void waitForConsole(int maxMinutes) {
+    /**
+     * {@code needReady} (a repair run): until the console REALLY serves its web interface - it answers its API all along, so "answers" would
+     * end the repair at once and leave the view on the missing web interface.
+     */
+    private void waitForConsole(int maxMinutes, boolean needReady) {
         cancelPoll();
         String base;
         try {
@@ -2760,7 +3197,7 @@ public final class ChatPanel implements Disposable {
             return;
         }
         long until = System.currentTimeMillis() + maxMinutes * 60_000L;
-        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).proxy(HttpClient.Builder.NO_PROXY).build();
+        HttpClient http = ConsoleReady.client();
         poll = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
             if (disposed) {
                 cancelPoll();
@@ -2769,16 +3206,16 @@ public final class ChatPanel implements Disposable {
             if (System.currentTimeMillis() > until) {
                 cancelPoll();
                 setupBusy = null;
-                setupHint("The console did not come up. Check the output, then retry.", "run");
+                setupHint("The console did not come up. Check the output; the setup tries again by itself.", "run");
                 return;
             }
             boolean up = false;
+            boolean done = false;
             try {
-                HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(base + "/v1/console/healthz"))
-                        .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.discarding());
-                up = r.statusCode() == 200;
-            } catch (IOException ignored) {
-                // not up yet
+                // the full check (healthz AND /console/): something of CorvinOS answers - ready or not, the view says which
+                ConsoleReady.Verdict v = probeConsole(http);
+                up = !v.state().equals("down");
+                done = needReady ? v.ready() : up;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -2787,12 +3224,21 @@ public final class ChatPanel implements Disposable {
             if (refreshProgress(up)) {
                 postState();
             }
-            if (up) {
+            if (done) {
                 cancelPoll();
                 setupBusy = null;   // the run is over: what init() meets now is a connection error, never a run still "starting"
-                runSerial(this::init);
+                if ("connected".equals(connState)) {
+                    postState();
+                } else {
+                    runSerial(this::init);
+                }
             }
         }, 3, 3, TimeUnit.SECONDS);
+    }
+
+    /** Polls the console until something of CorvinOS answers, then connects. */
+    private void waitForConsole(int maxMinutes) {
+        waitForConsole(maxMinutes, false);
     }
 
     /** Re-reads how far the setup has come (download complete, corvinos-serve installed, console answering); true when it changed. */
@@ -2812,7 +3258,7 @@ public final class ChatPanel implements Disposable {
         r.addProperty("startedAt", System.currentTimeMillis());
         r.addProperty("auto", false);
         r.addProperty("terminal", terminal);
-        r.addProperty("platform", CorvinSetup.windows() ? "win32" : System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac") ? "darwin" : "linux");
+        r.addProperty("platform", ConsoleReady.platform());
         if (target != null) {
             r.addProperty("target", target);
         }
@@ -2860,7 +3306,7 @@ public final class ChatPanel implements Disposable {
         return CorvinSetup.portOf(CorvinSettings.get().data().consoleUrl);
     }
 
-    /** Recomputes what the setup card can offer (after an install, corvinos-serve exists: Start CorvinOS). */
+    /** Recomputes what the setup card can offer (after an install, corvinos-serve exists: Retry starts it). */
     private void refreshSetup(String hint) {
         setupField("canStart", findTool("corvinos-serve") != null);
         setupField("canInstall", findTool("git") != null);
@@ -2882,12 +3328,20 @@ public final class ChatPanel implements Disposable {
         }
     }
 
-    private void installCorvin() {
+    private void installCorvin(boolean repair) {
+        installCorvin(repair, false);
+    }
+
+    /**
+     * {@code auto}: the automatic setup (docs/ADR-0011) - no question, the plan is the same one the confirmed path runs, with the Claude Code
+     * CLI when it is missing (install.sh --with-claude-code; install.ps1 cannot install it, the card offers it once CorvinOS runs).
+     */
+    private void installCorvin(boolean repair, boolean auto) {
         if (setupBusy != null || !consoleAddressUsable()) {
             return;
         }
         if (findTool("git") == null) {
-            setupHint("Installing needs git. Install git first, then retry.", "precheck");
+            setupHint("Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", "precheck");
             return;
         }
         boolean claudeMissing = findTool("claude") == null;
@@ -2898,41 +3352,57 @@ public final class ChatPanel implements Disposable {
         // The plan first: a folder that does not fit is reported before anything is asked, and the question shows what really runs.
         CorvinSetup.Dialog dialog;
         try {
-            dialog = CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE, CorvinSetup.REAL_PROBE);
+            dialog = CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE, CorvinSetup.REAL_PROBE, repair);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
-        List<String> options = new ArrayList<>();
-        dialog.buttons().forEach(b -> options.add(b.label()));
-        options.add("Cancel");
-        int[] choice = {-1};
-        ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, dialog.message(),
-                dialog.title(), options.toArray(new String[0]), 0, Messages.getQuestionIcon()), ModalityState.any());
-        if (choice[0] < 0 || choice[0] >= dialog.buttons().size()) {
-            return;
+        boolean withClaudeCode;
+        if (auto) {
+            withClaudeCode = claudeMissing && !win && !repair;
+        } else {
+            List<String> options = new ArrayList<>();
+            dialog.buttons().forEach(b -> options.add(b.label()));
+            options.add("Cancel");
+            int[] choice = {-1};
+            ApplicationManager.getApplication().invokeAndWait(() -> choice[0] = Messages.showDialog(project, dialog.message(),
+                    dialog.title(), options.toArray(new String[0]), 0, Messages.getQuestionIcon()), ModalityState.any());
+            if (choice[0] < 0 || choice[0] >= dialog.buttons().size()) {
+                return;
+            }
+            withClaudeCode = dialog.buttons().get(choice[0]).withClaudeCode();
         }
         CorvinSetup.Plan plan;
         try {
-            plan = CorvinSetup.installPlan(target, dialog.buttons().get(choice[0]).withClaudeCode(), win, port, CorvinSetup.REAL_PROBE);
+            plan = CorvinSetup.installPlan(target, withClaudeCode, win, port, CorvinSetup.REAL_PROBE, repair);
         } catch (IllegalArgumentException e) {
             setupHint(e.getMessage() + " (Settings | Tools | CorvinOS Chat)", "precheck");
             return;
         }
+        String title = repair ? "CorvinOS repair" : "CorvinOS install";
         setupBusy = "installing";
         setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
-        setupRun = runInfo("CorvinOS install", plan.target());
+        setupField("hint", "");
+        setupField("hintKind", "run");
+        JsonObject run = runInfo(title, plan.target());
+        run.addProperty("repair", repair);
+        run.addProperty("auto", auto);
+        setupRun = run;
+        long startedAt = run.get("startedAt").getAsLong();
         refreshProgress(false);
         postState();
+        // What the run prints, kept (its last 256 KiB) so its end can be read: the boot tripwire's refusal is named, never acted on.
+        RunOutput output = new RunOutput();
         // installEnded (shared with VS Code) decides: installed or "installed, console down" keep polling; a failure or a stop unlocks the card.
-        runVisible("CorvinOS install", new GeneralCommandLine(plan.command())
-                .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE), false, code -> {
+        runVisible(title, new GeneralCommandLine(plan.command())
+                .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE), false, output, code -> {
             if (!"installing".equals(setupBusy)) {
                 return;
             }
-            CorvinSetup.Ended end = CorvinSetup.installEnded(code, win, INSTALL_PLACE);
+            String log = output.text() + "\n" + CorvinSetup.readRunLog(CorvinSetup.installLogSources(win, System::getenv, System.getProperty("user.home", "")), startedAt);
+            CorvinSetup.Ended end = CorvinSetup.installEnded(code, win, INSTALL_PLACE, log, plan.target(), repair);
             switch (end.kind()) {
-                case "installed" -> waitForConsole(end.waitMinutes());
+                case "installed" -> waitForConsole(end.waitMinutes(), repair);
                 case "consoleDown" -> {
                     setupBusy = null;
                     waitForConsole(end.waitMinutes());
@@ -2945,7 +3415,23 @@ public final class ChatPanel implements Disposable {
                 }
             }
         });
-        waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES);
+        waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES, repair);
+    }
+
+    /** The last 256 KiB of a run's output (the Run window shows all of it). */
+    static final class RunOutput {
+        private final StringBuilder text = new StringBuilder();
+
+        synchronized void add(String s) {
+            text.append(s);
+            if (text.length() > 256 * 1024) {
+                text.delete(0, text.length() - 256 * 1024);
+            }
+        }
+
+        synchronized String text() {
+            return text.toString();
+        }
     }
 
     private void startCorvin() {
@@ -2985,22 +3471,359 @@ public final class ChatPanel implements Disposable {
         }
         setupBusy = "starting";
         setupField("errorKind", "unreachable");   // what fails from here on is the run, not an earlier connection error
-        setupRun = runInfo("", null);
+        JsonObject run = runInfo("", null);
+        run.addProperty("auto", autoRun);
+        setupRun = run;
         postState();
         waitForConsole(CorvinSetup.START_WAIT_MINUTES);
     }
 
+    // ---- the automatic setup (docs/ADR-0011) -------------------------------------------------------------------------------------------
+
+    /** Retry and Install on the setup card: the setup decision, pressed by the person (its own thread: a run waits for minutes). */
+    private void setupNow() {
+        pool("Setting up CorvinOS", () -> autoSetup(true));
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean autoBusy = new java.util.concurrent.atomic.AtomicBoolean();
+    /** This panel looked at the console once (its first offline state starts the automatic setup; a later one does not). */
+    private volatile boolean autoChecked;
+    /** The automatic setup's last sentence for the card (kept for goOffline). */
+    private volatile CorvinSetup.AutoHint autoHint;
+    /** The lock this panel holds while its run goes on (released at the end and on dispose). */
+    private volatile JsonObject autoLock;
+    /** The start of the current run is an automatic one (the onboarding view's title). */
+    private volatile boolean autoRun;
+
+    /** The install folder (the setting, default ~/CorvinOS). */
+    private static String installTarget() {
+        String dir = CorvinSettings.get().data().installDirectory;
+        return dir == null || dir.isBlank() ? CorvinSetup.defaultInstallDir() : dir.trim();
+    }
+
+    /** Whether this project may run anything unasked: a trusted project, not the backend of a remote-development session. */
+    static boolean projectTrusted(Project project) {
+        try {
+            return com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project);
+        } catch (RuntimeException | LinkageError e) {
+            return false;               // the check itself is unavailable: nothing runs unasked
+        }
+    }
+
+    /**
+     * True in the backend (host) process of a remote-development session: nothing may be installed or started unasked there. The platform's
+     * own product mode answers it (Compat); one that cannot answer is treated as remote (the card then offers the confirmed path).
+     */
+    static boolean remoteWindow() {
+        return Compat.remoteBackend();
+    }
+
+    /** The decision (CorvinSetup.autoSetupPlan, the same as VS Code's) on this computer's facts. */
+    static CorvinSetup.AutoPlan autoPlan(Project project, boolean manual, boolean triedStart, String stateDir) {
+        return autoPlan(project, manual, triedStart, stateDir, false);
+    }
+
+    static CorvinSetup.AutoPlan autoPlan(Project project, boolean manual, boolean triedStart, String stateDir, boolean scheduledRetry) {
+        int port = CorvinSetup.portOf(CorvinSettings.get().data().consoleUrl);
+        return CorvinSetup.autoSetupPlan(new CorvinSetup.AutoFacts(CorvinSettings.get().data().autoInstall, manual, projectTrusted(project),
+                remoteWindow(), false, findTool("corvinos-serve") != null, findTool("git") != null,
+                CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), port, CorvinSetup.REAL_PROBE),
+                !triedStart && CorvinSetup.autoLockHeld(CorvinSetup.readAutoLock(stateDir), System.currentTimeMillis(), CorvinSetup::pidAlive),
+                CorvinSetup.readAutoState(stateDir), System.currentTimeMillis(), triedStart, scheduledRetry));
+    }
+
+    private static final long[] AUTO_RETRY_DELAYS_MS = {30_000L, 60_000L, 120_000L, 300_000L, 600_000L};
+    /** Automatic attempts of one panel, about an hour and a half (mirrors VS Code's autoRetryMax); then the card offers "Set CorvinOS up now". */
+    private static final int AUTO_RETRY_MAX = 12;
+    private static final long RECHECK_MS = 15_000L;
+    private volatile int autoRetryCount;
+    private volatile ScheduledFuture<?> autoRetryTimer;
+    private volatile ScheduledFuture<?> recheckTimer;
+
+    private static void cancelTimer(ScheduledFuture<?> t) {
+        if (t != null) {
+            t.cancel(false);
+        }
+    }
+
+    /**
+     * After an automatic attempt that did not bring a console up the panel tries again by itself - 30 s, 1, 2, 5 and then every 10 minutes - instead
+     * of leaving a Retry button (mirrors VS Code's scheduleAutoRetry). The card shows when the next attempt comes (nextAttemptAt). Returns false when
+     * the attempts are used up: the card then offers "Set CorvinOS up now" (gaveUp), never a Retry.
+     */
+    private boolean scheduleAutoRetry() {
+        if (disposed) {
+            return false;
+        }
+        if (autoRetryCount >= AUTO_RETRY_MAX) {
+            setupField("gaveUp", true);
+            setupField("nextAttemptAt", 0L);
+            postState();
+            return false;
+        }
+        long ms = AUTO_RETRY_DELAYS_MS[Math.min(autoRetryCount++, AUTO_RETRY_DELAYS_MS.length - 1)];
+        cancelTimer(autoRetryTimer);
+        autoRetryTimer = AppExecutorUtil.getAppScheduledExecutorService().schedule(
+                () -> pool("Setting up CorvinOS", () -> autoSetup(false, true)), ms, TimeUnit.MILLISECONDS);
+        setupField("nextAttemptAt", System.currentTimeMillis() + ms);
+        setupField("gaveUp", false);
+        postState();
+        return true;
+    }
+
+    /**
+     * The setup card has no Retry button: while it shows "offline" the panel looks again by itself - every 15 s it asks whether a console answers
+     * now (the autostart, another IDE, a slow start), and for what only the person could fix (git installed, a corrected address or folder) it asks
+     * the automatic setup to look again, silently. Mirrors VS Code's armRecheck.
+     */
+    private void armRecheck() {
+        if (disposed || (recheckTimer != null && !recheckTimer.isDone())) {
+            return;
+        }
+        recheckTimer = AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> {
+            if (disposed || !"offline".equals(connState)) {
+                return;
+            }
+            try {
+                JsonObject s = setup;
+                boolean precheck = s != null && s.has("hintKind") && "precheck".equals(s.get("hintKind").getAsString())
+                        && !(s.has("needsConsent") && s.get("needsConsent").getAsBoolean());
+                if (setupBusy == null && !autoBusy.get()) {
+                    if (consoleAnswers(ConsoleReady.client())) {
+                        runSerial(this::init);                    // connects; goOffline arms the next look when it fails again
+                    } else if (precheck && CorvinSettings.get().data().autoInstall) {
+                        autoSetup(false, true);
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException e) {
+                // the next look
+            }
+            if (!disposed && "offline".equals(connState)) {
+                armRecheck();
+            }
+        }, RECHECK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** One run at a time in this panel; the lock file guards the other panels, windows and the VS Code extension. */
+    private void autoSetup(boolean manual) {
+        autoSetup(manual, false);
+    }
+
+    /** `retry`: the panel's own follow-up of a failed attempt (scheduleAutoRetry) or look-again (armRecheck): the hourly limit does not bind it. */
+    private void autoSetup(boolean manual, boolean retry) {
+        if (!autoBusy.compareAndSet(false, true)) {
+            return;
+        }
+        // an attempt is starting: the time of the next one that the card named belongs to the attempt that just ended
+        setupField("nextAttemptAt", 0L);
+        try {
+            autoSetupRun(manual, retry);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            autoBusy.set(false);
+        }
+    }
+
+    private boolean consoleAnswers(HttpClient http) throws InterruptedException {
+        return !"down".equals(probeConsole(http).state());
+    }
+
+    /** The card's sentence for a plan that runs nothing (CorvinSetup.autoSetupHint). */
+    private void sayAutoPlan(CorvinSetup.AutoPlan plan, CorvinSetup.AutoState state) {
+        String folder = "folder-refused".equals(plan.reason())
+                ? CorvinSetup.installFolderProblem(installTarget(), CorvinSetup.windows(), consolePort(), CorvinSetup.REAL_PROBE) + " (Settings | Tools | CorvinOS Chat)"
+                : "";
+        CorvinSetup.AutoHint h = CorvinSetup.autoSetupHint(plan, state.lastError(), folder, System.currentTimeMillis(), state.lastAttemptAt());
+        // what only a "yes" of the person starts: an untrusted project, a remote window, no lock to write (the card offers "Set CorvinOS up now")
+        boolean consent = "untrusted-workspace".equals(plan.reason()) || "remote-window".equals(plan.reason()) || "no-lock".equals(plan.reason());
+        autoHint = h == null ? null : new CorvinSetup.AutoHint(h.hint(), h.kind(), consent);
+        if (h != null) {
+            setupField("needsConsent", consent);
+            setupHint(h.hint(), h.kind());
+        }
+    }
+
+    private void autoSetupRun(boolean manual, boolean retry) throws InterruptedException {
+        try {
+            CorvinClient.validateBaseUrl(CorvinSettings.get().data().consoleUrl);
+        } catch (CorvinClient.CorvinException e) {
+            if (manual) {
+                consoleAddressUsable();     // the card says why
+            }
+            return;
+        }
+        HttpClient http = ConsoleReady.client();
+        String stateDir = CorvinSetup.autoStateDir();
+        if (consoleAnswers(http)) {
+            autoRetryCount = 0;
+            cancelTimer(autoRetryTimer);
+            if (CorvinSetup.readAutoState(stateDir).attempts() > 0) {
+                CorvinSetup.writeAutoState(stateDir, null);       // healthy again: the next failure counts afresh
+            }
+            if (manual && !"connected".equals(connState)) {
+                runSerial(this::init);
+            }
+            return;
+        }
+        if (setupBusy != null) {
+            return;                                               // a start or an install of this panel runs
+        }
+        CorvinSetup.AutoState state = CorvinSetup.readAutoState(stateDir);
+        CorvinSetup.AutoPlan plan = autoPlan(project, manual, false, stateDir, retry);
+        if ("ask".equals(plan.action())) {
+            // Retry where nothing may run unasked: as before 0.6.3 - the installed CorvinOS is started, an installation asks first
+            if (findTool("corvinos-serve") != null) {
+                startCorvin();
+            } else {
+                installCorvin(false, false);
+            }
+            return;
+        }
+        if ("none".equals(plan.action()) || "blocked".equals(plan.action())) {
+            sayAutoPlan(plan, state);
+            if ("blocked".equals(plan.action()) && !manual && !retry) {
+                CorvinSetup.AutoHint h = autoHint;
+                // said once an hour at most: the attempt record makes the next automatic start "backoff" (the card keeps the reason)
+                CorvinSetup.writeAutoState(stateDir, new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), h == null ? "" : h.hint()));
+                notifySetup("CorvinOS could not be set up automatically. " + (h == null ? "" : h.hint()), com.intellij.notification.NotificationType.WARNING);
+            }
+            if ("attempt-in-progress".equals(plan.reason())) {
+                waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES);
+            }
+            return;
+        }
+        autoHint = null;
+        CorvinSetup.LockResult lock = CorvinSetup.acquireAutoLock(stateDir, ProcessHandle.current().pid(), "jetbrains", System.currentTimeMillis(),
+                CorvinSetup::pidAlive);
+        if (!lock.ok() && lock.info() != null) {
+            sayAutoPlan(new CorvinSetup.AutoPlan("none", "attempt-in-progress"), state);
+            waitForConsole(CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES);
+            return;
+        }
+        // The lock cannot be written at all (no user folder, no rights): nothing runs on its own; a Retry the person pressed runs anyway.
+        if (!lock.ok() && !manual) {
+            sayAutoPlan(new CorvinSetup.AutoPlan("none", "no-lock"), state);
+            return;
+        }
+        autoLock = lock.info();
+        boolean ok = false;
+        try {
+            // counted before it runs: a window closed in the middle still makes the next automatic attempt wait its hour
+            CorvinSetup.AutoState attempt = new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), "The IDE was closed before the setup ended.");
+            CorvinSetup.writeAutoState(stateDir, attempt);
+            if (!manual) {
+                noticeOnce();
+            }
+            for (int round = 0; round < 2 && !ok && !disposed; round++) {
+                if (round > 0) {
+                    plan = autoPlan(project, manual, true, stateDir);
+                    if (!"install".equals(plan.action())) {
+                        sayAutoPlan(plan, state);
+                        break;
+                    }
+                }
+                autoRun = true;
+                try {
+                    if ("start".equals(plan.action())) {
+                        startCorvin();
+                    } else {
+                        installCorvin(false, true);
+                    }
+                } finally {
+                    autoRun = false;
+                }
+                ok = waitForAutoRun(http, plan.action());
+                if (!ok && !"start".equals(plan.action())) {
+                    break;
+                }
+            }
+            JsonObject sNow = setup;
+            String why = sNow != null && sNow.has("hint") && !sNow.get("hint").getAsString().isEmpty() ? sNow.get("hint").getAsString() : "The console did not come up.";
+            CorvinSetup.writeAutoState(stateDir, ok ? null : new CorvinSetup.AutoState(attempt.attempts(), attempt.lastAttemptAt(), why));
+            autoHint = ok ? null : new CorvinSetup.AutoHint(why, "run");
+            // the card says what failed and when the panel tries again; a notification waits for the last failure
+            if (!ok && !manual && !disposed && !scheduleAutoRetry()) {
+                notifySetup("CorvinOS could not be set up automatically. " + why, com.intellij.notification.NotificationType.ERROR);
+            }
+        } finally {
+            CorvinSetup.releaseAutoLock(stateDir, lock.info());
+            autoLock = null;
+        }
+    }
+
+    /** Waits until the start or the installer brought a console up, or ended without one (setupBusy cleared). */
+    private boolean waitForAutoRun(HttpClient http, String action) throws InterruptedException {
+        long until = System.currentTimeMillis() + ("start".equals(action) ? CorvinSetup.START_WAIT_MINUTES
+                : CorvinSetup.INSTALL_WAIT_MINUTES + CorvinSetup.AFTER_INSTALL_WAIT_MINUTES) * 60_000L;
+        while (System.currentTimeMillis() < until && !disposed) {
+            if ("connected".equals(connState) || consoleAnswers(http)) {
+                return true;
+            }
+            if (setupBusy == null) {
+                break;                  // the start or the installer ended without a console
+            }
+            Thread.sleep(2000);
+        }
+        return "connected".equals(connState) || consoleAnswers(http);
+    }
+
+    /** Once per IDE installation: what the automatic setup does and how to turn it off (a balloon, nothing waits for it). */
+    private void noticeOnce() {
+        PropertiesComponent props = PropertiesComponent.getInstance();
+        String key = "corvinos.autoSetupNoticeShown";
+        if (props.getBoolean(key, false)) {
+            return;
+        }
+        props.setValue(key, true);
+        notifySetup("CorvinOS sets itself up: no CorvinOS console runs on this computer, so the plugin starts it, or installs it from"
+                + " github.com/CorvinLabs/CorvinOS in the Run window. To turn this off, clear \"Set CorvinOS up by itself\" in Settings | Tools |"
+                + " CorvinOS Chat.", com.intellij.notification.NotificationType.INFORMATION);
+    }
+
+    private void notifySetup(String text, com.intellij.notification.NotificationType type) {
+        if (project.isDisposed()) {
+            return;
+        }
+        com.intellij.notification.Notification n = com.intellij.notification.NotificationGroupManager.getInstance()
+                .getNotificationGroup(SETUP_NOTIFY_GROUP).createNotification(text, type);
+        n.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Open CorvinOS chat", () -> {
+            ToolWindow tw = project.isDisposed() ? null : ToolWindowManager.getInstance(project).getToolWindow(ChatActions.TOOL_WINDOW_ID);
+            if (tw != null) {
+                tw.activate(null);
+            }
+        }));
+        n.addAction(com.intellij.notification.NotificationAction.createSimple("Settings", () ->
+                com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, CorvinSettingsConfigurable.class)));
+        n.notify(project);
+    }
+
+    static final String SETUP_NOTIFY_GROUP = "CorvinOS Setup";
+
     @Override
     public void dispose() {
+        JsonObject held = autoLock;
+        if (held != null) {
+            CorvinSetup.releaseAutoLock(CorvinSetup.autoStateDir(), held);    // a closed project leaves no lock behind for the others
+        }
         synchronized (connLock) {
             disposed = true;
         }
         PANELS.remove(this);
+        endCall();
         tasks.stop();
         cancelPoll();
+        ScheduledFuture<?> ui = uiPoll;
+        uiPoll = null;
+        if (ui != null) {
+            ui.cancel(false);
+        }
         // timers of the IDE's shared scheduler hold this panel (and so the plugin's class loader) until they run: ended here, so an
         // uninstall or update can unload the plugin at once
-        for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer}) {
+        for (ScheduledFuture<?> f : new ScheduledFuture<?>[]{claudeWatch, contextTimer, autoRetryTimer, recheckTimer}) {
             if (f != null) {
                 f.cancel(false);
             }

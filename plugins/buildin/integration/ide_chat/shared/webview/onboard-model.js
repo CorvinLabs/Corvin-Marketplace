@@ -27,14 +27,26 @@
    * The onboarding view: null when there is nothing to show (connected and no setup ran in this view).
    * @param {object} a
    * @param {object|null} a.setup    the host's setup facts (state.setup): canStart, canInstall, busy, place, hint, startedAt, auto, terminal,
-   *                                 platform, target, progress { checkout, serve, consoleUp }
+   *                                 platform, target, progress { checkout, serve, consoleUp }, autoInstall (the automatic setup is on:
+   *                                 the host starts or installs CorvinOS by itself and tries again by itself, docs/ADR-0011 - the card shows states, never a Retry button),
+   *                                 needsConsent (the host waits for the person's yes: untrusted folder, remote window), nextAttemptAt (ms: the
+   *                                 host's next automatic attempt)
    * @param {string} a.conn          connecting | connected | reconnecting | offline | gone
    * @param {number} a.now           ms
    * @param {boolean} a.ran          this view saw a start or an install running (so "connecting" and "connected" finish the steps)
    */
-  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false, connectError = "" } = {}) {
+  function onboardingView({ setup = null, conn = "connecting", now = Date.now(), ran = false, connectError = "", consoleUi } = {}) {
     const s = setup && typeof setup === "object" ? setup : null;
     const offline = conn === "offline";
+    // What the host found out about the console's web interface (state.consoleUi, see shared/client/console-ready.mjs): undefined / null = the host
+    // does not report it, or has not asked yet; { state: ready | ui_unavailable | down, kind, status, reason, next } = asked.
+    const ui = consoleUi && typeof consoleUi === "object" ? consoleUi : null;
+    const runBusy = !!(s && (s.busy === "installing" || s.busy === "starting" || s.busy === "confirming"));
+    // A console that answers but does not serve its page is NOT ready, however the chat connected: its own view, whatever else is going on.
+    if (ui && ui.state === "ui_unavailable" && !runBusy && conn !== "gone") return uiUnavailableView(ui, s, conn);
+    // The chat is connected but the web interface was not (yet) found served - not asked, a host that does not report it, or the console went
+    // away again: "ready" is said only on an explicit ready.
+    if (conn === "connected" && !(ui && ui.state === "ready") && ran && !runBusy) return pendingUiView();
     if (!s && !ran) return null;
     if (!offline && !ran) return null;
     const p = s && s.progress && typeof s.progress === "object" ? s.progress : {};
@@ -47,7 +59,7 @@
     const openFailed = connecting && !!str(connectError);
     // The host's error kind: "api" = a console answered but refused or failed the chat's login or request, "address" = the address
     // setting is not usable. Neither is a setup problem (Start or Install would not change it, a busy port would make Start fail), so
-    // no setup step is marked failed and only Retry is offered. Anything else ("unreachable", none) is the setup question.
+    // no setup step is marked failed and no button is offered (the host looks again by itself). Anything else ("unreachable", none) is the setup question.
     const errorKind = str(s && s.errorKind);
     const connErr = offline && !busy && (errorKind === "api" || errorKind === "address");
     // CorvinOS is known to be installed: corvinos-serve was found. A download alone is not enough (an install can fail after it), and
@@ -60,17 +72,27 @@
     const checkout = p.checkout === true || serve;
     const canAct = !!(s && (s.canInstall || s.canStart)) || serve;
     const installing = busy === "installing";
+    // a repair run (Repair CorvinOS: the installer in repair mode); it runs while the console may still answer its API, so the chat may be
+    // connected meanwhile: it is never "ready" until the run is over
+    const repairing = installing && !!(s && s.repair === true);
     const starting = busy === "starting";
     // The host says what its hint is about (hintKind): "run" = a start or install ended without a console (a failed step);
     // "precheck" = nothing ran (git missing, the install folder or the address refused); "connection" = a console answered with an
     // error (errorKind). A host without hintKind (before 0.5.3) only set hints after runs and for git: read as "run".
     const hintKind = str(s && s.hintKind) || "run";
     const precheck = offline && !busy && !!hint && !connErr && hintKind === "precheck";
+    // The automatic setup (docs/ADR-0011, a host from 0.6.3 on): the host starts or installs CorvinOS by itself, so the card shows what happens
+    // and no button - the host tries again by itself until the console is up. An older host sends no autoInstall: its cards stay as they were.
+    const autoMode = !!(s && s.autoInstall === true);
     const failed = offline && !busy && !!hint && !connErr && hintKind === "run";
 
     const state = {};
     state.check = busy || consoleUp || canAct ? "done" : failed ? "failed" : "todo";
-    if (installing) {
+    if (repairing) {
+      state.download = "done";
+      state.install = "active";
+      state.start = "todo";
+    } else if (installing) {
       state.download = checkout ? "done" : "active";
       state.install = consoleUp ? "done" : checkout ? "active" : "todo";
       state.start = consoleUp ? "done" : "todo";
@@ -79,7 +101,7 @@
       state.install = serve || consoleUp ? "done" : "todo";
       state.start = consoleUp ? "done" : starting ? "active" : "todo";
     }
-    state.connect = connected ? "done" : openFailed ? "failed" : connecting ? "active" : connErr ? "failed" : "todo";
+    state.connect = repairing ? "todo" : connected ? "done" : openFailed ? "failed" : connecting ? "active" : connErr ? "failed" : "todo";
     if (failed && state.check === "done") {
       const first = STEPS.find((x) => state[x.id] !== "done");
       if (first) state[first.id] = "failed";
@@ -88,7 +110,7 @@
     const step = (id) => steps.find((x) => x.id === id);
     if (state.check === "failed" || (precheck && state.check !== "done")) step("check").detail = "git was not found";
     if (s && str(s.target) && (installing || state.download !== "done")) step("download").detail = str(s.target);
-    if (state.install === "active") step("install").detail = "uv, Python packages, Node.js and the console build";
+    if (state.install === "active") step("install").detail = repairing ? "repair mode: rebuilds what is broken, keeps your data" : "uv, Python packages, Node.js and the console build";
     if (state.start === "active") step("start").detail = "corvinos-serve";
     if (state.connect === "active") step("connect").detail = "opening a chat";
 
@@ -104,6 +126,9 @@
         : foreign
           ? "Something answered at the console address, but not a CorvinOS console the chat can use."
           : "The chat's request to the CorvinOS console failed (refused, an error, or no answer in time).";
+    } else if (repairing) {
+      title = "Repairing CorvinOS";
+      text = `The CorvinOS installer runs in repair mode in the ${place}. The chat follows by itself once the console serves its web interface again.`;
     } else if (connected) {
       title = "CorvinOS is ready";
       text = "The console is running and this chat is connected.";
@@ -116,15 +141,23 @@
     } else if (starting) {
       title = "Starting CorvinOS";
       text = "Starting CorvinOS...";
+    } else if (busy === "confirming" && autoMode) {
+      // the host takes the setup step before its first await, also for its own automatic attempt: nothing is confirmed there
+      title = "Setting up CorvinOS";
+      text = "CorvinOS is being set up automatically; the chat connects when it is ready.";
     } else if (busy === "confirming") {
       title = "Install CorvinOS";
       text = "Confirm the installation in the dialog.";
     } else if (serve) {
-      title = failed ? "CorvinOS did not come up" : "CorvinOS is not running";
-      text = "CorvinOS is installed but its console is not running.";
+      title = failed ? "CorvinOS did not come up" : autoMode && !precheck && s && s.autoPending === true ? "Starting CorvinOS" : "CorvinOS is not running";
+      text = autoMode && !failed && !precheck
+        ? "CorvinOS is installed but its console is not running. It is started automatically; the chat connects when it is up."
+        : "CorvinOS is installed but its console is not running.";
     } else {
-      title = failed ? "CorvinOS could not be installed" : "Welcome to CorvinOS";
-      text = "CorvinOS was not found on this computer. Install it to use the chat.";
+      title = failed ? "CorvinOS could not be installed" : autoMode && !precheck && s && s.autoPending === true ? "Setting up CorvinOS" : "Welcome to CorvinOS";
+      text = autoMode
+        ? (failed || precheck ? "CorvinOS was not found on this computer." : "CorvinOS was not found on this computer. It is installed automatically; the chat connects when it is ready.")
+        : "CorvinOS was not found on this computer. Install it to use the chat.";
     }
     // a failed run: the host's own sentence says what happened and what to press; it replaces the general one instead of repeating it
     if (offline && hint) text = failed && (serve || state.check === "done") ? hint : `${text}\n${hint}`;
@@ -132,7 +165,8 @@
     const startedAt = Number(s && s.startedAt) || 0;
     const elapsed = (installing || starting) && startedAt > 0 && now >= startedAt ? formatElapsed(now - startedAt) : "";
     let expect = "";
-    if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
+    if (repairing) expect = "A repair usually takes a few minutes.";
+    else if (installing) expect = "A first installation usually takes 5 to 15 minutes.";
     else if (starting) expect = "Starting usually takes less than a minute.";
 
     const terminal = str(s && s.terminal);
@@ -146,46 +180,95 @@
     }
 
     const canRepair = serve && !!(s && s.canInstall) && p.checkout === true;
+    // There is no Retry button anywhere: the host looks again by itself (the console, the install, what the person has to fix). A button is
+    // offered only where the host must not act without a yes (needsConsent), where the automatic setup is off, or where Install is the answer.
+    const gaveUp = !!(s && s.gaveUp === true);                  // the host used up its automatic attempts: one more is the person's call
+    const consent = !!(s && s.needsConsent === true) || gaveUp;
     const actions = [];
     if (openFailed) {
-      actions.push({ id: "retry", label: "Retry", primary: true });
+      // the chat looks again by itself every few seconds
     } else if (connErr) {
-      actions.push({ id: "retry", label: "Retry", primary: true });
       if (foreign) actions.push({ id: "install", label: "Install CorvinOS", disabled: !(s && s.canInstall) });
     } else if (offline && !busy) {
-      // the labels stay the ones the hosts' hints name ("Press Start CorvinOS", "press Install again")
-      if (serve) actions.push({ id: "start", label: "Start CorvinOS", primary: true });
-      else actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
-      // Repair runs the installer on the install folder the host uses: only when that folder holds the download. Someone who installed
-      // CorvinOS elsewhere (corvinos-serve on PATH, nothing in ~/CorvinOS) would otherwise get a second copy cloned.
-      if (canRepair) actions.push({ id: "repair", label: "Repair (run the installer again)" });
-      actions.push({ id: "retry", label: "Retry" });
+      if (consent) {
+        actions.push({ id: "install", label: "Set CorvinOS up now", primary: true });
+      } else if (autoMode) {
+        // The host is setting CorvinOS up by itself, or waits for its next attempt: there is nothing for the person to press.
+      } else if (serve) {
+        actions.push({ id: "install", label: "Set CorvinOS up now", primary: true });   // no Start button (ADR-0011): it starts, or installs
+      } else {
+        actions.push({ id: "install", label: "Install CorvinOS", primary: true, disabled: !(s && s.canInstall) });
+      }
+      // Repair runs the installer on the install folder the host uses: only when that folder holds the download, and only with the automatic
+      // setup off (with it on, every automatic attempt runs the installer, which repairs).
+      if (canRepair && !autoMode) actions.push({ id: "repair", label: "Repair (run the installer again)" });
     }
-    if (offline && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
-    if (connected) actions.push({ id: "dismiss", label: "Close" });
+    if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    if (connected && !repairing) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
     if (connErr) {
       help = errorKind === "address"
-        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765), then press Retry."
+        ? "Correct the console address (it must point at this computer, for example http://127.0.0.1:8765). The chat looks again by itself."
         : foreign
           ? "CorvinOS was not found on this computer, and another program may be using this address. Choose a free address in the settings or stop that program, then install CorvinOS."
-          : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; press Retry once it is fixed.";
+          : "This is not an installation problem: starting or installing CorvinOS again would not change it. The message above names the reason; the chat looks again by itself every few seconds.";
     } else if (precheck) {
       help = !(s && s.canInstall) && !serve
-        ? "Install git, then press Retry."
-        : serve
-          ? "Fix the setting named above, then press Start CorvinOS."
+        ? "Install git. The setup notices it within half a minute and goes on by itself."
+        : serve || autoMode
+          ? "Fix what is named above. The setup notices it within half a minute and goes on by itself."
           : "Choose another install folder in the settings, then press Install CorvinOS.";
     } else if (failed) {
-      help = canRepair
-        ? "Start CorvinOS tries the console once more. Repair runs the installer again on the code that is there; it fixes a damaged installation and keeps your data."
-        : serve
-          ? "Start CorvinOS tries the console once more; the reason it stopped is named above."
-          : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
+      const next = Number(s && s.nextAttemptAt) || 0;
+      const nextText = next > now ? ` The next attempt is in about ${Math.max(1, Math.ceil((next - now) / 60000))} min.` : "";
+      help = autoMode && gaveUp
+        ? "The setup tried again by itself several times and stopped. The message above names the reason; choose \"Set CorvinOS up now\" to run it once more."
+        : autoMode
+        ? `The setup tries again by itself: it starts CorvinOS, or runs the installer, which continues where it stopped and repairs a damaged installation.${nextText}`
+        : canRepair
+          ? "Set CorvinOS up now starts the console once more. Repair runs the installer again on the code that is there, in repair mode (the folder is brought up to date first when that is safe); it fixes a damaged installation and keeps your data."
+          : serve
+            ? "Set CorvinOS up now starts the console once more; the reason it stopped is named above."
+            : "Install CorvinOS continues where the installer stopped; nothing that is already downloaded is fetched again.";
     }
-    if (openFailed) help = "This is not an installation problem. The message above names the reason; press Retry once it is fixed.";
-    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected };
+    if (openFailed) help = "This is not an installation problem. The message above names the reason; the chat looks again by itself every few seconds.";
+    return { title, text, steps, elapsed, expect, where, actions, help, busy, failed, connectionError: connErr || openFailed, done: connected && !repairing };
+  }
+
+  /**
+   * The console answers (or the gateway does) but /console/ does not serve its web interface: the reason and the next step come from the host.
+   * `ui.repair` (the host's install folder holds the CorvinOS checkout and a repair can fix this verdict) adds Repair CorvinOS; a repair run
+   * that ended without bringing the web interface back says so (`s.repair` with the run's hint). Never "running" or "ready" here.
+   */
+  function uiUnavailableView(ui, s, conn) {
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "start" ? "failed" : x.id === "connect" ? "todo" : "done", detail: "" }));
+    steps.find((x) => x.id === "start").detail = "the web interface is not served";
+    const repairOffered = ui.repair === true;
+    // no Retry: the host asks the console again by itself
+    const actions = repairOffered ? [{ id: "repair", label: "Repair CorvinOS", primary: true }] : [];
+    const terminal = str(s && s.terminal);
+    const place = str(s && s.place) || "terminal";
+    const repairHint = s && s.repair === true ? str(s.hint) : "";
+    if (repairHint && terminal) actions.push({ id: "show", label: `Show the ${place}` });
+    const base = str(ui.reason) || "The console answers, but /console/ does not serve its web interface.";
+    return {
+      title: "The console answers but its web interface is not available",
+      text: repairHint ? `${base}\n${repairHint}` : base,
+      steps, elapsed: "", expect: "", where: "", actions, help: str(ui.next), busy: null, failed: true, connectionError: true, done: false,
+      uiUnavailable: true, terminal: terminal && conn === "offline" ? terminal : "",
+    };
+  }
+
+  /** The chat is connected, the check of /console/ is still running. */
+  function pendingUiView() {
+    const steps = STEPS.map((x) => ({ id: x.id, label: x.label, state: x.id === "connect" ? "active" : "done", detail: "" }));
+    steps.find((x) => x.id === "connect").detail = "checking the web interface";
+    return {
+      title: "Checking the console",
+      text: "The chat is connected. Checking that the console serves its web interface...",
+      steps, elapsed: "", expect: "", where: "", actions: [], help: "", busy: null, failed: false, connectionError: false, done: false,
+    };
   }
 
   /** "http://127.0.0.1:8765/" -> "127.0.0.1:8765" (what the person sees; the address itself is the host's setting). */
@@ -208,10 +291,19 @@
    * @param {string} a.consoleUrl the host's console address setting
    * @param {object|null} a.claude the readiness item with id "claude" (state ok|warn|todo, version), null before the check ran
    */
-  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null } = {}) {
+  function connectionItems({ conn = "connecting", consoleUrl = "", claude = null, consoleUi } = {}) {
     const addr = displayAddress(consoleUrl);
-    const consoleState = conn === "connected" ? "ok" : conn === "offline" || conn === "gone" ? "todo" : "warn";
+    const ui = consoleUi && typeof consoleUi === "object" ? consoleUi : null;
     const consoleWord = { connected: "connected", connecting: "connecting...", reconnecting: "reconnecting...", offline: "not reachable", gone: "chat deleted" }[conn] || conn;
+    // Green only when it REALLY works: the chat is connected AND the web interface is served. Answering without a web interface is amber, not
+    // green; offline and a deleted chat are red; connecting and a check that is still running are amber / grey.
+    let consoleState;
+    let word = consoleWord;
+    if (ui && ui.state === "ui_unavailable") { consoleState = "warn"; word = "answering, web interface not available"; }
+    else if (conn === "offline" || conn === "gone") consoleState = "todo";
+    else if (conn !== "connected") consoleState = "warn";
+    else if (ui && ui.state === "ready") { consoleState = "ok"; word = "connected, web interface served"; }
+    else { consoleState = "unknown"; word = "connected, checking the web interface..."; }
     const items = [];
     let cState = "unknown";
     let cWord = "checking...";
@@ -221,10 +313,12 @@
       else if (claude.state === "todo") { cState = "todo"; cWord = /signed in/.test(str(claude.detail)) ? "not signed in" : "not installed"; }
       else { cState = "warn"; cWord = "state unknown"; }
     }
+    // the dots carry no text: the sentence is the tooltip (title) and the accessible name (aria-label) of each dot
     items.push({ id: "claude", label: "Claude Code", state: cState, detail: cWord,
-      title: claude && claude.detail ? `Claude Code ${str(claude.detail)}` : "Claude Code: the chat runs on it" });
-    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: addr ? `${addr} · ${consoleWord}` : consoleWord,
-      title: addr ? `The CorvinOS console at ${addr}: ${consoleWord}` : `The CorvinOS console: ${consoleWord}` });
+      title: `Claude Code: ${cWord}` + (claude && claude.detail && cState !== "ok" ? ` (${str(claude.detail)})` : "") });
+    const consoleDetail = addr ? `${addr} · ${word}` : word;
+    const why = ui && ui.state === "ui_unavailable" && str(ui.reason) ? ` ${str(ui.reason)}` : "";
+    items.push({ id: "console", label: "Corvin console", state: consoleState, detail: consoleDetail, title: `Corvin console: ${consoleDetail}.${why}` });
     return items;
   }
 
@@ -301,6 +395,7 @@
     if (state && state !== "ok" && state !== "active") return `${which} cannot be used in a chat while its state is "${state}". Repair or remove it in the console, or pick another project.`;
     return m;
   }
+
 
   root.CorvinOnboardModel = { STEPS, formatElapsed, onboardingView, displayAddress, claudeVersion, connectionItems, attachability, projectChoices, humanError };
 })(typeof window !== "undefined" ? window : globalThis);

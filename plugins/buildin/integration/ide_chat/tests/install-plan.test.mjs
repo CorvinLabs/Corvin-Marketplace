@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
-const { installPlan, installDialog, installEnded, consoleDownExit, startArgs, startFailedHint, portOf, findExecutable, REPO_URL, DEFAULT_PORT } = await import("../shared/client/setup.mjs");
+const { installPlan, installDialog, installEnded, consoleDownExit, uninstallCommand, startArgs, startFailedHint, portOf, findExecutable, REPO_URL, DEFAULT_PORT } = await import("../shared/client/setup.mjs");
 import { homedir } from "node:os";
 const { installCommand } = require(join(root, "vscode/src/claude.js"));
 
@@ -110,7 +110,9 @@ for (const shell of SHELLS) {
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
 
-  test(`${tag} an existing checkout is not cloned again and needs no network check`, { skip: skipPosix }, () => {
+  // 0.5.5: an existing checkout is brought up to date first (a fast-forward only, never a clone, reset or pull); GitHub unreachable is said
+  // and the installer still runs on the code that is there
+  test(`${tag} an existing checkout is not cloned again; GitHub unreachable leaves it as it is and the installer still runs`, { skip: skipPosix }, () => {
     const sb = sandbox();
     try {
       const dir = join(sb.d, "CorvinOS");
@@ -125,8 +127,11 @@ for (const shell of SHELLS) {
       assert.equal(plan.hasCheckout, true);
       const r = run(plan, sb, shell, { STUB_NET_DOWN: "1" });
       assert.equal(r.code, 0, r.out);
-      assert.doesNotMatch(r.log, /clone|ls-remote|fetch|reset|pull/);
+      assert.doesNotMatch(r.log, /clone|fetch|reset|pull|merge/);
+      assert.match(r.log, /ls-remote --symref/, "the default branch is asked for");
+      assert.match(r.out, /GitHub could not be reached to update the CorvinOS folder\. It is left as it is, and the installer runs on the code that is there\./);
       assert.match(r.log, /remote get-url origin/, "the checkout's origin is checked before its installer runs");
+      assert.ok(r.log.indexOf("remote get-url origin") < r.log.indexOf("ls-remote --symref"), "the origin is checked before anything else");
       assert.match(r.out, /INSTALLER RAN\n/);
     } finally { rmSync(sb.d, { recursive: true, force: true }); }
   });
@@ -299,7 +304,40 @@ test("the Windows Claude Code install sets TLS 1.2 and turns a failure into a me
   assert.equal(c.shell, "powershell.exe");
 });
 
-const PWSH = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : [])].find((p) => existsSync(p));
+// VS Code resolves its own variables (${env:X}, ${config:X}, ${workspaceFolder}, ...) in a terminal's shellArgs before the shell sees
+// them. ${env:ProgramFiles(x86)} in the Windows script became a bare C:\Program Files (x86): a parse error, exit 1 before the first
+// line ran (2026-12-16, Repair after an uninstall). No argument may carry anything VS Code would rewrite.
+const VSCODE_VAR = /\$\{(?:(?:env|config|command|input):|(?:workspaceFolder|workspaceFolderBasename|workspaceRoot|userHome|file|fileBasename|fileDirname|fileExtname|relativeFile|cwd|execPath|pathSeparator|lineNumber|selectedText|defaultBuildTask|\/)\})/;
+test("no install command carries a VS Code variable, which the terminal would substitute before the shell runs", () => {
+  const table = (files) => ({ exists: (p) => files.includes(p), isEmptyDir: () => false });
+  const plans = [];
+  for (const platform of ["win32", "linux", "darwin"]) {
+    const dir = platform === "win32" ? "C:\\co" : "/home/x/CorvinOS";
+    const sep = platform === "win32" ? "\\" : "/";
+    const checkout = table(["install.ps1", "install.sh", "pyproject.toml", ".corvin_repo", ".git"].map((f) => dir + sep + f));
+    plans.push(installPlan({ dir, platform }), installPlan({ dir, platform, withClaudeCode: true }),
+      installPlan({ dir, platform, probe: table([dir + sep + ".git"]) }),
+      // an existing checkout: the fast-forward-only update step runs before the installer (0.5.5 repair line)
+      installPlan({ dir, platform, probe: checkout }),
+      // Repair: install.sh --repair / install.ps1 -Repair, also on a non-default port, plus the update step
+      installPlan({ dir, platform, probe: checkout, repair: true }), installPlan({ dir, platform, probe: checkout, repair: true, port: 8799 }));
+    plans.push(installCommand(platform));
+    // not run by the IDE, but shown for a person to paste into a terminal: the same rule holds
+    plans.push({ args: [uninstallCommand({ target: dir, platform })] }, { args: startArgs(8799) });
+  }
+  // reach: the plans checked above really contain the repair and update steps, on Windows and POSIX
+  const all = plans.flatMap((p) => p.args).join("\n");
+  for (const marker of [/install\.ps1 -NoBrowser -Port 8799 -NoClaudeCode -Repair/, /sh \.\/install\.sh --repair/, /merge --ff-only --quiet FETCH_HEAD/,
+    /git ls-remote --symref/, /\[Environment\]::GetEnvironmentVariable\('ProgramFiles\(x86\)'\)/, /uninstall\.ps1/]) {
+    assert.match(all, marker, `the variable check reaches ${marker}`);
+  }
+  for (const p of plans) for (const a of p.args) assert.doesNotMatch(a, VSCODE_VAR, a.slice(0, 200));
+  assert.match("x ${env:ProgramFiles(x86)} y", VSCODE_VAR, "positive control");
+  assert.doesNotMatch('"${PATH:+$PATH:}" ${TMPDIR:-/tmp}', VSCODE_VAR, "shell parameter expansion is not a VS Code variable");
+});
+
+const PWSH = ["/tmp/install-audit/pwsh/pwsh", ...(process.env.PWSH ? [process.env.PWSH] : []),
+  ...(isWin ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")] : [])].find((p) => existsSync(p));
 test("a real PowerShell parses every Windows script without a single error, for awkward folder names", { skip: !PWSH && "no pwsh available (set PWSH)" }, () => {
   const scripts = [];
   for (const dir of ["C:\\Users\\John Doe\\CorvinOS", "C:\\Users\\Jörg Müller\\CorvinOS", "C:\\Users\\O'Brien\\CorvinOS", "D:\\a b\\c d\\CorvinOS"]) {
@@ -420,18 +458,20 @@ test("Claude Code: Linux and macOS offer Install / Install without Claude Code; 
     assert.doesNotMatch(dl.message, /at login|autostart/, "nothing is promised that install.sh does not do");
   }
   const co = installDialog({ dir: "/x/CorvinOS", platform: "linux", probe: { exists: (p) => /(install\.sh|pyproject\.toml|\.corvin_repo|\.git)$/.test(p), isEmptyDir: () => false } });
-  assert.match(co.message, /runs again on the code that is there \(nothing is downloaded or updated/);
-  assert.doesNotMatch(co.message, /this also updates/);
+  // 0.5.5: a re-run brings the checkout's own fixes in - only by a fast-forward of a clean checkout on its default branch
+  assert.match(co.message, /It is first brought up to date from GitHub when that is safe \(a fast-forward of a clean checkout on its default branch; a folder with changes or commits of its own, or on another branch, is left as it is\)\. Then its installer runs again\./);
+  assert.match(co.message, /merge --ff-only FETCH_HEAD/);
+  assert.doesNotMatch(co.message, /nothing is downloaded or updated/);
 });
 
-test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling and offer Start; a close says so", () => {
+test("the end of an install: 0 and 'installed, console down' (install.sh 2, install.ps1 3) keep polling, the setup starts the console again by itself (no Retry button); a close says so", () => {
   assert.equal(consoleDownExit("linux"), 2);
   assert.equal(consoleDownExit("win32"), 3);
   assert.deepEqual(installEnded({ code: 0, platform: "linux" }), { kind: "installed", waitMinutes: 5, hint: "" });
   const down = installEnded({ code: 2, platform: "linux", place: "Run window" });
   assert.equal(down.kind, "consoleDown");
   assert.equal(down.waitMinutes, 5);
-  assert.match(down.hint, /installed, but its console did not come up \(exit code 2\)\. Press Start CorvinOS; the Run window names the reason\./);
+  assert.match(down.hint, /installed, but its console did not come up \(exit code 2\)\. The Run window names the reason; the setup starts it again by itself\./);
   assert.doesNotMatch(down.hint, /press Install again/i);
   assert.equal(installEnded({ code: 3, platform: "win32" }).kind, "consoleDown");
   assert.equal(installEnded({ code: 2, platform: "win32" }).kind, "failed", "install.ps1 2 = prerequisites missing");

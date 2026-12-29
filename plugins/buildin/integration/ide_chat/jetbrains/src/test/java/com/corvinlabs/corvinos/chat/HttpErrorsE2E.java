@@ -88,7 +88,80 @@ public final class HttpErrorsE2E {
         }
     }
 
+
+    /** A console for the voice claim: {@code knowsClaim} false answers 422 to turn_id/origin like a console that predates ADR-2349. */
+    private static HttpServer voiceConsole(boolean knowsClaim, boolean refuse, java.util.List<String> seen) throws IOException {
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/", ex -> {
+            String path = ex.getRequestURI().getPath();
+            int status = 404;
+            byte[] b = "{\"detail\":\"nope\"}".getBytes(StandardCharsets.UTF_8);
+            String type = "application/json";
+            if (path.startsWith("/v1/console/auth/local-login")) {
+                ex.getResponseHeaders().add("Set-Cookie", "corvin_console_sid=abc; Path=/");
+                ex.getResponseHeaders().add("Location", "/");
+                status = 302;
+                b = new byte[0];
+            } else if (path.startsWith("/v1/console/auth/whoami")) {
+                status = 200;
+                b = "{\"csrf_token\":\"t\",\"tenant_id\":\"_default\"}".getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/v1/console/voice/tts")) {
+                String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                seen.add(body);
+                boolean claimed = body.contains("turn_id") || body.contains("origin");
+                if (claimed && !knowsClaim) {
+                    status = 422;
+                    b = "{\"detail\":[{\"type\":\"extra_forbidden\"}]}".getBytes(StandardCharsets.UTF_8);
+                } else if (claimed && refuse) {
+                    ex.getResponseHeaders().add("X-Corvin-Voice-Owner", "other");
+                    status = 204;
+                    b = new byte[0];
+                } else {
+                    status = 200;
+                    type = "audio/ogg";
+                    b = new byte[]{1, 2, 3};
+                }
+            }
+            ex.getResponseHeaders().add("Content-Type", type);
+            ex.sendResponseHeaders(status, b.length == 0 ? -1 : b.length);
+            if (b.length > 0) {
+                try (OutputStream o = ex.getResponseBody()) {
+                    o.write(b);
+                }
+            }
+            ex.close();
+        });
+        s.start();
+        return s;
+    }
+
+    private static void voiceClaim() throws Exception {
+        java.util.List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        HttpServer old = voiceConsole(false, false, seen);
+        try {
+            CorvinClient c = new CorvinClient("http://127.0.0.1:" + old.getAddress().getPort());
+            c.login();
+            CorvinClient.Audio a = c.tts("hello", "en", "abc123", "t-1", true);
+            check(a != null && a.data.length == 3, "voice claim: a console that predates it (422) still plays the summary");
+            check(seen.size() == 2 && seen.get(0).contains("turn_id") && !seen.get(1).contains("turn_id"), "voice claim: one retry without the fields (" + seen + ")");
+            c.tts("again", "en", "abc123", "t-2", true);
+            check(seen.size() == 3 && !seen.get(2).contains("turn_id"), "voice claim: the next turn does not send the fields again");
+        } finally {
+            old.stop(0);
+        }
+        seen.clear();
+        HttpServer fresh = voiceConsole(true, true, seen);
+        try {
+            CorvinClient c = new CorvinClient("http://127.0.0.1:" + fresh.getAddress().getPort());
+            c.login();
+            check(c.tts("hello", "en", "abc123", "t-1", false) == null && seen.size() == 1, "voice claim: a refused claim (204, owner other) is silence, no retry");
+        } finally {
+            fresh.stop(0);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        voiceClaim();
         Call loginList = c -> {
             c.login();
             c.listSessions();

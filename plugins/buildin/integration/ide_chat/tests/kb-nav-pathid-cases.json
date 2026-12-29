@@ -1,0 +1,87 @@
+{
+  "_doc": "One catalogue for the platform-proof path identity (docs/ADR-0014). Node runs it today (tests/pathid.test.mjs); a JetBrains port runs the same file.",
+  "stripExtended": [
+    ["\\\\?\\C:\\Users\\a\\x.py", "C:\\Users\\a\\x.py"],
+    ["\\\\?\\UNC\\host\\share\\x.py", "\\\\host\\share\\x.py"],
+    ["C:\\Users\\a\\x.py", "C:\\Users\\a\\x.py"],
+    ["/home/a/x.py", "/home/a/x.py"]
+  ],
+  "normaliseRel": [
+    { "in": "core/a.py", "rel": "core/a.py" },
+    { "in": "core\\a.py", "rel": "core/a.py" },
+    { "in": "./core//a.py/", "rel": "core/a.py" },
+    { "in": "caf\u0065\u0301/menu.md", "rel": "caf\u00e9/menu.md", "note": "decomposed (NFD) becomes composed (NFC)" },
+    { "in": "a/../b", "refused": "parent" },
+    { "in": "/etc/passwd", "refused": "absolute" },
+    { "in": "~/x", "refused": "absolute" },
+    { "in": "C:\\x", "refused": "absolute" },
+    { "in": "", "refused": "empty" },
+    { "in": "./", "refused": "empty" },
+    { "in": "a\u0000b", "refused": "nul" }
+  ],
+  "windowsProblem": [
+    ["core/a.py", null],
+    ["con", "reserved_name"],
+    ["docs/NUL.txt", "reserved_name"],
+    ["aux.md", "reserved_name"],
+    ["COM1", "reserved_name"],
+    ["lpt9.log", "reserved_name"],
+    ["console.py", null],
+    ["a/b.", "trailing_dot_or_space"],
+    ["a /b", "trailing_dot_or_space"],
+    ["a b/c d.txt", null],
+    ["a/b ", "trailing_dot_or_space"],
+    ["a.txt:stream", "stream"],
+    ["x\\y\\con", "reserved_name"]
+  ],
+  "foldKey": [
+    { "rel": "Core/Foo.py", "insensitive": true, "key": "core/foo.py" },
+    { "rel": "Core/Foo.py", "insensitive": false, "key": "Core/Foo.py" },
+    { "rel": "Core/Foo.py", "insensitive": null, "key": "Core/Foo.py", "note": "unknown volume: exact" },
+    { "rel": "caf\u0065\u0301.md", "insensitive": false, "key": "caf\u00e9.md" },
+    { "rel": "CAF\u0045\u0301.md", "insensitive": true, "key": "caf\u00e9.md" }
+  ],
+  "chooseRepo": [
+    { "name": "ssh and https spellings are one remote",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": ["https://github.com/CorvinLabs/CorvinOS.git"] }], "remotes": ["git@github.com:CorvinLabs/CorvinOS.git"] },
+      "expect": { "name": "CorvinOS", "source": "remote", "verified": true } },
+    { "name": "any remote counts, not only origin",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": ["https://github.com/CorvinLabs/CorvinOS"] }], "remotes": ["https://example.org/fork/CorvinOS-fork", "https://github.com/CorvinLabs/CorvinOS"] },
+      "expect": { "name": "CorvinOS", "source": "remote", "verified": true } },
+    { "name": "a repository with no remote names itself",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": [] }], "remotes": [], "marker": "CorvinOS", "folderName": "my-copy" },
+      "expect": { "name": "CorvinOS", "source": "marker", "verified": true } },
+    { "name": "a marker wins over a folder name",
+      "facts": { "names": [{ "name": "A", "remotes": [] }, { "name": "B", "remotes": [] }], "remotes": [], "marker": "B", "folderName": "a" },
+      "expect": { "name": "B", "source": "marker", "verified": true } },
+    { "name": "a fork whose remote's last segment is the name",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": [] }], "remotes": ["https://example.org/someone/corvinos"] },
+      "expect": { "name": "CorvinOS", "source": "remote-name", "verified": true } },
+    { "name": "the folder name alone is a guess",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": [] }], "remotes": [], "folderName": "corvinos" },
+      "expect": { "name": "CorvinOS", "source": "folder-name", "verified": false } },
+    { "name": "the person's pick",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": [] }], "remotes": [], "folderName": "x", "pick": "CorvinOS" },
+      "expect": { "name": "CorvinOS", "source": "pick", "verified": true } },
+    { "name": "Corvin's own source",
+      "facts": { "names": [], "remotes": [], "folderName": "x", "corvinSource": "CorvinOS" },
+      "expect": { "name": "CorvinOS", "source": "source", "verified": true } },
+    { "name": "nothing matches",
+      "facts": { "names": [{ "name": "CorvinOS", "remotes": [] }], "remotes": ["https://example.org/o/other"], "folderName": "zzz" },
+      "expect": null },
+    { "name": "an invalid marker is ignored",
+      "facts": { "names": [], "remotes": [], "marker": "../../etc" },
+      "expect": null }
+  ],
+  "parseRenames": [
+    { "text": "R100\told/a.py\tnew/a.py\nR087\tx.py\ty.py\n", "pairs": [["old/a.py", "new/a.py"], ["x.py", "y.py"]] },
+    { "text": "R100\t\"quoted \\303\\244.py\"\tnew.py\nR100\ta.py\tb.py\n", "pairs": [["a.py", "b.py"]], "note": "a quoted name is skipped, never guessed" },
+    { "text": "A\tadded.py\nD\tdeleted.py\n", "pairs": [] },
+    { "text": "", "pairs": [] }
+  ],
+  "followRenames": [
+    { "pairs": [["b.py", "c.py"], ["a.py", "b.py"]], "rel": "a.py", "to": "c.py", "note": "moved twice: the latest name" },
+    { "pairs": [["a.py", "b.py"]], "rel": "z.py", "to": null },
+    { "pairs": [["a.py", "b.py"], ["b.py", "a.py"]], "rel": "a.py", "to": "b.py", "note": "a cycle ends the chain" }
+  ]
+}

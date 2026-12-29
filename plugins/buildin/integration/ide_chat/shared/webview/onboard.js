@@ -54,7 +54,7 @@
   let busyFix = null;
 
   // The banner above the chat takes over the "set this folder up" step, so the card does not repeat it.
-  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || workspace.corvinSource || (workspace.docsOccupied && workspace.path))));
+  const shownItems = () => items.filter((i) => !(i.id === "project" && (workspace.canConvert || (workspace.corvinSource && !workspace.projectId) || (workspace.docsOccupied && workspace.path))));
 
   function renderConvert() {
     if (!conv) return;
@@ -176,16 +176,19 @@
       : "";
   }
 
-  async function openWizard() {
+  // forceNew: a NEW project although a folder is open (the open folder is left alone; the new project opens in a window of its own).
+  async function openWizard(forceNew) {
     wiz.hidden = false;
     card.hidden = false;
     wLog.textContent = "";
     wRun.disabled = true;
-    const hasFolder = !!workspace.path;
+    const hasFolder = !!workspace.path && forceNew !== true;
     mode = hasFolder ? "retrofit" : "new";
     wMode.textContent = hasFolder
       ? `Set up the open folder "${workspace.name}" as a Corvin project. Your files stay as they are; Corvin adds project.yaml, a knowledge base with tasks, and rules for the assistant, and commits what it creates.`
-      : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
+      : workspace.path
+        ? "Create a new Corvin project. It is placed in your CorvinOS projects folder and opens in a new window; the open folder stays as it is."
+        : "No folder is open. Create a new Corvin project; it is placed in your CorvinOS projects folder and opened afterwards.";
     wName.hidden = hasFolder;
     wName.value = "";
     if (hasFolder && workspace.docsOccupied) {
@@ -266,11 +269,17 @@
         } catch (e) {
           const rc = (e && e.detail && e.detail.reason_class) || "";
           if (rc === "id_taken" || rc === "already_registered") {
-            // The host resolved the project of this folder (links, drive-letter case); a plain path comparison is the fallback.
-            project = workspace.projectId ? { id: workspace.projectId } : null;
+            // A console that names the holder of the id says whether it is THIS folder: then that project is completed (by its id, no path
+            // comparison); when ANOTHER folder holds the id, its sentence (which folder, what to do) is the answer.
+            const d = (e && e.detail) || {};
+            if (d.same_folder === false) throw e;
+            // Otherwise the host resolved the project of this folder (links, drive-letter case); a plain path comparison is the last fallback.
+            project = d.same_folder === true && d.project_id ? { id: d.project_id } : (workspace.projectId ? { id: workspace.projectId } : null);
             if (!project) {
               const all = await api("GET", "/v1/console/projects");
-              project = (all.projects || []).find((p) => p.path === workspace.path);
+              const win = /^[A-Za-z]:[\\/]/.test(workspace.path || "");                  // a Windows path: separators and case do not tell folders apart
+              const norm = (x) => { const t = String(x || "").replace(/[\\/]+$/, ""); return win ? t.replace(/\\/g, "/").toLowerCase() : t; };
+              project = (all.projects || []).find((p) => norm(p.path) === norm(workspace.path));
             }
             if (!project) throw e;
             logLine("The folder is already a project; completing it.");
@@ -321,6 +330,7 @@
     });
     $("convert-alt").addEventListener("click", () => post({ type: "fix", id: "recheck" }));
     $("convert-options").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(); wAccess.checked = $("convert-write").checked; });
+    $("convert-new").addEventListener("click", () => { $("convert-log").textContent = ""; openWizard(true); });
   }
   wCancel.addEventListener("click", closeWizard);
 
@@ -353,5 +363,5 @@
     }
   });
 
-  window.CorvinOnboard = { openWizard };
+  window.CorvinOnboard = { openWizard: () => openWizard() };
 })();

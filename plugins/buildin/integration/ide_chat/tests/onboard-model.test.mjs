@@ -1,5 +1,6 @@
 // The onboarding view, the connection row and the project picker as pure logic (shared/webview/onboard-model.js, no DOM), plus the
 // host facts they read: installProgress (setup.mjs) and the Claude Code version (claude.js). Runs with plain node --test, no browser.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -29,10 +30,10 @@ test("fresh computer, offline: the steps are open, Install is offered; without g
   const v = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null }, conn: "offline" });
   assert.equal(v.title, "Welcome to CorvinOS");
   assert.deepEqual(states(v), { check: "done", download: "todo", install: "todo", start: "todo", connect: "todo" });
-  assert.deepEqual(ids(v), ["install", "retry"]);
+  assert.deepEqual(ids(v), ["install"], "no Retry: the automatic setup is the way, or Install");
   assert.equal(v.actions[0].disabled, false);
   assert.equal(v.failed, false);
-  const nogit = M.onboardingView({ setup: { canStart: false, canInstall: false, hint: "Installing needs git. Install git first, then retry." }, conn: "offline" });
+  const nogit = M.onboardingView({ setup: { canStart: false, canInstall: false, hint: "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself." }, conn: "offline" });
   assert.equal(states(nogit).check, "failed");
   assert.equal(nogit.steps[0].detail, "git was not found");
   assert.equal(nogit.actions.find((a) => a.id === "install").disabled, true);
@@ -74,7 +75,7 @@ test("after the console answered: connecting, then ready with a Close button (on
   const connecting = M.onboardingView({ setup: null, conn: "connecting", ran: true });
   assert.equal(connecting.title, "Connecting the chat");
   assert.deepEqual(states(connecting), { check: "done", download: "done", install: "done", start: "done", connect: "active" });
-  const ready = M.onboardingView({ setup: null, conn: "connected", ran: true });
+  const ready = M.onboardingView({ setup: null, conn: "connected", ran: true, consoleUi: { state: "ready" } });
   assert.equal(ready.title, "CorvinOS is ready");
   assert.equal(ready.done, true);
   assert.ok(ready.steps.every((s) => s.state === "done"));
@@ -87,25 +88,80 @@ test("a failed install: the step that did not finish is failed, Install resumes,
   assert.equal(v.failed, true);
   assert.equal(v.title, "CorvinOS could not be installed");
   assert.deepEqual(states(v), { check: "done", download: "done", install: "failed", start: "todo", connect: "todo" });
-  assert.deepEqual(ids(v), ["install", "retry", "show"]);
+  assert.deepEqual(ids(v), ["install", "show"]);
   assert.equal(v.actions[0].label, "Install CorvinOS");
   assert.match(v.help, /continues where the installer stopped/);
   assert.match(v.text, /^The installer stopped with exit code 1\./, "the hint replaces the general sentence");
   assert.match(v.text, /exit code 1/);
 });
 
-test("installed but the console does not come up: Start tries again, Repair runs the installer again", () => {
+test("installed but the console does not come up (automatic setup off): Set CorvinOS up now starts it again, Repair runs the installer again; no Start and no Retry button", () => {
   const v = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true, serve: true } }, conn: "offline" });
   assert.equal(v.title, "CorvinOS did not come up");
   assert.deepEqual(states(v), { check: "done", download: "done", install: "done", start: "failed", connect: "todo" });
-  assert.deepEqual(ids(v), ["start", "repair", "retry"]);
-  assert.equal(v.actions[0].label, "Start CorvinOS");
+  assert.deepEqual(ids(v), ["install", "repair"]);
+  assert.equal(v.actions[0].label, "Set CorvinOS up now", "the setup step (installCorvin) starts the installed CorvinOS; there is no Start and no Retry button");
   assert.equal(v.text, "CorvinOS stopped right away (exit code 1). Is port 8765 in use?");
   assert.equal(v.actions[1].label, "Repair (run the installer again)");
   assert.match(v.help, /Repair runs the installer again/);
   const idle = M.onboardingView({ setup: { canStart: true, canInstall: false, busy: null }, conn: "offline" });
-  assert.deepEqual(ids(idle), ["start", "retry"], "no Repair without git; not failed: Start CorvinOS");
-  assert.equal(idle.actions[0].label, "Start CorvinOS");
+  assert.deepEqual(ids(idle), ["install"], "no Repair without git; not failed: the setup step starts it");
+  assert.equal(idle.actions[0].label, "Set CorvinOS up now");
+  for (const x of [v, idle]) assert.ok(!x.actions.some((a) => /^Start/.test(a.label) || a.id === "start"), "no Start button (ADR-0011)");
+});
+
+test("the setup step is taken before its first await, also for the host's own automatic attempt: nothing is confirmed there, the card says it is being set up", () => {
+  const auto = M.onboardingView({ setup: { autoInstall: true, canStart: false, canInstall: true, busy: "confirming" }, conn: "offline" });
+  assert.equal(auto.title, "Setting up CorvinOS");
+  assert.doesNotMatch(auto.text, /dialog|Confirm/);
+  assert.deepEqual(auto.actions, []);
+  const manual = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: "confirming" }, conn: "offline" });
+  assert.equal(manual.title, "Install CorvinOS", "with the automatic setup off the person really confirms in a dialog");
+  assert.match(manual.text, /Confirm the installation in the dialog/);
+});
+
+// docs/ADR-0011 (amended 0.6.11): with the automatic setup on, the card shows what happens and NO setup button - the host tries again by itself
+test("automatic setup on: the card shows states only - no Retry, no Start, no Install, no Repair button", () => {
+  const auto = (setup, conn = "offline") => M.onboardingView({ setup: { autoInstall: true, autoPending: true, canInstall: true, place: "terminal", ...setup }, conn, now: 10_000 });
+  const fresh = auto({ canStart: false, busy: null, hint: "" });
+  assert.equal(fresh.title, "Setting up CorvinOS");
+  assert.match(fresh.text, /installed automatically; the chat connects when it is ready/);
+  assert.deepEqual(fresh.actions, [], "nothing failed yet: the setup runs by itself, there is no button to press");
+  const installed = auto({ canStart: true, busy: null, progress: { serve: true, checkout: true } });
+  assert.match(installed.text, /started automatically/);
+  assert.deepEqual(installed.actions, [], "starting by itself: nothing to press");
+  assert.equal(installed.title, "Starting CorvinOS");
+  const idleAuto = auto({ canStart: true, busy: null, autoPending: false, progress: { serve: true, checkout: true } });
+  assert.deepEqual(idleAuto.actions, [], "no attempt is about to run (the console stopped later): the host looks again by itself, there is no button");
+  const failedAuto = auto({ canStart: true, busy: null, hint: "CorvinOS stopped right away (exit code 1).", hintKind: "run", progress: { serve: true, checkout: true } });
+  assert.deepEqual(failedAuto.actions, [], "after a failed attempt the host tries again by itself: no Retry, and no Repair beside it");
+  const installing = auto({ busy: "installing", auto: true, startedAt: 1_000, terminal: "CorvinOS install" });
+  assert.equal(installing.title, "Setting up CorvinOS");
+  assert.equal(installing.busy, "installing");
+  assert.deepEqual(installing.actions.map((a) => a.id), ["show"], "while it runs: no setup button at all, only where the output is");
+  const starting = auto({ busy: "starting", auto: true, startedAt: 1_000, canStart: true });
+  assert.equal(starting.title, "Starting CorvinOS");
+  assert.deepEqual(starting.actions, []);
+  const failed = auto({ canStart: false, busy: null, hint: "The installer stopped with exit code 1. The terminal says why.", hintKind: "run", terminal: "CorvinOS install" });
+  assert.equal(failed.failed, true);
+  assert.deepEqual(failed.actions.map((a) => [a.id, a.label]), [["show", "Show the terminal"]]);
+  assert.match(failed.help, /The setup tries again by itself/);
+  assert.doesNotMatch(failed.help, /Retry|press/i);
+  const soon = auto({ canStart: false, busy: null, hint: "The installer stopped with exit code 1.", hintKind: "run", nextAttemptAt: 10_000 + 150_000 });
+  assert.match(soon.help, /The next attempt is in about 3 min\./);
+  const gaveUp = auto({ canStart: false, busy: null, hint: "The installer stopped with exit code 1.", hintKind: "run", gaveUp: true });
+  assert.deepEqual(gaveUp.actions.map((a) => a.label), ["Set CorvinOS up now"], "after its last automatic attempt the one button is the person's yes, never Retry");
+  assert.match(gaveUp.help, /stopped/);
+  const pre = auto({ canStart: false, busy: null, hint: "This workspace is not trusted, so CorvinOS is not installed or started from it automatically.", hintKind: "precheck" });
+  assert.equal(pre.failed, false);
+  assert.deepEqual(pre.actions, [], "a precheck (git missing, folder refused) is looked at again by itself: no button");
+  assert.doesNotMatch(pre.help, /Retry/);
+  const consent = auto({ canStart: false, busy: null, hint: "This workspace is not trusted.", hintKind: "precheck", needsConsent: true });
+  assert.deepEqual(consent.actions.map((a) => a.label), ["Set CorvinOS up now"], "only where the host needs the person's yes there is a button, and it is not Retry");
+  for (const v of [fresh, installed, installing, starting, failed, pre]) {
+    assert.ok(!v.actions.some((a) => /Start CorvinOS|Install CorvinOS|Repair/.test(a.label)), JSON.stringify(v.actions));
+    assert.doesNotMatch(`${v.text} ${v.help}`, /Start CorvinOS/);
+  }
 });
 
 test("formatElapsed", () => {
@@ -116,18 +172,70 @@ test("formatElapsed", () => {
   assert.equal(M.formatElapsed(-5), "0 s");
 });
 
-test("connection row: Claude Code with version and the console with its address", () => {
-  const items = M.connectionItems({ conn: "connected", consoleUrl: "http://127.0.0.1:8765/", claude: { state: "ok", version: "2.1.3" } });
+const READY = { state: "ready", kind: "ready", status: 200, reason: "", next: "" };
+const NOUI = { state: "ui_unavailable", kind: "page_missing", status: 404, reason: "The console answers, but its web interface is not available. /console/ answered \"Not Found\".", next: "Restart the console." };
+
+test("connection dots: Claude Code and the console, each one state and one sentence (tooltip + accessible name)", () => {
+  const items = M.connectionItems({ conn: "connected", consoleUrl: "http://127.0.0.1:8765/", claude: { state: "ok", version: "2.1.3" }, consoleUi: READY });
   assert.deepEqual(items.map((i) => [i.id, i.label, i.state, i.detail]), [
     ["claude", "Claude Code", "ok", "2.1.3 · ready"],
-    ["console", "Corvin console", "ok", "127.0.0.1:8765 · connected"],
+    ["console", "Corvin console", "ok", "127.0.0.1:8765 · connected, web interface served"],
   ]);
+  assert.equal(items[0].title, "Claude Code: 2.1.3 · ready");
+  assert.equal(items[1].title, "Corvin console: 127.0.0.1:8765 · connected, web interface served.");
   const early = M.connectionItems({ conn: "reconnecting", consoleUrl: "https://user:pw@corvin.example:9443/x", claude: null });
   assert.deepEqual(early.map((i) => [i.state, i.detail]), [["unknown", "checking..."], ["warn", "corvin.example:9443 · reconnecting..."]]);
-  const signedOut = M.connectionItems({ conn: "connected", claude: { state: "todo", detail: "is installed but not signed in." } });
+  const signedOut = M.connectionItems({ conn: "connected", claude: { state: "todo", detail: "is installed but not signed in." }, consoleUi: READY });
   assert.equal(signedOut[0].detail, "not signed in");
   assert.equal(M.connectionItems({ claude: { state: "todo", detail: "is not installed." } })[0].detail, "not installed");
   assert.equal(M.connectionItems({ claude: { state: "warn" } })[0].detail, "state unknown");
+});
+
+test("console dot: green only when the chat is connected AND the web interface is served", () => {
+  const dot = (a) => M.connectionItems({ consoleUrl: "http://127.0.0.1:8765", ...a })[1];
+  assert.equal(dot({ conn: "connected", consoleUi: READY }).state, "ok");
+  // the chat works (healthz 200) but /console/ is a 404: amber, with the reason in the sentence, never green
+  const bad = dot({ conn: "connected", consoleUi: NOUI });
+  assert.equal(bad.state, "warn");
+  assert.match(bad.title, /answering, web interface not available/);
+  assert.match(bad.title, /"Not Found"/);
+  assert.equal(dot({ conn: "connected", consoleUi: null }).state, "unknown", "connected but not asked yet: grey, not green");
+  assert.equal(dot({ conn: "connected" }).state, "unknown", "a host that does not report the check cannot show green");
+  assert.equal(dot({ conn: "connected", consoleUi: { state: "down" } }).state, "unknown");
+  assert.equal(dot({ conn: "connecting" }).state, "warn");
+  assert.equal(dot({ conn: "reconnecting" }).state, "warn");
+  assert.equal(dot({ conn: "offline" }).state, "todo");
+  assert.equal(dot({ conn: "gone" }).state, "todo");
+  assert.equal(dot({ conn: "offline", consoleUi: NOUI }).state, "warn", "the gateway answers but the console is not loaded: amber, not 'not reachable'");
+});
+
+test("onboarding: a console that answers without its web interface is never 'ready'", () => {
+  // the chat connected (healthz and the chat API work) but /console/ is a 404
+  const v = M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: NOUI });
+  assert.equal(v.title, "The console answers but its web interface is not available");
+  assert.match(v.text, /Not Found/);
+  assert.equal(v.help, "Restart the console.");
+  assert.equal(v.done, false);
+  assert.notEqual(v.title, "CorvinOS is ready");
+  assert.deepEqual(v.actions, [], "no Retry: the host asks the console again by itself");
+  const st = Object.fromEntries(v.steps.map((x) => [x.id, x.state]));
+  assert.notEqual(st.connect, "done");
+  assert.equal(st.start, "failed");
+  // shown even when no setup ran in this view and the chat is connected
+  assert.ok(M.onboardingView({ conn: "connected", setup: null, ran: false, consoleUi: NOUI }));
+  // offline with a chat-API error (the console failed to import): the same specific state instead of "cannot connect"
+  const off = M.onboardingView({ conn: "offline", setup: { errorKind: "api", hint: "Login failed (HTTP 404)", hintKind: "connection" }, consoleUi: { ...NOUI, kind: "not_mounted", reason: "The CorvinOS gateway answers, but the console is not loaded." } });
+  assert.equal(off.title, "The console answers but its web interface is not available");
+  assert.match(off.text, /gateway answers/);
+  // a setup run in progress keeps its own view
+  assert.equal(M.onboardingView({ conn: "offline", setup: { busy: "installing", startedAt: 1 }, consoleUi: NOUI }).title, "Installing CorvinOS");
+  // connected and served: ready; connected and not yet asked: "Checking", not ready
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: READY }).title, "CorvinOS is ready");
+  const pending = M.onboardingView({ conn: "connected", setup: null, ran: true, consoleUi: null });
+  assert.equal(pending.title, "Checking the console");
+  assert.equal(pending.done, false);
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: false, consoleUi: null }), null);
+  assert.equal(M.onboardingView({ conn: "connected", setup: null, ran: true }).title, "Checking the console", "a host that does not report the check cannot say ready");
 });
 
 test("Claude Code version: the webview model and the VS Code host read it the same way", () => {
@@ -190,25 +298,25 @@ test("installProgress: the download is complete when the installer and .corvin_r
 });
 
 // review round 1, finding 2: an error of a console that answers is not a setup failure
-test("a console that answers but refuses the chat (api) or an unusable address: a connection error with Retry only, no setup step failed", () => {
+test("a console that answers but refuses the chat (api) or an unusable address: a connection error with no button, no setup step failed", () => {
   const api = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, errorKind: "api",
     hint: "Login failed (HTTP 500): no session cookie", progress: { checkout: true, serve: true } }, conn: "offline" });
   assert.equal(api.failed, false, "not a failed setup");
   assert.equal(api.connectionError, true);
   assert.equal(api.title, "The chat cannot connect to CorvinOS");
   assert.deepEqual(states(api), { check: "done", download: "done", install: "done", start: "done", connect: "failed" });
-  assert.deepEqual(ids(api), ["retry"], "neither Start nor Install nor Repair: they would fail on the busy port");
+  assert.deepEqual(ids(api), [], "no Retry, neither Start nor Install nor Repair: they would fail on the busy port; the chat looks again by itself");
   assert.match(api.text, /Login failed \(HTTP 500\)/);
   assert.match(api.help, /not an installation problem/);
   const addr = M.onboardingView({ setup: { canStart: false, canInstall: true, errorKind: "address", hint: "The console URL must point at this machine" }, conn: "offline" });
-  assert.deepEqual(ids(addr), ["retry"]);
+  assert.deepEqual(ids(addr), []);
   assert.equal(states(addr).connect, "failed");
   assert.ok(!addr.steps.some((s) => s.id !== "connect" && s.state === "failed"));
   assert.match(addr.help, /Correct the console address/);
   // "unreachable" (or no kind, an older host) stays the setup question
   const down = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "unreachable", hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?", progress: { checkout: true } }, conn: "offline" });
   assert.equal(down.failed, true);
-  assert.deepEqual(ids(down), ["start", "repair", "retry"]);
+  assert.deepEqual(ids(down), ["install", "repair"]);
   // a run that starts after a connection error is shown as the run
   const run = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "api", busy: "starting", startedAt: 1 }, conn: "offline", now: 2 });
   assert.equal(run.connectionError, false);
@@ -221,10 +329,10 @@ test("JetBrains waitForConsole refreshes the onboarding progress on every tick, 
   const start = src.indexOf("private void waitForConsole(");
   assert.ok(start > 0);
   const body = src.slice(start, src.indexOf("\n    }\n", start));
-  const caught = body.indexOf("catch (IOException");
+  const caught = body.indexOf("probeConsole(http)");
   const refresh = body.indexOf("refreshProgress(");
   assert.ok(caught > 0 && refresh > 0);
-  assert.ok(refresh > caught, "refreshProgress runs after the fetch's catch blocks, so a down console (IOException) still updates the steps");
+  assert.ok(refresh > caught, "refreshProgress runs after the probe (which answers \"down\" instead of throwing), so a down console still updates the steps");
   assert.match(body.slice(refresh), /^refreshProgress\(up\)\)\s*\{\s*postState\(\);/);
   // and both hosts name the error kind the model reads
   assert.match(src, /addProperty\("errorKind", CorvinSetup\.errorKindOf\(/);
@@ -239,7 +347,7 @@ test("an api error with CorvinOS not installed: the steps stay open, no 'not an 
   assert.doesNotMatch(v.help, /not an installation problem/);
   assert.match(v.help, /another program may be using this address/);
   assert.match(v.text, /not a CorvinOS console/);
-  assert.deepEqual(ids(v), ["retry", "install"]);
+  assert.deepEqual(ids(v), ["install"], "no Retry; a foreign program on the port: Install is the answer");
   // corvinos-serve found: the answer is read as CorvinOS's
   const known = M.onboardingView({ setup: { canStart: true, canInstall: true, errorKind: "api", hint: "x", progress: { checkout: true, serve: true } }, conn: "offline" });
   assert.equal(states(known).start, "done");
@@ -250,10 +358,10 @@ test("an api error with CorvinOS not installed: the steps stay open, no 'not an 
 test("Repair is offered only when the install folder holds the download; corvinos-serve elsewhere gets no Repair and no data promise", () => {
   const elsewhere = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "CorvinOS stopped right away (exit code 1). Is port 8765 in use?",
     progress: { serve: true, checkout: false } }, conn: "offline" });
-  assert.deepEqual(ids(elsewhere), ["start", "retry"]);
+  assert.deepEqual(ids(elsewhere), ["install"]);
   assert.doesNotMatch(elsewhere.help, /Repair|keeps your data/);
   const here = M.onboardingView({ setup: { canStart: true, canInstall: true, busy: null, hint: "x", progress: { serve: true, checkout: true } }, conn: "offline" });
-  assert.deepEqual(ids(here), ["start", "repair", "retry"]);
+  assert.deepEqual(ids(here), ["install", "repair"]);
   assert.match(here.help, /keeps your data/);
 });
 
@@ -304,7 +412,12 @@ test("JetBrains postState always carries setup (null unless offline)", () => {
 test("JetBrains Install and Start check the console address first; waitForConsole ends a run on an unusable address", () => {
   const src = readFileSync(join(root, "jetbrains/src/main/java/com/corvinlabs/corvinos/chat/ChatPanel.java"), "utf8");
   const method = (name) => { const i = src.indexOf(`private void ${name}(`); return src.slice(i, src.indexOf("\n    }\n", i)); };
-  for (const m of ["installCorvin", "startCorvin"]) assert.match(method(m), /if \(setupBusy != null \|\| !consoleAddressUsable\(\)\) \{/, m);
+  // installCorvin(boolean repair, boolean auto) is the one that runs (the one-argument form only passes auto = false on)
+  for (const m of ["installCorvin(boolean repair, boolean auto", "startCorvin("]) {
+    const i = src.indexOf(`private void ${m}`);
+    assert.ok(i > 0, m);
+    assert.match(src.slice(i, src.indexOf("\n    }\n", i)), /if \(setupBusy != null \|\| !consoleAddressUsable\(\)\) \{/, m);
+  }
   assert.match(method("waitForConsole"), /catch \(CorvinClient\.CorvinException e\) \{\s*\/\/[^\n]*\n\s*setupBusy = null;\s*setupField\("errorKind", "address"\);/);
 });
 
@@ -312,7 +425,7 @@ test("JetBrains Install and Start check the console address first; waitForConsol
 test("download done but corvinos-serve missing, an api answer on the port: Install is offered and the steps are not done", () => {
   const v = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, errorKind: "api", hint: "Login failed (HTTP 404): no session cookie",
     progress: { checkout: true, serve: false } }, conn: "offline" });
-  assert.deepEqual(ids(v), ["retry", "install"]);
+  assert.deepEqual(ids(v), ["install"], "no Retry; a foreign program on the port: Install is the answer");
   assert.equal(states(v).install, "todo");
   assert.equal(states(v).start, "todo");
   assert.doesNotMatch(v.help, /not an installation problem/);
@@ -394,13 +507,13 @@ test("refused attach: the reason first - a stale import, Corvin's built-in proje
 // review round 8: a hint from a check before anything ran is not a failed install
 test("precheck hints (git missing, install folder refused) keep the welcome, fail no step and say what to do; a run failure still fails", () => {
   const git = M.onboardingView({ setup: { canStart: false, canInstall: false, busy: null, hintKind: "precheck",
-    hint: "Installing needs git. Install git first, then retry.", progress: {} }, conn: "offline" });
+    hint: "Installing needs git. Install git; CorvinOS notices it within half a minute and goes on by itself.", progress: {} }, conn: "offline" });
   assert.equal(git.title, "Welcome to CorvinOS");
   assert.equal(git.failed, false);
   assert.ok(!git.steps.some((x) => x.state === "failed"), "no step failed");
   assert.equal(git.steps[0].detail, "git was not found");
   assert.match(git.text, /Installing needs git/);
-  assert.equal(git.help, "Install git, then press Retry.");
+  assert.equal(git.help, "Install git. The setup notices it within half a minute and goes on by itself.");
   assert.doesNotMatch(git.help, /continues where the installer stopped/);
   assert.equal(git.actions.find((a) => a.id === "install").disabled, true);
 
@@ -411,7 +524,7 @@ test("precheck hints (git missing, install folder refused) keep the welcome, fai
   assert.ok(!folder.steps.some((x) => x.state === "failed"), "Download is not marked failed");
   assert.equal(folder.help, "Choose another install folder in the settings, then press Install CorvinOS.");
   assert.doesNotMatch(folder.help + folder.text, /press Install again|continues where/);
-  assert.deepEqual(folder.actions.map((a) => a.id), ["install", "retry"]);
+  assert.deepEqual(folder.actions.map((a) => a.id), ["install"], "no Retry");
 
   const run = M.onboardingView({ setup: { canStart: false, canInstall: true, busy: null, hintKind: "run",
     hint: "The installer stopped with exit code 1. The terminal says why (git, network, proxy, disk); fix that, then press Install again.", progress: { checkout: true } }, conn: "offline" });
@@ -428,17 +541,19 @@ test("both hosts tag every hint with hintKind (precheck / run / connection)", ()
   const vsHints = vs.split("\n").filter((l) => /this\.setup = \{ \.\.\.this\.setup.*\bhint\b/.test(l));
   assert.ok(vsHints.length >= 9, `found ${vsHints.length}`);
   for (const l of vsHints) assert.match(l, /hintKind: "(precheck|run)"/, l.trim());
-  assert.match(vs, /hint: "Installing needs git\. Install git first, then retry\.", hintKind: "precheck"/);
+  assert.match(vs, /hint: "Installing needs git\. Install git; CorvinOS notices it within half a minute and goes on by itself\.", hintKind: "precheck"/);
   assert.match(vs, /corvinos\.install\.directory\)`, hintKind: "precheck"/);
   assert.match(vs, /hint: end\.hint, hintKind: "run"/);
-  assert.match(vs, /hintKind: \(!err \|\| err\.code === "unreachable"\) \? "precheck" : "connection"/);
+  assert.match(vs, /hintKind: auto \? auto\.kind : unreachable \? "precheck" : "connection"/);
+  // the automatic setup's sentences carry their kind too (setup.mjs autoSetupHint: precheck or run)
+  assert.match(vs, /this\.setup = \{ \.\.\.\(this\.setup \|\| \{\}\), hint: h\.hint, hintKind: h\.kind, needsConsent \};/);
   // JetBrains: every setupHint call names its kind, goOffline sets it
   const calls = jb.split("\n").filter((l) => /setupHint\(/.test(l) && !/private void setupHint/.test(l) && !/^\s*setupHint\(hint\);$/.test(l));
   assert.ok(calls.length >= 9, `found ${calls.length}`);
-  for (const l of calls) assert.match(l, /, "(precheck|run)"\);$/, l.trim());
-  assert.match(jb, /setupHint\("Installing needs git\. Install git first, then retry\.", "precheck"\);/);
+  for (const l of calls) assert.match(l, /, ("(precheck|run)"|h\.kind\(\))\);$/, l.trim());
+  assert.match(jb, /setupHint\("Installing needs git\. Install git; CorvinOS notices it within half a minute and goes on by itself\.", "precheck"\);/);
   assert.match(jb, /setupHint\(end\.hint\(\), "run"\);/);
-  assert.match(jb, /s\.addProperty\("hintKind", err == null \|\| "unreachable"\.equals\(err\.code\) \? "precheck" : "connection"\);/);
+  assert.match(jb, /s\.addProperty\("hintKind", auto != null \? auto\.kind\(\) : unreachable \? "precheck" : "connection"\);/);
 });
 
 // review round 9: Node's happy-eyeballs AggregateError carries the FIRST attempt's code (ETIMEDOUT for ::1 on Windows) - a refused

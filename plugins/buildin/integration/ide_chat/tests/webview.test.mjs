@@ -28,7 +28,7 @@ async function open(t) {
     window.__posted = [];
     window.__alerts = 0;
     window.alert = () => { window.__alerts++; };
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
@@ -74,7 +74,8 @@ test("model output cannot inject markup or script", { skip }, async (t) => {
   const links = await page.locator("a.md-link").evaluateAll((as) => as.map((a) => [a.getAttribute("href"), a.dataset.url]));
   assert.deepEqual(links, [["#", "https://example.com"]]);
   await page.click("a.md-link");
-  assert.deepEqual((await posted()).at(-1), { type: "openLink", url: "https://example.com" });
+  // the last openLink, not the last message: the cost chip asks the host for its figures 300 ms after "done" and may land between click and check
+  assert.deepEqual((await posted()).filter((m) => m.type === "openLink").at(-1), { type: "openLink", url: "https://example.com" });
   assert.match(await page.textContent("#log"), /javascript:alert\(3\)/);
 });
 
@@ -95,7 +96,9 @@ test("while an answer runs, the input sends a /btw note and Stop cancels", { ski
   await send({ type: "event", event: { type: "delta", text: "working" } });
   await page.fill("#input", "/btw also check tests");
   await page.press("#input", "Enter");
-  assert.deepEqual((await posted()).at(-1), { type: "btw", text: "also check tests" });
+  const { clientId, ...note } = (await posted()).at(-1);
+  assert.deepEqual(note, { type: "btw", text: "also check tests" });
+  assert.match(clientId, /^[A-Za-z0-9_-]{8,64}$/);
   await page.click("#send");
   assert.deepEqual((await posted()).at(-1), { type: "cancel" });
 });
@@ -141,7 +144,13 @@ test("one question gives one summary, even when the answer is replayed after a r
 
 test("a newer summary replaces an older one: audio of an outdated request is dropped, the newest is played", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
-  await page.evaluate(() => { window.__played = []; window.Audio = class { constructor(u) { this.src = u; window.__played.push(u); } pause() {} play() { return Promise.resolve(); } addEventListener() {} }; });
+  // playAudio() now plays the SAME visible row rich.voiceClip() just added (no separate,
+  // invisible `new Audio()`), so a real play() is what proves this request was actually started.
+  await page.evaluate(() => {
+    window.__played = [];
+    const real = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...a) { window.__played.push(this.src); return real.apply(this, a); };
+  });
   await ask(page, "one");
   await send({ type: "event", event: { type: "delta", text: "First" } });
   await send({ type: "event", event: { type: "done" } });
@@ -173,23 +182,35 @@ test("history renders user and assistant turns with tools", { skip }, async (t) 
   assert.match(await page.textContent(".tool summary"), /Read · x\.py/);
 });
 
-test("offline shows the setup card with install or start", { skip }, async (t) => {
+test("offline shows the setup card: Install (automatic setup off) or Set CorvinOS up now; there is no Start button, no Retry button and no startCorvin message (ADR-0011)", { skip }, async (t) => {
   const { page, send, posted } = await open(t);
+  assert.equal(await page.locator("#setup-start").count(), 0, "the page has no Start button at all");
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: null } });
   assert.ok(await page.isVisible("#setup"));
   assert.ok(await page.isVisible("#setup-install"));
-  assert.ok(!(await page.isVisible("#setup-start")));
+  assert.equal(await page.textContent("#setup-install"), "Install CorvinOS");
   await page.click("#setup-install");
   assert.deepEqual((await posted()).at(-1), { type: "installCorvin" });
+  // installed, the automatic setup off: the setup step is "Set CorvinOS up now" (the host starts the installed CorvinOS)
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null } });
-  assert.ok(await page.isVisible("#setup-start"));
-  await page.click("#setup-start");
-  assert.deepEqual((await posted()).at(-1), { type: "startCorvin" });
-  await send({ type: "state", conn: "connected", setup: null });
-  assert.ok(!(await page.isVisible("#setup")));
+  assert.equal(await page.textContent("#setup-install"), "Set CorvinOS up now");
+  await page.click("#setup-install");
+  assert.deepEqual((await posted()).at(-1), { type: "installCorvin" });
+  // the automatic setup on: the card shows what happens and no setup button at all
+  for (const canStart of [false, true]) {
+    await send({ type: "state", conn: "offline", setup: { autoInstall: true, canStart, canInstall: true, busy: null, progress: { serve: canStart, checkout: canStart } } });
+    assert.match(await page.textContent("#setup-text"), canStart ? /started automatically/ : /installed automatically/);
+    const shown = await page.evaluate(() => [...document.querySelectorAll("#setup button")].filter((b) => !b.hidden && b.offsetParent !== null).map((b) => b.textContent));
+    assert.deepEqual(shown, [], "no Retry, no Install: the host sets CorvinOS up by itself");
+  }
+  await send({ type: "state", conn: "offline", setup: { autoInstall: true, canStart: false, canInstall: true, busy: "installing", auto: true, startedAt: Date.now(), terminal: "CorvinOS install" } });
+  assert.equal(await page.textContent("#setup-title"), "Setting up CorvinOS");
+  assert.ok(!(await page.isVisible("#setup-install")), "no setup button while it runs");
+  assert.equal(await page.locator("#setup-retry").count(), 0, "there is no Retry element");
+  assert.ok(!(await posted()).some((m) => m.type === "startCorvin"));
 });
 
-test("the setup card names where the installer runs (terminal / Run window) and offers Start after 'installed, console down'", { skip }, async (t) => {
+test("the setup card names where the installer runs (terminal / Run window) and offers Set CorvinOS up now (it starts CorvinOS, no Retry) after 'installed, console down'", { skip }, async (t) => {
   const { page, send } = await open(t);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing", place: "Run window" } });
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the Run window\./);
@@ -197,12 +218,12 @@ test("the setup card names where the installer runs (terminal / Run window) and 
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./);
   await send({ type: "state", conn: "offline", setup: { canStart: false, canInstall: true, busy: "installing" } });
   assert.match(await page.textContent("#setup-text"), /^Installing CorvinOS in the terminal\./, "an older host without place");
-  const hint = "CorvinOS is installed, but its console did not come up (exit code 2). Press Start CorvinOS; the Run window names the reason.";
+  const hint = "CorvinOS is installed, but its console did not come up (exit code 2). The Run window names the reason; the setup starts it again by itself.";
   await send({ type: "state", conn: "offline", setup: { canStart: true, canInstall: true, busy: null, place: "Run window", hint } });
-  assert.ok(await page.isVisible("#setup-start"));
-  assert.equal(await page.isDisabled("#setup-start"), false);
-  assert.ok(!(await page.isVisible("#setup-install")));
-  assert.match(await page.textContent("#setup-text"), /Press Start CorvinOS/);
+  assert.ok(await page.isVisible("#setup-install"));
+  assert.equal(await page.textContent("#setup-install"), "Set CorvinOS up now");
+  assert.equal(await page.isDisabled("#setup-install"), false);
+  assert.match(await page.textContent("#setup-text"), /the setup starts it again by itself/);
 });
 
 test("a huge diff is capped and a huge answer still renders", { skip }, async (t) => {
@@ -427,6 +448,49 @@ test("the wizard completes an already registered folder through the host's resol
   await reply("PUT /v1/console/projects/calc/features", true, {});
   await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
   assert.ok(!(await posted()).some((x) => x.type === "api" && x.method === "GET" && x.path === "/v1/console/projects"), "no list lookup needed");
+});
+
+async function wizardUntilAdopt(t, workspace) {
+  const { page, send, posted } = await open(t);
+  await send({ type: "readiness", workspace, items: [] });
+  await send({ type: "wizard" });
+  const reply = async (match, ok, data, error) => {
+    await page.waitForFunction((m) => window.__posted.some((x) => x.type === "api" && x.method + " " + x.path === m), match);
+    const id = (await posted()).filter((x) => x.type === "api" && x.method + " " + x.path === match).at(-1).id;
+    await send({ type: "apiResult", id, ok, data, error });
+  };
+  await reply("GET /v1/console/projects/templates", true, { templates: [{ id: "knowledge-only", title: "K", features: ["core", "kb"] }] });
+  await page.waitForSelector("#wizard-template option", { state: "attached" });
+  await page.uncheck("#wizard-access");
+  await page.click("#wizard-run");
+  return { page, send, posted, reply };
+}
+
+test("'a project with this id is already registered' for THIS folder: the console names the project, the wizard completes it - no path comparison", { skip }, async (t) => {
+  // the host did not resolve the folder (projectId null) and the list's path would not match: before, this ended in the bare sentence
+  const { page, posted, reply } = await wizardUntilAdopt(t, { name: "t", path: "/home/u/projects/t", projectId: null });
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "this folder is already the project 'proj-t' in the list", detail: { reason_class: "id_taken", project_id: "proj-t", same_folder: true } });
+  await reply("PUT /v1/console/projects/proj-t/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
+  assert.ok(!(await posted()).some((x) => x.type === "api" && x.method === "GET" && x.path === "/v1/console/projects"), "no list lookup: the id came with the answer");
+});
+
+test("the id is held by ANOTHER folder: the wizard shows the console's sentence (which folder, what to do) and completes nothing", { skip }, async (t) => {
+  const { page, posted, reply } = await wizardUntilAdopt(t, { name: "t", path: "/home/u/projects/t", projectId: null });
+  const said = "a project with the id 't' is already registered for another folder (/home/u/old/t). Give this folder's project.yaml another id, or remove that project from the list.";
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: said, detail: { reason_class: "id_taken", project_id: "t", same_folder: false } });
+  await page.waitForFunction((x) => document.getElementById("wizard-log").textContent.includes(x), "another folder (/home/u/old/t)");
+  const out = await posted();
+  assert.ok(!out.some((x) => x.type === "projectDone"));
+  assert.ok(!out.some((x) => x.type === "api" && x.path.includes("/features")), "nothing was changed on a project that is not this folder's");
+});
+
+test("an older console (no detail beyond id_taken): the list is read and a Windows path that differs only in case or separators is still this folder", { skip }, async (t) => {
+  const { page, reply } = await wizardUntilAdopt(t, { name: "t", path: "C:\\Users\\Ann\\projects\\t\\", projectId: null });
+  await reply("POST /v1/console/projects/adopt", false, undefined, { message: "a project with this id is already registered", detail: { reason_class: "id_taken" } });
+  await reply("GET /v1/console/projects", true, { projects: [{ id: "t", path: "c:/users/ann/projects/t" }] });
+  await reply("PUT /v1/console/projects/t/features", true, {});
+  await page.waitForFunction(() => window.__posted.some((x) => x.type === "projectDone"));
 });
 
 test("a template with only the core feature skips the features call", { skip }, async (t) => {

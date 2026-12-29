@@ -1,23 +1,32 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.5.3</version>
+  <version>0.6.125</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
-  <idea-version since-build="263"/>
+  <idea-version since-build="252"/>
   <description><![CDATA[
-    <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. You save up to 60 percent of costs because the right model is always chosen. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
+    <p><b>Voice summary:</b> Listen instead of reading: CorvinOS reads every answer to you as a short spoken summary, and you reply by microphone. Automatic model routing keeps your model costs down. The Infinite Session forgets nothing, even after days. Graph engineering links tasks, decisions and knowledge, and context engineering gives the assistant exactly the right context.</p>
     <p>The full CorvinOS chat inside your IDE, with a <b>spoken voice summary of every answer</b>. It talks to the CorvinOS console running on your computer.</p>
+    <p><b>Runs on every JetBrains IDE, no paid license required:</b> this plugin declares only <code>com.intellij.modules.platform</code> and <code>com.intellij.modules.jcef</code> - no Ultimate-only or language-specific module - so it installs and works the same in PyCharm Community Edition, IntelliJ IDEA Community Edition and every other JetBrains IDE (and their paid editions) alike.</p>
+    <p><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts it, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window you can watch. One attempt at a time, never in an untrusted project; turn it off in Settings | Tools | CorvinOS Chat.</p>
     <p>Website: <a href="https://corvin-labs.com/">corvin-labs.com</a> · Source: <a href="https://github.com/CorvinLabs/CorvinOS">github.com/CorvinLabs/CorvinOS</a></p>
     <ul>
-      <li><b>Save up to 60 % of costs:</b> Automatic model routing sends simple questions to cheaper models and brings in the strongest one only when needed. Savings depend on how you use it.</li>
-      <li><b>Infinite Session:</b> The chat never loses the thread: every round is saved in full and restored after a reset or a compaction, so a conversation can run for days and weeks.</li>
-      <li><b>Graph engineering:</b> Tasks, decisions (ADRs), concepts and plans are linked as a knowledge graph: see how things connect, the neighbourhood of every entry and the code a decision governs.</li>
-      <li><b>Context engineering:</b> The assistant gets the right context per request instead of everything: your active file, the selection, open editors and your project's knowledge.</li>
+      <li><b>Lower model costs:</b> Automatic model routing answers simple questions with smaller, cheaper models and brings in the strongest one only when a task needs it. <b>Up to 60 % lower model costs</b> in our own measurement, taken on our own installation; your savings depend on your work, and the console's cost view shows your own numbers.</li>
+      <li><b>Infinite Session:</b> The chat never loses the thread: every round is appended to a ledger outside the model's own context window as it happens, so a reset or a compaction of the underlying transcript can no longer make it forget what was said days ago.</li>
+      <li><b>The knowledge base, and the graph engineered from it:</b> Tasks, decisions (ADRs), concepts and plans are linked as a knowledge graph, rebuilt after every change: see how things connect, the neighbourhood of every entry and the code a decision governs.</li>
+      <li><b>Code and knowledge, linked:</b> Decision, concept and task ids in your files are links (Ctrl+click, Quick Documentation), Code Vision on line 1 names the decisions and tasks that govern a file, and task cards open the code and test of finished work.</li>
+      <li><b>Context engineering:</b> The assistant gets the context a turn actually needs instead of everything: your active file, the selection, open editors and your project's knowledge.</li>
+      <li><b>Self-learning, honestly scoped:</b> every decision and its outcome is recorded as an audited, labelled example; a learned component only gets a say once a published evidence gate holds for it.</li>
+      <li><b>Forge: build your own tools and skills:</b> the console's Forge page turns a plain-language request into a reusable Tool, Skill, Plugin or Layer.</li>
+      <li><b>Agentic office suite in the console window:</b> say what you need and the agent writes the report, fills in the sheet and builds the slides in the open file, while you edit the same file. Documents opens and saves the Word format (.docx), Sheets the Excel format (.xlsx) and CSV, Slides the PowerPoint format (.pptx); Paint draws, and one Storage connects them all.</li>
+      <li><b>Agentic Compute and the plugin marketplace:</b> longer-running batch jobs and pipelines run without tying up the chat; CorvinTV, Project Templates and the rest of the Marketplace sit next to it.</li>
+      <li><b>One CorvinOS, many front doors:</b> the same console also answers on Discord, Slack, Telegram, WhatsApp and email bridges - one memory, one audit trail.</li>
       <li><b>Task board and knowledge graph:</b> Seven views of the tasks (List, Board, Table, Timeline, Graph, Team, Activity) and the knowledge graph with search and a reader, right next to the chat.</li>
       <li><b>Voice from the first start:</b> Speak with the microphone button and hear every answer as a short summary.</li>
       <li><b>The whole console in your IDE:</b> The real CorvinOS console as a tab or tool window, in your IDE's colours and theme.</li>
     </ul>
     <h3>Screenshots</h3>
+    <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif" alt="Tour of the office suite, the chat and side chat, the tasks, the knowledge base and CorvinTV (VS Code, invented demo data)" width="800"><br/><i>Office suite, chat, tasks, knowledge graph and CorvinTV (recorded in VS Code, invented demo data)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-01-hero-tasks-dark.png" alt="Tasks of the project next to the editor (PyCharm)" width="800"><br/><i>Tasks of the project next to the editor (PyCharm)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-03-board-dark-fullscreen.png" alt="Board with Open, In progress, Blocked and Complete, full screen (PyCharm)" width="800"><br/><i>Board with Open, In progress, Blocked and Complete, full screen (PyCharm)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-pycharm-04-graph-dark-fullscreen.png" alt="Graph of an initiative with epics and tasks, full screen (PyCharm)" width="800"><br/><i>Graph of an initiative with epics and tasks, full screen (PyCharm)</i></p>
@@ -25,10 +34,122 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.5.3:</p>
+  <change-notes><![CDATA[<p>0.6.125: the office suite (Documents, Sheets, Slides, Paint and their shared Storage) is described here with a new tour; it runs in the CorvinOS console window and needs a current CorvinOS. Notes to a running answer look like messages and are never dropped. The other changes of this release are VS Code-only.</p>
+<p>0.6.124: runs from 2025.2 on (also PyCharm Community); a voice call in the chat; notes to a running answer look like messages and are never dropped.</p>
+<p>0.6.123: VS Code-only in this release.</p>
+<p>0.6.120: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
+<p>0.6.119: VS Code-only in this release.</p>
+<p>0.6.118: VS Code-only in this release.</p>
+<p>0.6.117: VS Code-only in this release.</p>
+<p>0.6.116: VS Code-only in this release.</p>
+<p>0.6.115: VS Code-only in this release.</p>
+<p>0.6.114: VS Code-only in this release - the canvas paint program is in the VS Code side chat.</p>
+<p>0.6.113: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
+<p>0.6.112: VS Code-only in this release.</p>
+<p>0.6.111: tables in answers are drawn as tables.</p>
+<p>0.6.110: the setting for playing voice summaries immediately is named more clearly.</p>
+<p>0.6.109: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
+    <p>0.6.108: every voice summary shows as an open player under its answer, plays, and is still there after a restart - also when the chat was opened again while the answer ran. Stopping and starting a dictation quickly no longer loses the second one.</p>
+<p>0.6.107: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>
+<p>0.6.103: catches up from 0.6.95 - this plugin now builds against PyCharm Community Edition instead of
+Professional (its code already used no Ultimate/Pro-only API; this makes that a compile-time guarantee, not just a
+claim) and the description explicitly says it needs no paid JetBrains license, on any IDE of theirs. The description
+also now names the rest of the platform this chat talks to: self-learning, Forge (build your own tools and skills),
+Agentic Compute and the plugin marketplace, and the messaging bridges (Discord, Slack, Telegram, WhatsApp, email) the
+same console answers on - alongside the Infinite Session, knowledge graph and context engineering already described
+below. Voice summary stays the lead feature. VS Code-only changes since 0.6.95 (Tasks/Knowledge Graph real-data
+screenshots, README restructuring) do not apply to this IDE's own description.</p>
+<p>0.6.95: VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.94: fixed the console start on managed Windows machines where WMI process creation is refused - it now goes through a one-shot Task Scheduler task instead of a plain child process that died with the IDE window.</p><p>0.6.93: side-chat board images are now a visible medium - a real thumbnail, a lightbox with Prev/Next navigation, and a button to draw on the shown image together with the agent. VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.92: fixed a duplicate canvas-toggle button from the previous release's commit, and verified end to end that an agent can draw into the side chat's shared canvas. VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.91: the side chat's composer now uses icon buttons and a one-line input, matching the main chat's look. VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.90: the side chat gets a mic button and file/folder attach, reusing the same recording and upload primitives as the main chat. VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.89: red Send/Stop button while the agent is working; the side chat opens as a big tab instead of the collapsed sidebar view; a status dot (green/yellow/red) per chat session in the switcher and on its tab icon. VS Code-only in this release - no visible change in this IDE's own Settings form.</p><p>0.6.87: the side chat gets a canvas panel - a persistent, multi-canvas drawing surface shared with the agent (list and reopen old drawings, pen/eraser/shapes with fill/colour picker/image import, a layers panel showing who drew what). Also: the composer's "open side chat" button, added by hand to the built file three releases ago, is now in its real source (it had quietly stopped surviving a clean rebuild).</p><p>0.6.84: CorvinTV leaves the chat's own tab row (reachable from the Plugins entry instead, same as Decision and Voice
+Summary) - this plugin's own chat.html follows the same change. The VS Code-only "AI Quality Settings"/Quality Gate &amp;
+Disciplines page and the panel visual-consistency pass have no visible change here: this IDE's own Settings form does not
+carry either page.</p>
+<p>0.6.82: version kept in sync with the VS Code extension, which added a read-only Quality page to its Settings
+window. This IDE's own Settings form does not have it. No visible change in this plugin.</p>
+<p>0.6.81: version kept in sync with the VS Code extension, which fixed a Settings-window bug this IDE's own
+Settings form does not have (it carries no API Keys/Connectors pages). No visible change in this plugin.</p>
+<p>0.6.80: fixed a Voice Summary race after a fast file/project switch, a double-stop recording bug, a Windows temp-folder
+leak and a case-insensitive bypass of the "Corvin never operates the chat" guard; every package version is back in sync.</p>
+<p>0.6.28: this build now says, at login, that it is the JetBrains plugin (not VS Code) - the two previously sent the
+identical User-Agent, so corvin-labs.com/stats could not tell them apart; its ecosystem-adoption numbers now count this IDE separately.
+No visible change in the plugin itself.</p>
+<p>0.6.27: this package catches up with 0.6.21 through 0.6.26, which only ever shipped as a VS Code extension - the Decision panel, the new
+CorvinTV, the right-side-bar default and everything else of those six releases is in this build too (IDE control and the assistant's
+browser view of 0.6.25/0.6.26 stay VS Code only). Space is now push-to-talk: holding it records, releasing it stops (as before, the
+transcript lands in the message box and holding it again continues); code shown in the chat is coloured like the editor.</p>
+<p>0.6.26: the same version as the VS Code extension; steering the IDE and the assistant's browser view are in VS Code only.</p>
+<p>0.6.24: CorvinTV has a new look with the CorvinOS mark and templates as symbols; a slow console no longer ends the display of a video that is being made; all views update by themselves; a spoken summary and a dictation survive a dropped connection; a diff that ends with a newline opens the right place.</p>
+<p>0.6.23: the YouTube feature is removed (the editor's webview cannot decode YouTube's audio, so it never played inline) and the plugin no longer contacts YouTube; in CorvinTV the input to make a video sits directly under the player with "My videos" below; no more "is ready" card or project drop-downs in Tasks, Knowledge and CorvinTV (the Projects tab and the chat choose the project, the active one is brighter).</p><p>0.6.21: a decision, concept or task referenced from the code is now rendered, next to the code (ADR-0017) - a new, dockable Decision panel by default, or the chat's own reader (<code>corvinos.decisionView</code>), instead of the raw file; it starts collapsed and expands itself on first use. Every knowledge-entity reference and lens in the editor now carries a lightbulb, visible on sight. Two more robustness fixes for the Windows console-start (0.6.17/0.6.18's own fix): a longer WMI timeout and a <code>pwsh.exe</code> fallback when <code>powershell.exe</code> is not installed.</p><p>0.6.20: something to watch while an agent works - a "My videos" library of your own finished CorvinTV jobs with an autoplay-next option, and CorvinOS's own YouTube channel playable right in the tab (a privacy-enhanced youtube-nocookie.com embed, built only after you click a video, never preloaded).</p><p>0.6.19: a failed CorvinTV job now shows the console's real reason (e.g. a missing playwright package and its exact fix command) right in the tab, instead of a dead-end "open the console for details".</p><p>0.6.18: CorvinTV read the wrong field from the job-start response (`id` instead of the real `job_id`), so a started job always froze right after "Started." - the progress poll went to a literal ".../jobs/undefined/progress" and the client's own route allowlist refused it. Fixed, and verified against a real rendered video (real storyboard, narration and encoding).</p><p>0.6.17: on Windows, the console the IDE starts no longer dies when the IDE window closes (it shared the IDE's job object and died with it, leaving an empty start log and a console that never came up); the start now goes through WMI, which belongs to no job of ours, falling back to the plain start if that fails.</p><p>0.6.16: the CorvinTV tab plays its finished video inline; a console-offline error no longer leaks a raw JavaScript message.</p><p>0.6.14: a linked document in the chat opens at the right place in the editor; groundwork for CorvinTV in the project cycle (CONCEPT-0147) - project-bound video jobs are filed into the project's own repository. The visible CorvinTV tab follows in a later release.</p><p>0.6.13: model shares in the cost figures; they are read again after a reconnect.</p><p>0.6.12: Space speaks, pauses and continues, Enter sends; the transcript stays in the message box. Speech input no longer forces the IDE language.</p>
+  <p>0.6.11: the two lines of work (voice / setup / entry points and line anchors / cost chip) are one again; nothing of either is lost.</p>
+  <p>0.6.11: the setup runs through without a click and has no Retry button: after a failed attempt the plugin tries again by itself (30 s, 1, 2, 5 minutes, then every 10 minutes) and the card says when; PyCharm had no automatic retry before.</p>
+    <p>0.6.9: VS Code - a wrong-language voice is explained once; the voice chain no longer puts the accented OpenAI model before the native voice (console). Nothing changes in this IDE.</p>
+  <p>0.6.8: VS Code only - visible entry points for the decisions of a file, platform-proof file identity, moved files found again. Nothing changes in this IDE.</p>
+  <p>0.6.7: the setup starts at once with no Retry while it runs (VS Code), a setting to switch off the automatic start of the voice summary (it is still added to the chat), and the Edge voice of the exact locale.</p>
+  <p>0.6.6: one voice summary per answer, foldable menus with symbols, open a folder as a project, the knowledge graph in 3D, and no internal platform API.</p>
+  <p>0.6.5: CorvinOS sets itself up in a folder that is not trusted, too (VS Code).</p>
+  <ul>
+    <li><b>No Retry in Restricted Mode (VS Code):</b> the installed console is started and CorvinOS is installed by itself, because nothing of that comes from the open folder. Only when the code that would run lies inside a folder you opened does it wait for you to trust it.</li>
+  </ul>
+  <p>0.6.4: the first impression after the install.</p>
+  <ul>
+    <li><b>Voice summary starts by itself:</b> a summary that arrives before the view was used starts with your next click or key press; the "click twice" hint is gone.</li>
+    <li><b>Slim player:</b> the recorded voice summary is one line instead of a tall card.</li>
+    <li><b>Project folder:</b> a folder inside a project, and a Windows path in another case, is recognised; "already registered" names the project.</li>
+    <li><b>VS Code:</b> the voice follows the language of the answer also with an older console; the setup runs by itself when the folder is trusted and retries a failed first attempt.</li>
+  <p>0.6.10: stability release; the cost chip shows a dash for any figure the console did not give.</p>
+  <p>0.6.4: every code line can lead to the knowledge bound to it, and every entry back to its code.</p>
+  <ul>
+    <li><b>Line Code Vision:</b> an entry above every anchored line range names the decisions, concepts and tasks bound to it; the tooltip says how (declared by the entry, the id written on the line, or a commit the entry lists); a click opens the entry.</li>
+    <li><b>Back to the code:</b> a knowledge-base file shows <i>Code: n line ranges in m files</i>; the list opens the chosen location at its line, only inside this window's folders.</li>
+    <li>Needs a CorvinOS console that serves the line index (Corvin-Knowledge ADR-2355).</li>
+  </ul>
+  <p>0.6.3: CorvinOS installs and starts itself, and a faster first run.</p>
+  <ul>
+    <li><b>CorvinOS sets itself up:</b> when a project opens and no CorvinOS console runs on this computer, the plugin starts the installed CorvinOS, or installs it from github.com/CorvinLabs/CorvinOS with its official installer in the Run window, without a question (with the Claude Code CLI when it is missing, on Linux and macOS). The chat shows each step and connects when the console is up.</li>
+    <li><b>No Start button:</b> the setup card shows what happens and, after a failure, the reason and <i>Retry</i>, the only setup button.</li>
+    <li><b>One attempt at a time, at most once an hour:</b> a lock shared with other windows and with the VS Code extension prevents a second run; after a failed automatic attempt the next one waits an hour (<i>Retry</i> tries at once).</li>
+    <li><b>Not unasked:</b> never in an untrusted project or a remote-development backend; a folder at the install path that is not a CorvinOS checkout is never touched; without git nothing runs.</li>
+    <li><b>Turn it off</b> in Settings | Tools | CorvinOS Chat, <i>Set CorvinOS up by itself</i>; then the card offers <i>Install CorvinOS</i> (asks first) or <i>Retry</i>. The first automatic run shows a notification that says so.</li>
+    <li><b>Console starts by itself after the install (VS Code):</b> the extension waits for the console the installer started, starts CorvinOS itself, repairs once if needed and connects the chat; Retry only after all of that failed.</li>
+    <li><b>No second question:</b> Install Claude Code and Allow Corvin to edit files start at once; the row names what runs. Deleting a chat and moving your docs folder still ask.</li>
+    <li><b>First steps:</b> a set-up project with an empty chat offers three one-click prompts (explain the project, plan the first tasks, record a decision).</li>
+    <li><b>New project instead:</b> next to the one-click conversion; it opens in a new window and leaves your folder alone.</li>
+    <li><b>Voice summary language (VS Code):</b> the voice follows the language of the answer; the IDE language is only the fallback.</li>
+  </ul>
+  <p>0.6.0: navigation between your code and the knowledge bases.</p>
+  <ul>
+    <li><b>Corvin references are links:</b> Ctrl+click / Go to Declaration on a decision, concept or task id, a corvin://kb/ reference or kb:&lt;uid&gt; in comments and plain text; Quick Documentation shows title, status, knowledge base and which other knowledge bases know the id; Search Everywhere has a "Corvin KB" tab.</li>
+    <li><b>Code Vision on line 1:</b> the decisions and concepts whose paths: name the file and the tasks that touch it (recorded and inferred, labelled); on a knowledge-base file its paths: and docs: entries.</li>
+    <li><b>The chat's reader asks the IDE's resolver</b>: the project's own entry first, the others named, a pick between two live entries.</li>
+    <li><b>Evidence chips on task cards</b> ("code", "test") open the recorded call site and end-to-end test.</li>
+    <li><b>Links into the IDE:</b> jetbrains://&lt;product&gt;/corvinos/open?ref=&lt;entry&gt; opens the entry and nothing else (from a browser with JetBrains Toolbox).</li>
+    <li><b>Ids in commit messages</b> link to the console's Knowledge reader.</li>
+    <li><b>A notice when the console's anchor index cannot help</b> (not indexed, truncated, or many entries skipped), with the reason counts.</li>
+    <li><b>Not yet in JetBrains</b> (the VS Code extension has them): Find Usages on an id, commit diffs from a knowledge-base file or a task, Open the decision behind this line, command links in the documentation popup, refresh on focus or file changes.</li>
+    <li><b>Glob lists that find your files:</b> in a trusted project the Code Vision list of a paths: glob asks git which files exist (your .gitignore, global excludes and tracked files included) - the same as VS Code; elsewhere it walks the folder, skips node_modules, .venv, caches and .claude/worktrees, and says the list may include ignored files.</li>
+    <li><b>Bounded memory for a large anchor index:</b> paths: globs are compiled only when a file needs them, packed, and at most 2 000 000 characters per knowledge base (one notice past that); the glob list of a Code Vision entry says when it is incomplete instead of "matches no file".</li>
+  </ul>
+  <p>0.5.6 (contains both 0.5.5 lines: the Windows install fix and the Repair work):</p>
+  <ul>
+    <li><b>The Windows install no longer stops at once with exit code 1.</b> The Git for Windows lookup in the install command is now read inside PowerShell.</li>
+    <li><b>Repair CorvinOS when the console answers but its web interface is gone</b> (for example after an uninstall that ran while the console was running): the chat and the console tool window offer <i>Repair CorvinOS</i> when the install folder holds a CorvinOS checkout; it runs the installer there in repair mode and restarts the console. <i>Retry</i> stays, and the chat never says "ready" in that state.</li>
+    <li><b>Next steps that work on your system:</b> no .sh script or journalctl on Windows.</li>
+    <li><b>An existing checkout is brought up to date before its installer runs</b>, only as a fast-forward of a clean checkout on its default branch; anything else is left as it is and said in the Run window.</li>
+    <li><b>Leftovers of an earlier installation are named</b> when the console's boot check refuses its audit records (chain_replaced): run the CorvinOS uninstaller, then Install again. The plugin only explains; it never deletes or runs anything for it.</li>
+  </ul>
+  <p>0.5.5:</p>
+  <ul>
+    <li><b>The Windows install no longer stops at once with exit code 1.</b> The Git for Windows lookup in the install command is now read inside PowerShell.</li>
+  </ul>
+  <p>0.5.4:</p>
+  <ul>
+    <li><b>"Ready" means the console's web interface serves.</b> The tool window calls the console ready only when its health check answers and its web interface is served; otherwise it names the state and the reason and offers Retry.</li>
+    <li><b>The connection row is two status dots</b> (Claude Code and the Corvin console), with the words in the tooltip.</li>
+    <li><b>One voice per turn.</b> A turn's summary is spoken by one client only, through the console's per-turn claim; an older console is still spoken to once.</li>
+  </ul>
+  <p>0.5.3:</p>
   <ul>
     <li><b>A clear onboarding view while CorvinOS is set up.</b> On a new installation the chat shows what happens instead of a one-line card: five steps (check this computer, download, install, start the console, connect the chat) with their live state, the time since the setup started, where the installer's output is (the terminal or Run window, and on Windows the log in %TEMP%), and what to do when it fails: <i>Install CorvinOS</i> or <i>Start CorvinOS</i> again, <i>Repair (run the installer again)</i>, <i>Show the terminal</i>. VS Code opens the chat for the automatic first installation, so the view is in sight; PyCharm shows the same view for its <i>Install CorvinOS</i> button.</li>
-    <li><b>Both connections in sight.</b> Once connected, a row under the header names Claude Code (its version, ready or not) and the Corvin console (its address, connected), instead of a single green "Connected".</li>
+    <li><b>Both connections in sight.</b> Two small status dots in the header (Claude Code and the Corvin console; green only when the console really serves its web interface, with the words in the tooltip), instead of a single green "Connected".</li>
     <li><b>Choose the chat's project in the chat.</b> A project button in the message box row opens a searchable list of the console's projects: the chat's project first and marked, the open folder's next, one click attaches it. A project the console cannot attach yet (for example Corvin's built-in project while its knowledge base is still being created) is listed disabled with the reason, and the Tasks/Knowledge pin and <i>Use in this chat</i> follow the same rule. If the console still refuses an attach, the chat says so in a plain sentence instead of the raw error.</li>
   </ul>
   <p>0.5.2 (the chat is unchanged from 0.5.1):</p>
@@ -75,11 +196,16 @@
     <li>The project assistant says so when the folder already has its own docs/ folder, instead of failing after the project was registered.</li>
   </ul>
   <p>0.1.1: the plugin is listed as "CorvinOS".</p>
-  <p>0.1.0 (preview): first release. Chat with voice summary, slash commands, setup card, Corvin project
+  <p>0.1.0: first release. Chat with voice summary, slash commands, setup card, Corvin project
   setup.</p>]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.modules.jcef</depends>
+  <depends optional="true" config-file="corvinos-jcef.xml">com.intellij.modules.jcef</depends>
+  <!-- Used for the "show the installer output" run console (ChatPanel's TerminalExecutionConsoleBuilder).
+       Bundled in every JetBrains IDE (Community and paid editions alike), not Ultimate/Pro-only - but it is its
+       own plugin module, not part of com.intellij.modules.platform, so it must be declared or the class is
+       simply not on the classpath (found compiling against PyCharm Community Edition: 0.6.103). -->
+  <depends>org.jetbrains.plugins.terminal</depends>
 
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="CorvinOS" anchor="right" icon="/icons/toolWindow.svg"
@@ -89,6 +215,20 @@
     <applicationService serviceImplementation="com.corvinlabs.corvinos.chat.CorvinSettings"/>
     <applicationConfigurable parentId="tools" id="com.corvinlabs.corvinos.chat.settings" displayName="CorvinOS Chat"
                              instance="com.corvinlabs.corvinos.chat.CorvinSettingsConfigurable"/>
+    <!-- Navigation between code and the knowledge bases (Corvin-Knowledge ADR-2351, ADR-2352, ADR-2353; tasks T-0608..T-0611) -->
+    <notificationGroup id="CorvinOS Navigation" displayType="BALLOON"/>
+    <!-- The automatic setup (plugin docs/ADR-0011): when a project opens and no console runs, the chat is shown and sets CorvinOS up -->
+    <notificationGroup id="CorvinOS Setup" displayType="BALLOON"/>
+    <postStartupActivity implementation="com.corvinlabs.corvinos.chat.CorvinAutoStart"/>
+    <psi.referenceContributor language="" implementation="com.corvinlabs.corvinos.chat.KbReferenceContributor"/>
+    <annotator language="" implementationClass="com.corvinlabs.corvinos.chat.KbRefAnnotator"/>
+    <gotoDeclarationHandler implementation="com.corvinlabs.corvinos.chat.KbGotoDeclarationHandler"/>
+    <platform.backend.documentation.targetProvider implementation="com.corvinlabs.corvinos.chat.KbDocumentationTargetProvider"/>
+    <codeInsight.daemonBoundCodeVisionProvider implementation="com.corvinlabs.corvinos.chat.KbCodeVisionProvider"/>
+    <!-- line-level anchors (Corvin-Knowledge ADR-2355): an entry above every anchored line range, and "Code: n line ranges" on a KB file -->
+    <codeInsight.daemonBoundCodeVisionProvider implementation="com.corvinlabs.corvinos.chat.KbLineCodeVisionProvider"/>
+    <searchEverywhereContributor implementation="com.corvinlabs.corvinos.chat.KbSearchContributor$Factory"/>
+    <jbProtocolCommand implementation="com.corvinlabs.corvinos.chat.NavProtocolCommand"/>
   </extensions>
 
   <applicationListeners>
@@ -110,6 +250,13 @@
       <action id="CorvinOS.Chat.NewChat" class="com.corvinlabs.corvinos.chat.ChatActions$NewChat" text="New CorvinOS Chat"/>
       <action id="CorvinOS.Chat.ToggleVoice" class="com.corvinlabs.corvinos.chat.ChatActions$ToggleVoice"
               text="Start or Stop CorvinOS Voice Input"/>
+      <separator/>
+      <action id="CorvinOS.Nav.Refresh" class="com.corvinlabs.corvinos.chat.KbNavActions$Refresh"
+              text="Refresh Knowledge-Base Links"/>
+      <action id="CorvinOS.Nav.PickRepository" class="com.corvinlabs.corvinos.chat.KbNavActions$PickRepository"
+              text="Choose the Repository of This Folder..."/>
+      <action id="CorvinOS.Nav.AddIssueLinks" class="com.corvinlabs.corvinos.chat.KbNavActions$AddIssueLinks"
+              text="Add Knowledge-Base Issue Links..."/>
     </group>
   </actions>
 </idea-plugin>

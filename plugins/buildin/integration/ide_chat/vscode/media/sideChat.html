@@ -1,0 +1,3120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; img-src data: blob:;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side chat</title>
+<style nonce="{{NONCE}}">
+/*
+ * The chat view. Structure and spacing follow the console's chat (rows with an avatar and a role line, rounded message cards, cards
+ * for tool calls, a rounded composer); COLOURS come only from the host IDE's theme. VS Code supplies --vscode-* variables; the
+ * JetBrains host writes the same names from its own theme (JBUI / UIManager). Surfaces and the accent are derived from those
+ * with color-mix(), so a light, a dark or a high-contrast theme needs no rule of its own.
+ */
+:root {
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1f22));
+  --fg: var(--vscode-foreground, #dfe1e5);
+  --muted: var(--vscode-descriptionForeground, #9da0a8);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, #393b40));
+  --input-bg: var(--vscode-input-background, #2b2d30);
+  --input-fg: var(--vscode-input-foreground, #dfe1e5);
+  --btn-bg: var(--vscode-button-background, var(--vscode-focusBorder, #3574f0));
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --btn2-bg: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--fg) 12%, var(--bg)));
+  --btn2-fg: var(--vscode-button-secondaryForeground, var(--fg));
+  --code-bg: var(--vscode-textCodeBlock-background, color-mix(in srgb, var(--fg) 8%, var(--bg)));
+  --link: var(--vscode-textLink-foreground, #548af7);
+  --error: var(--vscode-errorForeground, #f75464);
+  --add: var(--vscode-gitDecoration-addedResourceForeground, #5fb865);
+  --del: var(--vscode-gitDecoration-deletedResourceForeground, #f75464);
+  --font: var(--vscode-font-family, system-ui, sans-serif);
+  --mono: var(--vscode-editor-font-family, "JetBrains Mono", monospace);
+  --size: var(--vscode-font-size, 13px);
+  /* derived: the IDE's own action colour is the accent; surfaces are tints of its text colour over its background */
+  --accent: var(--btn-bg);
+  --accent-fg: var(--btn-fg);
+  --surface: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  --surface-2: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --accent-line: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  --error-soft: color-mix(in srgb, var(--error) 11%, var(--bg));
+  --error-line: color-mix(in srgb, var(--error) 38%, var(--bg));
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: var(--size)/1.55 var(--font); display: flex; flex-direction: column; }
+button { font: inherit; border: 1px solid transparent; border-radius: 8px; padding: 3px 10px; cursor: pointer; background: var(--btn2-bg); color: var(--btn2-fg); transition: background .12s, opacity .12s; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--btn2-bg) 82%, var(--fg)); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-fg); }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+/* "Stop" is a different action from "Send" (it interrupts a running answer) - a red button, not the blue send accent,
+   is the user-feedback cue the operator asked for (2026-12-22): "you see at a glance that the agent is working". */
+button.primary[data-state="stop"] { background: var(--error); color: #fff; }
+button.primary[data-state="stop"]:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 88%, var(--fg)); }
+button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: var(--surface-2) transparent; }
+
+/* ---- header ---- */
+header { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+header select { flex: 1 1 100%; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font: inherit; }
+header button { background: transparent; color: var(--muted); padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+header button:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+#speak.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
+#speak.speaking { animation: pulse 1.2s infinite; }
+#status { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: middle; }
+#status[data-conn="connected"]::before { background: var(--add); }
+#status[data-conn="offline"]::before, #status[data-conn="gone"]::before { background: var(--error); }
+
+/* ---- settings: every management action lives here, not as a button of its own in the main area ---- */
+header button.on { background: var(--accent-soft); color: var(--fg); }
+#settings { margin: 8px 12px; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+#settings[hidden] { display: none; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 0; }
+.set-row[hidden] { display: none; }
+.set-row + .set-row { border-top: 1px solid var(--border); }
+.set-label { width: 88px; flex: none; color: var(--muted); font-size: 12px; }
+.set-value { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.set-actions button, .seg button { border-color: var(--border); background: transparent; padding: 2px 10px; }
+.set-actions button[hidden] { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button.on { background: var(--accent); color: var(--accent-fg); }
+
+/* ---- the conversation ---- */
+#log { flex: 1; overflow-y: auto; padding: 14px 12px 6px; }
+.msg { display: flex; gap: 10px; margin: 0 0 16px; }
+.msg.user { justify-content: flex-end; }
+.msg .col { min-width: 0; max-width: 88%; display: flex; flex-direction: column; align-items: flex-start; }
+.msg.user .col { align-items: flex-end; }
+.msg .av { flex: none; width: 26px; height: 26px; margin-top: 18px; border-radius: 8px; background: var(--accent-soft); border: 1px solid var(--accent-line); position: relative; }
+.msg .av::before { content: ""; position: absolute; inset: 4px; background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='12 12 96 96'><path fill='none' stroke='black' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' d='M28 40 L56 60 L28 80'/><rect x='66' y='72' width='30' height='9' rx='2'/><circle cx='80' cy='50' r='10'/></svg>") center / contain no-repeat;
+          mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='12 12 96 96'><path fill='none' stroke='black' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' d='M28 40 L56 60 L28 80'/><rect x='66' y='72' width='30' height='9' rx='2'/><circle cx='80' cy='50' r='10'/></svg>") center / contain no-repeat; }
+.meta { display: flex; gap: 6px; align-items: baseline; margin: 0 4px 3px; font-size: 11px; color: var(--muted); }
+.meta .role { font-weight: 600; color: color-mix(in srgb, var(--fg) 85%, var(--bg)); }
+.meta .time { font-variant-numeric: tabular-nums; }
+.msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); }
+.msg .body + .body, .msg .tool + .body, .msg .body + .tool, .msg .tool + .tool, .msg .artifact + .body { margin-top: 6px; }
+.msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.msg.user.note .body { background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 14%, var(--bg)); border-color: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 45%, var(--bg)); }
+.msg.user.note .role { color: var(--vscode-charts-purple, #b180d7); }
+.msg.user.note.refused .body { border-style: dashed; border-color: var(--error); }
+.msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; }
+.msg.assistant .body:empty { display: none; }
+.msg.assistant .body > :first-child { margin-top: 0; }
+.msg.assistant .body > :last-child { margin-bottom: 0; }
+.msg .col[data-interrupted]::after { content: "interrupted"; margin: 3px 4px 0; font-size: 11px; color: var(--muted); }
+/* the answer is being written: three dots until the first words, then a block cursor at the end of the text */
+.msg.streaming .body:empty { display: block; min-width: 56px; min-height: 30px; }
+.msg.streaming .body:empty::before { content: ""; display: block; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--muted);
+  box-shadow: 12px 0 0 var(--muted), 24px 0 0 var(--muted); animation: dots 1.1s infinite ease-in-out; }
+.msg.streaming .body:last-child:not(:empty)::after, .msg.streaming .body:last-child:not(:empty) > :last-child::after { content: ""; display: inline-block; width: 6px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--accent); animation: pulse 1s infinite; }
+.msg.streaming .body:last-child:not(:empty) > :last-child::after { display: none; }
+@keyframes dots { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes pulse { 50% { opacity: .5; } }
+
+/* ---- markdown ---- */
+.md-h { margin: 12px 0 4px; font-size: 1.05em; }
+p { margin: 0 0 8px; }
+ul, ol { margin: 0 0 8px; padding-left: 20px; }
+li.md-nested { margin-left: 16px; }
+blockquote { margin: 0 0 8px; padding: 2px 10px; border-left: 3px solid var(--accent-line); color: var(--muted); }
+code.md-code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 5px; font-size: .94em; }
+.md-table { border-collapse: collapse; margin: 0 0 8px; display: block; overflow-x: auto; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
+.md-pre { position: relative; margin: 0 0 8px; }
+.md-pre pre, .tool pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 9px 10px; border-radius: 10px; overflow-x: auto; font: 12px/1.5 var(--mono); }
+.code-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .1s; }
+.md-pre:hover .code-actions, .md-pre:focus-within .code-actions { opacity: 1; }
+.code-actions button { font-size: 11px; padding: 1px 8px; background: var(--surface-2); }
+a.md-link { color: var(--link); }
+
+/* ---- code colours: those of VS Code's default themes, Dark+ and Light+ ----
+   The editor's own token colours are not exposed to a webview, so the two default palettes are fixed here. The light one applies when
+   the host theme is light (VS Code's body class, or the brightness check of chat.js, which also covers JetBrains); high contrast keeps
+   the dark one. Only the token colour is set: surfaces stay the host's. */
+:root {
+  --tk-kw: #569cd6; --tk-ctl: #c586c0; --tk-fn: #dcdcaa; --tk-ty: #4ec9b0; --tk-var: #9cdcfe; --tk-attr: #9cdcfe;
+  --tk-str: #ce9178; --tk-num: #b5cea8; --tk-cmt: #6a9955; --tk-tag: #569cd6; --tk-sel: #d7ba7d;
+}
+html[data-scheme="light"], body.vscode-light, body.vscode-high-contrast-light {
+  --tk-kw: #0000ff; --tk-ctl: #af00db; --tk-fn: #795e26; --tk-ty: #267f99; --tk-var: #001080; --tk-attr: #e50000;
+  --tk-str: #a31515; --tk-num: #098658; --tk-cmt: #008000; --tk-tag: #800000; --tk-sel: #800000;
+}
+.tk-kw, .tk-opt, .tk-lit, .tk-bi { color: var(--tk-kw); }
+.tk-ctl { color: var(--tk-ctl); }
+.tk-fn { color: var(--tk-fn); }
+.tk-ty { color: var(--tk-ty); }
+.tk-var { color: var(--tk-var); }
+.tk-key, .tk-attr { color: var(--tk-attr); }
+.tk-str { color: var(--tk-str); }
+.tk-num { color: var(--tk-num); }
+.tk-cmt { color: var(--tk-cmt); }
+.tk-tag { color: var(--tk-tag); }
+.tk-sel { color: var(--tk-sel); }
+.tk-meta { color: var(--muted); }
+.tk-add { color: var(--add); }
+.tk-del { color: var(--del); }
+code.md-code { color: var(--tk-str); }
+.tool summary .tk-fn, .tool summary .tk-opt, .tool summary .tk-str, .tool summary .tk-var, .tool summary .tk-kw, .tool summary .tk-ctl { opacity: .95; }
+
+/* ---- tool calls ---- */
+.tool { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 4px 10px; font-size: 12px; background: var(--surface); }
+.tool summary { cursor: pointer; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; list-style: none; padding: 1px 0; }
+.tool summary::-webkit-details-marker { display: none; }
+.tool summary::before { content: "\25B8"; display: inline-block; width: 1.1em; color: var(--accent); transition: transform .12s; }
+.tool[open] summary::before { transform: rotate(90deg); }
+.tool[open] summary { color: var(--fg); }
+.tool pre { margin: 6px 0 4px; }
+.tool-file { margin: 4px 0 2px; }
+.tool.has-diff > pre, .tool.has-diff > .tool-file { display: none; }
+
+/* ---- a change as a diff: file, +/- counts, rows with file line numbers; a row (or the file) jumps into the IDE's editor ---- */
+.diffv { margin: 6px 0 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+.diff-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--surface-2); font-size: 11.5px; }
+.diff-head .file-ref { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-stats { font-family: var(--mono); flex: none; }
+.diff-stats .add, .dl.add .sg { color: var(--add); }
+.diff-stats .del, .dl.del .sg { color: var(--del); }
+.diff-body { max-height: 340px; overflow: auto; font: 12px/1.5 var(--mono); }
+.dl { display: flex; white-space: pre; min-width: max-content; }
+.dl .ln { flex: none; width: 4.2em; padding: 0 6px; text-align: right; color: var(--muted); user-select: none; }
+.dl .sg { flex: none; width: 1.4em; text-align: center; user-select: none; }
+.dl .tx { padding-right: 10px; }
+.dl.add { background: color-mix(in srgb, var(--add) 14%, transparent); }
+.dl.del { background: color-mix(in srgb, var(--del) 14%, transparent); }
+.dl.hunk { color: var(--muted); padding: 1px 8px; background: var(--surface); }
+.dl.go { cursor: pointer; }
+.dl.go:hover { outline: 1px solid var(--accent-line); outline-offset: -1px; }
+
+/* paths and names in the text are links into the editor */
+button.file-ref { border: 0; background: transparent; color: var(--link); padding: 0; font: 12px var(--mono); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; border-radius: 3px; }
+button.file-ref:hover { text-decoration-style: solid; background: var(--accent-soft); }
+.msg .body button.file-ref { font-size: .94em; }
+code.sym-ref { cursor: pointer; }
+code.sym-ref:hover { text-decoration: underline dotted; text-underline-offset: 2px; background: var(--accent-soft); }
+
+/* ---- status lines: centred and small, like the console's system messages ---- */
+.line { margin: 0 0 10px; font-size: 11.5px; white-space: pre-wrap; text-align: center; }
+.line.muted { color: var(--muted); }
+.line.hint { padding: 18px 12px; font-size: 12.5px; }
+.line.error { color: var(--error); background: var(--error-soft); border: 1px solid var(--error-line); border-radius: 8px; padding: 6px 10px; text-align: left; }
+
+/* ---- composer ---- */
+.ctx { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 11px; color: var(--muted); }
+#ctx-toggle { border-color: var(--border); background: transparent; opacity: .6; }
+#ctx-toggle.on { opacity: 1; color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.ctx-chip { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
+.ctx-chip:hover { color: var(--fg); border-color: var(--accent-line); }
+.ctx-chip[hidden] { display: none; }
+.ctx-actions { display: inline-flex; flex: none; align-items: stretch; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.ctx .ctx-actions button.icon { width: 28px; height: 24px; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0; }
+.ctx .ctx-actions button.icon + button.icon { border-left: 1px solid var(--border); }
+.ctx-actions button.icon:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+.ctx-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; align-items: flex-end; }
+textarea { flex: 1; resize: none; min-height: 38px; max-height: 200px; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font: inherit; line-height: 1.45; }
+textarea:focus { border-color: var(--accent-line); }
+footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
+#call.on { background: var(--error); color: #fff; }
+#mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
+#slash { position: absolute; left: 12px; right: 12px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.28); z-index: 5; padding: 4px; }
+#slash[hidden] { display: none; }
+.slash-item { display: flex; gap: 8px; padding: 4px 8px; cursor: pointer; align-items: baseline; border-radius: 6px; }
+.slash-item.sel, .slash-item:hover { background: var(--surface-2); }
+.slash-item code { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.slash-item .args { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.slash-item .desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- setup, project assistant ---- */
+#setup, #onboard { margin: 10px 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); }
+#setup { border: 1px solid var(--accent-line); }
+#onboard { border: 1px solid var(--border); }
+#setup[hidden], #onboard[hidden], #wizard[hidden] { display: none; }
+#setup p { margin: 0 0 8px; white-space: pre-wrap; }
+#setup .setup-row { margin-bottom: 2px; }
+.setup-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* onboarding: the steps of a first setup, each with its own mark; theme colours only */
+#setup.failed { border-color: var(--error-line); }
+#setup.done { border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
+.su-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.su-head strong { flex: 1; min-width: 0; font-size: 13.5px; }
+.su-elapsed { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.su-elapsed[hidden] { display: none; }
+.su-steps { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.su-step { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+.su-step .su-label { flex: none; }
+.su-step .su-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .85; }
+.su-step .su-state { margin-left: auto; flex: none; font-size: 11px; }
+.su-mark { flex: none; position: relative; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.su-step.done { color: var(--fg); }
+.su-step.done .su-mark { background: var(--add); border-color: var(--add); }
+.su-step.active { color: var(--fg); font-weight: 600; }
+.su-step.active .su-mark { border-color: var(--accent); border-top-color: transparent; animation: su-spin 1s linear infinite; }
+.su-step.active .su-state { color: var(--accent); font-weight: 400; }
+.su-step.failed { color: var(--error); }
+.su-step.failed .su-mark { background: var(--error); border-color: var(--error); }
+@keyframes su-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .su-step.active .su-mark { animation: none; border-top-color: var(--accent); } }
+#setup p.su-note { margin: 0 0 6px; font-size: 11.5px; }
+#setup .setup-row + .su-steps { margin-top: 10px; }
+#setup p.su-note[hidden] { display: none; }
+#setup .setup-row button[hidden] { display: none; }
+/* the connection dots: Claude Code and the Corvin console, one tiny dot each (the words are the tooltip and the accessible name) */
+#conn-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 2px; }
+#conn-bar[hidden] { display: none; }
+#conn-bar + #status { margin-left: 0; }
+.cb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.cb-dot.ok { background: var(--add); }
+.cb-dot.warn { background: var(--accent); }
+.cb-dot.todo { background: var(--error); }
+.cb-dot.unknown { background: var(--muted); opacity: .6; }
+/* the project picker in the composer row */
+.proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
+.proj-chip .svg { width: 12px; height: 12px; flex: none; }
+.proj-chip .pc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chip.set { color: var(--fg); border-color: var(--accent-line); }
+#proj-pop { margin: 4px 12px 0; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); box-shadow: 0 -4px 14px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 4px; max-height: 300px; }
+#proj-pop[hidden] { display: none; }
+#proj-pop-filter { background: var(--bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12px; }
+#proj-pop-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.pp-item { display: flex; flex-direction: column; align-items: stretch; text-align: left; width: 100%; background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; }
+.pp-item:hover:not(:disabled):not([aria-disabled="true"]), .pp-item.sel { background: var(--surface-2); }
+.pp-item[aria-selected="true"] { background: var(--accent-soft); }
+.pp-item:disabled, .pp-item[aria-disabled="true"] { opacity: 1; cursor: default; color: var(--muted); }
+.pp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pp-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tag { flex: none; font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.pp-item[aria-selected="true"] .pp-tag.cur { background: var(--accent); color: var(--accent-fg); }
+.pp-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-why { font-size: 10.5px; color: var(--muted); white-space: normal; }
+.pp-foot { display: flex; gap: 10px; padding: 2px 4px 0; }
+.pp-foot button.link { margin-left: 0; font-size: 11px; }
+.pp-empty { padding: 6px 8px; font-size: 12px; }
+.ob-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.ob-row .ob-text { flex: 1; min-width: 0; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.ob-row.ok .ob-dot { background: var(--add); }
+.ob-row.warn .ob-dot { background: var(--accent); }
+.ob-row.todo .ob-dot { background: var(--error); }
+#wizard { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+#wizard p { margin: 0 0 6px; }
+#wizard .muted { color: var(--muted); font-size: 12px; }
+.wz-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+#wizard-name { width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font: inherit; margin-bottom: 6px; }
+#wizard-template { flex: 1; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; font: inherit; }
+#wizard-log { margin-top: 6px; font-size: 12px; white-space: pre-wrap; }
+#wizard-log .ok { color: var(--add); }
+#wizard-log .err { color: var(--error); }
+
+/* ---- attachments, media, activity ---- */
+#attach-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; align-items: center; font-size: 11px; }
+#attach-bar[hidden] { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 1px 4px 1px 9px; font-size: 11px; }
+.chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.chip-size { color: var(--muted); }
+.chip-x { padding: 0 6px; line-height: 1.3; background: transparent; }
+.chip-err { color: var(--error); }
+.muted { color: var(--muted); }
+/* the sketch dialog (drawing-canvas.js, T-0651): the drawing keeps its own white paper in every theme, so what is seen is what is saved */
+.sketch-pop { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }   /* layout: set by the module itself */
+.sketch-pop[hidden] { display: none; }
+.sketch-head { font-size: 12px; }
+
+.sketch-bar { font-size: 11px; }
+.sketch-bar button, .sketch-bar select { background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font: inherit; cursor: pointer; }
+.sketch-bar button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sketch-bar .sketch-color { width: 18px; height: 18px; padding: 0; border-radius: 50%; }
+
+.sketch-canvas { background: #fff; outline: 1px solid var(--border); border-radius: 6px; cursor: crosshair; }
+.sketch-text { font: 13px sans-serif; padding: 1px 4px; }
+body.dragging::after { content: "Drop files or a folder to attach them"; position: fixed; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--fg); font-size: 14px; pointer-events: none; z-index: 20; }
+.artifact { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; background: var(--surface); }
+.artifact-head { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.artifact-size { color: var(--muted); }
+.badge { background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 0 7px; font-size: 10px; }
+.artifact-body { margin-top: 6px; }
+.artifact-img, .artifact-video { max-width: 100%; max-height: 360px; border-radius: 8px; display: block; }
+.artifact audio { width: 100%; border-radius: 999px; }
+.artifact-text { max-height: 240px; overflow: auto; margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+/* The recorded voice summary: one slim line (play button, then a slim player), not a card around a full-height media control. */
+.artifact.voice { border-style: dashed; display: flex; align-items: center; gap: 6px; width: 300px; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 999px; }
+.msg .body + .artifact.voice { margin-top: 6px; }
+.artifact.voice .voice-stop { flex: none; }
+.artifact.voice audio { height: 28px; flex: 1; min-width: 0; border-radius: 999px; }
+/* a narrow side bar: the player takes the avatar's column too, so its play button and position stay visible */
+@media (max-width: 300px) { .artifact.voice { padding: 0; border: 0; } .msg.assistant .artifact.voice { width: calc(100vw - 36px); max-width: none; margin-left: -36px; } }
+#activity { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 11px; max-height: 150px; overflow-y: auto; background: var(--surface); }
+#activity[hidden] { display: none; }
+.act-head { color: var(--muted); margin-top: 2px; }
+.act-row { display: flex; gap: 6px; align-items: center; padding: 1px 0; }
+.act-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.act-row.running .act-dot { background: var(--accent); animation: pulse 1.2s infinite; }
+.act-row.failed .act-dot { background: var(--error); }
+.act-row.done .act-dot { background: var(--add); }
+.act-kind { color: var(--muted); font-family: var(--mono); flex: none; }
+.act-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-age { color: var(--muted); flex: none; }
+.act-cancel { font-size: 10px; padding: 0 8px; }
+
+/* the chat is open in another place: this surface is read-only until the person brings it here */
+#moved { display: flex; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; }
+#moved[hidden] { display: none; }
+/* Autonomous IDE control is armed (ADR-2369): impossible to overlook, one click to stop. */
+#autonomy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--vscode-statusBarItem-errorBackground, #c72e0f); border-radius: var(--radius); background: color-mix(in srgb, var(--vscode-statusBarItem-errorBackground, #c72e0f) 18%, transparent); font-size: 12px; font-weight: 600; }
+#autonomy[hidden] { display: none; }
+#autonomy span { flex: 1 1 180px; min-width: 0; }      /* narrow side bar: Stop wraps below the text, never cut off */
+#moved span { flex: 1; }
+body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, body.moved #activity { opacity: .35; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- icon buttons: a symbol, a tooltip and an aria-label instead of a word ---- */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+button.icon.sm { width: 24px; height: 24px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.xs { width: 18px; height: 18px; }
+button.icon.xs .svg { width: 11px; height: 11px; }
+button.icon.round { width: 38px; height: 38px; padding: 0; }
+button.icon.round .svg { width: 18px; height: 18px; }
+footer button.icon.round { padding: 0; }
+.chip-x.icon { width: 16px; height: 16px; background: transparent; }
+.seg button.icon { width: 32px; height: 26px; border-radius: 0; }
+.set-actions button.icon { border: 1px solid var(--border); background: transparent; }
+.set-actions button.icon[hidden] { display: none; }
+header button.icon { width: 30px; height: 30px; }
+#speak.icon:not(.on) { opacity: .7; }
+
+/* ---- foldable cards ---- */
+button.fold { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 11.5px; text-align: left; }
+button.fold:hover { color: var(--fg); }
+.fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-chev { flex: none; display: inline-flex; transition: transform .12s; }
+.fold-chev .svg { width: 14px; height: 14px; }
+.collapsed .fold-chev { transform: rotate(-90deg); }
+.fold-dots { display: inline-flex; gap: 3px; }
+#onboard > .fold { margin-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) { padding-top: 6px; padding-bottom: 6px; }
+#onboard.collapsed:not(.wiz-open) > .fold { margin-bottom: 0; }
+#onboard.collapsed:not(.wiz-open) > :not(.fold), #activity.collapsed > :not(.fold) { display: none; }
+.ob-dot.ok { background: var(--add); }
+.ob-dot.warn { background: var(--accent); }
+.ob-dot.todo { background: var(--error); }
+
+/* ---- one-click project banner ---- */
+#convert { margin: 10px 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-line); background: var(--accent-soft); }
+#convert[hidden] { display: none; }
+#convert .cv-main { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#convert .cv-text { flex: 1 1 200px; min-width: 0; }
+#convert.docs { border-color: var(--error-line); background: var(--error-soft); }
+#convert .cv-opts { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+#convert .cv-opts .wz-row { margin: 0; }
+#convert .cv-opts[hidden] { display: none; }
+button.link { background: transparent; border: 0; color: var(--link); padding: 0; margin-left: auto; text-decoration: underline; }
+#convert-log { margin-top: 6px; font-size: 12px; }
+#convert-log .err { color: var(--error); }
+#convert-log .ok { color: var(--add); }
+
+/* ---- workbench: tabs, tasks, knowledge, projects, reader (plugin ADR-0006) ---- */
+#tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+#tabs button { position: relative; display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 4px 9px 5px; font-size: 12px; white-space: nowrap; }
+#tabs button:hover:not(:disabled) { background: var(--surface); color: var(--fg); }
+#tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+#tabs .svg { width: 14px; height: 14px; }
+#tabs .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+#tabs .tab-dot[hidden] { display: none; }
+#tabs .tab-count:empty { display: none; }
+#tabs .tab-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--fg); }
+/* narrow: symbols only (workbench.js measures whether the labels fit); every tab keeps its name as aria-label and tooltip */
+@media (max-width: 300px) { #tabs .tab-label { display: none; } }
+#tabs.compact .tab-label { display: none; }
+#tabs.compact button { padding-left: 10px; padding-right: 10px; }
+/* the chat's own parts only show in the Chat view */
+body[data-view]:not([data-view="chat"]) #log, body[data-view]:not([data-view="chat"]) footer,
+body[data-view]:not([data-view="chat"]) .ctx, body[data-view]:not([data-view="chat"]) #attach-bar,
+body[data-view]:not([data-view="chat"]) #activity, body[data-view]:not([data-view="chat"]) #convert, body[data-view]:not([data-view="chat"]) #proj-pop,
+body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view="chat"]) #to-bottom,
+body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
+/* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
+body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
+/* the Task Manager window (plugin ADR-0023): the same page without the chat - no Chat tab, none of the chat's header controls */
+body.panel-mode #tab-chat, body.panel-mode header > :not(#status):not(#conn-bar) { display: none !important; }
+body.panel-single #tabs { display: none !important; }
+/* CorvinTV left the chat's own tab row (plugin ADR-0037): it still shows beside Tasks/Projects/Knowledge in the Task
+   Manager window (panel-mode) and on its own (panel-single, where the whole row is hidden above anyway) - only the
+   plain chat (neither class) no longer offers it as a tab. */
+body:not(.panel-mode):not(.panel-single) #tab-video { display: none !important; }
+#to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
+#to-bottom[hidden] { display: none; }
+#to-bottom .svg { width: 16px; height: 16px; }
+.wb-view { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.wb-view[hidden] { display: none; }
+.wb-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.wb-bar select, .wb-bar input, #proj-form input[type="text"], #proj-form select { flex: 1 1 140px; min-width: 0; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font: inherit; }
+.wb-bar .icon, button.icon.sm { background: transparent; color: var(--muted); padding: 2px 6px; }
+.wb-bar .wb-pin.on, .wb-bar .wb-pin.on:disabled { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); opacity: 1; cursor: default; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+.wb-bar .seg button, .wb-chips .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.wb-bar .seg button.on, .wb-chips .chip.on { background: var(--accent-soft); color: var(--fg); border-color: var(--accent-line); }
+.wb-bar .seg { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.wb-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.wb-summary { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11.5px; }
+.wb-progress { flex: 1 1 100%; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.wb-progress span { display: block; height: 100%; background: var(--add); }
+.wb-list { display: flex; flex-direction: column; gap: 1px; }
+.wb-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.wb-row:hover, .wb-row.sel { background: var(--surface-2); }
+.wb-row .wb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-row.k-initiative .wb-title { font-weight: 600; }
+.wb-row.k-epic .wb-title { font-weight: 500; }
+.wb-id { flex: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.wb-mini { flex: none; font-size: 10.5px; color: var(--muted); }
+.wb-acts { flex: none; display: none; gap: 2px; }
+.wb-row:hover .wb-acts, .wb-row:focus-within .wb-acts { display: inline-flex; }
+.wb-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.wb-notice { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
+#reader-body > .wb-notice { margin-bottom: 6px; }
+.wb-group > summary { list-style: none; }
+.wb-group > summary::-webkit-details-marker { display: none; }
+.wb-group > summary .wb-row::before { content: "▸"; color: var(--muted); font-size: 10px; width: 8px; }
+.wb-group[open] > summary .wb-row::before { content: "▾"; }
+.pill { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.pill.st-in_progress, .pill.st-accepted { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); color: var(--fg); }
+.pill.st-blocked, .pill.st-rejected { background: var(--error-soft); color: var(--error); }
+.pill.st-done, .pill.st-complete, .pill.st-addressed { background: color-mix(in srgb, var(--add) 20%, var(--bg)); color: var(--fg); }
+.pill.st-superseded, .pill.st-cancelled, .pill.st-frozen { text-decoration: line-through; }
+.wb-empty { padding: 10px 6px; }
+.wb-err { color: var(--error); padding: 8px 6px; }
+#kb-graph-wrap { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+#kb-graph-wrap[hidden] { display: none; }
+#kb-graph { display: block; width: 100%; height: clamp(260px, 44vh, 440px); cursor: grab; }
+body.fullscreen #kb-graph { height: min(55vh, 640px); }
+#kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
+.wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.wb-card:not(.active) { opacity: 0.7; }
+.wb-card.active { background: var(--accent-soft); border-color: var(--accent-line); }
+.wb-card + .wb-card { margin-top: 4px; }
+.wb-card-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.wb-card-path { font-size: 11px; overflow-wrap: anywhere; }
+.wb-card-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.wb-card-acts button { font-size: 11.5px; padding: 1px 9px; }
+#proj-form { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+#proj-form[hidden] { display: none; }
+#proj-form .wz-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+#proj-log .err { color: var(--error); }
+#proj-log .ok { color: var(--add); }
+#reader .rd-id { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; min-width: 0; }
+#reader .set-actions { display: inline-flex; gap: 2px; }
+#reader .rd-title { font-size: 1.15em; margin: 4px 0 2px; }
+.rd-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11.5px; }
+.rd-box { border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; margin-top: 6px; }
+.rd-h { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rd-box .file-ref { background: transparent; color: var(--link); padding: 0; font-family: var(--mono); font-size: 12px; text-align: left; }
+.rd-rel { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; padding: 2px 4px; text-align: left; }
+.rd-rel:hover { background: var(--surface-2); }
+.rd-rel .wb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-rel-kind { flex: none; font-size: 10.5px; color: var(--muted); min-width: 64px; }
+.rd-md { margin-top: 8px; }
+button.kb-ref { background: transparent; border: 0; padding: 0; color: var(--link); font: inherit; font-family: var(--mono); font-size: .92em; cursor: pointer; text-decoration: underline dotted; border-radius: 0; }
+button.kb-ref:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+body.fullscreen #log { padding-left: max(12px, calc((100% - 980px) / 2)); padding-right: max(12px, calc((100% - 980px) / 2)); }
+body.fullscreen footer, body.fullscreen .ctx { padding-left: max(12px, calc((100% - 980px) / 2)); padding-right: max(12px, calc((100% - 980px) / 2)); }
+/* a hidden button stays hidden, whatever display its look gives it (the full-screen button in a host without the capability) */
+button[hidden] { display: none !important; }
+button.icon.sm { width: 24px; height: 24px; }
+
+/* ---- knowledge graph: view tools and the status legend ---- */
+.kb-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.kb-tools button { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; }
+.kb-tools button:hover { background: var(--surface-2); }
+.kb-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 2px 0; font-size: 10.5px; color: var(--muted); }
+.kb-legend:empty { display: none; }
+.kb-key { display: inline-flex; align-items: center; gap: 4px; }
+.kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* ---- layout: the bars and the composer never shrink; the hint cards share one area that scrolls on its own, so they cannot squeeze the
+   tab row or the conversation (a narrow, short side bar with every card open left 5 px for the tabs). The conversation takes the space
+   that is left (flex-basis 0): with an auto basis a long history counted its whole height as its share, and the shrink taken from the
+   cards in proportion cut them to a few pixels, their main buttons (Make it a CorvinOS project, Start, Retry) out of sight. The cards
+   now keep their own height up to the cap and give way only when the window is too short for both. ---- */
+header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
+#cards { flex: 0 1 auto; min-height: 0; max-height: 45vh; overflow-y: auto; overflow-x: hidden; }
+#cards:not(:has(> section:not([hidden]))) { display: none; }
+/* offline the chat cannot be used anyway: the onboarding view may take most of the height so its steps and buttons show whole */
+#cards:has(> #setup:not([hidden])) { max-height: 75vh; }
+#log { flex: 1 1 0; min-height: 120px; }
+.wb-view, #reader { min-height: 0; }
+/* the earlier part of a long history, on request */
+button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
+button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+
+
+/* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
+.cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.cost-chip[hidden] { display: none; }
+.cost-chip:hover, .cost-chip[aria-expanded="true"] { color: inherit; }
+.cost-chip[data-level="partial"]::after { content: " +"; }
+#cost-pop { margin: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, var(--muted)); border-radius: 6px; font-size: 12px; }
+#cost-pop[hidden] { display: none; }
+#cost-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 0; }
+#cost-rows dt { color: var(--muted); }
+#cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }
+/* foldable groups of the workbench views */
+.wb-fold { display: flex; flex-direction: column; gap: 4px; }
+.wb-fold-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; cursor: pointer; border-radius: 6px; }
+.wb-fold-head:hover { background: var(--surface-2); }
+.wb-fold-chev .svg, .wb-fold-ico .svg { width: 14px; height: 14px; display: block; }
+.wb-fold-chev { transition: transform .12s; }
+.wb-fold.collapsed .wb-fold-chev { transform: rotate(-90deg); }
+.wb-fold.collapsed > :not(.wb-fold-head) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .wb-fold-chev { transition: none; } }
+/* buttons with a symbol first and a short word */
+.icon-text { display: inline-flex; align-items: center; gap: 5px; }
+.icon-text .svg { width: 15px; height: 15px; display: block; }
+@media (max-width: 300px) { .icon-text .bt-label { display: none; } }
+.kb-tools button.on { background: var(--surface-2); }
+
+/* the side chat's own accent, so it never reads as the main chat (CONCEPT-0150 section 2) */
+:root { --side: var(--vscode-charts-purple, #b180d7); --side-soft: color-mix(in srgb, var(--side) 14%, var(--bg)); --side-line: color-mix(in srgb, var(--side) 45%, var(--bg)); }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; overflow: hidden; border-top: 2px solid var(--side); }
+#side-head { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--side-soft); }
+#side-title { font-weight: 600; font-size: 12px; color: var(--side); letter-spacing: .02em; }
+#side-target { font-size: 12px; color: var(--muted); }
+#side-target.running { color: var(--fg); }
+#side-target.running::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--side); vertical-align: middle; }
+#side-log { flex: 1 1 auto; min-height: 60px; overflow-y: auto; padding: 10px 10px 4px; }
+#side-log .msg.user .body { background: var(--side-soft); border-color: var(--side-line); }
+.side-line { font-size: 12px; margin: 4px 0 10px; }
+.side-line.error { color: var(--error); }
+.side-msg-tools { display: flex; gap: 6px; margin-top: 4px; }
+.side-msg-tools button, .side-card button, #side-note-add, #side-board-toggle { font-size: 11px; padding: 2px 8px; }
+#side-board-toggle { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); }
+#side-board-count { background: var(--side); color: var(--bg); border-radius: 8px; padding: 0 6px; font-size: 10px; }
+#side-board { max-height: 40%; overflow-y: auto; padding: 6px 10px; border-top: 1px solid var(--border); }
+#side-board[hidden], #side-preview[hidden] { display: none; }
+.side-card { border: 1px solid var(--side-line); border-left: 3px solid var(--side); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; background: var(--surface); }
+.side-card-head { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.side-card-kind { text-transform: uppercase; letter-spacing: .05em; color: var(--side); font-weight: 600; }
+.side-card-ref { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-card-text { font-size: 12px; white-space: pre-wrap; margin: 4px 0; max-height: 7.5em; overflow: hidden; }
+.side-note-row { display: flex; gap: 6px; margin-top: 4px; }
+#side-note { flex: 1; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; }
+#side-preview { border-top: 1px solid var(--side-line); padding: 6px 10px; background: var(--side-soft); }
+#side-preview-text { width: 100%; box-sizing: border-box; min-height: 60px; background: var(--bg); color: var(--fg); border: 1px solid var(--side-line); border-radius: 6px; font: inherit; font-size: 12px; padding: 4px 6px; resize: vertical; }
+.side-preview-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; }
+.side-preview-row .muted { flex: 1; }
+#side-status { font-size: 11px; color: var(--muted); padding: 2px 10px; min-height: 14px; }
+/* Icon buttons - same shapes as chat.html (operator request 2026-12-23). */
+.svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: transparent; color: var(--fg); border: 1px solid transparent; cursor: pointer; }
+button.icon:hover:not(:disabled) { background: var(--surface-2); }
+button.icon:disabled { opacity: .45; cursor: default; }
+button.icon.sm { width: 24px; height: 24px; color: var(--muted); border-radius: 6px; }
+button.icon.sm .svg { width: 14px; height: 14px; }
+button.icon.round { width: 38px; height: 38px; }
+button.icon.round .svg { width: 18px; height: 18px; }
+.side-ctx { display: flex; align-items: center; gap: 2px; padding: 4px 10px; border-top: 1px solid var(--border); }
+.side-ctx-sep { flex: 1; }
+#side-composer { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: flex-end; }
+#side-input { flex: 1; min-width: 0; resize: none; min-height: 38px; max-height: 140px; background: var(--surface); color: var(--fg); border: 1px solid var(--side-line); border-radius: var(--radius); padding: 8px 10px; font: inherit; line-height: 1.45; }
+#side-send.stop, #side-send[data-state="stop"] { background: var(--error); color: #fff; }
+/* "Stop" interrupts a running answer - a red button is the user-feedback cue the operator asked for (2026-12-22). */
+#side-send.stop { background: var(--error); color: #fff; }
+#side-mic.recording { background: var(--error); color: #fff; animation: side-mic-pulse 1.2s infinite; }
+@keyframes side-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+#side-mic.starting, #side-mic.transcribing { opacity: .7; }
+#side-call.on { background: var(--error); color: #fff; }
+/* Flex-grow like #side-log (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit
+   man genug sieht") - without it, a flex item with no intrinsic height collapses to min-height
+   the moment #side-log's own flex:1 claims the free space first. */
+#side-canvas-host { flex: 1 1 auto; max-height: 82%; min-height: 320px; overflow: hidden; border-top: 1px solid var(--border); display: flex; }
+#side-canvas-host[hidden] { display: none; }
+#side-canvas-toggle[aria-expanded="true"] { background: var(--side); color: var(--bg); border-radius: 6px; }
+.canvas-panel { width: 100%; }
+.side-card-thumb { display: block; width: 100%; max-height: 160px; margin: 4px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); cursor: zoom-in; overflow: hidden; }
+.side-card-thumb img { display: block; width: 100%; max-height: 160px; object-fit: contain; }
+.side-card-thumb.side-card-thumb-error { padding: 10px; font-size: 11px; color: var(--muted); cursor: default; }
+#side-lightbox { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, #000 82%, transparent); }
+#side-lightbox[hidden] { display: none; }
+.lightbox-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: #fff; }
+.lightbox-count { flex: 1; font-size: 12px; opacity: .85; }
+.lightbox-bar button { background: color-mix(in srgb, #fff 14%, transparent); color: #fff; border: 1px solid color-mix(in srgb, #fff 25%, transparent); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.lightbox-bar button:hover:not(:disabled) { background: color-mix(in srgb, #fff 24%, transparent); }
+.lightbox-bar button:disabled { opacity: .4; cursor: default; }
+.lightbox-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px 50px; position: relative; }
+.lightbox-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; background: #fff; }
+.lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); background: color-mix(in srgb, #fff 16%, transparent); color: #fff; border: 1px solid color-mix(in srgb, #fff 25%, transparent); border-radius: 50%; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
+.lightbox-nav:hover:not(:disabled) { background: color-mix(in srgb, #fff 28%, transparent); }
+.lightbox-nav:disabled { opacity: .3; cursor: default; }
+.lightbox-prev { left: 8px; }
+.lightbox-next { right: 8px; }
+</style>
+</head>
+<body>
+<div id="side-head">
+  <span id="side-title">SIDE CHAT</span>
+  <span id="side-target" role="status">Agent: no chat open</span>
+</div>
+<div id="side-log" aria-live="polite"></div>
+<button type="button" id="side-board-toggle" aria-expanded="true">Idea board <span id="side-board-count">0</span></button>
+<div id="side-board">
+  <div id="side-board-list"></div>
+  <div class="side-note-row"><input id="side-note" type="text" maxlength="2000" placeholder="A note for the board"><button type="button" id="side-note-add">Add note</button></div>
+</div>
+<div id="side-preview" hidden>
+  <textarea id="side-preview-text" maxlength="4000" aria-label="The note for the running agent"></textarea>
+  <div class="side-preview-row"><span class="muted">This exact text goes to the running answer of the main chat as a /btw note.</span>
+    <button type="button" id="side-preview-cancel">Cancel</button><button type="button" id="side-preview-send" class="primary">Send to agent</button></div>
+</div>
+<div id="side-status" role="status"></div>
+<div class="side-ctx">
+  <button type="button" id="side-canvas-toggle" class="icon sm" title="Canvas - draw together with the agent" aria-label="Canvas - draw together with the agent" aria-expanded="false"><span data-icon="pencil"></span></button>
+  <button type="button" id="side-attach-files" class="icon sm" title="Attach files" aria-label="Attach files"><span data-icon="paperclip"></span></button>
+  <button type="button" id="side-attach-folder" class="icon sm" title="Attach a folder" aria-label="Attach a folder"><span data-icon="folder"></span></button>
+  <span class="side-ctx-sep"></span>
+  <button type="button" id="side-btw" disabled>To agent (btw)</button>
+</div>
+<div id="side-canvas-host" hidden></div>
+<div id="side-composer">
+  <textarea id="side-input" rows="1" maxlength="20000" placeholder="Ask on the side - does not reach the agent"></textarea>
+  <button type="button" id="side-mic" class="icon round" aria-label="Voice input"><span data-icon="mic"></span></button>
+  <button type="button" id="side-call" class="icon round" aria-label="Start voice call" title="Start voice call" aria-pressed="false"><span data-icon="phone"></span></button>
+  <button type="button" id="side-send" class="icon round" data-state="send" aria-label="Send"><span data-icon="send"></span></button>
+</div>
+<div id="side-lightbox" hidden role="dialog" aria-modal="true" aria-label="Drawing viewer">
+  <div class="lightbox-bar">
+    <span id="lightbox-count" class="lightbox-count"></span>
+    <button type="button" id="lightbox-draw">Draw on this with the agent</button>
+    <button type="button" id="lightbox-close">Close</button>
+  </div>
+  <div class="lightbox-stage">
+    <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Previous image">&#8249;</button>
+    <img id="lightbox-img" alt="">
+    <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next image">&#8250;</button>
+  </div>
+</div>
+<script nonce="{{NONCE}}">// Minimal Markdown renderer for chat answers. It builds DOM nodes and only ever
+// sets textContent, never innerHTML, so model output cannot inject markup.
+(function (root) {
+  "use strict";
+
+  const SAFE_LINK = /^(https?:|mailto:)/i;
+
+  // ---- links to local documents ---------------------------------------------------------------------------------------------------
+  // `[parser](src/app/parser.py#L42)` is what an assistant writes most. Such a target is a place in the IDE, never a web address: it is
+  // turned into the host's `openAt` data (path, line, column, end line, heading anchor) and opened by the host, which alone decides what
+  // is inside an open folder. Every platform form is read the same way: `C:\p\a.py:9`, `file:///C:/p/a.py#L3`, `file:///home/u/a%20b.py`,
+  // `vscode://file/home/u/a.py:5:2`, `./a.md`, `../a.md#heading`. Any other scheme (javascript:, data:, ...) is not a place: it stays text.
+  const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  const WIN_DRIVE = /^[A-Za-z]:[\\/]/;
+  const decode = (t) => { try { return decodeURIComponent(t); } catch (e) { return t; } };
+
+  /** {path, line?, col?, endLine?, anchor?} for a target that names a file or folder, else null. Pure: no DOM, no I/O. */
+  function localTarget(url) {
+    if (typeof url !== "string" || !url || url.length > 2000 || /[\u0000-\u001f\u007f]/.test(url)) return null;
+    let rest = url;
+    if (WIN_DRIVE.test(rest)) { /* a Windows drive path: no scheme */ }
+    else if (/^file:/i.test(rest)) rest = rest.replace(/^file:(?:\/\/(?:localhost)?)?/i, "");     // file:///C:/x -> /C:/x ; file:///home/u -> /home/u
+    else if (/^vscode(?:-insiders)?:\/\/file(?=\/)/i.test(rest)) rest = rest.replace(/^vscode(?:-insiders)?:\/\/file/i, "");
+    else if (SCHEME.test(rest)) return null;
+    const out = {};
+    const h = rest.indexOf("#");
+    let frag = "";
+    if (h >= 0) { frag = rest.slice(h + 1); rest = rest.slice(0, h); }
+    const q = rest.indexOf("?");
+    if (q >= 0) rest = rest.slice(0, q);                                // ?plain=1 and the like are not part of a file name
+    rest = decode(rest);
+    if (/^\/[A-Za-z]:[\\/]/.test(rest)) rest = rest.slice(1);          // /C:/x (from file:///C:/x) -> C:/x
+    const sfx = /^(.*?[^:\\/]):(\d{1,7})(?::(\d{1,5}))?$/.exec(rest);
+    if (sfx) { rest = sfx[1]; out.line = Number(sfx[2]); if (sfx[3]) out.col = Number(sfx[3]); }
+    while (/^\.[\\/]/.test(rest)) rest = rest.slice(2);                // ./a/b -> a/b
+    if (!rest || rest === ".") return null;                              // a bare "#heading" names no document
+    out.path = rest;
+    if (frag) {
+      const lr = /^L(\d{1,7})(?:C(\d{1,5}))?(?:-L?(\d{1,7})(?:C(\d{1,5}))?)?$/i.exec(frag);
+      if (lr) {
+        out.line = Number(lr[1]);
+        if (lr[2]) out.col = Number(lr[2]);
+        if (lr[3] && Number(lr[3]) >= out.line) out.endLine = Number(lr[3]);
+      } else out.anchor = decode(frag).slice(0, 200);
+    }
+    return out;
+  }
+
+  /** The host message a clicked `a.md-link` stands for, or null: openAt / revealPath (a folder) / the knowledge reader id / openLink. */
+  function linkMessage(a) {
+    const d = a && a.dataset;
+    if (!d) return null;
+    if (d.path) {
+      if (/[\\/]$/.test(d.path)) return { type: "revealPath", path: d.path.replace(/[\\/]+$/, "") };
+      const m = { type: "openAt", path: d.path, line: Number(d.line) || 1 };
+      if (d.col) m.col = Number(d.col);
+      if (d.endLine) m.endLine = Number(d.endLine);
+      if (d.anchor) m.anchor = d.anchor;
+      return m;
+    }
+    return d.url ? { type: "openLink", url: d.url } : null;
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Inline: `code`, **bold**, *em* / _em_, [text](url). Unmatched markers stay text.
+  // Code spans are found first, by hand, in one pass (CommonMark: a backtick run is closed by the next run of EXACTLY the same length; a
+  // run without one stays literal; nothing inside a span is anything else). The regex this replaces - (`+)([\s\S]*?[^`])\1(?!`) - was
+  // cubic on a backtick run without a closer ("See x" + 4 000 backticks: 4.7 s per render; review 2026-12-16 round 7).
+  function codeSpans(text) {
+    const runs = [];                                   // [start, length] of every maximal backtick run
+    for (let i = 0; i < text.length;) {
+      if (text.charCodeAt(i) !== 96) { i++; continue; }
+      let j = i;
+      while (j < text.length && text.charCodeAt(j) === 96) j++;
+      runs.push([i, j - i]);
+      i = j;
+    }
+    const byLen = new Map();                           // run length -> indices of runs of that length, in order
+    runs.forEach(([, n], k) => { if (!byLen.has(n)) byLen.set(n, []); byLen.get(n).push(k); });
+    const cursor = new Map();                          // run length -> position in byLen (only moves forward)
+    const spans = [];                                  // [start, end, contentStart, contentEnd]
+    for (let k = 0; k < runs.length; k++) {
+      const [st, n] = runs[k];
+      const list = byLen.get(n);
+      let c = cursor.get(n) || 0;
+      while (c < list.length && list[c] <= k) c++;
+      cursor.set(n, c);
+      if (c >= list.length) continue;                  // no closer: the run is literal text
+      const close = list[c];
+      const [cst] = runs[close];
+      spans.push([st, cst + n, st + n, cst]);
+      k = close;                                       // runs inside the span are content
+    }
+    return spans;
+  }
+
+  function codeText(t) {
+    // one leading and one trailing blank are dropped when both are there (the old rule: /^ (.*) $/, a single line)
+    return t.length >= 2 && t[0] === " " && t[t.length - 1] === " " && !t.includes("\n") ? t.slice(1, -1) : t;
+  }
+
+  // Each code span is replaced by ONE placeholder character (a private-use code point the text does not contain) before the emphasis and
+  // link pattern runs, so **bold `code`** still works and nothing inside a span is read as a marker; text nodes turn placeholders back
+  // into <code> (a link's label and an unsafe link's text get the span's source back, as before).
+  function inline(text, parent, spans) {
+    if (!spans) {
+      const found = codeSpans(text);
+      if (!found.length) { inlineRest(text, parent, null); return; }
+      const used = new Set();
+      for (const ch of text) { const c = ch.codePointAt(0); if (c >= 0xe000 && c <= 0xf8ff) used.add(c); }
+      const map = new Map();
+      let next = 0xe000;
+      let sub = "";
+      let last = 0;
+      for (const [st, end, cs, ce] of found) {
+        while (next <= 0xf8ff && used.has(next)) next++;
+        if (next > 0xf8ff) break;                      // more spans than free placeholders: the rest stays text (never reached in practice)
+        const ph = String.fromCharCode(next++);
+        map.set(ph, { code: codeText(text.slice(cs, ce)), src: text.slice(st, end) });
+        sub += text.slice(last, st) + ph;
+        last = end;
+      }
+      sub += text.slice(last);
+      inlineRest(sub, parent, map);
+      return;
+    }
+    inlineRest(text, parent, spans);
+  }
+
+  /** Text with placeholders: plain text nodes and the <code> of each span. */
+  function textWithSpans(t, parent, map) {
+    if (!map) { parent.appendChild(document.createTextNode(t)); return; }
+    let last = 0;
+    for (let i = 0; i < t.length; i++) {
+      const sp = map.get(t[i]);
+      if (!sp) continue;
+      if (i > last) parent.appendChild(document.createTextNode(t.slice(last, i)));
+      parent.appendChild(el("code", "md-code", sp.code));
+      last = i + 1;
+    }
+    if (last < t.length) parent.appendChild(document.createTextNode(t.slice(last)));
+  }
+
+  /** The source text of a stretch with placeholders (a link's label, an unsafe link shown as text). */
+  function sourceOf(t, map) {
+    if (!map) return t;
+    let out = "";
+    for (const ch of t) { const sp = map.get(ch); out += sp ? sp.src : ch; }
+    return out;
+  }
+
+  // **bold**, *em* / _em_, [text](url) on text whose code spans are placeholders. Each branch's body is a class without its own closer
+  // (a lazy scan that stops at the next marker), the link's label and target are matched atomically ((?=(x))\N) and a target ends at the
+  // next "](": linear (review 2026-12-16 rounds 6-7; tests/markdown.test.mjs measures every shape in Chromium).
+  function inlineRest(text, parent, map) {
+    const re = /\*\*(?=\S)([^*\n]*?\S)\*\*|__(?=\S)([^_\n]*?\S)__|\*(?=\S)([^*\n]*?\S)\*(?!\w)|(?<![\w])_(?=\S)([^_\n]*?\S)_(?![\w])|\[(?=([^\]\n]{1,500}))\5\]\((?=((?:(?!\]\()[^)\s]){1,2000}))\6\)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) textWithSpans(text.slice(last, m.index), parent, map);
+      if (m[1] !== undefined || m[2] !== undefined) {
+        const b = el("strong");
+        inline(m[1] ?? m[2], b, map);
+        parent.appendChild(b);
+      } else if (m[3] !== undefined || m[4] !== undefined) {
+        const i = el("em");
+        inline(m[3] ?? m[4], i, map);
+        parent.appendChild(i);
+      } else if (m[5] !== undefined) {
+        const url = sourceOf(m[6], map);
+        const kb = root.CorvinKbRefs && !SAFE_LINK.test(url) ? root.CorvinKbRefs.parseRef(url) : null;
+        const local = !SAFE_LINK.test(url) && !(kb && root.CorvinKbRefs.isEntity(kb)) ? localTarget(url) : null;
+        if (SAFE_LINK.test(url) || (kb && root.CorvinKbRefs.isEntity(kb)) || local) {
+          const a = el("a", "md-link", sourceOf(m[5], map));
+          a.setAttribute("href", "#");
+          if (SAFE_LINK.test(url)) a.dataset.url = url;                  // (attribute order is pinned by the golden output in tests/markdown.test.mjs)
+          else if (local) {
+            a.dataset.path = local.path;
+            for (const k of ["line", "col", "endLine", "anchor"]) if (local[k] !== undefined) a.dataset[k] = String(local[k]);
+          } else a.dataset.kbid = kb.kind === "qualified" ? `corvin://kb/${kb.project}/${kb.ref}` : kb.kind === "uid" ? `kb:${kb.value}` : kb.value;
+          a.title = url;
+          parent.appendChild(a);
+        } else {
+          parent.appendChild(document.createTextNode(sourceOf(m[0], map)));
+        }
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) textWithSpans(text.slice(last), parent, map);
+  }
+
+  /** A heading's text without its closing "#" sequence (CommonMark), by hand: /\s+#+\s*$/ backtracked on a long blank run. */
+  function headingText(t) {
+    let e = t.length;
+    while (e > 0 && /\s/.test(t[e - 1])) e--;
+    let h = e;
+    while (h > 0 && t[h - 1] === "#") h--;
+    if (h === e || h === 0 || !/\s/.test(t[h - 1])) return t;     // no closing run, or not after a blank: the "#" are text
+    let b = h;
+    while (b > 0 && /\s/.test(t[b - 1])) b--;
+    return t.slice(0, b);
+  }
+
+  const MAX_QUOTE_DEPTH = 8;
+
+  /** The cells of a table row; `\|` is a literal bar. */
+  function cells(row) {
+    const t = row.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
+    return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+  }
+  const isRule = (row) => row !== undefined && row.length < 2000 && row.includes("-") && row.includes("|") && cells(row).every((c) => /^:?-+:?$/.test(c));
+
+  /** `lines`: every block names the line of the source it starts on (`data-line`), so a reader can be taken to a place. */
+  function render(src, depth = 0, lines_ = false) {
+    const frag = document.createDocumentFragment();
+    const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
+    let i = 0;
+    let at = 0;                                         // where the block being read starts
+    const add = (node, ln = at) => { if (lines_) node.dataset.line = String(ln + 1); frag.appendChild(node); };
+    let para = [];
+    let paraAt = 0;
+    let list = null;
+    let nextNonBlank = -1;
+
+    const flushPara = () => {
+      if (!para.length) return;
+      const p = el("p");
+      para.forEach((ln, k) => {
+        if (k) p.appendChild(el("br"));
+        inline(ln, p);
+      });
+      add(p, paraAt);
+      para = [];
+    };
+    const flushList = () => { list = null; };
+
+    while (i < lines.length) {
+      const line = lines[i];
+      at = i;
+      const fence = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
+        flushPara(); flushList();
+        const marker = fence[1];
+        const body = [];
+        i++;
+        while (i < lines.length) {
+          const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(lines[i]);
+          if (close && close[1][0] === marker[0] && close[1].length >= marker.length) break;
+          body.push(lines[i]);
+          i++;
+        }
+        i++;
+        const wrap = el("div", "md-pre");
+        const lang = /^\s*([\w+#.-]+)/.exec(fence[2]);
+        if (lang) wrap.dataset.lang = lang[1];
+        const pre = el("pre");
+        const code = el("code");
+        const text = body.join("\n");
+        if (root.CorvinSyntax && lang) root.CorvinSyntax.highlight(code, text, lang[1]); else code.textContent = text;
+        pre.appendChild(code);
+        wrap.appendChild(pre);
+        add(wrap);
+        continue;
+      }
+      const h = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (h) {
+        flushPara(); flushList();
+        const n = el(`h${Math.min(6, h[1].length + 2)}`, "md-h");
+        inline(headingText(h[2]), n);
+        add(n);
+        i++;
+        continue;
+      }
+      if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+        flushPara(); flushList();
+        add(el("hr"));
+        i++;
+        continue;
+      }
+      const q = /^\s{0,3}>\s?(.*)$/.exec(line);
+      if (q) {
+        flushPara(); flushList();
+        const quote = [];
+        while (i < lines.length) {
+          const qm = /^\s{0,3}>\s?(.*)$/.exec(lines[i]);
+          if (!qm) break;
+          quote.push(qm[1]);
+          i++;
+        }
+        const bq = el("blockquote");
+        // Deeper levels are shown as text, so nesting cannot exhaust the stack.
+        if (depth >= MAX_QUOTE_DEPTH) bq.appendChild(el("p", "", quote.join("\n")));
+        else bq.appendChild(render(quote.join("\n"), depth + 1));
+        add(bq);
+        continue;
+      }
+      const li = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/.exec(line);
+      if (li) {
+        flushPara();
+        const ordered = /\d/.test(li[2]);
+        if (!list || list.ordered !== ordered) {
+          list = { ordered, node: el(ordered ? "ol" : "ul") };
+          if (ordered) {
+            const start = parseInt(li[2], 10);
+            if (start !== 1) list.node.setAttribute("start", String(start));
+          }
+          add(list.node);
+        }
+        const item = el("li");
+        if (lines_) item.dataset.line = String(at + 1);
+        if (li[1].length >= 2) item.className = "md-nested";
+        inline(li[3], item);
+        list.node.appendChild(item);
+        i++;
+        continue;
+      }
+      if (!line.trim()) {
+        flushPara();
+        // A blank line ends a list unless the next non-blank line continues it (a loose list). The next non-blank line is found once
+        // per run of blank lines (scanning ahead from each one was quadratic in a long run of empty lines).
+        if (nextNonBlank <= i) { nextNonBlank = i + 1; while (nextNonBlank < lines.length && !lines[nextNonBlank].trim()) nextNonBlank++; }
+        const k = nextNonBlank;
+        const next = k < lines.length ? /^(\s*)([-*+]|\d{1,9}[.)])\s+/.exec(lines[k]) : null;
+        if (!list || !next || /\d/.test(next[2]) !== list.ordered) flushList();
+        i++;
+        continue;
+      }
+      if (line.includes("|") && !para.length && isRule(lines[i + 1])) {
+        flushList();
+        const table = el("table", "md-table");
+        const row = (src_, tag) => { const tr = el("tr"); for (const c of cells(src_)) { const td = el(tag); inline(c, td); tr.appendChild(td); } table.appendChild(tr); };
+        row(line, "th");
+        for (i += 2; i < lines.length && lines[i].includes("|"); i++) row(lines[i], "td");
+        add(table);
+        continue;
+      }
+      flushList();
+      if (!para.length) paraAt = i;
+      para.push(line);
+      i++;
+    }
+    flushPara();
+    return frag;
+  }
+
+  root.CorvinMarkdown = { render, localTarget, linkMessage };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The canvas panel (ADR-2371 / CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring; 2026-12-26 full paint program): a persistent,
+// multi-canvas drawing surface shared between the person and the agent. A canvas is a server-side, versioned document of typed
+// layers (stroke_group/image/text), each tagged `added_by: "user"|"agent"`, and lives across sessions.
+//
+// This module is the ONE paint program. It is mounted by the VS Code side chat (ide_chat) AND by the web console's main chat
+// (core/console/.../chat/CanvasPane.tsx, which carries a vendored copy of this file). It never talks to the network: everything
+// goes through the host's postMessage relay. The host answers with canvasList / canvasState / canvasStreamEvent /
+// canvasAssetFetched / canvasAssetResult / canvasError; a `canvasRefresh` request asks it to re-read the open canvas.
+//
+//   const p = CorvinCanvasPanel.mount(container, { post(msg), onMaximizeChange(bool) -> (optional) });
+//   p.handle(message)   // feed every message the host posts
+//   p.destroy()
+//
+// Mutations the host forwards as `canvasOp` (op, layer, baseVersion):
+//   add_stroke_layer | add_text_layer | add_image_layer  - append a layer
+//   remove_layers    layer = { source_ids: [...] }
+//   merge_layers     layer = { layer_id, source_ids: [...], group? }   (stroke layers only; one layer comes out)
+//   update_layer     layer = { layer_id, <any of group, opacity, shadow, style, text, font, x, y, w, h> }
+//   restore_layers   layer = { remove_ids?: [...], layers?: [{ index, layer }] }   (undo)
+// Further requests: canvasRename { canvasId, title }, canvasDelete { canvasId }; the host answers with a new canvasList and,
+// when the open drawing was renamed, its canvasState.
+// The panel sends ONE op at a time and waits for the host's answer before the next: a canvasState or canvasError that carries the
+// op's `opId`. canvasError { message, for: <request type>, opId?, status? }: `status` is the HTTP status, absent when there was no
+// answer at all. Only a 4xx is a refusal; after anything else the op is kept and sent again (every op is safe to repeat).
+// canvasFlush { canvasId, ops: [{ op, layer }] }: what was not saved when the drawing was left or the panel removed. The host
+// stores it for THAT canvas, in order, without an answer. A host answers for the canvas that is open
+// when the answer arrives, never for one the person has left. `canvas.ops` lists what the server can store; without it (an older
+// CorvinOS) only strokes, plain text and images are offered, because everything else would be lost on saving.
+(function (root) {
+  "use strict";
+
+  const CW = 960, CH = 600, BG = "#ffffff", MAX_ZOOM = 3, MAX_BTN_ROOM = 42, ROUND_RADIUS = 10, GRID = 40;
+  const CHANGED_SINCE = "Somebody changed this since, so it stays as it is.";
+  const MAX_TEXT = 5000;        // characters of one text layer; the server refuses more
+  const SHAPES = ["rect", "round-rect", "diamond", "ellipse", "triangle", "star", "hexagon", "line", "arrow"];
+  const TOOLS = ["select", "pen", "eraser", ...SHAPES, "text"];
+  const LABEL = {
+    select: "Select", pen: "Pen", eraser: "Eraser", rect: "Rectangle", "round-rect": "Process box", diamond: "Decision",
+    ellipse: "Ellipse", triangle: "Triangle", star: "Star", hexagon: "Hexagon", line: "Line", arrow: "Arrow", text: "Text",
+  };
+  const WIDTHS = [1, 2, 4, 8, 16, 24];
+  const PALETTE = ["#24292f", "#ffffff", "#e5484d", "#f76808", "#f5a524", "#ffe066", "#30a46c", "#0091ff", "#8e4ec6", "#ec4899", "#6b7280", "#7c2d12"];
+  const FAMILIES = ["sans-serif", "serif", "monospace", "Georgia", "Arial", "Courier New", "Impact", "Comic Sans MS"];
+  const SIZES = [12, 16, 20, 24, 32, 48, 64, 96];
+  const DASHES = ["solid", "dashed", "dotted"];
+  const ALIGNS = ["left", "center", "right"];
+  const SHADOW_DEFAULT = { color: "rgba(0,0,0,0.35)", blur: 8, dx: 4, dy: 4 };
+
+  const ICONS = {
+    maximize: '<path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/>',
+    minimize: '<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M20 15h-5v5"/><path d="M4 15h5v5"/>',
+    select: '<path d="M6 3l12 10h-6l3 7-3 1-3-7-3 4z"/>',
+    pen: '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>',
+    eraser: '<path d="M4 16l10-11 6 6-8 9H8z"/><path d="M9 11l6 6"/><path d="M12 20h8"/>',
+    rect: '<rect x="4" y="6" width="16" height="12"/>',
+    "round-rect": '<rect x="4" y="6" width="16" height="12" rx="5"/>',
+    diamond: '<path d="M12 3l9 9-9 9-9-9z"/>',
+    ellipse: '<ellipse cx="12" cy="12" rx="9" ry="7"/>',
+    triangle: '<path d="M12 4l9 16H3z"/>',
+    star: '<path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/>',
+    hexagon: '<path d="M8 4h8l5 8-5 8H8l-5-8z"/>',
+    line: '<path d="M5 19L19 5"/>',
+    arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
+    text: '<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>',
+    image: '<rect x="3" y="5" width="18" height="14"/><path d="M5 17l5-5 4 4 2-2 3 3"/><circle cx="16" cy="9" r="1.5"/>',
+    save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/>',
+    back: '<path d="M10 6l-6 6 6 6"/><path d="M4 12h16"/>',
+  };
+  function iconSvg(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
+  }
+
+  // Self-contained styles: both hosts get the identical look without depending on each host's stylesheet.
+  const STYLE_ID = "corvin-canvas-panel-style";
+  const STYLE = `
+.canvas-panel{position:relative;
+--cp-bg:var(--vscode-editor-background,#1f1f1f);--cp-surface:var(--vscode-sideBar-background,#181818);
+--cp-fg:var(--vscode-foreground,#cccccc);--cp-border:var(--vscode-panel-border,#2b2b2b);
+--cp-accent:var(--vscode-focusBorder,#0078d4);--cp-hover:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.31));
+--cp-input:var(--vscode-dropdown-background,#313131);--cp-input-border:var(--vscode-dropdown-border,#3c3c3c);
+--cp-btn:var(--vscode-button-background,#0078d4);--cp-btn-fg:var(--vscode-button-foreground,#ffffff);
+--cp-btn-hover:var(--vscode-button-hoverBackground,#026ec1);--cp-sel:var(--vscode-list-activeSelectionBackground,#04395e);
+--cp-sel-fg:var(--vscode-list-activeSelectionForeground,#ffffff);
+font-family:var(--vscode-font-family,"Segoe UI",system-ui,sans-serif);font-size:13px;color:var(--cp-fg)}
+.canvas-panel button,.canvas-panel select,.canvas-panel input{font:inherit;color:inherit}
+.canvas-panel button:focus-visible,.canvas-panel select:focus-visible,.canvas-panel input:focus-visible{outline:1px solid var(--cp-accent);outline-offset:-1px}
+.canvas-panel select{height:24px;background:var(--cp-input);color:var(--cp-fg);border:1px solid var(--cp-input-border);border-radius:2px;font-size:12px;padding:0 4px}
+.canvas-panel option{background:var(--cp-input);color:var(--cp-fg)}
+.canvas-panel input[type=checkbox]{accent-color:var(--cp-btn);margin:0;width:14px;height:14px}
+.canvas-panel .canvas-fill-label{font-size:12px;display:flex;align-items:center;gap:4px;padding:0 2px}
+.canvas-menubar{display:flex;gap:0;padding:0 0 0 4px;border-bottom:1px solid var(--cp-border);align-items:center;flex-wrap:wrap;background:var(--cp-surface);min-height:36px}
+.canvas-menu-btn{background:none;border:0;padding:4px 8px;border-radius:4px;cursor:pointer}
+.canvas-menu-btn:hover,.canvas-menu-btn[aria-expanded="true"]{background:var(--cp-hover)}
+.canvas-dropdown{position:absolute;z-index:50;min-width:220px;background:var(--vscode-menu-background,#1f1f1f);color:var(--vscode-menu-foreground,#cccccc);border:1px solid var(--vscode-menu-border,#454545);border-radius:5px;box-shadow:0 2px 8px rgba(0,0,0,.36);padding:4px}
+.canvas-dropdown button{display:flex;width:100%;justify-content:space-between;gap:24px;background:none;border:0;border-radius:3px;padding:3px 16px;text-align:left;cursor:pointer}
+.canvas-dropdown button:hover:not([disabled]){background:var(--vscode-menu-selectionBackground,#0078d4);color:var(--vscode-menu-selectionForeground,#ffffff)}
+.canvas-dropdown button[disabled]{opacity:.4;cursor:default}
+.canvas-dropdown .sep{height:1px;margin:4px 6px;background:var(--vscode-menu-separatorBackground,#454545)}
+.canvas-dropdown .kbd{opacity:.7;font-size:12px}
+.canvas-bar{display:flex;flex-wrap:wrap;gap:4px;padding:2px 4px;align-items:center;background:var(--cp-surface);border-bottom:1px solid var(--cp-border)}
+.canvas-tool{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 4px;border:1px solid transparent;border-radius:4px;background:none;cursor:pointer}
+.canvas-tool:hover{background:var(--cp-hover)}
+.canvas-tool[aria-pressed="true"]{background:var(--vscode-inputOption-activeBackground,rgba(36,137,219,.32));border-color:var(--cp-accent)}
+.canvas-tool svg,.canvas-image svg,.canvas-save svg,.canvas-close svg{width:16px;height:16px}
+.canvas-new,.canvas-refresh{height:26px;padding:0 12px;border:0;border-radius:2px;background:var(--cp-btn);color:var(--cp-btn-fg);cursor:pointer}
+.canvas-new:hover,.canvas-refresh:hover{background:var(--cp-btn-hover)}
+.canvas-image,.canvas-save,.canvas-close{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 8px;border:0;border-radius:4px;background:none;cursor:pointer;font-size:12px}
+.canvas-image:hover,.canvas-save:hover,.canvas-close:hover{background:var(--cp-hover)}
+.canvas-swatches{display:inline-flex;gap:2px;flex-wrap:wrap}
+.canvas-swatch{width:16px;height:16px;border-radius:2px;border:1px solid var(--cp-input-border);padding:0;cursor:pointer}
+.canvas-swatch[aria-pressed="true"]{outline:2px solid var(--cp-accent);outline-offset:1px}
+.canvas-color{width:24px;height:22px;padding:0;border:1px solid var(--cp-input-border);background:var(--cp-input);border-radius:2px}
+.canvas-body{display:flex;flex:1 1 auto;min-height:0;gap:0}
+.canvas-stage{position:relative;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--cp-bg)}
+.canvas-stage-canvas{display:block;touch-action:none;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.36)}
+.canvas-maximize{position:absolute;z-index:5;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:4px;background:var(--cp-btn);cursor:pointer}
+.canvas-panel button.canvas-maximize{color:var(--cp-btn-fg)}
+.canvas-panel button.canvas-maximize:hover{background:var(--cp-btn-hover)}
+.canvas-maximize svg{width:22px;height:22px}
+.canvas-text-editor{position:absolute;z-index:6;border:1px dashed var(--cp-accent);background:transparent;outline:none;resize:none;overflow:hidden;white-space:pre;padding:0;margin:0;min-width:40px;min-height:1em}
+.canvas-status{font-size:12px;padding:2px 8px;min-height:18px;opacity:.85;background:var(--cp-surface);border-top:1px solid var(--cp-border)}
+.canvas-status[hidden]{display:none}
+.canvas-status button{margin-left:6px;font:inherit;cursor:pointer;color:inherit;background:transparent;border:1px solid currentColor;border-radius:4px;padding:0 6px}
+.canvas-status.error{color:var(--vscode-errorForeground,#f85149)}
+.canvas-layers{width:200px;flex:0 0 auto;overflow-y:auto;background:var(--cp-surface);border-left:1px solid var(--cp-border);font-size:13px;padding:0}
+.canvas-layers-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px 4px}
+.canvas-layers-empty{padding:4px 8px}
+.canvas-group{padding:0}
+.canvas-group-head{display:flex;align-items:center;gap:4px;font-weight:700;height:22px;padding:0 6px}
+.canvas-group-head:hover,.canvas-layer-row:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
+.canvas-group-head .canvas-group-toggle{background:none;border:0;cursor:pointer;padding:0;width:14px}
+.canvas-group-head .canvas-layer-kind{text-transform:none}
+.canvas-layer-row{display:flex;align-items:center;gap:4px;height:22px;padding:0 6px 0 20px;cursor:pointer}
+.canvas-layer-row.selected{background:var(--cp-sel);color:var(--cp-sel-fg)}
+.canvas-layer-kind{flex:1;text-transform:capitalize;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.canvas-layer-who{border-radius:9px;padding:0 6px;font-size:10px;background:var(--vscode-badge-background,#616161);color:var(--vscode-badge-foreground,#f8f8f8)}
+.canvas-layer-del{background:none;border:0;cursor:pointer;opacity:.7;padding:0 2px}
+.canvas-picker-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;align-items:center}
+.canvas-picker-list{padding:0;overflow-y:auto}
+.canvas-picker-row{display:flex;align-items:center;gap:8px;height:24px;padding:0 8px}
+.canvas-picker-row:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
+.canvas-panel .canvas-picker-open{background:none;border:0;color:var(--vscode-textLink-foreground,#4daafc);cursor:pointer;flex:1;text-align:left}
+.canvas-empty{font-size:12px;padding:6px 8px;opacity:.7}
+.muted{opacity:.7}
+.canvas-panel [hidden]{display:none!important}
+.canvas-title{margin-left:auto;padding:0 10px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.canvas-row-btn{background:none;border:0;border-radius:3px;padding:1px 6px;cursor:pointer;font-size:12px}
+.canvas-row-btn:hover{background:var(--cp-hover)}
+.canvas-row-btn.danger{color:var(--vscode-errorForeground,#f85149)}
+.canvas-name-input{height:22px;flex:1;min-width:80px;background:var(--vscode-input-background,var(--cp-input));color:var(--cp-fg);border:1px solid var(--cp-accent);border-radius:2px;padding:0 6px}
+.canvas-panel.narrow .canvas-body{flex-direction:column}
+.canvas-panel.narrow .canvas-stage{padding-right:42px;box-sizing:border-box}
+.canvas-panel.narrow .canvas-layers{width:auto!important;max-height:92px;border-left:0;border-top:1px solid var(--cp-border)}
+.canvas-panel.narrow .canvas-image span,.canvas-panel.narrow .canvas-save span,.canvas-panel.narrow .canvas-close span{display:none}
+html[data-ide-theme] .canvas-panel,html[data-theme="light"] .canvas-panel{
+--cp-bg:hsl(var(--muted));--cp-surface:hsl(var(--card));--cp-fg:hsl(var(--foreground));--cp-border:hsl(var(--border));
+--cp-accent:hsl(var(--primary));--cp-hover:hsl(var(--foreground)/.1);--cp-input:hsl(var(--background));--cp-input-border:hsl(var(--border));
+--cp-btn:hsl(var(--primary));--cp-btn-fg:hsl(var(--primary-foreground));--cp-btn-hover:hsl(var(--primary)/.88);
+--cp-sel:hsl(var(--primary)/.22);--cp-sel-fg:hsl(var(--foreground))}
+html[data-ide-theme] .canvas-dropdown,html[data-theme="light"] .canvas-dropdown{background:hsl(var(--popover));color:hsl(var(--popover-foreground));border-color:hsl(var(--border))}
+html[data-ide-theme] .canvas-group-head:hover,html[data-ide-theme] .canvas-layer-row:not(.selected):hover,html[data-ide-theme] .canvas-picker-row:hover,
+html[data-theme="light"] .canvas-group-head:hover,html[data-theme="light"] .canvas-layer-row:not(.selected):hover,html[data-theme="light"] .canvas-picker-row:hover{background:var(--cp-hover)}
+`;
+  function ensureStyles(doc) {
+    if (!doc || doc.getElementById(STYLE_ID)) return;
+    const s = doc.createElement("style");
+    s.id = STYLE_ID;
+    // A webview that only allows nonce-carrying styles (the VS Code side chat) silently drops one without it.
+    const nonce = doc.querySelector("style[nonce],script[nonce]")?.nonce;
+    if (nonce) s.setAttribute("nonce", nonce);
+    s.textContent = STYLE;
+    doc.head.append(s);
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const css = (n, p) => { Object.assign(n.style, p); return n; };
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+  const fontString = (st, family) => `${st.italic ? "italic " : ""}${st.bold ? "bold " : ""}${st.size || 24}px ${family || "sans-serif"}`;
+
+  /** Splits text into lines; an empty string is one empty line so a caret/box still has a height. */
+  function wrapLines(text) { return String(text == null ? "" : text).split("\n"); }
+
+  /** Traces the outline of a closed shape between the two diagonal corners `p` bounds. Returns false for open shapes
+   * (line/arrow) that the caller strokes itself. Shared by stroke and fill so they can never disagree. */
+  function tracePath(ctx, shape, p) {
+    const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+    const w = Math.abs(p[1][0] - p[0][0]), h = Math.abs(p[1][1] - p[0][1]);
+    const cx = x + w / 2, cy = y + h / 2;
+    ctx.beginPath();
+    if (shape === "rect") { ctx.rect(x, y, w, h); return true; }
+    if (shape === "round-rect") {
+      const r = Math.min(ROUND_RADIUS, w / 2, h / 2);
+      if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+      return true;
+    }
+    if (shape === "diamond") { ctx.moveTo(cx, y); ctx.lineTo(x + w, cy); ctx.lineTo(cx, y + h); ctx.lineTo(x, cy); ctx.closePath(); return true; }
+    if (shape === "ellipse") { ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2); return true; }
+    if (shape === "triangle") { ctx.moveTo(cx, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); return true; }
+    if (shape === "hexagon") {
+      ctx.moveTo(x + w / 4, y); ctx.lineTo(x + (3 * w) / 4, y); ctx.lineTo(x + w, cy); ctx.lineTo(x + (3 * w) / 4, y + h);
+      ctx.lineTo(x + w / 4, y + h); ctx.lineTo(x, cy); ctx.closePath(); return true;
+    }
+    if (shape === "star") {
+      const R = Math.min(w, h) / 2, r = R * 0.45;
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5, rad = i % 2 === 0 ? R : r;
+        const px = cx + rad * Math.cos(a), py = cy + rad * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      return true;
+    }
+    return false;
+  }
+
+  function applyDash(ctx, dash, width) {
+    if (dash === "dashed") ctx.setLineDash([width * 3, width * 2]);
+    else if (dash === "dotted") { ctx.lineCap = "round"; ctx.setLineDash([0.1, width * 2]); }
+    else ctx.setLineDash([]);
+  }
+
+  function applyShadow(ctx, sh) {
+    if (!sh) { ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; return; }
+    ctx.shadowColor = sh.color || SHADOW_DEFAULT.color;
+    ctx.shadowBlur = sh.blur != null ? sh.blur : SHADOW_DEFAULT.blur;
+    ctx.shadowOffsetX = sh.dx != null ? sh.dx : SHADOW_DEFAULT.dx;
+    ctx.shadowOffsetY = sh.dy != null ? sh.dy : SHADOW_DEFAULT.dy;
+  }
+
+  function drawStroke(ctx, s) {
+    const p = s.points;
+    if (!p || !p.length || (s.shape && p.length < 2)) return;
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = s.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    applyDash(ctx, s.dash || "solid", s.width);
+    if (s.fill && s.shape && tracePath(ctx, s.shape, p)) {
+      ctx.save();
+      ctx.fillStyle = s.fill_color || s.fillColor || s.color;
+      ctx.fill();
+      ctx.restore();
+    }
+    if (s.shape === "line" || s.shape === "arrow") {
+      ctx.beginPath();
+      ctx.moveTo(p[0][0], p[0][1]);
+      ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+      ctx.stroke();
+      if (s.shape === "arrow") {
+        const end = p[p.length - 1], a = Math.atan2(end[1] - p[0][1], end[0] - p[0][0]);
+        const len = 10 + s.width * 2;
+        ctx.beginPath();
+        ctx.moveTo(end[0], end[1]);
+        ctx.lineTo(end[0] - len * Math.cos(a - Math.PI / 7), end[1] - len * Math.sin(a - Math.PI / 7));
+        ctx.lineTo(end[0] - len * Math.cos(a + Math.PI / 7), end[1] - len * Math.sin(a + Math.PI / 7));
+        ctx.closePath();
+        ctx.fillStyle = s.color;
+        ctx.fill();
+      }
+    } else if (s.shape && tracePath(ctx, s.shape, p)) {
+      ctx.stroke();
+    } else {
+      // pen (freehand) or eraser: a plain polyline. An eraser stroke carries the background colour, so it reads as removal.
+      ctx.beginPath();
+      ctx.moveTo(p[0][0], p[0][1]);
+      if (p.length === 1) ctx.lineTo(p[0][0] + 0.01, p[0][1]);
+      for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+      // A path drawn point by point (a heart, a leaf) is filled too when asked; fill() closes it itself.
+      if (s.fill && p.length > 2) {
+        ctx.save();
+        ctx.fillStyle = s.fill_color || s.fillColor || s.color;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.stroke();
+    }
+  }
+
+  /** Lays out and draws a (possibly multi-line) text block with its top-left at (x, y). Returns its size in document units. */
+  function drawTextBlock(ctx, layer) {
+    const st = layer.style || {};
+    const family = layer.font || "sans-serif";
+    const size = Math.max(6, Number(st.size) || 24);
+    const lineH = size * 1.2;
+    const lines = wrapLines(layer.text);
+    ctx.font = fontString(st, family);
+    ctx.textBaseline = "top";
+    ctx.fillStyle = st.color || "#24292f";
+    const widths = lines.map((l) => ctx.measureText(l).width);
+    const blockW = Math.max(0, ...widths);
+    lines.forEach((line, i) => {
+      const lw = widths[i];
+      let dx = 0;
+      if (st.align === "center") dx = (blockW - lw) / 2;
+      else if (st.align === "right") dx = blockW - lw;
+      ctx.fillText(line, layer.x + dx, layer.y + i * lineH);
+    });
+    return { w: blockW, h: lines.length * lineH };
+  }
+
+  function drawLayer(ctx, layer, assets) {
+    if (layer.hiddenLocal) return;
+    ctx.save();
+    ctx.globalAlpha = clamp01(layer.opacity == null ? 1 : layer.opacity);
+    applyShadow(ctx, layer.shadow);
+    if (layer.type === "stroke_group") {
+      for (const s of layer.strokes || []) {
+        ctx.save();
+        ctx.globalAlpha *= clamp01(s.opacity == null ? 1 : s.opacity);
+        applyShadow(ctx, s.shadow);
+        drawStroke(ctx, s);
+        ctx.restore();
+      }
+    } else if (layer.type === "text") {
+      drawTextBlock(ctx, layer);
+    } else if (layer.type === "image") {
+      const img = assets.get(layer.asset_ref);
+      if (img && img.complete) ctx.drawImage(img, layer.x, layer.y, layer.w || img.width, layer.h || img.height);
+    }
+    ctx.restore();
+  }
+
+  /** One layer that cannot be drawn must not take the whole drawing with it. Returns whether it was drawn. */
+  function drawLayerSafe(ctx, layer, assets) {
+    ctx.save();
+    try { drawLayer(ctx, layer, assets); return true; } catch { return false; } finally { ctx.restore(); }
+  }
+
+  /** A freehand path as it is stored: neighbouring points the eye cannot tell apart are dropped, coordinates get one decimal.
+   * A pointer reports hundreds of points per second; storing them all makes every later op and repaint slower. */
+  function simplifyPath(points, min = 1.2, max = 5000) {
+    const round = (p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
+    const out = [];
+    for (let i = 0; i < points.length; i++) {
+      const last = out[out.length - 1];
+      if (!last || i === points.length - 1 || Math.hypot(points[i][0] - last[0], points[i][1] - last[1]) >= min) out.push(round(points[i]));
+    }
+    if (out.length <= max) return out;
+    const step = out.length / max;
+    return Array.from({ length: max }, (_, i) => out[i === max - 1 ? out.length - 1 : Math.floor(i * step)]);
+  }
+
+  /** What undoes an op, given the layers BEFORE it was applied. null when the op would change nothing. */
+  function inverseOp(op, payload, layers) {
+    const at = (ids) => layers.map((layer, index) => ({ index, layer })).filter((e) => ids.includes(e.layer.layer_id));
+    if (op.startsWith("add_")) return { op: "remove_layers", layer: { source_ids: [payload.layer_id] } };
+    if (op === "remove_layers") { const gone = at(payload.source_ids); return gone.length ? { op: "restore_layers", layer: { layers: gone } } : null; }
+    if (op === "merge_layers") return { op: "restore_layers", layer: { remove_ids: [payload.layer_id], layers: at(payload.source_ids) } };
+    if (op === "update_layer") {
+      const before = layers.find((l) => l.layer_id === payload.layer_id);
+      if (!before) return null;
+      const back = { layer_id: payload.layer_id };
+      for (const k of Object.keys(payload)) if (k !== "layer_id") back[k] = before[k] === undefined ? null : before[k];
+      return { op, layer: back };
+    }
+    return null;
+  }
+
+  /** The same value, whatever object it is; "not set" is the same as null. */
+  function same(a, b) { return JSON.stringify(a ?? null) === JSON.stringify(b ?? null); }
+
+  /** Bounding box of a layer in document units, for hit-testing and selection outlines. `measure` is a 2D context (or null:
+   * then text is estimated from its size, which is good enough for hit-testing in tests). */
+  function layerBBox(layer, measure) {
+    if (layer.type === "image") return { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
+    if (layer.type === "text") {
+      const st = layer.style || {}, size = Math.max(6, Number(st.size) || 24);
+      const lines = wrapLines(layer.text);
+      let w = 0;
+      for (const l of lines) {
+        const lw = measure ? (measure.font = fontString(st, layer.font), measure.measureText(l).width) : l.length * size * 0.6;
+        if (lw > w) w = lw;
+      }
+      return { x: layer.x, y: layer.y, w, h: lines.length * size * 1.2 };
+    }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of layer.strokes || []) {
+      const pad = (s.width || 1) / 2;
+      for (const p of s.points || []) {
+        x0 = Math.min(x0, p[0] - pad); y0 = Math.min(y0, p[1] - pad);
+        x1 = Math.max(x1, p[0] + pad); y1 = Math.max(y1, p[1] + pad);
+      }
+    }
+    if (!isFinite(x0)) return { x: 0, y: 0, w: 0, h: 0 };
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  function hitLayer(layers, p, measure) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      if (l.hiddenLocal) continue;
+      const b = layerBBox(l, measure);
+      const pad = l.type === "stroke_group" ? 4 : 0;
+      if (p[0] >= b.x - pad && p[0] <= b.x + b.w + pad && p[1] >= b.y - pad && p[1] <= b.y + b.h + pad) return l;
+    }
+    return null;
+  }
+
+  function shiftLayerStrokes(strokes, dx, dy) {
+    return (strokes || []).map((s) => ({ ...s, points: (s.points || []).map((p) => [p[0] + dx, p[1] + dy]) }));
+  }
+
+  function mount(container, opts = {}) {
+    const post = opts.post || (() => {});
+    ensureStyles(container.ownerDocument || document);
+
+    let list = [];
+    let canvas = null;
+    let tool = "pen";
+    const style = {
+      color: "#24292f", width: 4, fillOn: false, fillColor: "#fde68a", dash: "solid", opacity: 1,
+      shadowOn: false, shadowColor: SHADOW_DEFAULT.color, shadowBlur: 8,
+      font: "sans-serif", size: 24, bold: false, italic: false, align: "left",
+    };
+    let draft = null;
+    let scale = 1;
+    let textEdit = null;        // { layerId|null, x, y, text, layer props } while a text block is being typed
+    let drag = null;            // { id, start:[x,y], orig:{x,y}, dx, dy } while moving a text/image layer
+    let selected = new Set();   // selected layer ids
+    let activeId = null;        // the layer the style controls read from / the text editor reopens
+    let showGrid = false;
+    let maximized = false;
+    // A host whose "maximise" only fills its own view (the VS Code side bar) names it accordingly.
+    const [maxLabel, restoreLabel] = opts.maximizeLabels || ["Full screen", "Exit full screen"];
+    let menuOpen = null;
+    const collapsed = new Set();
+    let undoStack = [];         // what this viewer did on this drawing, newest last: { batch, undo: op, redo: op }
+    let redoStack = [];
+    let batchSeq = 0;           // ops of one action (group five layers) are undone together
+    const assets = new Map();
+    const pendingAssetFetch = new Set();
+    const layerVis = new Map(); // layer_id -> false when hidden in this view only (the backend has no such field)
+    let assetReqSeq = 0;
+    const assetReqs = new Map();
+    let pendingImageImport = null;
+    let opQueue = [];
+    let current = null;         // the op the host is working on
+    let inFlight = false;
+    let refreshing = false;
+    let idle = [];              // what waits for the last op to be saved: { fn, leaving? } (leaving the drawing, undo)
+    let pumping = false;
+    let gone = false;           // destroyed: whatever still arrives is ignored
+    let opSeq = 0;
+    let retryTimer = null;      // set while an op that got no answer waits for its next try
+    let slowTimer = null;       // offers "Leave anyway" when saving takes long
+    let seenVersion = 0;        // newest version the live stream reported while an op was in flight
+    let layerSeq = 0;
+
+    const wrap = css(el("div", "canvas-panel"), { display: "flex", flexDirection: "column", gap: "6px", width: "100%", height: "100%", minHeight: "0", minWidth: "0", boxSizing: "border-box" });
+    const status = el("div", "canvas-status muted");
+    function showStatus(text, isError) {
+      status.textContent = text || "";
+      status.classList.toggle("error", !!isError);
+      status.hidden = !canvas && !text;
+    }
+
+    // ---- picker: saved canvases ----------------------------------------------------------------------------------------------
+    const picker = el("div", "canvas-picker");
+    const pickerList = el("div", "canvas-picker-list");
+    const openNew = () => leave({ type: "canvasOpen", title: `Drawing ${new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` });
+    const newBtn = el("button", "canvas-new", "New canvas");
+    newBtn.type = "button";
+    newBtn.addEventListener("click", openNew);
+    const refreshBtn = el("button", "canvas-refresh", "Refresh");
+    refreshBtn.type = "button";
+    refreshBtn.addEventListener("click", () => post({ type: "canvasList" }));
+    const pickerBar = el("div", "canvas-picker-bar");
+    pickerBar.append(newBtn, refreshBtn);
+    picker.append(pickerBar, pickerList);
+
+    function renderPicker() {
+      pickerList.textContent = "";
+      if (!list.length) { pickerList.append(el("div", "muted canvas-empty", "No canvases yet - start a new one.")); return; }
+      for (const c of list.slice().sort((a, b) => b.updated_at - a.updated_at)) {
+        const row = el("div", "canvas-picker-row");
+        const title = el("button", "canvas-picker-open", c.title || "Untitled");
+        title.type = "button";
+        title.addEventListener("click", () => post({ type: "canvasOpen", canvasId: c.canvas_id }));
+        const meta = el("span", "muted", `${(c.layers || []).length} layer${(c.layers || []).length === 1 ? "" : "s"}`);
+        const rename = el("button", "canvas-row-btn", "Rename");
+        rename.type = "button";
+        rename.setAttribute("aria-label", `Rename ${c.title || "Untitled"}`);
+        rename.addEventListener("click", () => askName(title, c.title || "", (name) => post({ type: "canvasRename", canvasId: c.canvas_id, title: name })));
+        const del = el("button", "canvas-row-btn", "Delete");
+        del.type = "button";
+        del.setAttribute("aria-label", `Delete ${c.title || "Untitled"}`);
+        // The second click deletes: a drawing cannot be brought back.
+        del.addEventListener("click", () => {
+          if (del.classList.contains("danger")) { del.disabled = true; post({ type: "canvasDelete", canvasId: c.canvas_id }); return; }
+          del.classList.add("danger");
+          del.textContent = "Delete for good?";
+          setTimeout(() => { del.classList.remove("danger"); del.textContent = "Delete"; }, 4000);
+        });
+        row.append(title, meta, rename, del);
+        pickerList.append(row);
+      }
+    }
+    /** Swaps `node` for a text field until Enter (keeps the name) or Escape / leaving it. */
+    function askName(node, value, done) {
+      const box = el("input", "canvas-name-input");
+      box.type = "text";
+      box.value = value;
+      box.maxLength = 200;
+      box.setAttribute("aria-label", "Name of the drawing");
+      let open = true;
+      const close = (keep) => {
+        if (!open) return;
+        open = false;
+        const name = box.value.trim();
+        box.replaceWith(node);
+        if (keep && name && name !== value) done(name);
+      };
+      box.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") close(true); else if (e.key === "Escape") close(false);
+      });
+      box.addEventListener("blur", () => close(false));
+      node.replaceWith(box);
+      box.focus();
+      box.select();
+    }
+
+    // ---- editor -------------------------------------------------------------------------------------------------------------
+    const editor = css(el("div", "canvas-editor"), { display: "none", flexDirection: "column", gap: "4px", flex: "1 1 auto", minHeight: "0" });
+
+    const menubar = el("div", "canvas-menubar");
+    menubar.setAttribute("role", "menubar");
+    const dropdown = el("div", "canvas-dropdown");
+    dropdown.hidden = true;
+    dropdown.setAttribute("role", "menu");
+    wrap.style.position = "relative";
+    wrap.append(dropdown);
+
+    const MENUS = [
+      { label: "File", items: () => [
+        { label: "New canvas", run: openNew },
+        { label: "Rename...", run: () => askName(titleEl, canvas.title || "", (name) => post({ type: "canvasRename", canvasId: canvas.canvas_id, title: name })), disabled: !canvas },
+        { label: "Insert image...", run: () => fileInput.click() },
+        { label: "Save as PNG...", run: saveAsPng, disabled: !canvas },
+        { sep: true },
+        { label: "Back to list", run: () => leave({ type: "canvasClose" }) },
+      ] },
+      { label: "Edit", items: () => [
+        { label: "Undo", kbd: "Ctrl+Z", run: () => travel("undo"), disabled: !undoStack.length },
+        { label: "Redo", kbd: "Ctrl+Shift+Z", run: () => travel("redo"), disabled: !redoStack.length },
+        { label: "Select all", kbd: "Ctrl+A", run: () => { selected = new Set((layersOrEmpty()).map((l) => l.layer_id)); renderLayers(); paint(); } },
+        { label: "Clear selection", run: () => { selected = new Set(); renderLayers(); paint(); } },
+        { label: "Delete selected", kbd: "Del", run: deleteSelected, disabled: !selected.size },
+        { label: "Duplicate selected", kbd: "Ctrl+D", run: duplicateSelected, disabled: !selected.size },
+      ] },
+      { label: "View", items: () => [
+        { label: maximized ? restoreLabel : maxLabel, run: () => setMaximized(!maximized) },
+        { label: showGrid ? "Hide grid" : "Show grid", run: () => { showGrid = !showGrid; paint(); } },
+      ] },
+      { label: "Layer", items: () => [
+        { label: "Merge selected strokes", kbd: "Ctrl+M", run: mergeSelected, disabled: selectedStrokeIds().length < 2 },
+        { label: "Group selected", kbd: "Ctrl+G", run: () => groupSelected(true), disabled: !selected.size },
+        { label: "Ungroup selected", run: () => groupSelected(false), disabled: !selected.size },
+        { sep: true },
+        { label: "Hide/show selected (this view)", run: toggleSelectedVisibility, disabled: !selected.size },
+        { label: "Opacity 100% (selected)", run: () => setSelectedOpacity(1), disabled: !selected.size },
+        { label: "Opacity 50% (selected)", run: () => setSelectedOpacity(0.5), disabled: !selected.size },
+      ] },
+      { label: "Shape", items: () => (isLegacy() ? [] : SHAPES).map((s) => ({ label: LABEL[s], run: () => setTool(s) })).concat([
+        { sep: true }, { label: "Freehand pen", run: () => setTool("pen") }, { label: "Eraser", run: () => setTool("eraser") },
+      ]) },
+      { label: "Text", items: () => [
+        { label: "New text", run: () => setTool("text") },
+        { label: "Edit selected text", kbd: "Dbl-click", run: () => { const t = selectedTextLayer(); if (t) openTextEditor(t); }, disabled: !selectedTextLayer() },
+        { sep: true },
+        { label: "Bold (selected text)", run: () => setSelectedTextStyle({ bold: !(selectedTextLayer() || {}).style?.bold }), disabled: !selectedTextLayer() },
+        { label: "Italic (selected text)", run: () => setSelectedTextStyle({ italic: !(selectedTextLayer() || {}).style?.italic }), disabled: !selectedTextLayer() },
+        { label: "Align left", run: () => setSelectedTextStyle({ align: "left" }), disabled: !selectedTextLayer() },
+        { label: "Align center", run: () => setSelectedTextStyle({ align: "center" }), disabled: !selectedTextLayer() },
+        { label: "Align right", run: () => setSelectedTextStyle({ align: "right" }), disabled: !selectedTextLayer() },
+      ] },
+      { label: "Effect", items: () => [
+        { label: style.shadowOn ? "Shadow: on" : "Shadow: off", run: () => { style.shadowOn = !style.shadowOn; renderToolbarState(); } },
+        { label: "Shadow on selected", run: () => setSelectedShadow(true), disabled: !selected.size },
+        { label: "Shadow off on selected", run: () => setSelectedShadow(false), disabled: !selected.size },
+        { sep: true },
+        { label: style.fillOn ? "Fill: on" : "Fill: off", run: () => { style.fillOn = !style.fillOn; renderToolbarState(); } },
+        { label: "Dashed line", run: () => { style.dash = "dashed"; renderToolbarState(); } },
+        { label: "Solid line", run: () => { style.dash = "solid"; renderToolbarState(); } },
+      ] },
+    ];
+
+    function closeMenu() { menuOpen = null; dropdown.hidden = true; for (const b of menubar.querySelectorAll(".canvas-menu-btn")) b.setAttribute("aria-expanded", "false"); }
+    function openMenu(idx, btn) {
+      if (menuOpen === idx) { closeMenu(); return; }
+      menuOpen = idx;
+      dropdown.textContent = "";
+      for (const item of MENUS[idx].items()) {
+        if (item.sep) { dropdown.append(el("div", "sep")); continue; }
+        const b = el("button", null);
+        b.type = "button";
+        b.setAttribute("role", "menuitem");
+        b.disabled = !!item.disabled;
+        b.append(document.createTextNode(item.label));
+        if (item.kbd) b.append(el("span", "kbd", item.kbd));
+        b.addEventListener("click", () => { closeMenu(); item.run(); });
+        dropdown.append(b);
+      }
+      const r = btn.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+      css(dropdown, { left: `${r.left - wr.left}px`, top: `${r.bottom - wr.top + 2}px` });
+      dropdown.hidden = false;
+      for (const b of menubar.querySelectorAll(".canvas-menu-btn")) b.setAttribute("aria-expanded", String(b === btn));
+    }
+    // Arrow keys as in any menu bar: down into a menu, up and down in it, left and right to the next one, Escape back out.
+    function onMenuKey(e) {
+      const bar = [...menubar.querySelectorAll(".canvas-menu-btn")];
+      const items = () => [...dropdown.querySelectorAll("button:not([disabled])")];
+      const inMenu = dropdown.contains(e.target);
+      const at = inMenu ? menuOpen : bar.indexOf(e.target);
+      if (at < 0 || at === null) return;
+      const go = (i) => { const list = items(); if (list.length) list[(i + list.length) % list.length].focus(); };
+      const show = (i, enter) => {
+        const n = (i + bar.length) % bar.length;
+        bar[n].focus();
+        if (menuOpen !== null && menuOpen !== n) openMenu(n, bar[n]);
+        if (enter) go(0);
+      };
+      if (e.key === "ArrowDown") { if (inMenu) go(items().indexOf(e.target) + 1); else { if (menuOpen !== at) openMenu(at, bar[at]); go(0); } }
+      else if (e.key === "ArrowUp" && inMenu) go(items().indexOf(e.target) - 1);
+      else if (e.key === "Home" && inMenu) go(0);
+      else if (e.key === "End" && inMenu) go(-1);
+      else if (e.key === "ArrowRight") show(at + 1, inMenu);
+      else if (e.key === "ArrowLeft") show(at - 1, inMenu);
+      else if (e.key === "Escape" && menuOpen !== null) { closeMenu(); bar[at].focus(); }
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    menubar.addEventListener("keydown", onMenuKey);
+    dropdown.addEventListener("keydown", onMenuKey);
+    MENUS.forEach((m, idx) => {
+      const b = el("button", "canvas-menu-btn", m.label);
+      b.type = "button";
+      b.setAttribute("aria-haspopup", "menu");
+      b.setAttribute("aria-expanded", "false");
+      b.addEventListener("click", () => openMenu(idx, b));
+      menubar.append(b);
+    });
+    const titleEl = el("span", "canvas-title");
+    menubar.append(titleEl);
+
+    const toolbar = el("div", "canvas-bar");
+    toolbar.setAttribute("role", "toolbar");
+    toolbar.setAttribute("aria-label", "Canvas tools");
+    const toolBtns = {};
+    for (const t of TOOLS) {
+      const b = el("button", "canvas-tool");
+      b.type = "button";
+      b.innerHTML = iconSvg(t);
+      b.title = LABEL[t];
+      b.setAttribute("aria-label", LABEL[t]);
+      b.dataset.tool = t;
+      b.addEventListener("click", () => setTool(t));
+      toolBtns[t] = b;
+      toolbar.append(b);
+    }
+    const swatches = el("span", "canvas-swatches");
+    const swatchBtns = [];
+    for (const c of PALETTE) {
+      const b = el("button", "canvas-swatch");
+      b.type = "button";
+      b.title = c;
+      b.style.background = c;
+      b.addEventListener("click", () => setColor(c));
+      swatchBtns.push([c, b]);
+      swatches.append(b);
+    }
+    const colorInput = el("input", "canvas-color");
+    colorInput.type = "color";
+    colorInput.value = style.color;
+    colorInput.setAttribute("aria-label", "Colour");
+    colorInput.addEventListener("input", () => setColor(colorInput.value));
+    const fillCheck = el("input");
+    fillCheck.type = "checkbox";
+    fillCheck.addEventListener("change", () => { style.fillOn = fillCheck.checked; });
+    const fillLabel = el("label", "canvas-fill-label", " Fill");
+    fillLabel.prepend(fillCheck);
+    const fillInput = el("input", "canvas-color canvas-fill-color");
+    fillInput.type = "color";
+    fillInput.value = style.fillColor;
+    fillInput.title = "Fill colour";
+    fillInput.setAttribute("aria-label", "Fill colour");
+    fillInput.addEventListener("input", () => { style.fillColor = fillInput.value; style.fillOn = true; renderToolbarState(); });
+    const widthSel = el("select", "canvas-width");
+    widthSel.setAttribute("aria-label", "Stroke width");
+    for (const w of WIDTHS) { const o = el("option", null, `${w} px`); o.value = String(w); widthSel.append(o); }
+    widthSel.addEventListener("change", () => { style.width = Number(widthSel.value) || 4; });
+    const dashSel = el("select", "canvas-dash");
+    dashSel.setAttribute("aria-label", "Line style");
+    for (const d of DASHES) { const o = el("option", null, d); o.value = d; dashSel.append(o); }
+    dashSel.addEventListener("change", () => { style.dash = dashSel.value; });
+    const opacitySel = el("select", "canvas-opacity");
+    opacitySel.setAttribute("aria-label", "Opacity");
+    for (const v of [1, 0.75, 0.5, 0.25]) { const o = el("option", null, `${Math.round(v * 100)}%`); o.value = String(v); opacitySel.append(o); }
+    opacitySel.addEventListener("change", () => { style.opacity = Number(opacitySel.value) || 1; });
+    const shadowCheck = el("input");
+    shadowCheck.type = "checkbox";
+    shadowCheck.addEventListener("change", () => { style.shadowOn = shadowCheck.checked; });
+    const shadowLabel = el("label", "canvas-fill-label", " Shadow");
+    shadowLabel.prepend(shadowCheck);
+    const fontSel = el("select", "canvas-font");
+    fontSel.setAttribute("aria-label", "Font");
+    for (const f of FAMILIES) { const o = el("option", null, f); o.value = f; o.style.fontFamily = f; fontSel.append(o); }
+    fontSel.addEventListener("change", () => { style.font = fontSel.value; applyTextStyleFromControls(); });
+    const sizeSel = el("select", "canvas-size");
+    sizeSel.setAttribute("aria-label", "Text size");
+    for (const s of SIZES) { const o = el("option", null, `${s} px`); o.value = String(s); sizeSel.append(o); }
+    sizeSel.addEventListener("change", () => { style.size = Number(sizeSel.value) || 24; applyTextStyleFromControls(); });
+    const boldBtn = el("button", "canvas-tool", "B");
+    boldBtn.type = "button";
+    boldBtn.style.fontWeight = "700";
+    boldBtn.addEventListener("click", () => { style.bold = !style.bold; applyTextStyleFromControls(); renderToolbarState(); });
+    const italicBtn = el("button", "canvas-tool", "I");
+    italicBtn.type = "button";
+    italicBtn.style.fontStyle = "italic";
+    italicBtn.addEventListener("click", () => { style.italic = !style.italic; applyTextStyleFromControls(); renderToolbarState(); });
+    const alignSel = el("select", "canvas-align");
+    alignSel.setAttribute("aria-label", "Text alignment");
+    for (const a of ALIGNS) { const o = el("option", null, a); o.value = a; alignSel.append(o); }
+    alignSel.addEventListener("change", () => { style.align = alignSel.value; applyTextStyleFromControls(); });
+    const imageBtn = el("button", "canvas-image", "Insert image...");
+    imageBtn.type = "button";
+    imageBtn.innerHTML = `${iconSvg("image")}<span>Insert image...</span>`;
+    const fileInput = el("input", "canvas-file-input");
+    fileInput.type = "file";
+    fileInput.accept = "image/png,image/jpeg,image/webp";
+    fileInput.hidden = true;
+    imageBtn.addEventListener("click", () => fileInput.click());
+    const saveBtn = el("button", "canvas-save", "Save as image...");
+    saveBtn.type = "button";
+    saveBtn.innerHTML = `${iconSvg("save")}<span>Save as image...</span>`;
+    saveBtn.addEventListener("click", saveAsPng);
+    const closeBtn = el("button", "canvas-close", "Back to list");
+    closeBtn.type = "button";
+    closeBtn.innerHTML = `${iconSvg("back")}<span>Back to list</span>`;
+    closeBtn.addEventListener("click", () => leave({ type: "canvasClose" }));
+    toolbar.append(swatches, colorInput, fillLabel, fillInput, widthSel, dashSel, opacitySel, shadowLabel, fontSel, sizeSel, boldBtn, italicBtn, alignSel, imageBtn, fileInput, saveBtn, closeBtn);
+
+    const body = css(el("div", "canvas-body"), { display: "flex", flex: "1 1 auto", minHeight: "0", gap: "6px" });
+    const stage = css(el("div", "canvas-stage"), { position: "relative", flex: "1 1 auto", minHeight: "0", minWidth: "0", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" });
+    const stageCanvas = css(el("canvas", "canvas-stage-canvas"), { display: "block", touchAction: "none" });
+    stageCanvas.tabIndex = 0;
+    stage.append(stageCanvas);
+    const textArea = el("textarea", "canvas-text-editor");
+    textArea.spellcheck = false;
+    textArea.hidden = true;
+    textArea.maxLength = MAX_TEXT;
+    stage.append(textArea);
+    const maximizeBtn = el("button", "canvas-maximize");
+    maximizeBtn.type = "button";
+    function renderMaximizeBtn() {
+      maximizeBtn.innerHTML = iconSvg(maximized ? "minimize" : "maximize");
+      maximizeBtn.title = maximized ? `${restoreLabel} (Esc)` : maxLabel;
+      maximizeBtn.setAttribute("aria-label", maximizeBtn.title);
+      maximizeBtn.setAttribute("aria-pressed", String(maximized));
+    }
+    function setMaximized(on) {
+      maximized = on;
+      renderMaximizeBtn();
+      opts.onMaximizeChange?.(maximized);
+      fit();
+    }
+    renderMaximizeBtn();
+    maximizeBtn.addEventListener("click", () => setMaximized(!maximized));
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && maximized && !textEdit) { e.preventDefault(); setMaximized(false); } }, true);
+    stage.append(maximizeBtn);
+
+    const layersPanel = el("div", "canvas-layers");
+    body.append(stage, layersPanel);
+    editor.append(menubar, toolbar, body);
+    wrap.append(picker, editor, status);
+    container.append(wrap);
+    const ctx = stageCanvas.getContext("2d");
+    const measureCtx = (container.ownerDocument || document).createElement("canvas").getContext("2d");
+
+    function layersOrEmpty() { return (canvas && Array.isArray(canvas.layers)) ? canvas.layers : []; }
+    function selectedStrokeIds() {
+      return layersOrEmpty().filter((l) => selected.has(l.layer_id) && l.type === "stroke_group").map((l) => l.layer_id);
+    }
+    function selectedTextLayer() {
+      const t = layersOrEmpty().filter((l) => selected.has(l.layer_id) && l.type === "text");
+      return t.length ? t[t.length - 1] : null;
+    }
+
+    function setTool(t) {
+      tool = t;
+      if (t !== "text") commitText();
+      for (const [k, b] of Object.entries(toolBtns)) b.setAttribute("aria-pressed", String(k === t));
+    }
+    function setColor(c) {
+      style.color = c;
+      colorInput.value = c;
+      // A colour pick while a text layer is selected recolours that text too (not while typing - the editor reads style.color).
+      if (!textEdit && selectedTextLayer()) applyTextStyleFromControls();
+      renderToolbarState();
+    }
+    function renderToolbarState() {
+      for (const [c, b] of swatchBtns) b.setAttribute("aria-pressed", String(c.toLowerCase() === style.color.toLowerCase()));
+      fillCheck.checked = style.fillOn;
+      fillInput.value = style.fillColor;
+      shadowCheck.checked = style.shadowOn;
+      widthSel.value = String(style.width);
+      dashSel.value = style.dash;
+      opacitySel.value = String(style.opacity);
+      fontSel.value = style.font;
+      sizeSel.value = String(style.size);
+      alignSel.value = style.align;
+      boldBtn.setAttribute("aria-pressed", String(!!style.bold));
+      italicBtn.setAttribute("aria-pressed", String(!!style.italic));
+      colorInput.value = style.color;
+    }
+
+    function ensureAsset(ref) {
+      if (!ref || assets.has(ref) || pendingAssetFetch.has(ref)) return;
+      pendingAssetFetch.add(ref);
+      const id = `a${++assetReqSeq}`;
+      assetReqs.set(id, () => {});
+      post({ type: "canvasFetchAsset", id, assetId: ref });
+    }
+
+    const base = (container.ownerDocument || document).createElement("canvas");
+    /** Draws the document (no grid, no selection) into a context scaled to document units. */
+    function drawDocument(c) {
+      let broken = 0;
+      for (const layer of layersOrEmpty()) {
+        if (layerVis.get(layer.layer_id) === false) continue;
+        if (textEdit && textEdit.layerId === layer.layer_id) continue; // the editor shows this one live instead
+        if (layer.type === "image") ensureAsset(layer.asset_ref);
+        const shown = drag && drag.id === layer.layer_id ? { ...layer, x: drag.orig.x + drag.dx, y: drag.orig.y + drag.dy } : layer;
+        if (!drawLayerSafe(c, shown, assets)) broken++;
+      }
+      // Not saved yet, already drawn: a stroke must not vanish while the console answers.
+      for (const p of [current, ...opQueue]) {
+        if (p && p.op.startsWith("add_") && !layersOrEmpty().some((l) => l.layer_id === p.layer.layer_id)) drawLayerSafe(c, p.layer, assets);
+      }
+      return broken;
+    }
+    function paint() {
+      base.width = stageCanvas.width;
+      base.height = stageCanvas.height;
+      const c = base.getContext("2d");
+      c.fillStyle = BG;
+      c.fillRect(0, 0, base.width, base.height);
+      c.setTransform(base.width / CW, 0, 0, base.height / CH, 0, 0);
+      if (showGrid) {
+        c.strokeStyle = "rgba(0,0,0,0.07)";
+        c.lineWidth = 1;
+        for (let x = GRID; x < CW; x += GRID) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, CH); c.stroke(); }
+        for (let y = GRID; y < CH; y += GRID) { c.beginPath(); c.moveTo(0, y); c.lineTo(CW, y); c.stroke(); }
+      }
+      const broken = drawDocument(c);
+      if (broken) showStatus(`${broken} layer${broken === 1 ? "" : "s"} could not be drawn. Delete it in the layer list.`, true);
+      paintTop();
+    }
+    /** The saved picture plus what changes with every pointer move: the stroke being drawn, the text being typed, the selection. */
+    function paintTop() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (base.width && base.height) ctx.drawImage(base, 0, 0);
+      ctx.setTransform(stageCanvas.width / CW, 0, 0, stageCanvas.height / CH, 0, 0);
+      if (textEdit) drawLayerSafe(ctx, textEditLayer(), assets);
+      if (draft) drawLayerSafe(ctx, { type: "stroke_group", strokes: [draft] }, assets);
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#f5a524";
+      for (const layer of selected.size ? layersOrEmpty() : []) {
+        if (!selected.has(layer.layer_id) || layerVis.get(layer.layer_id) === false) continue;
+        const b = layerBBox(layer, measureCtx);
+        const moved = drag && drag.id === layer.layer_id ? [drag.dx, drag.dy] : [0, 0];
+        ctx.strokeRect(b.x - 4 + moved[0], b.y - 4 + moved[1], b.w + 8, b.h + 8);
+      }
+      ctx.restore();
+      positionTextArea();
+    }
+
+    function fit() {
+      const rw = stage.clientWidth, rh = stage.clientHeight;
+      if (!rw || !rh) return;
+      // The maximize button sits beside the drawing; a narrow view keeps room for it on the right only (the stage's padding).
+      const narrow = wrap.classList.contains("narrow");
+      scale = Math.max(0.05, Math.min((rw - (narrow ? MAX_BTN_ROOM + 4 : 2 * MAX_BTN_ROOM)) / CW, rh / CH, MAX_ZOOM));
+      const cw = Math.max(1, Math.floor(CW * scale)), ch = Math.max(1, Math.floor(CH * scale));
+      const dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
+      css(stageCanvas, { width: `${cw}px`, height: `${ch}px` });
+      const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+      if (stageCanvas.width !== bw || stageCanvas.height !== bh) { stageCanvas.width = bw; stageCanvas.height = bh; }
+      css(maximizeBtn, { left: `${stageCanvas.offsetLeft + cw + 6}px`, top: `${stageCanvas.offsetTop}px` });
+      paint();
+    }
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      wrap.classList.toggle("narrow", wrap.clientWidth > 0 && wrap.clientWidth < 600);
+      fit();
+    }) : null;
+    if (ro) { ro.observe(stage); ro.observe(wrap); }
+
+    // ---- layer panel: layers folded by group (an agent turn, a task, or a merge group) -----------------------------------
+    function renderLayers() {
+      layersPanel.textContent = "";
+      layersPanel.append(el("div", "canvas-layers-title", "Layers"));
+      const layers = layersOrEmpty();
+      if (!layers.length) { layersPanel.append(el("div", "muted canvas-layers-empty", "No layers yet.")); return; }
+      // Newest first, like a paint program's layer stack; consecutive layers sharing a group become one folded entry.
+      const rows = layers.slice().reverse();
+      const seen = new Set();
+      for (const layer of rows) {
+        if (seen.has(layer.layer_id)) continue;
+        if (layer.group) {
+          const members = rows.filter((l) => l.group === layer.group);
+          members.forEach((m) => seen.add(m.layer_id));
+          layersPanel.append(groupBlock(layer.group, members));
+        } else {
+          seen.add(layer.layer_id);
+          layersPanel.append(layerRow(layer));
+        }
+      }
+    }
+    function groupBlock(groupId, members) {
+      const box = el("div", "canvas-group");
+      const head = el("div", "canvas-group-head");
+      const isCollapsed = collapsed.has(groupId);
+      const toggle = el("button", "canvas-group-toggle", isCollapsed ? "+" : "-");
+      toggle.type = "button";
+      toggle.title = isCollapsed ? "Expand group" : "Collapse group";
+      toggle.addEventListener("click", () => { if (isCollapsed) collapsed.delete(groupId); else collapsed.add(groupId); renderLayers(); });
+      const who = members.some((m) => m.added_by === "agent") ? "Agent" : "You";
+      const label = el("span", "canvas-layer-kind", `${groupId.length > 14 ? groupId.slice(0, 14) + "..." : groupId} (${members.length})`);
+      const sel = el("input");
+      sel.type = "checkbox";
+      sel.title = "Select the whole group";
+      sel.checked = members.every((m) => selected.has(m.layer_id));
+      sel.addEventListener("change", () => { for (const m of members) { if (sel.checked) selected.add(m.layer_id); else selected.delete(m.layer_id); } renderLayers(); paint(); });
+      const whoEl = el("span", `canvas-layer-who who-${who === "Agent" ? "agent" : "user"}`, who);
+      head.append(toggle, sel, label, whoEl);
+      box.append(head);
+      if (!isCollapsed) for (const m of members) box.append(layerRow(m));
+      return box;
+    }
+    function layerRow(layer) {
+      const row = el("div", "canvas-layer-row" + (selected.has(layer.layer_id) ? " selected" : ""));
+      const sel = el("input");
+      sel.type = "checkbox";
+      sel.checked = selected.has(layer.layer_id);
+      sel.title = "Select";
+      sel.addEventListener("change", () => { if (sel.checked) selected.add(layer.layer_id); else selected.delete(layer.layer_id); activeId = layer.layer_id; renderLayers(); paint(); });
+      const vis = el("input");
+      vis.type = "checkbox";
+      vis.checked = layerVis.get(layer.layer_id) !== false;
+      vis.title = "Show/hide in this view only (not saved)";
+      vis.addEventListener("change", () => { layerVis.set(layer.layer_id, vis.checked); paint(); });
+      const label = layer.type === "text" ? `text: ${String(layer.text || "").split("\n")[0].slice(0, 18)}` : layer.type.replace("_", " ");
+      const kind = el("span", "canvas-layer-kind", label);
+      const who = el("span", `canvas-layer-who who-${layer.added_by}`, layer.added_by === "agent" ? "Agent" : "You");
+      const del = el("button", "canvas-layer-del", "x");
+      del.type = "button";
+      del.title = "Delete this layer";
+      del.setAttribute("aria-label", "Delete this layer");
+      del.addEventListener("click", (e) => { e.stopPropagation(); submitOp("remove_layers", { source_ids: [layer.layer_id] }); });
+      row.addEventListener("click", (e) => {
+        if (e.target === sel || e.target === vis || e.target === del) return;
+        activeId = layer.layer_id;
+        if (e.shiftKey) { if (selected.has(layer.layer_id)) selected.delete(layer.layer_id); else selected.add(layer.layer_id); }
+        else { selected = new Set([layer.layer_id]); }
+        renderLayers(); paint();
+      });
+      row.append(sel, vis, kind, who, del);
+      return row;
+    }
+
+    // ---- hit-testing / pointer -----------------------------------------------------------------------------------------------
+    const at = (e) => {
+      const r = stageCanvas.getBoundingClientRect();
+      return [(e.clientX - r.left) * (CW / r.width), (e.clientY - r.top) * (CH / r.height)];
+    };
+
+    // ---- text editor: a real multi-line textarea over the stage, with a live preview on the canvas -------------------------
+    function textEditLayer() {
+      return {
+        type: "text", layer_id: textEdit.layerId || "__draft", x: textEdit.x, y: textEdit.y,
+        text: textEdit.text, font: textEdit.font, style: { ...textEdit.style }, shadow: textEdit.shadow, opacity: textEdit.opacity,
+        strokes: [], added_by: "user",
+      };
+    }
+    function positionTextArea() {
+      if (!textEdit) { textArea.hidden = true; return; }
+      const sx = stageCanvas.offsetLeft, sy = stageCanvas.offsetTop;
+      const size = Math.max(6, Number(textEdit.style.size) || 24) * scale;
+      css(textArea, {
+        left: `${sx + textEdit.x * scale}px`, top: `${sy + textEdit.y * scale}px`,
+        font: fontString({ ...textEdit.style, size: size }, textEdit.font),
+        color: textEdit.style.color, lineHeight: "1.2",
+        width: `${Math.max(40, (layerBBox(textEditLayer(), measureCtx).w + 16) * scale)}px`,
+        height: `${Math.max(size * 1.2, (wrapLines(textEdit.text).length * size * 1.2) + 4)}px`,
+        textAlign: textEdit.style.align,
+      });
+      textArea.hidden = false;
+    }
+    function openTextEditor(layer) {
+      if (!can("update_layer")) { tellOld(); return; }
+      selected = new Set([layer.layer_id]);
+      beginTextEdit(layer.layer_id, layer);
+    }
+    function beginTextEdit(layerId, layer, before) {
+      const now = { x: layer.x, y: layer.y, text: String(layer.text || ""), font: layer.font || "sans-serif",
+        style: { ...(layer.style || {}) }, shadow: layer.shadow || null, opacity: layer.opacity == null ? 1 : layer.opacity };
+      textEdit = { ...now, layerId, before: before || now };
+      loadEditorStyleFrom(textEdit.style, textEdit.font);
+      showTextEditor();
+    }
+    function openNewText(p) {
+      commitText();
+      textEdit = { layerId: null, x: Math.round(p[0]), y: Math.round(p[1]), text: "", font: style.font,
+        style: textStyleFromControls(), shadow: style.shadowOn ? { ...SHADOW_DEFAULT, color: style.shadowColor, blur: style.shadowBlur } : null, opacity: style.opacity };
+      showTextEditor();
+    }
+    function showTextEditor() {
+      textArea.value = textEdit.text;
+      positionTextArea();
+      textArea.focus();
+      renderToolbarState();
+      paint();
+    }
+    function textStyleFromControls() {
+      return { size: style.size, bold: style.bold, italic: style.italic, align: style.align, color: style.color };
+    }
+    function loadEditorStyleFrom(st, family) {
+      style.size = Number(st.size) || style.size;
+      style.bold = !!st.bold;
+      style.italic = !!st.italic;
+      style.align = st.align || "left";
+      style.color = st.color || style.color;
+      style.font = family || style.font;
+      renderToolbarState();
+    }
+    /** Style controls change the text being typed (live) or the selected committed text layer (as an update op). */
+    function applyTextStyleFromControls() {
+      if (textEdit) {
+        textEdit.font = style.font;
+        textEdit.style = textStyleFromControls();
+        paint();
+        return;
+      }
+      const t = selectedTextLayer();
+      if (t) submitOp("update_layer", { layer_id: t.layer_id, font: style.font, style: textStyleFromControls() });
+    }
+    function setSelectedTextStyle(partial) {
+      const t = selectedTextLayer();
+      if (!t) return;
+      const st = { ...(t.style || {}), ...partial };
+      if ("bold" in partial) style.bold = !!partial.bold;
+      if ("italic" in partial) style.italic = !!partial.italic;
+      if ("align" in partial) style.align = partial.align;
+      renderToolbarState();
+      submitOp("update_layer", { layer_id: t.layer_id, style: st });
+    }
+    /** What the text being typed amounts to: a new text layer, or the CHANGED fields of the edited one (somebody else may have
+     * moved it meanwhile). Empty text on a new block is nothing; on an existing block it deletes the block. */
+    function textOp() {
+      if (!textEdit) return null;
+      const te = textEdit, there = te.layerId && layersOrEmpty().some((l) => l.layer_id === te.layerId);
+      if (there) {
+        if (!te.text.trim()) return { op: "remove_layers", layer: { source_ids: [te.layerId] } };
+        const now = { text: te.text, x: te.x, y: te.y, style: te.style, font: te.font, shadow: te.shadow, opacity: te.opacity };
+        const changed = Object.keys(now).filter((k) => !same(now[k], te.before[k]));
+        return changed.length ? { op: "update_layer", layer: Object.fromEntries([["layer_id", te.layerId], ...changed.map((k) => [k, now[k]])]) } : null;
+      }
+      if (!te.text.trim()) return null;
+      return { op: "add_text_layer", layer: { layer_id: newLayerId(), type: "text", created_at: Date.now() / 1000, text: te.text, x: te.x, y: te.y,
+        font: te.font, style: te.style, shadow: te.shadow || undefined, opacity: te.opacity } };
+    }
+    function commitText() {
+      if (!textEdit) return;
+      const made = textOp();
+      textEdit = null;
+      textArea.hidden = true;
+      if (made) submitOp(made.op, made.layer);
+      paint();
+    }
+    /** A text that could not be saved goes back into the editor. */
+    function reopenText(failed) {
+      if (textEdit || typeof failed.layer.text !== "string") return;
+      const l = { ...layersOrEmpty().find((x) => x.layer_id === failed.layer.layer_id), ...failed.layer };
+      beginTextEdit(failed.op === "update_layer" ? l.layer_id : null, l, {});
+    }
+    function cancelText() {
+      textEdit = null;
+      textArea.hidden = true;
+      paint();
+    }
+    textArea.addEventListener("input", () => {
+      if (!textEdit) return;
+      textEdit.text = textArea.value;
+      if (textArea.value.length >= MAX_TEXT) showStatus(`One text holds up to ${MAX_TEXT} characters. Put the rest into a second one.`, true);
+      positionTextArea();
+      paint();
+    });
+    textArea.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commitText(); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelText(); }
+    });
+
+    // ---- ops: one at a time, each against the version the previous one produced ----------------------------------------------
+    function newLayerId() { return `l${Date.now().toString(36)}${++layerSeq}`; }
+    /** An older CorvinOS (no `ops` in the canvas) stores strokes, plain text and images and drops everything else. */
+    function isLegacy() { return !!canvas && !Array.isArray(canvas.ops); }
+    function can(op) { return !canvas || (isLegacy() ? op.startsWith("add_") : canvas.ops.includes(op)); }
+    function tellOld() { showStatus("This needs a newer CorvinOS: the connected one cannot save it.", true); }
+
+    /** `batch`: ops of one action, undone together. `entry` + `direction`: this op IS an undo or redo of that history entry. */
+    function submitOp(op, layer, { batch = ++batchSeq, entry = null, direction = null } = {}) {
+      if (!canvas) return;
+      if (!can(op)) { tellOld(); return; }
+      opQueue.push({ op, layer, batch, entry, direction });
+      if (op.startsWith("add_")) paint();
+      pumpOps();
+    }
+    /** Sends the next op, or runs what waited for all of them - one at a time, because an undo queues ops of its own. */
+    function pumpOps() {
+      if (pumping) return;
+      pumping = true;
+      try {
+        while (canvas && !inFlight && !refreshing) {
+          if (opQueue.length) startOp(opQueue.shift());
+          else if (idle.length && !assetReqs.size) idle.shift().fn();
+          else break;
+        }
+      } finally { pumping = false; }
+      renderSaving();
+    }
+    function startOp(next) {
+      const layer = narrowOp(next);
+      if (!layer) {
+        if (typeof next.layer.text === "string" && !next.entry) reopenText({ ...next, op: "add_text_layer" });
+        showStatus(next.entry ? CHANGED_SINCE : "That layer is no longer on the canvas.", !next.entry);
+        return;
+      }
+      if (next.entry && Object.keys(layer).length < Object.keys(next.layer).length) showStatus(CHANGED_SINCE, false);
+      current = { ...next, layer, id: `o${++opSeq}`, tries: 0 };
+      inFlight = true;
+      if (!current.entry) {
+        const undo = inverseOp(current.op, layer, layersOrEmpty());
+        if (undo) {
+          current.entry = { batch: current.batch, undo, redo: { op: current.op, layer } };
+          undoStack.push(current.entry);
+          if (undoStack.length > 200) undoStack.shift();
+          redoStack = [];
+        }
+      }
+      sendCurrent();
+    }
+    function sendCurrent() {
+      retryTimer = null;
+      post({ type: "canvasOp", op: current.op, layer: current.layer, baseVersion: canvas.version, opId: current.id });
+    }
+    /** The op without what is gone by now: layers somebody deleted, and - for an undo - values somebody changed after us.
+     * null = nothing left to do. */
+    function narrowOp({ op, layer, entry, direction }) {
+      const byId = new Map(layersOrEmpty().map((l) => [l.layer_id, l]));
+      if (op === "remove_layers" || op === "merge_layers") {
+        const ids = layer.source_ids.filter((id) => byId.has(id));
+        return ids.length < (op === "merge_layers" ? 2 : 1) ? null : { ...layer, source_ids: ids };
+      }
+      if (op !== "update_layer") return layer;
+      const now = byId.get(layer.layer_id);
+      if (!now) return null;
+      if (!direction || !entry.after) return layer;
+      const keys = Object.keys(layer).filter((k) => k !== "layer_id" && same(now[k], entry.after[k]));
+      return keys.length ? Object.fromEntries([["layer_id", layer.layer_id], ...keys.map((k) => [k, layer[k]])]) : null;
+    }
+    /** The host answered the current op with the new document. */
+    function opSaved(doc) {
+      const { op, layer, entry } = current;
+      // What the layer looks like now is what an undo expects to find; if it finds something else, somebody changed it.
+      const now = op === "update_layer" && entry && (doc.layers || []).find((l) => l.layer_id === layer.layer_id);
+      if (now) entry.after = Object.fromEntries(Object.keys(layer).map((k) => [k, now[k]]));
+      if (current.tries) showStatus("", false);
+      current = null;
+      inFlight = false;
+    }
+    /** The current op failed. Only a refusal ends it; an op without an answer is kept, however long the console is away. */
+    function opFailed(message, httpStatus) {
+      const refused = httpStatus >= 400 && httpStatus < 500 && ![401, 408, 429].includes(httpStatus);
+      if (!refused && !(httpStatus >= 500 && current.tries >= 5)) {
+        const pause = Math.min(1000 * 2 ** current.tries++, 15000);
+        showStatus("Not saved yet: the console does not answer. Trying again...", true);
+        retryTimer = setTimeout(sendCurrent, pause);
+        return;
+      }
+      const failed = current;
+      current = null;
+      inFlight = false;
+      // Nothing was changed, so there is nothing to undo; the rest of the same action would be half of it. Others go on.
+      opQueue = opQueue.filter((o) => o.batch !== failed.batch);
+      undoStack = undoStack.filter((e) => e !== failed.entry);
+      redoStack = redoStack.filter((e) => e !== failed.entry);
+      // Whoever was about to leave stays: this is not saved, and here they can see it.
+      idle = idle.filter((w) => !w.leaving);
+      reopenText(failed);
+      showStatus(message, true);
+    }
+    /** Runs `fn` once everything drawn so far is saved. */
+    function whenIdle(fn, leaving = null) { idle.push({ fn, leaving }); pumpOps(); }
+    /** Takes over text still being typed and waits until everything drawn is saved. Resolves to false when it is not. */
+    function settle(ms = 10000) {
+      commitText();
+      if (!unsaved()) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), ms);
+        whenIdle(() => { clearTimeout(timer); resolve(!unsaved()); });
+      });
+    }
+    /** Leaves the open drawing: text being typed and strokes on their way belong to THIS drawing, so they go first. */
+    function leave(message) {
+      commitText();
+      if (!canvas) { post(message); return; }
+      if (!idle.some((w) => w.leaving)) whenIdle(() => post(message), message);
+    }
+    /** Leaving waits for the last op. Say so, and after a while offer to go anyway - the host then goes on trying to save. */
+    function renderSaving(slow = false) {
+      const waiting = idle.find((w) => w.leaving);
+      if (!waiting) { clearTimeout(slowTimer); slowTimer = null; return; }
+      if (!slowTimer) slowTimer = setTimeout(() => renderSaving(true), 3000);
+      if (!slow) { if (!status.querySelector("button") && !retryTimer) showStatus("Saving...", false); return; }
+      showStatus("Not everything is saved yet. ", true);
+      const go = el("button", "canvas-leave", "Leave anyway");
+      go.type = "button";
+      go.title = "What is missing is still saved if the console answers within a minute.";
+      go.addEventListener("click", () => post(waiting.leaving));
+      status.append(go);
+    }
+    /** Everything of the open drawing that has no answer yet, text being typed included; null when all is saved. */
+    function unsaved() {
+      if (!canvas) return null;
+      const typed = textOp();
+      const ops = [...(current ? [current] : []), ...opQueue, ...(typed ? [typed] : [])].map(({ op, layer }) => ({ op, layer }));
+      return ops.length ? { type: "canvasFlush", canvasId: canvas.canvas_id, ops } : null;
+    }
+    function travel(direction) {
+      commitText();
+      whenIdle(() => {
+        const [from, to] = direction === "undo" ? [undoStack, redoStack] : [redoStack, undoStack];
+        const last = from[from.length - 1];
+        if (!last) { showStatus(`Nothing to ${direction}.`, false); return; }
+        if (!can(last[direction].op)) { tellOld(); return; }
+        showStatus("", false);
+        while (from.length && from[from.length - 1].batch === last.batch) {
+          const entry = from.pop();
+          to.push(entry);
+          submitOp(entry[direction].op, entry[direction].layer, { batch: entry.batch, entry, direction });
+        }
+      });
+    }
+    function requestRefresh() {
+      if (refreshing) return;
+      refreshing = true;
+      post({ type: "canvasRefresh" });
+    }
+    /** Another drawing (or none) is open now: nothing of the previous one may reach it. */
+    function resetForCanvas() {
+      const rest = unsaved();
+      if (rest) post(rest);
+      clearTimeout(retryTimer);
+      clearTimeout(slowTimer);
+      retryTimer = slowTimer = null;
+      assetReqs.clear();
+      opQueue = []; idle = []; current = null; inFlight = false; refreshing = false; seenVersion = 0;
+      undoStack = []; redoStack = []; draft = null; drag = null; textEdit = null; activeId = null;
+      textArea.hidden = true;
+      selected = new Set();
+      layerVis.clear();
+      collapsed.clear();
+      showStatus("", false);
+    }
+    function deleteSelected() {
+      const ids = [...selected].filter((id) => layersOrEmpty().some((l) => l.layer_id === id));
+      if (!ids.length) return;
+      selected = new Set();
+      submitOp("remove_layers", { source_ids: ids });
+    }
+    function duplicateSelected() {
+      const batch = ++batchSeq;
+      for (const layer of layersOrEmpty().filter((l) => selected.has(l.layer_id))) {
+        const id = newLayerId();
+        if (layer.type === "stroke_group") {
+          submitOp("add_stroke_layer", { layer_id: id, type: "stroke_group", created_at: Date.now() / 1000, strokes: shiftLayerStrokes(layer.strokes, 20, 20), opacity: layer.opacity, shadow: layer.shadow || undefined }, { batch });
+        } else if (layer.type === "text") {
+          submitOp("add_text_layer", { layer_id: id, type: "text", created_at: Date.now() / 1000, text: layer.text, x: layer.x + 20, y: layer.y + 20, font: layer.font, style: layer.style, opacity: layer.opacity, shadow: layer.shadow || undefined }, { batch });
+        } else if (layer.type === "image") {
+          submitOp("add_image_layer", { layer_id: id, type: "image", created_at: Date.now() / 1000, asset_ref: layer.asset_ref, x: layer.x + 20, y: layer.y + 20, w: layer.w, h: layer.h, opacity: layer.opacity }, { batch });
+        }
+      }
+    }
+    function mergeSelected() {
+      const ids = selectedStrokeIds();
+      if (ids.length < 2) { showStatus("Select at least two stroke layers to merge.", true); return; }
+      const merged = newLayerId();
+      selected = new Set([merged]);
+      submitOp("merge_layers", { layer_id: merged, source_ids: ids });
+    }
+    function groupSelected(on) {
+      const ids = [...selected];
+      if (!ids.length) return;
+      const groupId = on ? `g${Date.now().toString(36)}` : null;
+      const batch = ++batchSeq;
+      for (const id of ids) submitOp("update_layer", { layer_id: id, group: groupId }, { batch });
+    }
+    function toggleSelectedVisibility() {
+      for (const id of selected) layerVis.set(id, layerVis.get(id) === false);
+      renderLayers();
+      paint();
+    }
+    function setSelectedOpacity(v) {
+      const batch = ++batchSeq;
+      for (const id of selected) submitOp("update_layer", { layer_id: id, opacity: v }, { batch });
+    }
+    function setSelectedShadow(on) {
+      const sh = on ? { color: style.shadowColor, blur: style.shadowBlur, dx: SHADOW_DEFAULT.dx, dy: SHADOW_DEFAULT.dy } : null;
+      const batch = ++batchSeq;
+      for (const id of selected) submitOp("update_layer", { layer_id: id, shadow: sh }, { batch });
+    }
+
+    // ---- draw / select on the stage ------------------------------------------------------------------------------------------
+    stageCanvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !canvas) return;
+      closeMenu();
+      const p = at(e);
+      if (textEdit) { commitText(); }
+      if (tool === "text") { e.preventDefault(); openNewText(p); return; }
+      if (tool === "select") {
+        const hit = hitLayer(layersOrEmpty(), p, measureCtx);
+        if (hit) {
+          activeId = hit.layer_id;
+          if (e.shiftKey) { if (selected.has(hit.layer_id)) selected.delete(hit.layer_id); else selected.add(hit.layer_id); }
+          else if (!selected.has(hit.layer_id)) selected = new Set([hit.layer_id]);
+          if (hit.type !== "stroke_group" && selected.has(hit.layer_id) && can("update_layer")) {
+            stageCanvas.setPointerCapture?.(e.pointerId);
+            drag = { id: hit.layer_id, start: p, orig: { x: hit.x, y: hit.y }, dx: 0, dy: 0 };
+          }
+        } else {
+          selected = new Set();
+        }
+        renderLayers();
+        paint();
+        return;
+      }
+      stageCanvas.setPointerCapture?.(e.pointerId);
+      const shape = tool === "pen" || tool === "eraser" ? null : tool;
+      const strokeColor = tool === "eraser" ? BG : style.color;
+      const fillable = shape && shape !== "line" && shape !== "arrow";
+      draft = {
+        points: tool === "pen" || tool === "eraser" ? [p] : [p, p], color: strokeColor,
+        width: tool === "eraser" ? Math.max(style.width, 12) : style.width, shape, fill: style.fillOn && !!fillable,
+        fill_color: style.fillColor, dash: style.dash, opacity: style.opacity,
+        shadow: style.shadowOn ? { color: style.shadowColor, blur: style.shadowBlur, dx: SHADOW_DEFAULT.dx, dy: SHADOW_DEFAULT.dy } : null,
+      };
+      paint();
+    });
+    // A pointerdown carries no click count, so re-opening a text block needs the real double-click event.
+    stageCanvas.addEventListener("dblclick", (e) => {
+      if (!canvas || textEdit) return;
+      const hit = hitLayer(layersOrEmpty(), at(e), measureCtx);
+      if (hit && hit.type === "text") { drag = null; openTextEditor(hit); }
+    });
+    stageCanvas.addEventListener("pointermove", (e) => {
+      if (drag) {
+        const p = at(e);
+        drag.dx = p[0] - drag.start[0];
+        drag.dy = p[1] - drag.start[1];
+        paint();
+        return;
+      }
+      if (!draft) return;
+      const p = at(e);
+      if (draft.shape) draft.points[1] = p; else draft.points.push(p);
+      paintTop();
+    });
+    const finish = () => {
+      if (drag) {
+        const d = drag;
+        drag = null;
+        if (Math.abs(d.dx) + Math.abs(d.dy) > 0.5) submitOp("update_layer", { layer_id: d.id, x: Math.round(d.orig.x + d.dx), y: Math.round(d.orig.y + d.dy) });
+        paint();
+        return;
+      }
+      if (!draft || !canvas) { draft = null; return; }
+      const d = draft;
+      draft = null;
+      const tiny = d.shape && d.shape !== "pen" && Math.hypot(d.points[1][0] - d.points[0][0], d.points[1][1] - d.points[0][1]) < 3;
+      if (!tiny) {
+        const stroke = { points: simplifyPath(d.points, d.shape ? 0 : 1.2), color: d.color, width: d.width, dash: d.dash, opacity: d.opacity };
+        if (d.shape) stroke.shape = d.shape;
+        if (d.fill) { stroke.fill = true; stroke.fill_color = d.fill_color; }
+        if (d.shadow) stroke.shadow = d.shadow;
+        submitOp("add_stroke_layer", { layer_id: newLayerId(), type: "stroke_group", created_at: Date.now() / 1000, strokes: [stroke] });
+      }
+      paint();
+    };
+    stageCanvas.addEventListener("pointerup", finish);
+    stageCanvas.addEventListener("pointercancel", finish);
+
+    /** Uploads an already-base64 image as a new asset and places it as a new layer. Used by "Insert image..." AND by the
+     * lightbox's "Draw on this with the agent" button - same asset/layer path either way. */
+    function importImageB64(b64, name, mime) {
+      if (!canvas) { pendingImageImport = { b64, name, mime }; openNew(); return; }
+      const id = `u${++assetReqSeq}`;
+      assetReqs.set(id, (assetId) => {
+        if (!assetId) { showStatus("The image could not be added. PNG, JPEG and WebP up to 10 MB work.", true); pumpOps(); return; }
+        submitOp("add_image_layer", { layer_id: newLayerId(), type: "image", created_at: Date.now() / 1000, asset_ref: assetId, x: 40, y: 40, w: 240, h: 180 });
+      });
+      post({ type: "canvasUploadAsset", id, dataB64: b64, name: String(name || "image.png").slice(0, 200), mime: mime || "image/png" });
+    }
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      const b64 = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.readAsDataURL(file);
+      });
+      importImageB64(b64, file.name, file.type || "image/png");
+    });
+
+    async function saveAsPng() {
+      // A changed text is in the drawing only once it is saved; without an answer, what is there is exported.
+      await settle(3000);
+      if (!canvas) return;
+      // The drawing alone, always at 1920 x 1200: not the selection, the grid or the size this view happens to have.
+      const out = (container.ownerDocument || document).createElement("canvas");
+      out.width = CW * 2;
+      out.height = CH * 2;
+      const c = out.getContext("2d");
+      c.fillStyle = BG;
+      c.fillRect(0, 0, out.width, out.height);
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      drawDocument(c);
+      const dataUrl = out.toDataURL("image/png");
+      post({ type: "canvasExportPng", dataB64: dataUrl.split(",")[1] || "", suggestedName: `${canvas.title || "drawing"}.png` });
+    }
+
+    // Keyboard shortcuts on the panel itself (ignored while typing in the text editor, which handles its own keys).
+    wrap.addEventListener("keydown", (e) => {
+      if (textEdit && e.target === textArea) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "checkbox") return;
+      if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); travel(e.shiftKey ? "redo" : "undo"); }
+      else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); travel("redo"); }
+      else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); selected = new Set(layersOrEmpty().map((l) => l.layer_id)); renderLayers(); paint(); }
+      else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelected(); }
+      else if (mod && e.key.toLowerCase() === "m") { e.preventDefault(); mergeSelected(); }
+      else if (mod && e.key.toLowerCase() === "g") { e.preventDefault(); groupSelected(true); }
+      else if (e.key === "Delete" || e.key === "Backspace") { if (selected.size && e.target === stageCanvas) { e.preventDefault(); deleteSelected(); } }
+      else if (e.key === "Escape") { if (menuOpen !== null) closeMenu(); else if (!textEdit) selected = new Set(); }
+    });
+    const doc = container.ownerDocument || document;
+    const onOutside = (e) => { if (menuOpen !== null && !menubar.contains(e.target) && !dropdown.contains(e.target)) closeMenu(); };
+    doc.addEventListener("pointerdown", onOutside);
+
+    function showPicker() { editor.style.display = "none"; picker.style.display = ""; status.hidden = !status.textContent; }
+    function showEditor() { picker.style.display = "none"; editor.style.display = "flex"; renderToolbarState(); fit(); }
+    showPicker();
+
+    function handle(m) {
+      if (gone || !m || typeof m !== "object") return;
+      if (m.type === "canvasList") {
+        if (m.error) showStatus(String(m.error), true);          // the list we have is better than an empty one
+        else list = Array.isArray(m.canvases) ? m.canvases : [];
+        if (!canvas) renderPicker();
+      }
+      else if (m.type === "canvasState") {
+        const next = m.canvas || null;
+        if (!next || !canvas || next.canvas_id !== canvas.canvas_id) resetForCanvas();
+        else if (current && m.opId === current.id) opSaved(next);
+        else if (retryTimer) { clearTimeout(retryTimer); retryTimer = setTimeout(sendCurrent, 0); }   // the console is back
+        refreshing = false;
+        // A late answer must never roll the document back to an older version of itself.
+        if (!(next && canvas && next.canvas_id === canvas.canvas_id && next.version < canvas.version)) canvas = next;
+        if (canvas) {
+          titleEl.textContent = canvas.title || "Untitled";
+          titleEl.title = titleEl.textContent;
+          const coming = [current, ...opQueue].filter(Boolean).map((o) => o.layer.layer_id);
+          selected = new Set([...selected].filter((id) => coming.includes(id) || canvas.layers.some((l) => l.layer_id === id)));
+          for (const t of SHAPES) toolBtns[t].hidden = isLegacy();
+          if (isLegacy() && SHAPES.includes(tool)) setTool("pen");
+          showEditor(); renderLayers(); paint();
+          if (m.staleOp) showStatus("The canvas changed meanwhile - your last change was not applied. Reloaded.", true);
+          else if (isLegacy()) showStatus("The connected CorvinOS saves pen strokes, plain text and images. Update it for shapes, layers and styles.", false);
+          if (pendingImageImport) { const imp = pendingImageImport; pendingImageImport = null; importImageB64(imp.b64, imp.name, imp.mime); }
+          // Someone else committed while our op was in flight: re-read before the next op goes out.
+          if (!inFlight && seenVersion > canvas.version) { seenVersion = 0; requestRefresh(); }
+          pumpOps();
+        } else { showPicker(); renderPicker(); }
+      } else if (m.type === "canvasStreamEvent" && m.event && canvas) {
+        const ev = m.event;
+        if (ev.type === "deleted") { requestRefresh(); return; }     // the host finds it gone and closes it
+        // While our own op is in flight the stream also echoes it, often before the answer arrives. Acting on the echo
+        // would send the next op against a version that is already outdated, so only remember how far the server is.
+        if (inFlight) { seenVersion = Math.max(seenVersion, ev.version || 0); return; }
+        if (!(ev.version > canvas.version)) return;
+        if (ev.type === "op" && ev.layer && ev.version === canvas.version + 1) {
+          canvas = { ...canvas, version: ev.version, layers: [...canvas.layers, { ...ev.layer, added_by: ev.added_by }] };
+          renderLayers(); paint();
+        } else {
+          // Layers were changed, or events in between were missed: re-read the whole document instead of guessing.
+          requestRefresh();
+        }
+      } else if (m.type === "canvasAssetFetched" && typeof m.assetId === "string") {
+        pendingAssetFetch.delete(m.assetId);
+        if (m.ok && typeof m.b64 === "string") {
+          const img = new Image();
+          img.onload = paint;
+          img.src = `data:${m.mime || "image/png"};base64,${m.b64}`;
+          assets.set(m.assetId, img);
+        }
+      } else if (m.type === "canvasAssetResult") {
+        const cb = assetReqs.get(m.id);
+        assetReqs.delete(m.id);
+        if (cb) cb(m.ok ? m.assetId : null);
+      } else if (m.type === "canvasError") {
+        const message = String(m.message || "Canvas error.");
+        if (m.for === "canvasRefresh") refreshing = false;
+        if (current && m.opId === current.id) opFailed(message, m.status);
+        else showStatus(message, true);
+        if (canvas) { paint(); pumpOps(); }
+      }
+    }
+
+    return {
+      element: wrap,
+      handle,
+      isOpen: () => !!canvas,
+      importImage: importImageB64,
+      isMaximized: () => maximized,
+      setMaximized,
+      /** true while something drawn or typed is not saved yet - for a warning before the window closes */
+      hasUnsaved: () => !!unsaved(),
+      /** before a host takes the drawing over: see settle() */
+      settle,
+      destroy() {
+        if (canvas) resetForCanvas();     // hands over what is not saved
+        canvas = null;
+        gone = true;
+        if (ro) ro.disconnect(); doc.removeEventListener("pointerdown", onOutside);
+        wrap.remove();
+      },
+    };
+  }
+
+  root.CorvinCanvasPanel = Object.freeze({
+    mount,
+    // Pure helpers, exported for the node tests (no DOM needed).
+    _internal: Object.freeze({ tracePath, drawStroke, drawLayerSafe, simplifyPath, inverseOp, wrapLines, layerBBox, hitLayer, fontString, SHAPES, PALETTE, FAMILIES, SIZES }),
+  });
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script nonce="{{NONCE}}">// The side chat page (CONCEPT-0150, T-0654/T-0655/T-0656 minimal; plugin ADR-0021). A second, separate conversation next to the main chat:
+// it is its own console session (kind "side", parent_sid = the open main chat), so a question here never reaches the running agent. The
+// page draws what the host (vscode/src/sideChat.js) sends and asks it for everything - it never talks to the console itself.
+//
+// host -> page: state {main:{sid,title,running}|null, side:{sid}|null, connection}, history {turns}, event {event}, board {board},
+//               btwResult {status, reason?, text}, error {message}
+// page -> host: ready, send {text}, cancel, btw {text}, pin {text, ref}, note {text}, unpin {id}
+//
+// Passing something to the running agent is ALWAYS a preview and an explicit click ("To agent (btw)" -> the exact text -> "Send to agent");
+// nothing is ever sent there by itself (CONCEPT-0150 section 5).
+(function () {
+  "use strict";
+  const vscode = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : { postMessage() {} };
+  const $ = (id) => document.getElementById(id);
+
+  // Same icon shapes as chat.html's own ICONS map (operator request 2026-12-23) - just the five
+  // this page actually uses, not the whole set.
+  const ICONS = {
+    phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    paperclip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+    pencil: '<path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z"/><path d="M14 7l3 3"/>',
+  };
+  function iconSvg(name) {
+    return `<svg class="svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+  }
+  function setIcon(btn, name) {
+    const el = btn && btn.querySelector("[data-icon]");
+    if (!el) return;
+    el.dataset.icon = name;
+    el.innerHTML = iconSvg(name);
+  }
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = iconSvg(el.dataset.icon);
+  const log = $("side-log");
+  const input = $("side-input");
+  const sendBtn = $("side-send");
+  const btwBtn = $("side-btw");
+  const target = $("side-target");
+  const preview = $("side-preview");
+  const previewText = $("side-preview-text");
+  const boardList = $("side-board-list");
+  const noteInput = $("side-note");
+  const status = $("side-status");
+  let state = { main: null, side: null, connection: "" };
+  let current = null;     // the answer being streamed: { outer, body, text }
+  let busy = false;
+  let spokenWaiting = "";   // heard on a voice call while an answer was running
+  let turnNo = 0;
+
+  const md = (node, text) => {
+    try { node.textContent = ""; node.appendChild(window.CorvinMarkdown.render(text)); } catch { node.textContent = text; }
+  };
+
+  // a link in an answer opens like in the main chat: the host decides what it is and shows it
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a.md-link") : null;
+    if (!a) return;
+    e.preventDefault();
+    const m = a.dataset.kbid ? { type: "openRef", ref: a.dataset.kbid } : window.CorvinMarkdown.linkMessage(a);
+    if (m) vscode.postMessage(m);
+  });
+
+  function bubble(role, text) {
+    const outer = document.createElement("div");
+    outer.className = `msg ${role}`;
+    const col = document.createElement("div");
+    col.className = "col";
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const who = document.createElement("span");
+    who.className = "role";
+    who.textContent = role === "user" ? "You" : "Corvin (side)";
+    meta.append(who);
+    const body = document.createElement("div");
+    body.className = "body";
+    if (role === "assistant") md(body, text || ""); else body.textContent = text || "";
+    col.append(meta, body);
+    outer.append(col);
+    if (role === "assistant") {
+      const tools = document.createElement("div");
+      tools.className = "side-msg-tools";
+      const pin = button("Pin to board", "side-pin", () => vscode.postMessage({ type: "pin", text: body.textContent.slice(0, 2000), ref: outer.dataset.ref || "" }));
+      const pass = button("Pass on as btw", "side-pass", () => openPreview(body.textContent));
+      pass.title = "Opens a preview of the note for the running agent; nothing is sent before you click Send to agent";
+      tools.append(pin, pass);
+      col.append(tools);
+    }
+    log.append(outer);
+    log.scrollTop = log.scrollHeight;
+    return { outer, body, text: text || "" };
+  }
+
+  function button(label, cls, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function line(cls, text) {
+    const d = document.createElement("div");
+    d.className = `side-line ${cls}`;
+    d.textContent = text;
+    log.append(d);
+    log.scrollTop = log.scrollHeight;
+    return d;
+  }
+
+  let lastSent = null;                  // the bubble of the message on its way, taken back when it could not be sent
+  function setBusy(on) {
+    busy = on;
+    if (!on && spokenWaiting) { const t = spokenWaiting; spokenWaiting = ""; setTimeout(() => sendSpoken(t), 0); }
+    sendBtn.dataset.state = on ? "stop" : "send";
+    sendBtn.classList.toggle("stop", on);
+    sendBtn.setAttribute("aria-label", on ? "Stop the answer" : "Send");
+    setIcon(sendBtn, on ? "stop" : "send");
+  }
+
+  function renderTarget() {
+    const m = state.main;
+    target.textContent = m ? `Agent: ${m.title || "Untitled chat"} - ${m.running ? "running" : "idle"}` : "Agent: no chat open";
+    target.classList.toggle("running", !!(m && m.running));
+    btwBtn.disabled = !(m && m.running);
+    btwBtn.title = m && m.running ? "Pass a note to the running answer of the main chat (you see it first)" : "Active while the main chat answers";
+    $("side-preview-send").disabled = !(m && m.running);
+  }
+
+  function renderHistory(turns) {
+    log.textContent = "";
+    current = null;
+    turnNo = 0;
+    setBusy(false);                     // another chat, or a page read again: a running answer says so with its next words
+    if (!turns.length) line("muted", state.side ? "No messages yet." : "Ask on the side - does not reach the agent. The side chat starts with your first question.");
+    for (const t of turns) {
+      const parts = Array.isArray(t.parts) ? t.parts : [];
+      const text = parts.filter((p) => p && p.kind === "text" && typeof p.text === "string").map((p) => p.text).join("\n\n");
+      if (t.btw) continue;
+      turnNo++;
+      if (t.role === "user") bubble("user", text);
+      else if (t.role === "assistant") bubble("assistant", text).outer.dataset.ref = `turn:${turnNo}`;
+    }
+  }
+
+  function renderBoard(board) {
+    boardList.textContent = "";
+    const cards = (board && Array.isArray(board.cards) ? board.cards : []).slice().sort((a, b) => a.order - b.order);
+    $("side-board-count").textContent = String(cards.length);
+    if (!cards.length) {
+      const e = document.createElement("div");
+      e.className = "muted side-empty";
+      e.textContent = "Nothing pinned yet. Pin an answer, or add a note.";
+      boardList.append(e);
+      return;
+    }
+    const imageCards = cards.filter((c) => isImageRef(c.ref));
+    for (const c of cards) {
+      const card = document.createElement("div");
+      card.className = `side-card kind-${c.kind}`;
+      card.dataset.id = c.id;
+      const head = document.createElement("div");
+      head.className = "side-card-head";
+      const kind = document.createElement("span");
+      kind.className = "side-card-kind";
+      kind.textContent = c.kind;
+      head.append(kind);
+      if (c.ref && !isImageRef(c.ref)) {
+        const ref = document.createElement("span");
+        ref.className = "muted side-card-ref";
+        ref.textContent = c.ref;
+        head.append(ref);
+      }
+      const un = button("Unpin", "side-unpin", () => vscode.postMessage({ type: "unpin", id: c.id }));
+      head.append(un);
+      card.append(head);
+      if (isImageRef(c.ref)) {
+        const thumbBtn = document.createElement("button");
+        thumbBtn.type = "button";
+        thumbBtn.className = "side-card-thumb";
+        thumbBtn.setAttribute("aria-label", "Open this drawing - view large, navigate, draw together with the agent");
+        const thumbImg = document.createElement("img");
+        thumbImg.alt = "";
+        thumbBtn.append(thumbImg);
+        requestMedia(c.ref).then((m) => { thumbImg.src = `data:${m.mime};base64,${m.b64}`; }).catch(() => {
+          thumbBtn.classList.add("side-card-thumb-error");
+          thumbBtn.textContent = "Could not load this image.";
+        });
+        thumbBtn.addEventListener("click", () => openLightbox(imageCards, imageCards.indexOf(c)));
+        card.append(thumbBtn);
+      }
+      const body = document.createElement("div");
+      body.className = "side-card-text";
+      body.textContent = c.text || "";
+      const toAgent = button("To agent (btw)", "side-card-btw", () => openPreview(c.text || c.ref || ""));
+      card.append(body, toAgent);
+      boardList.append(card);
+    }
+  }
+
+  // A card is an image if its ref names one, regardless of its kind - "drawing" is the agent/
+  // sketch-tool path, but "attachment"/"visual" (BOARD_CARD_KINDS) can just as well be a pinned
+  // PNG/JPEG. The kind alone is not a reliable signal (operator request 2026-12-23: images as a
+  // visible medium, not just a path string).
+  const IMAGE_REF_RE = /\.(png|jpe?g|webp|gif)$/i;
+  function isImageRef(ref) { return typeof ref === "string" && IMAGE_REF_RE.test(ref); }
+
+  // ---- fetching board-image bytes through the host (SideChatController.fetchMedia) ---------
+  const mediaCache = new Map();   // ref -> {mime, b64}
+  const mediaWaiters = new Map(); // reqId -> {resolve, reject, ref}
+  let mediaReqSeq = 0;
+  function requestMedia(ref) {
+    if (mediaCache.has(ref)) return Promise.resolve(mediaCache.get(ref));
+    return new Promise((resolve, reject) => {
+      const id = `sm${++mediaReqSeq}`;
+      mediaWaiters.set(id, { resolve, reject, ref });
+      vscode.postMessage({ type: "fetchMedia", id, ref });
+    });
+  }
+  function onMediaResult(m) {
+    const w = mediaWaiters.get(m.id);
+    if (!w) return;
+    mediaWaiters.delete(m.id);
+    if (m.ok) {
+      const entry = { mime: String(m.mime || "image/png"), b64: String(m.b64 || "") };
+      mediaCache.set(w.ref, entry);
+      w.resolve(entry);
+    } else {
+      w.reject(new Error(String(m.error || "The image could not be loaded.")));
+    }
+  }
+
+  // ---- the image lightbox: navigate every drawing card on the board, zoom to full view, jump
+  // into the canvas panel to keep drawing on it together with the agent (operator request
+  // 2026-12-23: "mach das die bilder als medium sichtbar sind... navigieren und gross machen...
+  // und darauf selbst zeichnen kann"). -----------------------------------------------------
+  const lightbox = $("side-lightbox");
+  const lightboxImg = $("lightbox-img");
+  const lightboxCount = $("lightbox-count");
+  const lightboxPrev = $("lightbox-prev");
+  const lightboxNext = $("lightbox-next");
+  let lightboxCards = [];
+  let lightboxIndex = -1;
+
+  function showLightboxCard() {
+    const c = lightboxCards[lightboxIndex];
+    if (!c) return;
+    lightboxCount.textContent = `${lightboxIndex + 1} / ${lightboxCards.length}`;
+    lightboxPrev.disabled = lightboxNext.disabled = lightboxCards.length < 2;
+    lightboxImg.removeAttribute("src");
+    lightboxImg.alt = "Loading...";
+    requestMedia(c.ref).then((m) => {
+      if (lightboxCards[lightboxIndex] !== c) return; // navigated away while this was loading
+      lightboxImg.src = `data:${m.mime};base64,${m.b64}`;
+      lightboxImg.alt = c.text || c.ref || "Drawing";
+    }).catch((e) => { if (lightboxCards[lightboxIndex] === c) lightboxImg.alt = e.message || "Could not load this image."; });
+  }
+
+  function openLightbox(cards, index) {
+    lightboxCards = cards;
+    lightboxIndex = index;
+    lightbox.hidden = false;
+    showLightboxCard();
+  }
+
+  function closeLightbox() {
+    lightbox.hidden = true;
+    lightboxCards = [];
+    lightboxIndex = -1;
+  }
+
+  function lightboxStep(delta) {
+    if (!lightboxCards.length) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxCards.length) % lightboxCards.length;
+    showLightboxCard();
+  }
+
+  lightboxPrev.addEventListener("click", () => lightboxStep(-1));
+  lightboxNext.addEventListener("click", () => lightboxStep(1));
+  $("lightbox-close").addEventListener("click", closeLightbox);
+  document.addEventListener("keydown", (e) => {
+    if (lightbox.hidden) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") lightboxStep(-1);
+    else if (e.key === "ArrowRight") lightboxStep(1);
+  });
+
+  $("lightbox-draw").addEventListener("click", () => {
+    const c = lightboxCards[lightboxIndex];
+    if (!c) return;
+    requestMedia(c.ref).then((m) => {
+      const panel = ensureCanvasOpen();
+      if (panel) panel.importImage(m.b64, c.ref.split("/").pop(), m.mime);
+      closeLightbox();
+    }).catch(() => {});
+  });
+
+  function openPreview(text) {
+    previewText.value = String(text || "").slice(0, 4000);
+    preview.hidden = false;
+    renderTarget();
+    previewText.focus();
+  }
+
+  function onEvent(ev) {
+    if (ev.type === "delta" && typeof ev.text === "string") {
+      if (!current) current = bubble("assistant", "");
+      current.text += ev.text;
+      md(current.body, current.text);
+      setBusy(true);
+    } else if (ev.type === "result" && current && !current.text.trim() && typeof ev.text === "string") {
+      current.text = ev.text;
+      md(current.body, ev.text);
+    } else if (ev.type === "error") {
+      line("error", String(ev.message || "Error"));
+    } else if (ev.type === "done") {
+      if (current) { turnNo++; current.outer.dataset.ref = `turn:${turnNo}`; }
+      current = null;
+      setBusy(false);
+      if (ev.interrupted) line("muted", "Connection lost. Reconnecting.");
+    }
+  }
+
+  function send() {
+    if (busy) { vscode.postMessage({ type: "cancel" }); return; }
+    const text = input.value.trim();
+    if (!text) return;
+    log.querySelectorAll(".side-line.muted").forEach((n) => { if (/No messages yet|Ask on the side/.test(n.textContent)) n.remove(); });
+    turnNo++;
+    lastSent = bubble("user", text);
+    input.value = "";
+    setBusy(true);
+    vscode.postMessage({ type: "send", text });
+  }
+
+  sendBtn.addEventListener("click", send);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  btwBtn.addEventListener("click", () => openPreview(input.value.trim()));
+  $("side-preview-cancel").addEventListener("click", () => { preview.hidden = true; });
+  $("side-preview-send").addEventListener("click", () => {
+    const text = previewText.value.trim();
+    if (!text) return;
+    preview.hidden = true;
+    status.textContent = "Note: sending...";
+    vscode.postMessage({ type: "btw", text });
+  });
+  $("side-note-add").addEventListener("click", () => {
+    const text = noteInput.value.trim();
+    if (!text) return;
+    noteInput.value = "";
+    vscode.postMessage({ type: "note", text });
+  });
+  $("side-board-toggle").addEventListener("click", () => {
+    const b = $("side-board");
+    b.hidden = !b.hidden;
+    $("side-board-toggle").setAttribute("aria-expanded", String(!b.hidden));
+  });
+
+  // Mic + attach (operator request 2026-12-23: "same functions as the main chat"). Mic reuses the
+  // main ChatController's recorder (sideChat.js's micStart/micStop -> standaloneStartRecording),
+  // the same guarantee the Voice Summary panel already relies on so two recordings can never fight
+  // over one microphone.
+  const micBtn = $("side-mic");
+  let micRecording = false;
+  micBtn.addEventListener("click", () => {
+    vscode.postMessage({ type: micRecording ? "micStop" : "micStart" });
+  });
+  const callBtn = $("side-call");
+  callBtn.addEventListener("click", () => vscode.postMessage({ type: "callToggle" }));
+  const sendSpoken = (text) => {
+    if (busy) { spokenWaiting = text; status.textContent = "Voice: sent after this answer."; return; }
+    const draft = input.value;
+    input.value = text;
+    send();
+    input.value = draft;
+  };
+  $("side-attach-files").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "files" }));
+  $("side-attach-folder").addEventListener("click", () => vscode.postMessage({ type: "attachPick", kind: "folder" }));
+
+  // The canvas panel (ADR-2371/CONCEPT-0154 backend; CONCEPT-0171 side-chat wiring): mounted lazily on first toggle-open, so a
+  // side chat that never draws pays nothing for it. `vscode.postMessage` is the same channel this page already uses.
+  let canvasPanel = null;
+  const canvasHost = $("side-canvas-host");
+  const canvasToggle = $("side-canvas-toggle");
+  const boardSection = $("side-board");
+  // Drawing together needs real room (operator 2026-12-24: "das Zeichenpanel soll auch gross sein, damit man genug sieht") - the
+  // idea board competes for the same vertical space, so it is parked (not destroyed - its own toggle still works) while the canvas
+  // is open and restored to whatever state the person had it in once the canvas closes again.
+  let boardWasHiddenBeforeCanvas = null;
+  // Maximizing the canvas (operator 2026-12-24: "der zeichenbereich soll maximierbar sein" / "unten
+  // soll auch ein vollwertiger chat sein mit anhaengen und mic") hides this page's OWN chrome -
+  // never the composer or the attach/mic row, which stay siblings of #side-canvas-host the whole
+  // time and so keep working unchanged - so the panel's own flex:1 (CSS) can claim the freed space.
+  // No position:fixed, no re-parenting: a real part of this page's normal flex column, just with
+  // fewer, less space-hungry siblings for the moment.
+  const MAXIMIZE_HIDDEN_IDS = ["side-head", "side-log", "side-board-toggle", "side-board", "side-preview", "side-status"];
+  let hiddenStateBeforeMaximize = null;
+  function onCanvasMaximizeChange(maximized) {
+    const els = MAXIMIZE_HIDDEN_IDS.map((id) => $(id));
+    if (maximized) {
+      hiddenStateBeforeMaximize = els.map((e) => e.hidden);
+      for (const e of els) e.hidden = true;
+      canvasHost.style.maxHeight = "100%";
+    } else if (hiddenStateBeforeMaximize) {
+      els.forEach((e, i) => { e.hidden = hiddenStateBeforeMaximize[i]; });
+      hiddenStateBeforeMaximize = null;
+      canvasHost.style.maxHeight = "";
+    }
+  }
+  /** Makes the canvas panel visible and mounted, without touching an already-open one - the
+   * toggle button's open half, reused by the lightbox's "Draw on this" button so it does not
+   * need its own idea of how the panel gets shown. */
+  function ensureCanvasOpen() {
+    if (canvasHost.hidden) {
+      canvasHost.hidden = false;
+      canvasToggle.setAttribute("aria-expanded", "true");
+      if (boardWasHiddenBeforeCanvas === null) {
+        boardWasHiddenBeforeCanvas = boardSection.hidden;
+        boardSection.hidden = true;
+        $("side-board-toggle").setAttribute("aria-expanded", "false");
+      }
+    }
+    if (!canvasPanel && window.CorvinCanvasPanel) {
+      canvasPanel = window.CorvinCanvasPanel.mount(canvasHost, { post: (m) => vscode.postMessage(m), onMaximizeChange: onCanvasMaximizeChange, maximizeLabels: ["Maximize", "Restore"] });
+      vscode.postMessage({ type: "canvasList" });
+    }
+    return canvasPanel;
+  }
+  canvasToggle.addEventListener("click", () => {
+    if (canvasHost.hidden) { ensureCanvasOpen(); return; }
+    if (canvasPanel && canvasPanel.isMaximized()) canvasPanel.setMaximized(false); // restore BEFORE hiding, never leave the panel thinking it still is
+    canvasHost.hidden = true;
+    canvasToggle.setAttribute("aria-expanded", "false");
+    if (boardWasHiddenBeforeCanvas !== null) {
+      boardSection.hidden = boardWasHiddenBeforeCanvas;
+      $("side-board-toggle").setAttribute("aria-expanded", String(!boardSection.hidden));
+      boardWasHiddenBeforeCanvas = null;
+    }
+  });
+
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || typeof m !== "object") return;
+    if (m.type === "state") { state = { ...state, ...m }; renderTarget(); }
+    else if (m.type === "history") renderHistory(Array.isArray(m.turns) ? m.turns : []);
+    else if (m.type === "event" && m.event) onEvent(m.event);
+    else if (m.type === "board") renderBoard(m.board);
+    else if (m.type === "mediaResult" && typeof m.id === "string") onMediaResult(m);
+    else if (/^canvas/.test(m.type)) { if (canvasPanel) canvasPanel.handle(m); }
+    else if (m.type === "btwResult") {
+      const words = { injected: "delivered to the running answer", queued: "queued - delivered when the answer reads input", no_active_stream: "not delivered - the main chat is not answering", refused: `refused${m.reason ? ` (${m.reason})` : ""}`, failed: `failed${m.reason ? ` (${m.reason})` : ""}` };
+      status.textContent = `Note: ${words[m.status] || m.status}`;
+      // every state that did not deliver puts the text back, so nothing is lost (CONCEPT-0107)
+      if (m.status !== "injected" && m.status !== "queued" && m.text) openPreview(m.text);
+    } else if (m.type === "callState") {
+      const on = m.phase !== "off";
+      const label = on ? `End voice call (${m.phase})${m.heard ? `: ${m.heard}` : ""}` : "Start voice call";
+      callBtn.classList.toggle("on", on);
+      callBtn.setAttribute("aria-pressed", String(on));
+      callBtn.setAttribute("aria-label", label);
+      callBtn.title = label;
+      status.textContent = on ? `Voice call: ${m.phase}${m.heard ? ` - "${m.heard}"` : ""}` : "";
+      if (!on) spokenWaiting = "";
+    } else if (m.type === "callDelegate" && typeof m.text === "string") {
+      sendSpoken(m.text);
+    } else if (m.type === "micState") {
+      micRecording = !!m.recording;
+      micBtn.classList.toggle("recording", micRecording);
+      micBtn.classList.toggle("starting", !!m.starting);
+      micBtn.classList.toggle("transcribing", !!m.transcribing);
+      micBtn.setAttribute("aria-label", m.transcribing ? "Transcribing" : micRecording ? "Stop recording" : "Voice input");
+    } else if (m.type === "micTranscript" && typeof m.text === "string") {
+      input.value = (input.value ? `${input.value} ` : "") + m.text;
+      input.focus();
+    } else if (m.type === "attached") {
+      const ok = Array.isArray(m.files) ? m.files.length : 0;
+      const bad = Array.isArray(m.failed) ? m.failed.length : 0;
+      if (ok || bad) status.textContent = `Attached ${ok} file(s)${bad ? `, ${bad} failed` : ""}.`;
+    } else if (m.type === "sendFailed") {
+      if (lastSent) { lastSent.outer.remove(); lastSent = null; turnNo--; }
+      setBusy(false);
+      if (typeof m.text === "string") input.value = input.value.trim() ? `${m.text}\n${input.value}` : m.text;
+      line("error", String(m.message || "The message was not sent."));
+    } else if (m.type === "error") line("error", String(m.message || "Error"));
+  });
+  renderTarget();
+  vscode.postMessage({ type: "ready" });
+})();
+</script>
+</body>
+</html>

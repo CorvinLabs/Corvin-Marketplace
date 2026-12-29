@@ -74,6 +74,9 @@ refused for agents and would drift from the host's engine.
 * `--no-git` additionally skips `git init` and the first commit, for a project whose `docs/` lives in
   the project's own git root (`docs_mode: plain`). It is only valid together with `--no-engine`.
 * A directory this plugin did not create is still refused; nothing in it is touched.
+* An interrupted creation recovers: the directory is built as a temporary sibling (`.<name>.kb-init-*`) and
+  renamed into place. A leftover of an earlier version is rebuilt when it holds only this plugin's own files, or
+  finished in place (existing files kept) when it carries the marker but no commit yet.
 * Default mode (no flags) is unchanged: it ships and refreshes the engine.
 
 Proof: `tests/test_kb_init_no_engine.py` (real subprocesses; the whole `new initiative / epic /

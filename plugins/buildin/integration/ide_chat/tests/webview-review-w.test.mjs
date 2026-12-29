@@ -45,7 +45,7 @@ async function open(t, fix = FIX) {
   return { page, send, errors };
 }
 
-test("W1: offline, the Install/Start card is visible on the Tasks, Knowledge and Projects tabs too, not only in Chat", { skip }, async (t) => {
+test("W1: offline, the setup card is visible on the Tasks, Knowledge and Projects tabs too, not only in Chat", { skip }, async (t) => {
   const { page, send, errors } = await open(t, {});
   await send({ type: "state", conn: "offline", sid: null, sessions: [], setup: { canStart: true, canInstall: true } });
   assert.equal(await page.isVisible("#setup"), true, "visible in Chat");
@@ -55,7 +55,7 @@ test("W1: offline, the Install/Start card is visible on the Tasks, Knowledge and
     await tab.click();
     await page.waitForTimeout(150);
     assert.equal(await page.isVisible("#setup"), true, `the setup card is visible on the ${v} tab`);
-    assert.equal(await page.isVisible("#setup-start"), true, `Start CorvinOS is reachable on the ${v} tab`);
+    assert.equal(await page.isVisible("#setup-install"), true, `the setup step (Retry) is reachable on the ${v} tab`);
     for (const other of ["#convert", "#onboard", "#activity"]) {
       await page.evaluate((s) => { document.querySelector(s).hidden = false; }, other);
       assert.equal(await page.isVisible(other), false, `${other} (a chat part) stays hidden on the ${v} tab`);

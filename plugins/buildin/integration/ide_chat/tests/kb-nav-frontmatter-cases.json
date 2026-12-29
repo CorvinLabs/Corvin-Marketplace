@@ -1,0 +1,408 @@
+{
+ "comment": "The frontmatter lists of a knowledge-base file (KB-file lenses in VS Code, Code Vision in JetBrains): vscode/src/kbresolve.js frontmatterLists and jetbrains KbAnchorContract.frontmatterLists must give exactly these (tests/kb-resolve.test.mjs, KbResolveE2E). Hand-written parsers - the regexes they replace backtracked (review 2026-12-16 round 6).",
+ "cases": [
+  {
+   "name": "block lists",
+   "lines": [
+    "---",
+    "id: ADR-0001",
+    "paths:",
+    "  - core/a.py",
+    "  - 'core/b.py'",
+    "  - \"core/c/\"",
+    "docs:",
+    "- docs/x.md",
+    "commits:",
+    "  - abcdef1",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 2,
+     "items": [
+      {
+       "value": "core/a.py",
+       "line": 3
+      },
+      {
+       "value": "core/b.py",
+       "line": 4
+      },
+      {
+       "value": "core/c/",
+       "line": 5
+      }
+     ]
+    },
+    "docs": {
+     "line": 6,
+     "items": [
+      {
+       "value": "docs/x.md",
+       "line": 7
+      }
+     ]
+    },
+    "commits": {
+     "line": 8,
+     "items": [
+      {
+       "value": "abcdef1",
+       "line": 9
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "inline lists",
+   "lines": [
+    "---",
+    "paths: [core/a.py, 'b.py', \"c/\" ,  , d]",
+    "docs: []",
+    "commits: [abc1234]",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "core/a.py",
+       "line": 1
+      },
+      {
+       "value": "b.py",
+       "line": 1
+      },
+      {
+       "value": "c/",
+       "line": 1
+      },
+      {
+       "value": "d",
+       "line": 1
+      }
+     ]
+    },
+    "docs": {
+     "line": 2,
+     "items": []
+    },
+    "commits": {
+     "line": 3,
+     "items": [
+      {
+       "value": "abc1234",
+       "line": 3
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "comments are cut at a blank followed by #",
+   "lines": [
+    "---",
+    "paths:",
+    "  - core/a.py  # the layout",
+    "  - core/#b.py",
+    "  - core/c.py\t#tab",
+    "  - '#hash.py'",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "core/a.py",
+       "line": 2
+      },
+      {
+       "value": "core/#b.py",
+       "line": 3
+      },
+      {
+       "value": "core/c.py",
+       "line": 4
+      },
+      {
+       "value": "#hash.py",
+       "line": 5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a key with a comment still opens a block",
+   "lines": [
+    "---",
+    "paths:  # governed",
+    "  - x.py",
+    "docs: # none",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "x.py",
+       "line": 2
+      }
+     ]
+    },
+    "docs": {
+     "line": 3,
+     "items": []
+    }
+   }
+  },
+  {
+   "name": "another key or an unindented line ends a block",
+   "lines": [
+    "---",
+    "paths:",
+    "  - a.py",
+    "title: x",
+    "  - b.py",
+    "docs:",
+    "  - d.md",
+    "text",
+    "  - e.md",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a.py",
+       "line": 2
+      }
+     ]
+    },
+    "docs": {
+     "line": 5,
+     "items": [
+      {
+       "value": "d.md",
+       "line": 6
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "blank lines inside a block keep it",
+   "lines": [
+    "---",
+    "paths:",
+    "  - a.py",
+    "",
+    "  - b.py",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a.py",
+       "line": 2
+      },
+      {
+       "value": "b.py",
+       "line": 4
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "no frontmatter",
+   "lines": [
+    "# Title",
+    "paths:",
+    "  - a.py"
+   ],
+   "expect": {}
+  },
+  {
+   "name": "items that are no items",
+   "lines": [
+    "---",
+    "paths:",
+    "  -a.py",
+    "  -",
+    "  - ",
+    "  -   ",
+    "  - ''",
+    "  - \"\"",
+    "  - x",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "x",
+       "line": 8
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "tabs and carriage returns",
+   "lines": [
+    "---",
+    "paths:\r",
+    "\t- a.py\r",
+    "  -\tb.py",
+    "---\r"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a.py",
+       "line": 2
+      },
+      {
+       "value": "b.py",
+       "line": 3
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the frontmatter ends at the second ---",
+   "lines": [
+    "---",
+    "paths:",
+    "  - a.py",
+    "---",
+    "paths:",
+    "  - b.py"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a.py",
+       "line": 2
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "unicode values",
+   "lines": [
+    "---",
+    "paths:",
+    "  - docs/grüße.md",
+    "  - 报告/x.py  # 注",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "docs/grüße.md",
+       "line": 2
+      },
+      {
+       "value": "报告/x.py",
+       "line": 3
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a line longer than the limit is skipped",
+   "lines": [
+    "---",
+    "paths:",
+    "  - a.py",
+    "  - xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.py",
+    "  - b.py",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a.py",
+       "line": 2
+      },
+      {
+       "value": "b.py",
+       "line": 4
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the long blank run of the review",
+   "lines": [
+    "---",
+    "paths:",
+    "  - a                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        b",
+    "  - a                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        # c",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 1,
+     "items": [
+      {
+       "value": "a                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        b",
+       "line": 2
+      },
+      {
+       "value": "a",
+       "line": 3
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "keys by hand",
+   "lines": [
+    "---",
+    "_k: v",
+    "9x: no",
+    "pa-ths: x",
+    "paths :",
+    "  - not.py",
+    "paths:",
+    "  - yes.py",
+    "---"
+   ],
+   "expect": {
+    "paths": {
+     "line": 6,
+     "items": [
+      {
+       "value": "yes.py",
+       "line": 7
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

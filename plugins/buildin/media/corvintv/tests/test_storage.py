@@ -157,3 +157,25 @@ class TestVideoStorage:
             data = json.load(f)
             assert data["id"] == "job1"
             assert data["task"] == "Test"
+
+
+def test_a_record_being_replaced_is_read_a_moment_later(tmp_path, monkeypatch):
+    """Windows refuses open() for the moment another process swaps the file in: a progress read must wait it out."""
+    import builtins
+    import os
+
+    storage = VideoStorage(str(tmp_path))
+    storage.save_job(VideoJob(id="job_0a1b2c3d", task="x"))
+    real, refused = builtins.open, []
+
+    def busy(path, *a, **k):
+        if str(path).endswith("job_0a1b2c3d.json") and len(refused) < 3:
+            refused.append(path)
+            raise PermissionError(13, "in use")
+        return real(path, *a, **k)
+
+    if os.name != "nt":
+        pytest.skip("the swap refuses readers on Windows only")
+    monkeypatch.setattr(builtins, "open", busy)
+    assert storage.get_job("job_0a1b2c3d").task == "x"
+    assert len(refused) == 3

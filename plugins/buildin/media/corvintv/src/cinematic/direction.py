@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Sequence, Tuple
 
 HERE = Path(__file__).resolve().parent
 LANGS_OK = ("de", "en", "es", "fr", "it", "pt", "nl", "pl", "sv", "da", "tr", "ja", "zh", "ko", "ru", "uk", "cs")
@@ -43,6 +43,17 @@ PROPS: Dict[str, set] = {
     "symbol": {"size", "p"}, "art": {"src", "w", "h", "p", "radius", "glow", "glowc"},
 }
 CAM = {"cx", "cy", "zoom", "rot"}
+# Every number of a screenplay ends in a canvas call or a loop of the engine: finite and inside what the stage can use.
+MAX_ABS = 20000.0                     # stage coordinates are 1920 x 1080; generous for wide pans and sizes
+LIMITS: Dict[str, Tuple[float, float]] = {
+    "seed": (-1e9, 1e9), "s": (-50, 50), "zoom": (0.05, 20), "ms": (0, 50), "stars": (0, 10),
+    # these drive loops of the engine: they must be real numbers, a string would be coerced by the page
+    "n": (0, 500), "teeth": (3, 200), "lvl": (0, 11), "lit": (0, 100),
+}
+COUNTS = ("n", "teeth", "stars", "lvl")
+MAX_LIST = 400
+MAX_AT_S = 3600.0
+MAX_CAPTION_CHARS = 400
 EASES = {"linear", "in", "out", "soft", "inOut", "smooth", "back", "drop", "step"}
 AT = re.compile(r"^(b\d+|end)\s*([+-]\s*[\d.]+)?$")
 
@@ -102,7 +113,7 @@ def extract(raw: str) -> Dict[str, Any]:
         raise DirectionError(["the answer contains no JSON object"])
     try:
         doc = json.loads(s[a:b + 1])
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise DirectionError([f"the JSON does not parse: {e}"]) from None
     if not isinstance(doc, dict):
         raise DirectionError(["the JSON is not an object"])
@@ -110,7 +121,42 @@ def extract(raw: str) -> Dict[str, Any]:
 
 
 def _num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A usable number: not a bool, not nan or infinite, not beyond what the page can hold."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and -1e12 <= v <= 1e12
+
+
+def _value_problem(prop: str, v: Any, depth: int = 0) -> str:
+    """Why ``v`` cannot be the value of ``prop`` ('' = it can). Lists are checked element by element."""
+    lo, hi = LIMITS.get(prop, (-MAX_ABS, MAX_ABS))
+    if isinstance(v, bool) or v is None:
+        return "" if prop not in COUNTS else "must be a number"
+    if isinstance(v, (int, float)):
+        return "" if _num(v) and lo <= v <= hi else f"must be a finite number from {lo:g} to {hi:g}"
+    if isinstance(v, str):
+        try:
+            float(v)
+        except ValueError:
+            return "" if prop not in COUNTS else "must be a number"
+        return "must be a number, not text"
+    if isinstance(v, list):
+        if prop in COUNTS:
+            return "must be a number"
+        if len(v) > MAX_LIST or depth > 2:
+            return f"must be a list of at most {MAX_LIST} entries"
+        return next((p for p in (_value_problem("", x, depth + 1) for x in v) if p), "")
+    return "must be a number, a word or a list"
+
+
+def _at_ok(at: Any) -> bool:
+    if isinstance(at, (int, float)):
+        return _num(at) and abs(at) <= MAX_AT_S
+    m = AT.match(str(at))
+    if not m:
+        return False
+    try:
+        return abs(float((m.group(2) or "0").replace(" ", ""))) <= MAX_AT_S
+    except ValueError:
+        return False
 
 
 def check(doc: Dict[str, Any], minutes: int, langs: Sequence[str], art_names: Sequence[str]) -> List[str]:
@@ -159,6 +205,12 @@ def check(doc: Dict[str, Any], minutes: int, langs: Sequence[str], art_names: Se
             if not isinstance(i, str) or not i:
                 err.append(f"{aid}: an actor lacks an id")
                 continue
+            for k, v in ac.items():
+                if k in ("id", "type") or (k == "text" and t == "caption") or (k == "src" and t == "art"):
+                    continue
+                bad = _value_problem(k, v)
+                if bad:
+                    err.append(f"{aid}: {k} of actor {i} {bad}")
             if t == "cam":
                 ids[i] = t
                 continue
@@ -175,6 +227,8 @@ def check(doc: Dict[str, Any], minutes: int, langs: Sequence[str], art_names: Se
                 tx = ac.get("text")
                 if not (isinstance(tx, dict) and all(isinstance(tx.get(lg), str) and tx.get(lg) for lg in langs)):
                     err.append(f"{aid}: caption {i} needs text in {', '.join(langs)}")
+                elif any(len(tx[lg]) > MAX_CAPTION_CHARS for lg in langs):
+                    err.append(f"{aid}: caption {i} is longer than {MAX_CAPTION_CHARS} characters")
             if t == "art" and ac.get("src") not in art:
                 err.append(f"{aid}: art {i} uses an unknown design {ac.get('src')!r}")
         tweens = a.get("tweens", [])
@@ -194,8 +248,10 @@ def check(doc: Dict[str, Any], minutes: int, langs: Sequence[str], art_names: Se
                 err.append(f"{aid}: tween property {p!r} not valid for {who!r}")
             if "to" not in tw:
                 err.append(f"{aid}: tween without 'to'")
+            elif p not in ("text", "src") and _value_problem(str(p), tw["to"]):
+                err.append(f"{aid}: tween {p} of {who} {_value_problem(str(p), tw['to'])}")
             at = tw.get("at")
-            if not _num(at) and not AT.match(str(at)):
+            if not _at_ok(at):
                 err.append(f"{aid}: bad 'at' {at!r}")
             m = re.match(r"^b(\d+)", str(at))
             if m and int(m.group(1)) >= max(len(beats), 1):

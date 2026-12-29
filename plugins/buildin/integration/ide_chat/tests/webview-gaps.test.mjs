@@ -82,7 +82,7 @@ test("the microphone starts and stops a recording and shows the transcribing sta
   assert.equal(await page.getAttribute("#mic", "aria-label"), "Voice input");
   await page.click("#mic");
   await send({ type: "state", recording: true });
-  assert.equal(await page.getAttribute("#mic", "aria-label"), "Stop and send the recording");
+  assert.equal(await page.getAttribute("#mic", "aria-label"), "Stop the recording: your words go into the text field");
   assert.equal(await page.$eval("#mic", (b) => b.classList.contains("recording")), true);
   await page.click("#mic");
   assert.deepEqual((await posted((m) => /^record/.test(m.type))).map((m) => m.type), ["recordStart", "recordStop"]);

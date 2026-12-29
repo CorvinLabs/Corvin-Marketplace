@@ -1,0 +1,88 @@
+{
+  "format": "corvin.surface",
+  "integrity": {
+    "sha256": "6dfdd108cf9e255e8891a03677ec324872ff1026e995f7719f4c4b8a1b536777"
+  },
+  "provenance": {
+    "author": "CorvinOS Contributors",
+    "created": "2026-12-20T22:00:00+00:00",
+    "license": "Apache-2.0",
+    "source": "hand"
+  },
+  "requires": {
+    "host_protocol": ">=1",
+    "tools": [
+      {
+        "name": "sketch",
+        "version": ">=2"
+      }
+    ]
+  },
+  "surface": {
+    "actions": [
+      {
+        "id": "explain",
+        "inputs": {
+          "drawing": {
+            "required": true,
+            "type": "drawing"
+          },
+          "question": {
+            "max_length": 500,
+            "type": "string"
+          }
+        },
+        "kind": "chat_prompt",
+        "label": "Ask about this sketch",
+        "template": "I drew {{drawing}}. {{question}} Explain what the sketch shows and suggest one improvement."
+      }
+    ],
+    "content": {
+      "kind": "spec",
+      "spec": {
+        "sections": [
+          {
+            "text": "Sketch an idea",
+            "type": "heading"
+          },
+          {
+            "text": "Draw what you mean, add a question, and send it to the assistant as a chat message you can still edit.",
+            "type": "markdown"
+          },
+          {
+            "id": "drawing",
+            "label": "Your sketch",
+            "tool": "sketch",
+            "type": "tool"
+          },
+          {
+            "id": "question",
+            "input": "textarea",
+            "label": "Question",
+            "max_length": 500,
+            "placeholder": "What should the assistant explain or improve?",
+            "type": "field"
+          },
+          {
+            "action": "explain",
+            "label": "Ask about this sketch",
+            "type": "button"
+          }
+        ]
+      }
+    },
+    "context": [],
+    "default_place": "tab",
+    "id": "sketch_window",
+    "ide_actions": [],
+    "learning_loop": "sketch_explain_quality",
+    "places": [
+      "tab",
+      "slot",
+      "chat_tool"
+    ],
+    "protocol": 1,
+    "title": "Sketch an idea"
+  },
+  "version": 1
+}

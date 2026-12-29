@@ -149,6 +149,19 @@ class TestVideoJob:
         assert job.status == "error"
         assert job.error_message == "Failed to synthesize voice"
 
+    def test_video_job_project_binding_defaults_to_none(self):
+        """CONCEPT-0147 D2: a job started outside a project carries neither field."""
+        job = VideoJob(id="job1", task="Test")
+        assert job.project_id is None and job.video_slug is None
+
+    def test_video_job_project_binding_round_trips(self):
+        """CONCEPT-0147 D2: a project-bound job's project_id/video_slug survive a save/reload cycle
+        (storage.py persists jobs through to_dict/from_dict, so this is the real persistence path)."""
+        job = VideoJob(id="job1", task="Test", project_id="demo", video_slug="code-tour-1")
+        restored = VideoJob.from_dict(json.loads(json.dumps(job.to_dict())))
+        assert restored.project_id == "demo"
+        assert restored.video_slug == "code-tour-1"
+
 
 class TestVideoOutput:
     def test_video_output_creation(self):

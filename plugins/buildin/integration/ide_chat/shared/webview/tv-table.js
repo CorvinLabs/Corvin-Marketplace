@@ -2,7 +2,7 @@
 // Ported from the console's TableView (pages/tasks/views.tsx).
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el } = TV;
   const COLS = [
     ["title", "Title"], ["kind", "Kind"], ["status", "Status"], ["priority", "Priority"],
@@ -33,10 +33,12 @@
     }
   }
 
+  const remembered = new Map();      // project id -> {key, dir}: a redraw (new data, the filter) keeps the order the person chose
+
   TV.register("table", (host, env) => {
     const rows = env.items.filter((i) => env.visible(i));
     if (!rows.length) { host.appendChild(TV.empty("No items match these filters.")); return { dispose() {} }; }
-    let sort = { key: "deadline", dir: 1 };
+    let sort = remembered.get(env.pid) || { key: "deadline", dir: 1 };
     const scroller = el("div", "tvtb-scroll");
     host.appendChild(scroller);
 
@@ -55,7 +57,7 @@
         b.type = "button";
         b.dataset.key = key;
         b.append(document.createTextNode(label), el("span", "tvtb-arrow", sort.key === key ? (sort.dir === 1 ? "▲" : "▼") : ""));
-        b.addEventListener("click", () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; draw(); const nb = scroller.querySelector(`button[data-key="${key}"]`); if (nb) nb.focus(); });
+        b.addEventListener("click", () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; remembered.set(env.pid, sort); draw(); const nb = scroller.querySelector(`button[data-key="${key}"]`); if (nb) nb.focus(); });
         th.appendChild(b);
         tr.appendChild(th);
       }

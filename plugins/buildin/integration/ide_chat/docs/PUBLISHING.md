@@ -40,7 +40,7 @@ The workflow repeats the tests, builds the `.vsix`, checks that the tag, `packag
 approval (environment `marketplace-publish`) and then runs `vsce publish` (and `ovsx publish` when `OVSX_PAT` is set). By hand, with
 the token in the environment: `VSCE_PAT=... npx @vscode/vsce publish --packagePath dist/corvinos-chat-<v>.vsix`.
 
-The extension is published as a **preview** (`"preview": true`) while the version is 0.x. The first listing appears within minutes;
+The extension is published as a regular listing (no preview flag). The first listing appears within minutes;
 the Marketplace scans it for malware first.
 
 ## 3. Open VSX (optional, same package)
@@ -55,7 +55,7 @@ Sign the publisher agreement at <https://open-vsx.org> first.
    days. The listing is built from `plugin.xml` (name, description, change notes, vendor) and `pluginIcon.svg`.
 3. After the first approval, create a token (Profile -> Tokens) and upload updates with
    `curl -F pluginId=<numeric id> -F file=@dist/corvinos-chat-jetbrains-<v>.zip -H "Authorization: Bearer $TOKEN" https://plugins.jetbrains.com/plugin/uploadPlugin`.
-4. `since-build 263` means 2026.3 and newer; raise or lower it only with a Plugin Verifier run against that IDE.
+4. `since-build 252` means 2025.2 and newer; raise or lower it only with a Plugin Verifier run against that IDE.
 
 ## 5. What the reviewers look for
 

@@ -1,0 +1,313 @@
+// CONCEPT-0147 D1 / plugin ADR-0037: the "CorvinTV" tab, as it still exists since CorvinTV left the chat's own tab
+// row - beside Tasks/Projects/Knowledge in the Task Manager window (panel-mode, single: false; the chat tab itself is
+// hidden there too). Real Chromium, fake host, the real built chat.html - mounts through the actual tab/view wiring
+// in workbench.js, not a direct call into the module. Needs Playwright:
+// PLAYWRIGHT_DIR names a directory whose node_modules has it (playwright requires Node 20+; run this file with such a
+// node binary, e.g. PLAYWRIGHT_DIR=... node20+ --test tests/webview-corvintv-tab.test.mjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+let chromium = null;
+try {
+  chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium;
+} catch { /* skipped below */ }
+const skip = !chromium && "playwright not available (set PLAYWRIGHT_DIR)";
+const html = readFileSync(join(root, "vscode/media/chat.html"), "utf8").split("{{NONCE}}").join("testnonce123").split("{{THEME_CSS}}").join("");
+const STATE = { type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "IDE chat" }] };
+
+const TEMPLATES = [
+  { id: "code_tour", name: { en: "Code tour" }, summary: { en: "A short tour of the code." }, duration: { min_s: 20, target_s: 40, max_s: 120 }, available: true },
+  { id: "standard", name: { en: "Standard" }, summary: { en: "The default recipe." }, duration: { min_s: 45, target_s: 90, max_s: 240 }, available: true },
+];
+
+const MY_VIDEOS = [
+  { id: "job_11111111", task: "A tour of the login flow", status: "complete", created_at: "2026-12-17T10:00:00Z" },
+  { id: "job_22222222", task: "How the retry loop works", status: "complete", created_at: "2026-12-16T09:00:00Z" },
+];
+
+
+async function open(t, { jobId = "job_abcdef12", errorMessage = null, myVideos = MY_VIDEOS, taskManager = true } = {}) {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(() => {
+    window.__posted = [];
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
+  });
+  await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+  await page.goto("http://corvin.test/");
+  const send = (data) => page.evaluate((d) => window.dispatchEvent(new MessageEvent("message", { data: d })), data);
+  const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type !== "refreshEfficiency"));
+  let progressCalls = 0;
+  // the host's answers to the workbench's api() relay - the real allowlisted paths (630917a), never a direct JS call
+  const answer = async () => {
+    for (const m of await posted()) {
+      if (m.type !== "api" || m.__done) continue;
+      const done = await page.evaluate((id) => { const x = window.__posted.find((p) => p.id === id && p.type === "api"); if (!x || x.__done) return true; x.__done = true; return false; }, m.id);
+      if (done) continue;
+      let data = {};
+      if (m.method === "GET" && m.path === "/v1/console/projects") data = { projects: [{ id: "demo", title: "Demo", path: "/p/demo", state: "ready" }] };
+      else if (m.method === "GET" && m.path === "/v1/console/video/templates") data = { templates: TEMPLATES };
+      else if (m.method === "GET" && /^\/v1\/console\/video\/jobs\?limit=\d+$/.test(m.path)) data = { jobs: myVideos };
+      // field names must mirror the real route's response (video_producer_api.py's POST /jobs returns `job_id`, never `id` -
+      // a prior version of this mock used `id` here, which let workbench.js read `job.id` (undefined) go undetected: the
+      // progress poll then hit `/v1/console/video/jobs/undefined/progress` against a real console, reported from a real run)
+      else if (m.method === "POST" && m.path === "/v1/console/video/jobs") data = { job_id: jobId, status: "pending", created_at: "2026-12-18T00:00:00Z" };
+      else if (m.method === "GET" && m.path === `/v1/console/video/jobs/${jobId}/progress`) {
+        progressCalls += 1;
+        data = progressCalls < 2
+          ? { job_id: jobId, status: "running", encoding_progress: 40, current_step: "rendering" }
+          : errorMessage
+            ? { job_id: jobId, status: "error", encoding_progress: 0, error_message: errorMessage }
+            : { job_id: jobId, status: "complete", encoding_progress: 100 };
+      }
+      await send({ type: "apiResult", id: m.id, ok: true, data });
+    }
+  };
+  // the host's answer to the inline-playback relay (videoMedia -> videoResult): a tiny real byte string, never the console's
+  // own download URL (the webview has no connect-src at all - see chat.html's CSP), base64 the same way extension.js does it
+  const FAKE_VIDEO_B64 = Buffer.from("not really an mp4, just enough bytes to prove the blob round trip").toString("base64");
+  let videoMediaRequests = 0;
+  const answerVideo = async () => {
+    for (const m of await posted()) {
+      if (m.type !== "videoMedia" || m.__done) continue;
+      const done = await page.evaluate((id) => { const x = window.__posted.find((p) => p.id === id && p.type === "videoMedia"); if (!x || x.__done) return true; x.__done = true; return false; }, m.id);
+      if (done) continue;
+      videoMediaRequests += 1;
+      await send({ type: "videoResult", id: m.id, ok: true, mime: "video/mp4", b64: FAKE_VIDEO_B64 });
+    }
+  };
+  const pump = setInterval(() => { answer().catch(() => {}); answerVideo().catch(() => {}); }, 50);
+  t.after(() => clearInterval(pump));
+  await send({ type: "caps", caps: { fullscreen: true } });
+  await send(STATE);
+  // CorvinTV's own tab row only still exists in the Task Manager window (panel-mode, single: false) since it left
+  // the chat's tab row (plugin ADR-0037) - simulate that host instead of the plain chat, unless the test asks for
+  // the plain chat itself (taskManager: false) to prove the opposite.
+  if (taskManager) await send({ type: "panelMode", view: "video", single: false });
+  return {
+    page, send, posted, errors,
+    lastJobBody: () => page.evaluate(() => window.__posted.filter((p) => p.type === "api" && p.method === "POST" && p.path === "/v1/console/video/jobs").at(-1)?.body),
+    videoMediaRequests: () => videoMediaRequests,
+  };
+}
+
+test("the plain chat (not the Task Manager window) no longer offers CorvinTV as a tab (plugin ADR-0037, operator request: \"corvintv kann aus dem chat raus\")", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t, { taskManager: false });
+  assert.equal(await v.page.isVisible("#tab-video"), false, "no CorvinTV tab in the chat itself");
+  assert.equal(await v.page.isVisible("#tab-chat"), true, "the chat's own tab is there instead");
+  assert.equal(await v.page.isVisible("#view-video"), false);
+  assert.deepEqual(v.errors, []);
+});
+
+test("CorvinTV is a tab in the Task Manager window, right of Knowledge, alongside Chat - which is hidden there (plugin ADR-0037); its view mounts with the real template list", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  const tabIds = await v.page.locator("#tabs [role=tab]").evaluateAll((els) => els.map((e) => e.id));
+  assert.deepEqual(tabIds, ["tab-chat", "tab-projects", "tab-tasks", "tab-kb", "tab-video"], "CorvinTV is the fifth tab, after Knowledge");
+  assert.equal(await v.page.isVisible("#tab-chat"), false, "the Task Manager window has no Chat tab (plugin ADR-0023)");
+  assert.equal(await v.page.getAttribute("#tab-video", "aria-label"), "CorvinTV");
+  await v.page.click("#tab-video");
+  assert.equal(await v.page.isVisible("#view-video"), true);
+  assert.equal(await v.page.getAttribute("#tab-video", "aria-selected"), "true");
+  await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });
+  const options = await v.page.locator("#video-template option").allTextContents();
+  assert.deepEqual(options, ["Code tour", "Standard"], "the real /video/templates answer filled the picker");
+  assert.equal(await v.page.inputValue("#video-template"), "code_tour", "the code-fit template is preferred by default");
+  assert.deepEqual(v.errors, []);
+});
+
+test("starting a job carries the chat's current project, and the view polls the real progress endpoint through to completion", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });   // the template list loads asynchronously
+  await v.page.fill("#video-task", "a 30-second tour of the login flow");
+  await v.page.click("#video-start");
+  await v.page.locator("#tv-jobs .tv-job").waitFor({ timeout: 8000 });
+  const body = await v.lastJobBody();
+  assert.equal(body.task, "a 30-second tour of the login flow");
+  assert.equal(body.project_id, "demo", "the job is bound to the project the chat works in (D2)");
+  assert.equal(body.video_template, "code_tour");
+  await v.page.locator("#video-status").getByText(/Working/).waitFor({ timeout: 8000 });
+  await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
+  assert.equal(await v.page.textContent("#video-status"), "Done.");
+  assert.deepEqual(v.errors, []);
+});
+
+test("a finished job plays inline: a <video> with a blob: src appears on the one stage (#tv-screen), through the real host relay", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.fill("#video-task", "a 30-second tour of the login flow");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  const src = await v.page.getAttribute("#tv-screen video", "src");
+  assert.match(src, /^blob:/, "the player's src is a locally-built blob: URL (chat.html's CSP: media-src blob:), never the console's own download URL");
+  assert.equal(await v.page.getAttribute("#tv-screen video", "controls"), "", "the <video> has playback controls");
+  assert.equal(v.videoMediaRequests(), 1, "the file was fetched through the host's videoMedia relay, not inlined some other way");
+  assert.deepEqual(v.errors, []);
+});
+
+test("a second finished job replaces the video on the stage and revokes the previous blob: URL (no leak)", { skip, timeout: 30000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.fill("#video-task", "first video");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("Done.").waitFor({ timeout: 8000 });
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  const firstSrc = await v.page.getAttribute("#tv-screen video", "src");
+  await v.page.click("#tv-list-mine .wb-row >> nth=1");              // another video on the same stage
+  await v.page.waitForFunction((prev) => { const e = document.querySelector("#tv-screen video"); return e && e.getAttribute("src") !== prev; }, firstSrc, { timeout: 8000 });
+  assert.equal(await v.page.locator("#tv-screen video").count(), 1, "one video on the stage, never two");
+  const revoked = await v.page.evaluate((url) => fetch(url).then(() => false, () => true), firstSrc);
+  assert.equal(revoked, true, "the previous video's blob: URL no longer resolves (revoked, not leaked)");
+});
+
+test("a failed job shows the real reason from the console, not a generic dead end", { skip, timeout: 20000 }, async (t) => {
+  // Reported from a real run (Windows, no playwright package installed on that host's Python): the job ended
+  // `status: "error"` and the tab printed only "The video could not be made. Open the console for details." -
+  // even though the console's own JobDetailResponse already carried the real `error_message`
+  // (CorvinOS commit: "/progress names the real error instead of pointing at the console"). The fix reads
+  // that field through the SAME lightweight poll the tab already makes, no new endpoint.
+  const msg = "Chromium (the web slide renderer) cannot start: the playwright package is not installed in this " +
+    "Python; fix: /x/python -m pip install playwright; to accept plain Pillow slides instead set CORVINTV_ALLOW_PILLOW=1";
+  const v = await open(t, { errorMessage: msg });
+  await v.page.click("#tab-video");
+  await v.page.fill("#video-task", "a tour of the code");
+  await v.page.click("#video-start");
+  await v.page.locator("#video-log").getByText("playwright", { exact: false }).waitFor({ timeout: 8000 });
+  const log = await v.page.textContent("#video-log");
+  assert.ok(log.includes(msg), "the real console reason reaches the tab verbatim, fix command included");
+  assert.ok(!log.includes("Open the console for details"), "the old generic dead-end text is not also shown");
+  assert.equal(await v.page.textContent("#video-status"), "", "no stale 'Working...' status survives the failure");
+  assert.deepEqual(v.errors, []);
+});
+
+test("My videos: lists finished jobs, plays one through the real blob relay, and autoplays the next on end", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  const titles = await v.page.locator("#video-mine-list .wb-title").allTextContents();
+  assert.deepEqual(titles, ["A tour of the login flow", "How the retry loop works"], "the real /jobs?limit= answer filled the list, newest first as given");
+
+  await v.page.click("#video-mine-list .wb-row >> nth=0");
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  assert.equal(await v.page.textContent("#tv-title"), "A tour of the login flow", "the title bar names what is playing");
+  const firstSrc = await v.page.getAttribute("#tv-screen video", "src");
+  assert.match(firstSrc, /^blob:/, "played through the same local blob: URL mechanism as a just-finished job, never a direct console URL");
+  assert.ok(await v.page.evaluate(() => document.getElementById("video-mine-list").querySelector(".wb-row.sel") != null),
+    "the playing row is highlighted");
+
+  await v.page.check("#video-mine-autoplay");
+  await v.page.evaluate(() => document.querySelector("#tv-screen video").dispatchEvent(new Event("ended")));
+  await v.page.waitForFunction((prevSrc) => {
+    const el = document.querySelector("#tv-screen video");
+    return el && el.getAttribute("src") !== prevSrc;
+  }, firstSrc, { timeout: 8000 });
+  const secondSrc = await v.page.getAttribute("#tv-screen video", "src");
+  assert.match(secondSrc, /^blob:/);
+  assert.notEqual(secondSrc, firstSrc, "autoplay advanced to the next video, a new blob: URL");
+  assert.ok(v.videoMediaRequests() >= 2, "both videos were fetched through the real host relay, not resent from a cache");
+  assert.deepEqual(v.errors, []);
+});
+
+test("leaving the tab stops the progress poll (no request after the tab is left)", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t, { jobId: "job_11112222" });
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-template option").first().waitFor({ state: "attached", timeout: 8000 });
+  await v.page.fill("#video-task", "tour");
+  await v.page.click("#video-start");
+  await v.page.locator("#tv-jobs .tv-job").waitFor({ timeout: 8000 });
+  await v.page.waitForTimeout(150);
+  await v.page.click("#tab-kb");
+  const before = (await v.posted()).filter((m) => m.type === "api" && m.path.includes("/progress")).length;
+  await v.page.waitForTimeout(500);
+  const after = (await v.posted()).filter((m) => m.type === "api" && m.path.includes("/progress")).length;
+  assert.equal(after, before, "no further progress poll once the person left the CorvinTV tab");
+});
+
+test("one full-width player on top of the tab, the input directly under it, My videos below", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  const box = await v.page.evaluate(() => {
+    const vw = document.getElementById("view-video"); const view = vw.getBoundingClientRect();
+    const st = document.getElementById("tv-screen").getBoundingClientRect();
+    const first = document.querySelector("#view-video > *").id;
+    return { viewW: vw.clientWidth, viewTop: view.top, screenW: st.width, screenTop: st.top, screenH: st.height, first };
+  });
+  assert.equal(box.first, "tv-stage", "at the very top of the tab: the player, no project dropdown and nothing blue before it");
+  assert.ok(Math.abs(box.screenW - box.viewW) < 2, `the player spans the full width of the tab (${box.screenW} of ${box.viewW})`);
+  assert.equal(await v.page.$("#starters"), null, "no first-steps card exists above the videos");
+  assert.ok(Math.abs(box.screenW / box.screenH - 16 / 9) < 0.05, "in 16:9");
+  // the input is directly under the player, the list of videos under the input
+  const order = await v.page.evaluate(() => [...document.querySelector("#view-video").children].map((e) => e.id));
+  assert.equal(order.slice(0, 3).join(","), "tv-stage,tv-make,tv-list-mine", "player, then the form, then My videos");
+  assert.equal(await v.page.isVisible("#video-task"), true, "the input is open, not folded away");
+  assert.equal(await v.page.isVisible("#video-mine-list"), true);
+  assert.equal(await v.page.textContent("#tv-count-mine"), "(2)");
+  assert.equal(await v.page.$("#tv-src-yt"), null, "no channel switch");
+  assert.equal(await v.page.$("#tv-open"), null, "no Open on YouTube button");
+  assert.deepEqual(v.errors, []);
+});
+
+test("full screen: the stage (player, title, buttons) goes full screen, and falls back to filling the panel where the host refuses", { skip, timeout: 20000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  await v.page.click("#video-mine-list .wb-row >> nth=0");
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  assert.equal(await v.page.getAttribute("#tv-full", "aria-pressed"), "false");
+  await v.page.click("#tv-full");
+  await v.page.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.id === "tv-stage", null, { timeout: 5000 });
+  assert.equal(await v.page.getAttribute("#tv-full", "aria-pressed"), "true");
+  const size = await v.page.evaluate(() => ({ w: document.getElementById("tv-screen").getBoundingClientRect().width, vw: innerWidth }));
+  assert.ok(size.w >= size.vw - 2, "in full screen the player spans the whole screen");
+  await v.page.click("#tv-full");
+  await v.page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+  assert.equal(await v.page.getAttribute("#tv-full", "aria-pressed"), "false");
+  // a host that refuses requestFullscreen AND has no full screen of its own: the stage fills the panel and Esc leaves it
+  await v.page.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error("refused")); });
+  await v.send({ type: "caps", caps: { fullscreen: false } });
+  await v.page.click("#tv-full");
+  await v.page.waitForFunction(() => document.getElementById("tv-stage").classList.contains("tv-expanded"), null, { timeout: 5000 });
+  const box = await v.page.evaluate(() => { const r = document.getElementById("tv-stage").getBoundingClientRect(); return { w: r.width, h: r.height, vw: innerWidth, vh: innerHeight }; });
+  assert.ok(box.w >= box.vw - 2 && box.h >= box.vh - 2, "the stage fills the whole panel");
+  await v.page.keyboard.press("Escape");
+  assert.equal(await v.page.evaluate(() => document.getElementById("tv-stage").classList.contains("tv-expanded")), false);
+  assert.deepEqual(v.errors, []);
+});
+
+test("full screen in a host whose webview cannot take the screen (VS Code): the host's own full screen is asked, with the video and the second; the webview that comes up there carries on and fills the window", { skip, timeout: 30000 }, async (t) => {
+  const v = await open(t);
+  await v.page.click("#tab-video");
+  await v.page.locator("#video-mine-list .wb-row").first().waitFor({ state: "attached", timeout: 8000 });
+  await v.page.click("#video-mine-list .wb-row >> nth=1");
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  await v.page.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error("refused")); });   // the measured VS Code answer
+  await v.page.click("#tv-full");
+  await v.page.waitForFunction(() => window.__posted.some((p) => p.type === "tvFullscreen"), null, { timeout: 5000 });
+  const ask = (await v.posted()).filter((p) => p.type === "tvFullscreen").at(-1);
+  assert.equal(ask.stage.src, "mine");
+  assert.equal(ask.stage.id, "job_22222222", "the video that was playing");
+  assert.equal(typeof ask.stage.t, "number");
+  assert.equal(await v.page.evaluate(() => document.getElementById("tv-stage").classList.contains("tv-expanded")), false, "the host's full screen is asked first; the panel is not just stretched");
+  // the host moved the chat: a NEW webview comes up in full screen and is told what to show
+  await v.send({ type: "fullscreen", on: true });
+  await v.send({ type: "tvRestore", src: "mine", id: "job_22222222", t: 12, expanded: true });
+  await v.page.locator("#tv-screen video").waitFor({ state: "attached", timeout: 8000 });
+  assert.equal(await v.page.isVisible("#view-video"), true, "back in the CorvinTV tab");
+  assert.equal(await v.page.textContent("#tv-title"), "How the retry loop works");
+  assert.equal(await v.page.evaluate(() => document.getElementById("tv-stage").classList.contains("tv-expanded")), true);
+  assert.equal(await v.page.getAttribute("#tv-full", "aria-pressed"), "true");
+  // pressed again, the host is asked to leave its full screen
+  await v.page.click("#tv-full");
+  await v.page.waitForFunction(() => window.__posted.filter((p) => p.type === "tvFullscreen").length === 2, null, { timeout: 5000 });
+  assert.deepEqual(v.errors, []);
+});

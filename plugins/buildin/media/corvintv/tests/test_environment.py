@@ -49,7 +49,7 @@ def test_ensure_repairs_once_then_reports_ok(monkeypatch):
     monkeypatch.setattr(env, "check_chromium", lambda *a, **k: next(results))
     calls = []
     monkeypatch.setattr(env, "repair_chromium", lambda *a, **k: calls.append(1) or {"ok": True})
-    r = env.ensure_chromium()
+    r = env.ensure_chromium(repair=True)
     assert r["ok"] and r["repaired"] and len(calls) == 1
 
 
@@ -58,16 +58,15 @@ def test_no_auto_repair_switch_downloads_nothing(monkeypatch):
     monkeypatch.setattr(env, "check_chromium",
                         lambda *a, **k: {"ok": False, "reason": "x", "needs_install": True, "fix": "f"})
     monkeypatch.setattr(env, "repair_chromium", lambda *a, **k: pytest.fail("must not download"))
-    r = env.ensure_chromium()
+    r = env.ensure_chromium(repair=True)
     assert not r["ok"] and not r["repaired"]
-    assert env.NO_REPAIR_ENV in env.describe(r)
 
 
 def test_missing_playwright_is_never_installed_by_repair(monkeypatch):
     monkeypatch.setattr(env, "check_chromium",
                         lambda *a, **k: {"ok": False, "reason": "no pw", "needs_install": False, "fix": "pip"})
     monkeypatch.setattr(env, "repair_chromium", lambda *a, **k: pytest.fail("not repairable by browser install"))
-    assert not env.ensure_chromium()["ok"]
+    assert not env.ensure_chromium(repair=True)["ok"]
 
 
 def test_describe_names_reason_fix_and_the_pillow_opt_in():

@@ -18,11 +18,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
+    from .. import audio_codec as ac
     from .. import deadline as dl
     from .. import report as rp
     from ..models import Scene, Storyboard, VideoOutput
     from ..storage import get_storage
 except ImportError:  # standalone script use
+    import audio_codec as ac  # type: ignore[no-redef]
     import deadline as dl  # type: ignore[no-redef]
     import report as rp  # type: ignore[no-redef]
     from models import Scene, Storyboard, VideoOutput  # type: ignore[no-redef]
@@ -155,7 +157,7 @@ async def produce_website(job_id: str, task: str, config: Dict[str, Any]) -> Dic
             raise RuntimeError("ffmpeg binary not found on PATH - required for real video assembly")
         chrome = await asyncio.to_thread(sk.host_env.ensure_chromium_cached)
         if not chrome["ok"]:
-            raise RuntimeError(sk.host_env.describe(chrome))
+            raise RuntimeError(sk.host_env.describe(chrome, pillow_hint=False))
         fps = int(config.get("website_fps", 30))
         if fps not in FPS_CHOICES:
             raise ValueError("website_fps must be 24, 30 or 60")
@@ -200,6 +202,8 @@ async def produce_website(job_id: str, task: str, config: Dict[str, Any]) -> Dic
             sk._update_job_progress(storage, job, "storyboard_generating", 30, "Writing the tour...")
             brief = pl.strip_url(task)[:2000] or "Explain what this page offers, step by step."
             tour = await write_tour(brief, outline, langs, minutes, backend, config.get("storyboard_model"), info)
+            if tour["animation"] == "required":   # the operator's word, never the model's: see enforce_animation
+                tour["animation"] = "preferred"
             backend_label, tour_source = info.get("backend", backend), "model"
         try:
             static_scenes = pl.enforce_animation(tour, outline["entries"])
@@ -209,7 +213,9 @@ async def produce_website(job_id: str, task: str, config: Dict[str, Any]) -> Dic
         n_scenes = len(tour["scenes"])
         report_texts += [t for s in tour["scenes"] for x in s["sentences"] for t in x["text"].values()]
         (work / "tour.json").write_text(pl.to_json(tour), encoding="utf-8")
-        sk._update_job_progress(storage, job, "storyboard_generating", 100, f"Tour: {n_scenes} scenes", total_scenes=n_scenes)
+        sk._update_job_progress(storage, job, "storyboard_generating", 100,
+                                f"Tour: {n_scenes} scenes" + (f"; {len(static_scenes)} of them show no animation" if static_scenes else ""),
+                                total_scenes=n_scenes)
 
         # speech: one clip per sentence and language, through the CorvinOS chain
         report.begin("scenes")
@@ -305,7 +311,7 @@ async def produce_website(job_id: str, task: str, config: Dict[str, Any]) -> Dic
             await asyncio.to_thread(lambda: dl.run_process(
                 ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(sdir / "%06d.jpg"), "-i", str(work / f"audio-{lg}.wav"),
                  "-t", f"{total_s}", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
-                 "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                 "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", *ac.args(192),
                  "-movflags", "+faststart", str(dest)], deadline_s=ENCODE_DEADLINE_S, budget=budget, check=True, what=f"encode {lg}"))
             outputs[lg] = dest
         video_path = outputs[tour["langs"][0]]
@@ -360,7 +366,8 @@ async def produce_website(job_id: str, task: str, config: Dict[str, Any]) -> Dic
         report.begin("signals")
         report.language = tour["langs"][0]
         report.media = {"duration_s": duration_seconds, "file_size_mb": meta["file_size_mb"], "scenes": n_scenes,
-                        "camera": cam_report, "effects": effects, "blocked_requests": source.blocked}
+                        "camera": cam_report, "effects": effects, "blocked_requests": source.blocked,
+                        "static_scenes": len(static_scenes)}
         report.tools = rp.tool_versions()
         report.finish("complete")
         meta["report"] = rp.REPORT_NAME if sk._write_report(report, out_root, report_texts) else None

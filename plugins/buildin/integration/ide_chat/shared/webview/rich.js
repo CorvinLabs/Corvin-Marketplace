@@ -164,6 +164,7 @@
         } else if (kind === "text") {
           const text = await m.blob.text();
           const pre = el("pre", "artifact-text", text.slice(0, TEXT_SHOWN));
+          if (window.CorvinSyntax) window.CorvinSyntax.highlight(pre, text.slice(0, TEXT_SHOWN), window.CorvinSyntax.languageForPath(name));
           body.append(pre);
           if (text.length > TEXT_SHOWN) body.append(el("div", "line muted", `Showing the first ${TEXT_SHOWN} characters. Save the file to read all of it.`));
         }
@@ -188,39 +189,80 @@
   }
 
   function addArtifact(a, host) {
+    if (host && isVoice(a)) { addVoice(a, host, { history: true }); return null; }
     const card = artifactCard(a, { live: !host });      // an event in the live stream (no host node) names a file just written
     (host || ui.log).append(card);
     ui.scrollDown();
     return card;
   }
 
-  // The recorded spoken summary of an answer: a small player that loads on click (it is only worth downloading when played).
-  function addVoice(ev) {
-    const path = String(ev.path || "");
-    if (!path) return;
+  // A voice summary is always shown unfolded, as one slim player row below its answer.
+  const voiceRows = new Set();      // recordings already shown: the console announces one more than once (live push, replay, history)
+  function voiceRow(host) {
     const row = el("div", "artifact voice");
-    const b = el("button", "icon sm");
-    b.innerHTML = ui.icon("play");
-    b.title = "Play the voice summary";
-    b.setAttribute("aria-label", "Play the voice summary");
-    b.type = "button";
-    b.addEventListener("click", async () => {
-      b.disabled = true;
-      try {
-        const m = await fetchMedia(path);
-        const au = el("audio");
-        au.controls = true;
-        au.src = m.url;
-        b.replaceWith(au);
-        au.play().catch(() => {});
-      } catch (e) {
-        b.disabled = false;
-        b.title = "Play the voice summary (it could not be loaded; try again)";
-      }
-    });
-    row.append(b);
-    ui.log.append(row);
+    const au = el("audio");
+    au.controls = true;
+    au.setAttribute("controlslist", "nodownload noplaybackrate");     // no overflow menu: in a narrow side bar it would take the play button's place
+    au.setAttribute("aria-label", "Voice summary of the answer");
+    row.append(au);
+    (host || ui.log).append(row);
     ui.scrollDown();
+    return { row, el: au };
+  }
+  const isVoice = (a) => /^voice\b/.test(String(a.label || "")) && /^audio\//.test(String(a.mime || ""));
+
+  // A long chat holds many recordings: each is fetched when its row comes into view.
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); const au = e.target.querySelector("audio"); if (au) loadVoice(au); }
+  }, { root: ui.log, rootMargin: "300px" });
+
+  const RECORDING = ":scope > .artifact.voice:not([data-segment])";
+  const dropRecording = (answer) => answer.querySelectorAll(RECORDING).forEach((r) => r.remove());
+
+  /** Loads a recording's audio once; resolves to its address, or to null when it could not be loaded (the row then offers another try). */
+  function loadVoice(au) {
+    return au.corvinLoad ? (au.corvinLoading ??= au.corvinLoad()) : Promise.resolve(au.src || null);
+  }
+
+  /**
+   * A recording the console keeps with the chat, below the answer it belongs to. One player per answer; the numbered parts of a full
+   * read-aloud ("voice 2/3") are players of their own. Returns the player it added.
+   */
+  function addVoice(ev, answer, { history = false } = {}) {
+    const path = String(ev.path || "");
+    const segment = /\d+\/\d+/.test(String(ev.label || ""));
+    if (!path || (!history && voiceRows.has(path))) return null;
+    voiceRows.add(path);
+    if (answer && !segment && answer.querySelector(RECORDING)) return null;
+    const { row, el: au } = voiceRow(answer);
+    if (segment) row.dataset.segment = "1";
+    au.corvinLoad = async () => {
+      try {
+        au.src = (await fetchMedia(path)).url;
+        return au.src;
+      } catch {
+        au.corvinLoading = null;
+        const b = el("button", "icon sm");
+        b.innerHTML = ui.icon("play");
+        b.type = "button";
+        b.title = "The voice summary could not be loaded. Try again";
+        b.setAttribute("aria-label", b.title);
+        b.addEventListener("click", () => { b.replaceWith(au); loadVoice(au); });
+        au.replaceWith(b);
+        return null;
+      }
+    };
+    seen.observe(row);
+    return au;
+  }
+
+  /** A summary this view received as audio. Returns { row, el } so the caller plays this very player. */
+  function addVoiceClip(url, answer) {
+    if (answer) dropRecording(answer);         // the history may have brought the console's recording of it a moment earlier
+    const clip = voiceRow(answer);
+    clip.el.preload = "auto";
+    clip.el.src = url;
+    return clip;
   }
 
   // ---- attachments -------------------------------------------------------
@@ -269,6 +311,31 @@
   filesBtn.addEventListener("click", () => { uploading += 1; renderPending(); post({ type: "attachPick", kind: "files" }); });
   folderBtn.addEventListener("click", () => { uploading += 1; renderPending(); post({ type: "attachPick", kind: "folder" }); });
 
+  // ---- sketch (T-0651, CONCEPT-0150): draw, then attach the PNG (what the model sees) and the editable corvin.drawing file ------------
+  // Both go through the same upload as a pasted image (sendFiles -> attachData -> the host -> the console's attachments of this chat).
+  // The tool itself is the stand-alone module drawing-canvas.js (openDialog); this is only its place in the chat composer.
+  const sketchBtn = $("attach-sketch");
+  let sketch = null;
+  function openSketch() {
+    if (!window.CorvinDrawingCanvas || (sketch && sketch.isOpen())) return;
+    sketch = window.CorvinDrawingCanvas.openDialog({
+      id: "sketch-pop", attachId: "sketch-attach", cancelId: "sketch-cancel",
+      title: "Sketch - attached to your next message", attachLabel: "Attach sketch",
+      onEmpty: () => say("The sketch is empty."),
+      onCancel: () => sketchBtn?.focus(),
+      onSave: async ({ json, png }) => {
+        sketchBtn?.focus();
+        try {
+          const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+          await sendFiles([{ file: png, name: `sketch-${stamp}.png` },
+            { file: new Blob([json], { type: "application/json" }), name: `sketch-${stamp}.drawing.json` }]);
+        } catch (err) { say(`The sketch could not be attached: ${err.message || err}`); }
+      },
+    });
+  }
+  sketchBtn?.addEventListener("click", openSketch);
+  $("open-side-chat")?.addEventListener("click", () => post({ type: "openSideChat" }));
+
   // Files from a drop, a paste or the browser's own picker are read here and handed to the host in small batches.
   async function sendFiles(items) {
     if (!items.length) return;
@@ -309,7 +376,7 @@
     if (entry.isFile) {
       if (prefix && isSecretName(entry.name)) { secrets.push(flat); return; }      // prefix: the file came out of a dropped folder
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, name: flat });
+      out.push({ file, name: flat, folder: !!prefix });
     } else if (entry.isDirectory) {
       if (SKIP_DIRS.has(entry.name)) return;
       if (isSecretPath([...prefix.split("/").filter(Boolean), entry.name])) { secrets.push(flat); return; }   // also a dropped .ssh itself
@@ -321,7 +388,7 @@
       }
     }
   }
-  async function collect(dt) {
+  async function collect(dt, tell = say) {
     const out = [];
     capped = false;
     secrets = [];
@@ -334,10 +401,11 @@
     const notes = [];
     if (secrets.length) notes.push(`Not attached: ${secrets.slice(0, 3).join(", ")}${secrets.length > 3 ? ` (+${secrets.length - 3} more)` : ""} - ${SECRET_LEFT_OUT}.`);
     if (capped) notes.push(`Only the first ${LIMITS.files} files of the folder were attached.`);
-    if (notes.length) say(notes.join(" "));
+    if (notes.length) tell(notes.join(" "));
     return out;
   }
 
+  ui.toBase64 = b64FromBytes;
   let dragDepth = 0;
   const overlay = (on) => document.body.classList.toggle("dragging", on);
   window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth += 1; overlay(true); e.preventDefault(); } });
@@ -348,6 +416,8 @@
     overlay(false);
     if (!e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
+    const tv = ui.dropTarget && ui.dropTarget();             // the CorvinTV tab is in front: the files are material for the video
+    if (tv) { try { await tv.addFiles(await collect(e.dataTransfer, (t) => tv.note(t, "err"))); } catch (err) { tv.note(`Could not read the dropped files: ${err.message || err}`, "err"); } return; }
     try { await sendFiles(await collect(e.dataTransfer)); } catch (err) { say(`Could not read the dropped files: ${err.message || err}`); }
   });
   ui.input.addEventListener("paste", async (e) => {
@@ -490,10 +560,13 @@
   window.CorvinRich = {
     artifact: addArtifact,
     voice: addVoice,
+    voiceClip: addVoiceClip,
+    loadVoice,
+    dropRecording,
     bgStatus: onBgStatus,
     splitAttachments,
     chipsFor,
-    reset() { clearMedia(); bg = { open: 0, children: [] }; renderActivity(); },
+    reset() { clearMedia(); voiceRows.clear(); bg = { open: 0, children: [] }; renderActivity(); },
     /** The attachments to send with the next plain message (and forget them). */
     take() { const t = pending; pending = []; renderPending(); return t; },
     hasPending() { return pending.length > 0; },

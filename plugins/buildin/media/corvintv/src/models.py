@@ -235,6 +235,10 @@ class VideoJob:
     reason: Optional[str] = None
     # late / out-of-order writes the status rules refused (storage.advance_job); an audit counter, not a status
     dropped_events: int = 0
+    # CONCEPT-0147 D2: a job started from a project carries the project's id and the slug its result files
+    # under (``<videos.root>/<slug>/``); both None for a job started outside a project (unchanged behaviour).
+    project_id: Optional[str] = None
+    video_slug: Optional[str] = None
 
     def to_dict(self):
         return {
@@ -253,6 +257,8 @@ class VideoJob:
             "current_step": self.current_step,
             "current_scene": self.current_scene,
             "total_scenes": self.total_scenes,
+            "project_id": self.project_id,
+            "video_slug": self.video_slug,
         }
 
     @classmethod
@@ -273,6 +279,8 @@ class VideoJob:
             total_scenes=data.get("total_scenes"),
             reason=data.get("reason"),
             dropped_events=int(data.get("dropped_events") or 0),
+            project_id=data.get("project_id"),
+            video_slug=data.get("video_slug"),
         )
 
 

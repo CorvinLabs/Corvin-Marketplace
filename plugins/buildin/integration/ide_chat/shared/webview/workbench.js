@@ -34,16 +34,21 @@
   // ---- host API relay (ids "w<n>"; onboard.js uses "a<n>") ----------------------------------------------------------------------
   let seq = 0;
   const pending = new Map();
-  function api(method, path, body) {
+  function api(method, path, body, waitMs = 90000) {
     return new Promise((resolve, reject) => {
       const id = `w${++seq}`;
       pending.set(id, { resolve, reject });
       post({ type: "api", id, method, path, body });
-      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, 90000);
+      setTimeout(() => { if (pending.delete(id)) reject(new Error("The console did not answer in time.")); }, waitMs);
     });
   }
   const model = window.CorvinOnboardModel;
   const human = (t) => (model ? model.humanError(t) : t);
+  /** The chat went to another place: nobody answers this view any more, so what it waits for ends now, not after the time limit. */
+  function dropPending() {
+    for (const p of pending.values()) p.reject(new Error("The chat is open in another place."));
+    pending.clear();
+  }
   const errText = (e) => human((e && (e.message || (e.detail && e.detail.message))) || String(e || "failed"));
   /** Whether the chat can be attached to a project (its state), and why not; a project without state fields is attachable. */
   const canAttach = (p) => (model ? model.attachability(p) : { ok: true, reason: "" });
@@ -60,55 +65,17 @@
     return p ? (p.title || p.id) : pid || "";
   }
   function fillProjectSelects() {
-    for (const sel of document.querySelectorAll(".wb-project")) {
-      sel.textContent = "";
-      for (const p of ctx.projects) {
-        const o = el("option", "", `${p.title || p.id}${ctx.attached && ctx.attached.id === p.id ? "  (this chat)" : ""}`);
-        o.value = p.id;
-        sel.appendChild(o);
-      }
-      sel.value = ctx.pid || "";
-      sel.disabled = !ctx.projects.length;
-    }
-    // the pin: pressed (and nothing to do) when the project shown is the one the chat works in; otherwise one click makes it that
-    const pinned = !!(ctx.pid && ctx.attached && ctx.attached.id === ctx.pid);
-    const shown = ctx.projects.find((p) => p.id === ctx.pid);
-    const able = shown ? canAttach(shown) : { ok: true, reason: "" };
-    for (const b of document.querySelectorAll(".wb-pin")) {
-      b.setAttribute("aria-pressed", String(pinned));
-      b.classList.toggle("on", pinned);
-      b.disabled = pinned || !ctx.pid || !able.ok;
-      b.title = pinned ? "This is the project the chat works in" : able.ok ? "Use this project in the chat" : `This project cannot be used in the chat yet. ${able.reason}`;
-    }
     renderChip();
   }
   async function loadProjects() {
     const d = await api("GET", "/v1/console/projects");
     ctx.projects = (Array.isArray(d && d.projects) ? d.projects : []).filter((p) => p && PID_RE.test(String(p.id)));
+    readAt.projects = Date.now();
     if (!ctx.chosen || !ctx.projects.some((p) => p.id === ctx.pid)) ctx.pid = defaultPid();
     fillProjectSelects();
   }
-  for (const b of document.querySelectorAll(".wb-pin")) {
-    b.addEventListener("click", () => {
-      if (!ctx.pid || (ctx.attached && ctx.attached.id === ctx.pid)) return;
-      const shown = ctx.projects.find((p) => p.id === ctx.pid);
-      if (shown && !canAttach(shown).ok) return;
-      ctx.chosen = false;          // from now on the views follow the chat's project; the host answers with wbContext
-      post({ type: "attachProjectId", pid: ctx.pid });
-    });
-  }
-  for (const sel of document.querySelectorAll(".wb-project")) {
-    sel.addEventListener("change", () => {
-      if (!PID_RE.test(sel.value)) return;
-      ctx.pid = sel.value;
-      ctx.chosen = true;
-      fillProjectSelects();
-      refresh(false);
-    });
-  }
-
   // ---- views ------------------------------------------------------------------------------------------------------------------
-  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects") };
+  const sections = { tasks: $("view-tasks"), kb: $("view-kb"), projects: $("view-projects"), video: $("view-video") };
   const reader = $("reader");
   const tabs = [...document.querySelectorAll("#tabs [data-view]")];
   const chatDot = document.querySelector('#tabs [data-view="chat"] .tab-dot');
@@ -127,22 +94,24 @@
     if (!reader.hidden) readerSeq++;                  // a request still on its way must not fill a reader that was left
     reader.hidden = true;
     if (next !== "tasks") disposeTaskView();          // a hidden view must not keep polling or listening; it is drawn again on return
+    if (next !== "video") tv.leave();                 // a hidden CorvinTV tab must not poll or play unseen (CONCEPT-0147 D1)
     if (next === "chat") {
       if (chatDot) chatDot.hidden = true;
       requestAnimationFrame(() => ui.scrollDown());
       return;
     }
-    refresh(false);
+    refresh(false).then(() => { if (view === next) revalidate(true); });      // what is known shows at once, then it is brought up to date
   }
   for (const t of tabs) {
     t.addEventListener("click", () => show(t.dataset.view));
     // the tab row is one control: Left/Right (wrapping), Home and End move to a tab and open it
     t.addEventListener("keydown", (e) => {
-      const i = tabs.indexOf(t);
-      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      const shown = tabs.filter((x) => x.offsetParent !== null);      // a hidden tab (moved to its own window) is skipped
+      const i = shown.indexOf(t);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: shown.length - 1 }[e.key];
       if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
-      const next = tabs[(to + tabs.length) % tabs.length];
+      const next = shown[(to + shown.length) % shown.length];
       next.focus();
       show(next.dataset.view);
     });
@@ -185,6 +154,7 @@
     const pid0 = ctx.pid;
     if (!ctx.chosen) ctx.pid = defaultPid() || ctx.pid;
     fillProjectSelects();
+    tv.context();
     if (attached && attached !== before.attached) {
       // a project that was just set up (or completed) has new tasks and entries: read again, never from an earlier visit
       taskCache.delete(attached);
@@ -197,10 +167,18 @@
     }
   }
 
+  let brokenAt = 0;                                         // when the view in front could not be read (0: it could)
   async function refresh(force) {
     const v = view;
     if (v === "chat") return;
     let pid0 = null;
+    if (v === "video") {
+      // the project list only says where a video is filed: a tab opened before the console answers must not stay empty because of it
+      if (force || projectsStale || !ctx.projects.length) loadProjects().then(() => { projectsStale = false; tv.context(); }, () => {});
+      await tv.load(force);                                  // says its own errors, in its own places
+      return;
+    }
+    brokenAt = 0;
     try {
       if (force || projectsStale || !ctx.projects.length) {
         projectsStale = false;
@@ -214,6 +192,7 @@
       // the error belongs to the view (and project) it was read for; the person may have moved on meanwhile
       if (view !== v || (pid0 !== null && ctx.pid !== pid0 && v !== "projects")) return;
       let box = v === "kb" ? $("kb-list") : v === "projects" ? $("proj-list") : $("tasks-list");
+      brokenAt = Date.now();                                 // read again by itself, at once when the console answers
       if (v === "tasks" && taskView !== "list") {
         disposeTaskView();
         $("tasks-list").hidden = true;
@@ -225,6 +204,59 @@
     }
   }
   for (const b of document.querySelectorAll(".wb-refresh")) b.addEventListener("click", () => refresh(true));
+
+  // ---- the views keep themselves up to date -----------------------------------------------------------------------------------------
+  // An IDE has no reload button. The tab in front is read again in the background: when it comes to the front, when the window gets the focus
+  // back, after every answer of the chat (which may have changed tasks or knowledge) and at a calm pace in between. What is shown stays until
+  // the answer differs from it; then it is redrawn in place (scroll position, open groups and the keyboard's place are kept). A background
+  // read that fails is silent: the next one comes.
+  const EVERY_MS = { tasks: 12000, kb: 45000, projects: 20000 };
+  const BROKEN_MS = 15000;                                // a view that could not be read is tried again
+  const CALM_MS = 3000;                                   // not twice within this time, whatever asks
+  const readAt = { tasks: 0, kb: 0, projects: 0 };
+  let reading = false;
+  function inPlace(section, draw) {
+    const top = section.scrollTop;
+    const open = new Map([...section.querySelectorAll("details.wb-group")].map((d) => [d.querySelector("[data-key]")?.dataset.key, d.open]));
+    const inner = [".tvtb-scroll", ".tvt-scroll"].map((q) => [q, section.querySelector(q)]).filter(([, n]) => n).map(([q, n]) => [q, n.scrollLeft, n.scrollTop]);
+    const at = document.activeElement && section.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
+    draw();
+    for (const d of section.querySelectorAll("details.wb-group")) { const k = d.querySelector("[data-key]")?.dataset.key; if (open.has(k)) d.open = open.get(k); }
+    if (at) section.querySelector(`[data-key="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+    for (const [q, x, y] of inner) { const n = section.querySelector(q); if (n) { n.scrollLeft = x; n.scrollTop = y; } }
+    section.scrollTop = top;
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  async function revalidate(force) {
+    const v = view;
+    if (v === "video") { tv.refresh(force); return; }
+    if (brokenAt && !document.hidden && reader.hidden && Date.now() - brokenAt > (force ? CALM_MS : BROKEN_MS)) { refresh(false); return; }
+    if (!(v in readAt) || reading || document.hidden || chip?.disabled || Date.now() - readAt[v] < (force ? CALM_MS : EVERY_MS[v])) return;
+    reading = true;
+    readAt[v] = Date.now();
+    const pid = ctx.pid;
+    const still = () => view === v && ctx.pid === pid && reader.hidden;
+    try {
+      const before = ctx.projects;
+      if (v === "projects") {
+        await loadProjects();
+        if (view === v && reader.hidden && !same(before, ctx.projects)) inPlace(sections.projects, renderProjects);
+      } else if (v === "tasks" && pid && taskCache.has(pid)) {
+        const items = await readTasks(pid);
+        if (same(items, taskCache.get(pid))) return;
+        taskCache.set(pid, items);
+        if (still()) inPlace(sections.tasks, drawTaskView);
+      } else if (v === "kb" && pid && graphCache.has(pid)) {
+        const old = graphCache.get(pid);
+        const g = await graphOf(pid, true);
+        if (still() && !(same(old.ents, g.ents) && same(old.rels, g.rels) && old.state === g.state)) inPlace(sections.kb, () => renderKb(g));
+      }
+    } catch { /* the next round asks again */ } finally { reading = false; }
+  }
+  setInterval(() => revalidate(false), 2000);
+  const back = () => { if (!document.hidden) { revalidate(true); post({ type: "wbContext" }); } };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
 
   function askInChat(text) {
     show("chat");
@@ -239,9 +271,11 @@
   const STATUS = { open: "open", in_progress: "doing", blocked: "blocked", complete: "done", done: "done", cancelled: "cancelled", archived: "archived" };
   const norm = (s) => (s === "complete" ? "done" : String(s || "open"));
   const taskCache = new Map();
+  // evidence chips on task cards (T-0604): per project, uid -> {call_site?, e2e_test?, commit?} labels from the host (caps.navChips)
+  const navEvidence = new Map();
   let taskFilter = "";
   let taskStatus = "";
-  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through CorvinTV.
+  // The task views (plugin ADR-0007): the list is drawn here, every other view by its own tv-<name>.js through TaskViews.
   const TASK_VIEWS = ["list", "board", "table", "timeline", "graph", "team", "activity"];
   let taskView = (() => { try { const v = localStorage.getItem("corvinos.tasks.view"); return TASK_VIEWS.includes(v) ? v : "list"; } catch { return "list"; } })();
   let tvHandle = null;
@@ -268,7 +302,7 @@
     if (taskView === "list") { host.hidden = true; list.hidden = false; renderTasks(items); return; }
     list.hidden = true;
     host.hidden = false;
-    const draw = window.CorvinTV && window.CorvinTV.views.get(taskView);
+    const draw = window.TaskViews && window.TaskViews.views.get(taskView);
     if (!draw) { host.appendChild(el("div", "wb-err", `The ${taskView} view is not available in this build.`)); return; }
     renderTaskSummary(items);                                   // the counts stay above every view
     const q = taskFilter.toLowerCase();
@@ -289,6 +323,9 @@
       q: taskFilter, status: taskStatus, visible,
       open: (i) => (uidOf(i) ? openDoc(uidOf(i), ctx.pid) : openPlain(i)),
       ask: (text) => askInChat(text), api, refresh: () => loadTasks(true), shortId, uidOf, reloads: tvReloads.get(ctx.pid) || 0,
+      // the chips a card shows: only with a host that opens them (caps.navChips); a click sends the uid and the kind, never a path
+      evidenceChips: (i) => { if (!ctx.caps.navChips) return null; const u = uidOf(i); const m = navEvidence.get(ctx.pid); return (u && m && m[u]) || null; },
+      openEvidence: (uid, kind) => post({ type: "openEvidence", uid, kind }),
     };
     try {
       tvHandle = draw(host, env) || null;
@@ -304,6 +341,11 @@
       try { localStorage.setItem("corvinos.tasks.view", taskView); } catch { /* remembered for this view only */ }
       drawTaskView();
     });
+  }
+
+  async function readTasks(pid) {
+    const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
+    return (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived");
   }
 
   async function loadTasks(force) {
@@ -324,8 +366,9 @@
         $("tasks-host").hidden = false;
         $("tasks-host").textContent = "Reading the tasks...";
       }
-      const d = await api("GET", `/v1/console/task-tracking/items?scope=project:${pid}`);
-      taskCache.set(pid, (Array.isArray(d && d.items) ? d.items : []).filter((i) => i && !i.deleted_at && i.status !== "archived"));
+      if (ctx.caps.navChips) post({ type: "navEvidenceGet", project: pid });
+      taskCache.set(pid, await readTasks(pid));
+      readAt.tasks = Date.now();
       if (force) tvReloads.set(pid, (tvReloads.get(pid) || 0) + 1);
     }
     // drawn only while the Tasks tab is what the person sees (a view drawn behind another tab would poll unseen)
@@ -492,7 +535,7 @@
     const pid = ctx.pid;
     const list = $("kb-list");
     if (!pid) { list.textContent = "No CorvinOS project yet. Create one in Projects."; return; }
-    if (force || !graphCache.has(pid)) list.textContent = "Reading the knowledge base...";
+    if (force || !graphCache.has(pid)) { list.textContent = "Reading the knowledge base..."; readAt.kb = Date.now(); }
     const g = await graphOf(pid, force);
     if (pid !== ctx.pid) return;
     renderKb(g);
@@ -552,7 +595,8 @@
   // The graph on a canvas, laid out in islands like the console's (graph-layout.js): the whole (filtered) graph up to 250 nodes, otherwise the two-hop neighbourhood of the
   // selected entity, or the links among the top search results. Click a node to read it; drag to pan; wheel to zoom.
   const canvas = $("kb-graph");
-  const gview = { nodes: [], edges: [], layout: null, scale: 1, ox: 0, oy: 0, hover: null, needsFit: true, key: null };
+  const gview = { nodes: [], edges: [], layout: null, scale: 1, ox: 0, oy: 0, hover: null, needsFit: true, key: null, mode: "2d", yaw: 0.6, pitch: -0.4 };
+  try { if (localStorage.getItem("corvinos.kbgraph.mode") === "3d") gview.mode = "3d"; } catch { /* unavailable: flat view */ }
   const NODE_CAP = 250;
 
   function pickSubgraph(g) {
@@ -662,6 +706,84 @@
     return `${t}…`;
   }
 
+  // ---- 3D view: the same layout as the flat one, with one depth layer per kind of entry, turned by dragging (perspective, painter's order) ----
+  const PERSP = 900;
+  const LAYER_GAP = 150;
+  function hashUnit(id) { let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
+  /** Screen position and depth factor of every node under the current turn, scale and pan; the world is centred on the middle of the graph. */
+  function project3d() {
+    const pts = gview.nodes;
+    if (!pts.length) return [];
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const kinds = [...new Set(pts.map((p) => p.e.type))].sort();
+    const sx0 = cx * gview.scale + gview.ox, sy0 = cy * gview.scale + gview.oy;
+    const cyaw = Math.cos(gview.yaw), syaw = Math.sin(gview.yaw), cp = Math.cos(gview.pitch), sp = Math.sin(gview.pitch);
+    return pts.map((p) => {
+      const z = (kinds.indexOf(p.e.type) - (kinds.length - 1) / 2) * LAYER_GAP + (hashUnit(p.e.id) - 0.5) * 60;
+      const ax = p.x - cx, ay = p.y - cy;
+      const bx = ax * cyaw + z * syaw, bz = -ax * syaw + z * cyaw;
+      const by = ay * cp - bz * sp, bz2 = ay * sp + bz * cp;
+      const k = PERSP / Math.max(200, PERSP + bz2);
+      return { p, x: sx0 + bx * k * gview.scale, y: sy0 + by * k * gview.scale, k, z: bz2 };
+    });
+  }
+
+  function paint3d(dpr, w, h) {
+    const c = canvas.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const fg = cssVar("--vscode-foreground", "#ccc");
+    const muted = cssVar("--vscode-descriptionForeground", "#888");
+    const bg = getComputedStyle(document.body).backgroundColor || "#1e1e1e";
+    const font = getComputedStyle(document.body).fontFamily || "sans-serif";
+    const proj = project3d();
+    gview.proj = proj;
+    const at = new Map(proj.map((q) => [q.p.e.id, q]));
+    const sel = kbState.selected;
+    const hov = gview.hover ? gview.hover.e.id : null;
+    const near = sel ? new Set([sel, ...((graphCache.get(ctx.pid) || {}).adj?.get(sel) || [])]) : null;
+    c.lineWidth = 1;
+    for (const r of gview.edges) {
+      const a = at.get(r.from_id), b = at.get(r.to_id);
+      if (!a || !b) continue;
+      const lit = (sel && (r.from_id === sel || r.to_id === sel)) || (hov && (r.from_id === hov || r.to_id === hov));
+      c.strokeStyle = lit ? fg : muted;
+      c.globalAlpha = lit ? 0.8 : near ? 0.1 : 0.28;
+      c.lineWidth = lit ? 1.4 : 1;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+    }
+    c.lineWidth = 1;
+    const base = Math.min(9, Math.max(3.2, 2.6 + gview.scale * 4));
+    c.font = `10px ${font}`;
+    for (const q of [...proj].sort((m, n) => n.z - m.z)) {            // the farthest first
+      const { p } = q;
+      if (q.x < -20 || q.y < -20 || q.x > w + 20 || q.y > h + 20) continue;
+      const isSel = p.e.id === sel, isHover = p.e.id === hov;
+      const dim = near && !near.has(p.e.id);
+      c.globalAlpha = (dim ? 0.28 : 1) * Math.min(1, Math.max(0.45, q.k));
+      const k = base * q.k * (isSel ? 1.45 : isHover ? 1.25 : 1);
+      c.fillStyle = statusColor(p.e);
+      c.strokeStyle = bg;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      if (p.e.type === "decision") c.roundRect(q.x - k, q.y - k, 2 * k, 2 * k, Math.max(1.5, k * 0.3));
+      else c.arc(q.x, q.y, k * 0.85, 0, Math.PI * 2);
+      c.fill(); c.stroke();
+      if (isSel) { c.strokeStyle = fg; c.lineWidth = 2; c.stroke(); }
+      c.lineWidth = 1;
+      if (isSel || isHover || (near && near.has(p.e.id)) || (gview.nodes.length <= 40 && q.k > 0.9)) {
+        const text = isHover ? `${p.e.label || ""} ${String(p.e.title || "").slice(0, 48)}`.trim() : (p.e.label || "");
+        const tw = c.measureText(text).width;
+        const right = q.x + k + 4 + tw <= w - 3;
+        c.fillStyle = isSel || isHover ? fg : muted;
+        c.fillText(text, right ? q.x + k + 4 : Math.max(3, q.x - k - 4 - tw), Math.min(h - 3, Math.max(10, q.y + 3.5)));
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
   function paint() {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -669,6 +791,7 @@
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     if (gview.needsFit) fitView();
+    if (gview.mode === "3d") { paint3d(dpr, w, h); return; }
     const c = canvas.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
@@ -757,6 +880,14 @@
     const r = canvas.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
     let best = null, bd = 144;
+    if (gview.mode === "3d") {
+      for (const q of project3d()) {
+        const dx = q.x - x, dy = q.y - y;
+        const d = dx * dx + dy * dy - (q.k > 1 ? 30 : 0);     // a node nearer to the viewer wins a close call
+        if (d < bd) { bd = d; best = q.p; }
+      }
+      return best;
+    }
     for (const p of gview.nodes) {
       const dx = p.x * gview.scale + gview.ox - x, dy = p.y * gview.scale + gview.oy - y;
       const d = dx * dx + dy * dy;
@@ -765,7 +896,7 @@
     return best;
   }
   let drag = null;
-  canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, ox: gview.ox, oy: gview.oy, moved: false }; });
+  canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, ox: gview.ox, oy: gview.oy, yaw: gview.yaw, pitch: gview.pitch, moved: false }; });
   window.addEventListener("mouseup", (ev) => {
     if (!drag) return;
     const d = drag;
@@ -778,7 +909,10 @@
     if (drag) {
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      gview.ox = drag.ox + dx; gview.oy = drag.oy + dy;
+      if (gview.mode === "3d") {
+        gview.yaw = drag.yaw + dx * 0.01;
+        gview.pitch = Math.max(-1.35, Math.min(1.35, drag.pitch + dy * 0.01));
+      } else { gview.ox = drag.ox + dx; gview.oy = drag.oy + dy; }
       paint();
       return;
     }
@@ -795,8 +929,46 @@
   $("kb-zoom-in").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1.3); });
   $("kb-zoom-out").addEventListener("click", () => { const [x, y] = centre(); zoomAt(x, y, 1 / 1.3); });
   $("kb-fit").addEventListener("click", () => { fitView(); paint(); });
+  const btn3d = $("kb-3d");
+  function sync3dButton() {
+    const on = gview.mode === "3d";
+    btn3d.setAttribute("aria-pressed", String(on));
+    btn3d.classList.toggle("on", on);
+    btn3d.title = on ? "Back to the flat view" : "Show the graph in 3D (drag to turn it); press again for the flat view";
+    btn3d.setAttribute("aria-label", on ? "Flat view" : "3D view");
+    canvas.setAttribute("aria-label", on ? "Knowledge graph in 3D: drag to turn, wheel to zoom, double-click to fit" : "Knowledge graph: drag to move, wheel to zoom, double-click to fit");
+  }
+  btn3d.addEventListener("click", () => {
+    gview.mode = gview.mode === "3d" ? "2d" : "3d";
+    try { localStorage.setItem("corvinos.kbgraph.mode", gview.mode); } catch { /* unavailable: this view only */ }
+    sync3dButton();
+    paint();
+  });
+  sync3dButton();
   // A new size (the side bar was resized, full screen was switched, the tab became visible) fits the picture again.
   new ResizeObserver(() => { if (view === "kb" && graphCache.has(ctx.pid)) { gview.needsFit = true; paint(); } }).observe($("kb-graph-wrap"));
+
+  // ---- foldable groups: every block of a view folds to its title (the choice is remembered), the title carries a symbol ----------
+  const chatUi = window.CorvinChatUi;
+  function foldable(id, key, label, iconName) {
+    const body = $(id);
+    if (!body || !chatUi || body.parentElement.classList.contains("wb-fold")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "wb-fold";
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "wb-fold-head";
+    head.title = `${label}: click to fold or unfold`;
+    head.innerHTML = `<span class="wb-fold-chev">${chatUi.icon("chevron")}</span><span class="wb-fold-ico">${chatUi.icon(iconName)}</span><span class="wb-fold-title"></span>`;
+    head.querySelector(".wb-fold-title").textContent = label;
+    body.parentNode.insertBefore(wrap, body);
+    wrap.append(head, body);
+    chatUi.fold(wrap, `wb.${key}`, head);
+  }
+  foldable("proj-list", "projects", "Projects", "projects");
+  foldable("tasks-list", "tasks", "Tasks", "tasks");
+  foldable("kb-graph-wrap", "kbgraph", "Graph", "graph");
+  foldable("kb-list", "kblist", "Entries", "list");
 
   // ---- reader -----------------------------------------------------------------------------------------------------------------
   let readerDoc = null;
@@ -951,17 +1123,59 @@
     const kb = t.closest(".kb-ref");
     if (kb && kb.dataset.kbid) { openId(kb.dataset.kbid); return; }
     const a = t.closest("a.md-link");
-    if (a) { e.preventDefault(); post({ type: "openLink", url: a.dataset.url }); }
+    if (a) {
+      e.preventDefault();
+      if (a.dataset.kbid) { openId(a.dataset.kbid); return; }
+      const msg = window.CorvinMarkdown.linkMessage(a);
+      // a file link inside a knowledge document is looked up in that project's folder first (the host falls back to the open folders)
+      if (msg && msg.type === "openAt" && readerDoc && readerDoc.pid) msg.kbProject = readerDoc.pid;
+      if (msg) post(msg);
+    }
   });
 
-  /** Opens an id such as ADR-0042 or T-0007: the current project's knowledge base first, then the built-in Corvin one. */
+  // ---- the host's resolver (ADR-2351 decision 9): the same order and the same "never guess" pick as a Ctrl+click in the editor ----
+  let refSeq = 0;
+  const refWaits = new Map();
+  function resolveRef(ref, project) {
+    return new Promise((resolve) => {
+      const rid = ++refSeq;
+      refWaits.set(rid, resolve);
+      post({ type: "resolveRef", rid, ref, ...(project ? { project } : {}) });
+      setTimeout(() => { if (refWaits.delete(rid)) resolve(null); }, 60000);   // a pick may stay open a while; then the old search runs
+    });
+  }
+
+  /**
+   * Opens a reference such as ADR-0042, T-0007, corvin://kb/<project>/ADR-0001 or kb:<uid>. A host that announces `resolveRef` (VS Code)
+   * resolves it like the editor does: the project shown here, then the chat's, then Corvin's, a pick when two live entries carry the id,
+   * and the other knowledge bases that know it are named. Any other host: the current project's knowledge base first, then the built-in
+   * Corvin one (the search this view always did).
+   */
   async function openId(label) {
+    const refs = window.CorvinKbRefs;
+    const r = refs ? refs.parseRef(String(label)) : null;
+    if (ctx.caps.resolveRef) {
+      const res = await resolveRef(String(label), ctx.pid || (ctx.attached && ctx.attached.id) || null);
+      if (res) {
+        if (!res.hits.length) { notice(`${label} was not found in any knowledge base this chat can read.`); return; }
+        if (res.chosen === null || res.chosen === undefined) return;          // the person closed the pick
+        const hit = res.hits[res.chosen];
+        if (!hit || !KEY_RE.test(String(hit.key)) || !PID_RE.test(String(hit.project))) return;
+        await openDoc(hit.key, hit.project);
+        const others = [...new Set(res.hits.filter((h) => h.project !== hit.project).map((h) => projectTitle(h.project) || h.project))];
+        if (others.length) notice(`${hit.id} is also in: ${others.join(", ")}.`);
+        return;
+      }
+    }
     try {
       if (!ctx.projects.length) await loadProjects();
-      const order = [ctx.pid, "corvin"].filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      // an explicit corvin://kb/<project>/ names its knowledge base; kb:<uid> is looked up by its uid
+      const named = r && r.kind === "qualified" ? r.project : null;
+      const order = (named ? [named] : [ctx.pid, "corvin"]).filter((p, i, a) => p && a.indexOf(p) === i && ctx.projects.some((x) => x.id === p));
+      const want = r && r.kind === "qualified" ? r.ref : r && r.kind === "uid" ? r.value : r && r.value ? r.value : label;
       for (const pid of order) {
         const g = await graphOf(pid, false);
-        const hits = g.ents.filter((e) => e.label === label);
+        const hits = g.ents.filter((e) => e.label === want || e.id === want);
         if (hits.length) {
           // two files with one number (a superseded sibling): the live one first
           hits.sort((a, b) => (a.status === "superseded") - (b.status === "superseded"));
@@ -1000,7 +1214,8 @@
       return rank(a) - rank(b) || String(a.title || a.id).localeCompare(String(b.title || b.id));
     });
     for (const p of sorted) {
-      const card = el("div", "wb-card");
+      const active = !!(ctx.attached && ctx.attached.id === p.id);
+      const card = el("div", active ? "wb-card active" : "wb-card");
       const head = el("div", "wb-card-head");
       head.append(el("strong", "", p.title || p.id), el("span", "wb-id", p.id));
       if (ctx.attached && ctx.attached.id === p.id) head.append(el("span", "pill st-in_progress", "this chat"));
@@ -1060,7 +1275,38 @@
     $("proj-where").textContent = parent ? `${parent}${ctx.sep}${slug(n || "project")}` : "CorvinOS chooses (its projects folder)";
   };
   $("proj-name").addEventListener("input", where);
-  $("proj-pick").addEventListener("click", () => post({ type: "pickParentFolder" }));
+  $("proj-pick").addEventListener("click", () => { pickIntent = "parent"; post({ type: "pickParentFolder" }); });
+  // Open a folder as a project: the folder chooser of the host, then the console registers the folder (POST /projects/adopt); a folder that is
+  // already a project is simply used. Same handshake as "Choose..." above, told apart by the intent set when the button was pressed.
+  let pickIntent = "parent";
+  $("proj-folder").addEventListener("click", () => { pickIntent = "adopt"; post({ type: "pickParentFolder", mode: "adopt" }); });
+  async function adoptFolder(path) {
+    form.hidden = true;
+    $("proj-log").textContent = "";
+    form.hidden = false;
+    const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "project";
+    plogLine(`Registering ${name} as a project...`);
+    try {
+      let proj;
+      try {
+        proj = await api("POST", "/v1/console/projects/adopt", { location: path, title: name.slice(0, 120) });
+      } catch (e) {
+        const d = (e && e.detail) || {};
+        const rc = d.reason_class || "";
+        if ((rc === "id_taken" || rc === "already_registered") && d.same_folder !== false && d.project_id) {
+          proj = { id: d.project_id };
+          plogLine("That folder is already a project; using it.");
+        } else throw e;
+      }
+      await loadProjects().catch(() => {});
+      renderProjects();
+      const pid = proj && (proj.id || proj.project_id);
+      if (pid) post({ type: "attachProjectId", pid });
+      plogLine("Done. The folder is a CorvinOS project and this chat works in it.", "ok");
+    } catch (err) {
+      plogLine(errText(err), "err");
+    }
+  }
   $("proj-cancel").addEventListener("click", () => { form.hidden = true; });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1088,6 +1334,10 @@
       run.disabled = false;
     }
   });
+
+  // ---- CorvinTV (CONCEPT-0147): corvintv.js, mounted here --------------------------------------------------------------------------
+  const tv = window.CorvinTV.mount({ $, el, btn, api, post, ui, ctx, errText, show, projectTitle, active: () => view === "video" });
+  ui.dropTarget = () => (tv.accepts() ? tv : null);
 
   // ---- project picker in the chat (the composer row) ------------------------------------------------------------------------
   // The chat's project in one click, also with many projects: a search field, the chat's project first and marked, the open folder's
@@ -1215,6 +1465,7 @@
 
   // ---- messages from the host -------------------------------------------------------------------------------------------------
   let lastSid = null;
+  let wasConnected = false;
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -1223,11 +1474,24 @@
       chip.disabled = m.conn !== "connected";
       if (chip.disabled) closePop();
     }
-    if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
+    if (m.type === "state" && typeof m.conn === "string") {
+      const now = m.conn === "connected";
+      if (now && !wasConnected && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
+      wasConnected = now;
+    }
+    if (m.type === "moved") { dropPending(); tv.dropPending(); }
+    if (m.type === "active" && view !== "chat") { if (brokenAt) refresh(false); else revalidate(true); }
+    if (m.type === "openDoc" && KEY_RE.test(String(m.key)) && PID_RE.test(String(m.pid))) {
+      // a decision/concept/task opened from the editor (plugin ADR-0017, corvinos.decisionView: "chat"): the same reader a
+      // knowledge-entity link inside the chat opens, pushed here instead of fetched on a click
+      openDoc(m.key, m.pid);
+    } else if (m.type === "apiResult" && typeof m.id === "string" && m.id.startsWith("w")) {
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
       if (m.ok) p.resolve(m.data); else p.reject(m.error || new Error("failed"));
+    } else if (m.type === "videoResult" || m.type === "videoAttached" || m.type === "videoNote" || m.type === "videoDeleted") {
+      tv.handle(m);
     } else if (m.type === "wbContext") {
       const before = { attached: ctx.attached && ctx.attached.id, folder: ctx.folder && ctx.folder.id };
       ctx.attached = m.attached && PID_RE.test(String(m.attached.id)) ? { id: m.attached.id, title: String(m.attached.title || m.attached.id) } : null;
@@ -1235,10 +1499,38 @@
       if (typeof m.sep === "string" && (m.sep === "/" || m.sep === "\\")) ctx.sep = m.sep;
       followContext(before);
     } else if (m.type === "caps" && m.caps && typeof m.caps === "object") {
-      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true };
+      ctx.caps = { fullscreen: m.caps.fullscreen === true, openKbFile: m.caps.openKbFile === true, pickFolder: m.caps.pickFolder === true,
+        resolveRef: m.caps.resolveRef === true, navChips: m.caps.navChips === true, video: m.caps.video === true };
+      tv.applyCaps();
       if (fsBtn) fsBtn.hidden = !ctx.caps.fullscreen;
       $("proj-pick").hidden = !ctx.caps.pickFolder;
+      $("proj-folder").hidden = !ctx.caps.pickFolder;
+    } else if (m.type === "navEvidence" && PID_RE.test(String(m.project)) && m.items && typeof m.items === "object") {
+      // which tasks carry done evidence (T-0604): per uid the chip labels only (file names, a short commit id) - never a path
+      const items = {};
+      for (const [uid, c] of Object.entries(m.items).slice(0, 5000)) {
+        if (!/^[0-9A-Z]{26}$/.test(uid) || !c || typeof c !== "object") continue;
+        const one = {};
+        for (const k of ["call_site", "e2e_test", "commit"]) if (typeof c[k] === "string" && c[k]) one[k] = c[k].slice(0, 80);
+        if (Object.keys(one).length) items[uid] = one;
+      }
+      const before = JSON.stringify(navEvidence.get(m.project) || {});
+      navEvidence.set(m.project, items);
+      if (m.project === ctx.pid && view === "tasks" && reader.hidden && taskView === "board" && JSON.stringify(items) !== before) drawTaskView();
+    } else if (m.type === "refResolved" && Number.isSafeInteger(m.rid)) {
+      const done = refWaits.get(m.rid);
+      if (!done) return;
+      refWaits.delete(m.rid);
+      const hits = Array.isArray(m.hits) ? m.hits.filter((h) => h && typeof h === "object").slice(0, 50).map((h) => ({
+        project: String(h.project || ""), key: String(h.key || ""), id: String(h.id || ""), title: String(h.title || ""), status: String(h.status || "") })) : [];
+      done({ hits, chosen: Number.isSafeInteger(m.chosen) && m.chosen >= 0 && m.chosen < hits.length ? m.chosen : null, ambiguous: m.ambiguous === true });
+    } else if (m.type === "event" && m.event && m.event.type === "done") {
+      for (const k of Object.keys(readAt)) readAt[k] = Math.min(readAt[k], Date.now() - CALM_MS);
+      revalidate(true);
+    } else if (m.type === "tvRestore") {
+      tv.restore(m);
     } else if (m.type === "fullscreen") {
+      queueMicrotask(tv.syncFull);
       if (fsBtn) {
         fsBtn.setAttribute("aria-pressed", String(!!m.on));
         fsBtn.innerHTML = ui.icon(m.on ? "minimize" : "maximize");
@@ -1246,12 +1538,19 @@
       }
       document.body.classList.toggle("fullscreen", !!m.on);
     } else if (m.type === "pickedParentFolder" && typeof m.path === "string" && m.path) {
+      if (pickIntent === "adopt") { pickIntent = "parent"; adoptFolder(m.path); return; }
       parent = m.path.replace(/[\\/]+$/, "");
       where();
     } else if (m.type === "state" && m.sid && m.sid !== lastSid) {
       if (lastSid !== null) closePop();          // another chat: the list was opened for the old one
       lastSid = m.sid;
       post({ type: "wbContext" });
+    } else if (m.type === "panelMode" && typeof m.view === "string" && m.view in sections) {
+      // this page runs as the Task Manager window (plugin ADR-0023): the workbench without the chat
+      document.body.classList.add("panel-mode");
+      // a window of ONE view (Projects, Knowledge or CorvinTV on its own, ADR-0024) has no tab row
+      document.body.classList.toggle("panel-single", m.single === true);
+      show(m.view);
     } else if (m.type === "showView" && typeof m.view === "string") {
       if (m.view === "newProject") { show("projects"); if (form.hidden) $("proj-new").click(); }
       else if (m.view in sections) show(m.view);

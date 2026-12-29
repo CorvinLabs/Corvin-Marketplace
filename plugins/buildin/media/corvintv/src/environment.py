@@ -1,4 +1,4 @@
-"""CorvinTV's own host check and self-repair: a fresh instance must produce web-quality video, not Pillow slides.
+"""CorvinTV's own host check: a fresh instance must produce web-quality video, not Pillow slides.
 
 Why this exists (2026-11-12): the host's Playwright wanted Chromium build 1254 while only 1248 was installed.
 Every web slide failed to launch, every scene silently fell back to the Pillow slide, and the operator saw
@@ -8,8 +8,9 @@ prerequisites; they lived only in ``requirements.txt``.
 What is handled here, all in user space (no admin rights, no system package manager):
 
 * **chromium** - the only thing that makes the web slides. ``check`` proves it by really launching it (a file
-  check cannot see a Playwright/browser build mismatch); ``repair`` runs ``playwright install chromium`` with the
-  interpreter that runs the job, into the user's own Playwright cache.
+  check cannot see a Playwright/browser build mismatch). A JOB only checks: the browser is installed by the console's
+  audited action (``POST /video/web-slides/install``) or by the operator's own ``scripts/corvintv_doctor.py``, the one
+  caller of ``repair`` (``playwright install chromium`` into the user's own Playwright cache).
 * **ffmpeg** - found on PATH, else in ``~/.corvin/bin`` or the ``imageio-ffmpeg`` wheel, and then put on this
   process's PATH so every later ``ffmpeg`` call of a job finds it. It is NOT downloaded here: an unpinned binary
   from the network is a supply-chain step this plugin does not take; the report names the fix instead.
@@ -21,17 +22,22 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
+import subprocess  # exception types only: every process is started through deadline.run_process
 import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+try:
+    from . import deadline as dl
+except ImportError:  # standalone script use (scripts/corvintv_doctor.py)
+    import deadline as dl  # type: ignore[no-redef]
+
 CHECK_TIMEOUT_S = 60.0
 REPAIR_TIMEOUT_S = 900.0   # ~330 MiB of browser downloads on a slow line
 ALLOW_PILLOW_ENV = "CORVINTV_ALLOW_PILLOW"
-NO_REPAIR_ENV = "CORVINTV_NO_AUTO_REPAIR"   # offline / locked-down hosts: check and report, never download
+NO_REPAIR_ENV = "CORVINTV_NO_AUTO_REPAIR"   # locked-down hosts: the doctor checks and reports, never downloads
 
 # A launch probe in a clean interpreter: imports nothing of this plugin, prints one line.
 _PROBE = (
@@ -63,10 +69,9 @@ def auto_repair_allowed() -> bool:
     return os.environ.get(NO_REPAIR_ENV, "").strip().lower() not in ("1", "true", "yes")
 
 
-def _run(argv: List[str], timeout: float) -> "subprocess.CompletedProcess[str] | None":
+def _run(argv: List[str], timeout: float) -> "Optional[dl.ProcessResult]":
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, encoding="utf-8",
-                              errors="replace", stdin=subprocess.DEVNULL)
+        return dl.run_process(argv, deadline_s=timeout, text=True, what="browser check")
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -119,7 +124,8 @@ def check_chromium(timeout: float = CHECK_TIMEOUT_S) -> Dict[str, Any]:
     """Launch Chromium for real in a child interpreter. ``ok`` only when the browser answered."""
     p = _run([sys.executable, "-I", "-c", _PROBE], timeout)
     if p is None:
-        return {"ok": False, "reason": f"browser probe did not finish within {timeout:.0f}s", "needs_install": False}
+        return {"ok": False, "reason": f"browser probe did not finish within {timeout:.0f}s", "needs_install": False,
+                "timed_out": True}
     line = (p.stdout or "").strip().splitlines()[-1] if (p.stdout or "").strip() else ""
     if p.returncode == 0 and line.startswith("OK "):
         return {"ok": True, "version": line[3:], "reason": None, "needs_install": False}
@@ -133,13 +139,13 @@ def check_chromium(timeout: float = CHECK_TIMEOUT_S) -> Dict[str, Any]:
 
 
 def repair_chromium(timeout: float = REPAIR_TIMEOUT_S) -> Dict[str, Any]:
-    """``playwright install chromium`` with the interpreter that runs the jobs (user cache, no admin)."""
+    """``playwright install chromium`` with the interpreter that runs the jobs (user cache, no admin). Never called by
+    a job: a download belongs to an explicit operator action."""
     started = time.monotonic()
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     try:
-        p = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], capture_output=True,
-                           text=True, timeout=timeout, encoding="utf-8", errors="replace", env=env,
-                           stdin=subprocess.DEVNULL)
+        p = dl.run_process([sys.executable, "-m", "playwright", "install", "chromium"], deadline_s=timeout, text=True,
+                           env=env, what="browser install")
     except subprocess.TimeoutExpired:
         return {"ok": False, "seconds": round(time.monotonic() - started, 1),
                 "reason": f"browser download did not finish within {timeout:.0f}s"}
@@ -150,8 +156,8 @@ def repair_chromium(timeout: float = REPAIR_TIMEOUT_S) -> Dict[str, Any]:
             "reason": None if p.returncode == 0 else f"installer exit {p.returncode}: {tail}"}
 
 
-def ensure_chromium(repair: bool = True) -> Dict[str, Any]:
-    """check -> (repair -> check). Single-flight: a second caller waits for the first and shares its answer."""
+def ensure_chromium(repair: bool = False) -> Dict[str, Any]:
+    """check, and only with ``repair=True`` (the doctor script) -> repair -> check. Single-flight."""
     with _LOCK:
         res = check_chromium()
         res["repaired"] = False
@@ -168,8 +174,8 @@ def ensure_chromium(repair: bool = True) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- whole host
 
-def ensure(repair: bool = True) -> Dict[str, Any]:
-    """Status of everything CorvinTV needs for web-quality video; repairs what it can in user space."""
+def ensure(repair: bool = False) -> Dict[str, Any]:
+    """Status of everything CorvinTV needs for web-quality video; ``repair=True`` installs what it can in user space."""
     chromium = ensure_chromium(repair=repair)
     ffmpeg = ensure_ffmpeg()
     return {"ok": bool(chromium["ok"] and ffmpeg["ok"]), "web_quality": bool(chromium["ok"]),
@@ -180,7 +186,7 @@ CACHE_TTL_S = 600.0
 
 
 def ensure_chromium_cached(ttl: float = CACHE_TTL_S) -> Dict[str, Any]:
-    """``ensure_chromium``, but a recent success is reused: a job must not pay a browser launch every time."""
+    """The job's check: ``ensure_chromium`` WITHOUT repair, and a recent success is reused (a browser launch is not free)."""
     with _LOCK:
         hit = _LAST.get("chromium")
         if hit and hit.get("ok") and time.monotonic() - _LAST.get("at", 0.0) < ttl:
@@ -196,14 +202,16 @@ def last_known() -> Dict[str, Any]:
     return dict(_LAST.get("chromium") or {})
 
 
-def describe(res: Dict[str, Any]) -> str:
-    """One operator-readable sentence for a failed chromium result."""
+def describe(res: Dict[str, Any], *, pillow_hint: bool = True) -> str:
+    """One operator-readable sentence for a failed chromium result. ``pillow_hint=False`` for films and website tours,
+    which have no Pillow form."""
     parts = [f"Chromium (the web slide renderer) cannot start: {res.get('reason') or 'unknown reason'}"]
     if res.get("repaired"):
         parts.append("an automatic repair was tried and did not help")
-    elif not auto_repair_allowed():
-        parts.append(f"automatic repair is off ({NO_REPAIR_ENV})")
+    if res.get("needs_install"):
+        parts.append("install the browser in the console: CorvinTV, Settings")
     if res.get("fix"):
         parts.append(f"fix: {res['fix']}")
-    parts.append(f"to accept plain Pillow slides instead set {ALLOW_PILLOW_ENV}=1")
+    if pillow_hint:
+        parts.append(f"to accept plain Pillow slides instead set {ALLOW_PILLOW_ENV}=1")
     return "; ".join(parts)

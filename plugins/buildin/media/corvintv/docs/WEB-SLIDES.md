@@ -196,8 +196,9 @@ script.
 
 ## Fallback
 
-If Playwright/Chromium is missing or cannot start, every web scene of the job
-renders on the Pillow path. If a single render fails or times out (120 s),
+If Playwright/Chromium is missing or cannot start, the job is refused before the
+storyboard is written; only with `CORVINTV_ALLOW_PILLOW=1` does every web scene
+render on the Pillow path instead. If a single render fails or times out (120 s),
 that scene falls back (a timeline render's timeout grows with the narration).
 Each fallback is listed in the output metadata
 (`web_render_fallbacks: [{scene, reason}]`), emitted as a `web_render_fallback`

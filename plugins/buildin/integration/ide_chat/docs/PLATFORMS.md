@@ -2,15 +2,17 @@
 
 ## Where the plugin runs
 
-- **Windows 10/11 (x64, ARM64), macOS 12+ (Intel and Apple Silicon), Linux (x64, ARM64)**: wherever PyCharm 2026.3 or newer runs with its
+- **Windows 10/11 (x64, ARM64), macOS 12+ (Intel and Apple Silicon), Linux (x64, ARM64)**: wherever PyCharm 2025.2 or newer runs with its
   bundled browser (JCEF).
 - **One download for every system.** The JetBrains plugin is a single ZIP with one JAR of Java code. It has no native library, no
   platform-specific file and no bundled Node: the operating system and the CPU are the IDE's business.
 - **Editions.** From 2025.3 JetBrains ships one PyCharm (the former Community and Professional editions are the same download; the free or
   paid licence does not matter to the plugin). The plugin depends on `com.intellij.modules.platform` and `com.intellij.modules.jcef`
   only: no Python, no Java and no Professional-only module. A test (`PlatformFixesE2E`) fails if one of those is added.
-- **Older PyCharm (2025.2 and earlier, where Community was a separate product) is not supported.** `since-build` is 263. Opening it up
-  needs the plugin checked against those builds with the Plugin Verifier first.
+- **PyCharm 2025.2 (the last standalone Community edition) is supported.** `since-build` is 252; `build.sh` compiles against the
+  oldest supported platform, the three calls that differ are looked up at run time (`Compat.java`), and JCEF is an optional dependency
+  (it is a module of its own only from 2025.3). Checked with the Plugin Verifier against PC-252 and PY-263, and by starting
+  Community 2025.2 with the plugin. 2025.1 and older are not supported.
 - **No browser, no chat.** An IDE or runtime without JCEF shows a note instead of the chat (and the Console window says why it cannot open).
 
 ## What differs between the systems, and what the plugin does about it

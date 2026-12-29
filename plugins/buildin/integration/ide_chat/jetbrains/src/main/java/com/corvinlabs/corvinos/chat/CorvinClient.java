@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public final class CorvinClient {
     public static final String CLIENT_NAME = "CorvinOS-IDE-Chat";
-    public static final String CLIENT_VERSION = "0.5.3";
+    public static final String CLIENT_VERSION = "0.6.125";
     public static final int SELECTION_CHARS = 20_000;
     public static final int OPEN_FILES = 20;
     public static final int PROMPT_CHARS = 100_000;
@@ -43,9 +43,10 @@ public final class CorvinClient {
     private static final String COOKIE = "corvin_console_sid";
     private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "localhost", "::1", "[::1]");
     private static final Pattern SID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    private static final Pattern TURN = Pattern.compile("[A-Za-z0-9_:.-]{1,128}");
     private static final Pattern LANG = Pattern.compile("[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*");
 
-    public static final class CorvinException extends Exception {
+    public static class CorvinException extends Exception {
         public final int status;
         public final String code;
         /** The console's structured reason ({message, reason_class}) when it sent one, else null. */
@@ -67,6 +68,16 @@ public final class CorvinClient {
         }
     }
 
+    /** A 503 of a conditional read: the console has no answer YET; {@code retryAfter} is its raw Retry-After header (or null). */
+    public static final class NotReady extends CorvinException {
+        public final String retryAfter;
+
+        public NotReady(String message, String retryAfter) {
+            super(message, 503, "http_503");
+            this.retryAfter = retryAfter;
+        }
+    }
+
     public static final class Audio {
         public final String mime;
         public final byte[] data;
@@ -85,6 +96,8 @@ public final class CorvinClient {
     }
 
     private volatile Session session;
+    /** Set when the console rejected the voice claim fields (it predates them): speak without them from then on. */
+    private volatile boolean claimUnsupported;
 
     public CorvinClient(String baseUrl) throws CorvinException {
         this.baseUrl = validateBaseUrl(baseUrl);
@@ -212,9 +225,13 @@ public final class CorvinClient {
     }
 
     private HttpRequest.Builder request(String path, String cookie) {
+        // corvin-client.mjs (the VS Code port) sends the byte-identical User-Agent, so the
+        // console cannot tell the two plugins apart from that alone - this header is what
+        // the stats page's per-IDE adoption numbers (corvin-labs.com/stats) are keyed on.
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(120))
-                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION)
+                .header("X-Corvin-IDE-Kind", "jetbrains");
         if (cookie != null) {
             b.header("Cookie", COOKIE + "=" + cookie);
         }
@@ -239,6 +256,13 @@ public final class CorvinClient {
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/items\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/graph\\?project=" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/doc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\?project=" + PID + "$")},
+            // IDE navigation (Corvin-Knowledge ADR-2352 decision 7): one knowledge base's anchor index and the tenant's repo map, read-only.
+            // The same two rules as the JavaScript list in shared/client/corvin-client.mjs; the repo map's PUT is never relayed.
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/anchors\\?project=" + PID + "$")},
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/ide-nav/repos$")},
+            // line-level anchors (ADR-2355): the rows of ONE file or of ONE entry, read-only - the same shape as API_ALLOW in corvin-client.mjs
+            new Object[]{"GET", Pattern.compile("^/v1/console/plugins/corvin-knowledge/code-anchors\\?project=" + PID
+                    + "&(?:repo=[A-Za-z0-9][A-Za-z0-9._-]{0,99}&path=[A-Za-z0-9._~%-]{1,3072}|entity=[A-Za-z0-9._%-]{1,200})$")},
             // the task views (plugin ADR-0007), all read-only: team, one week of work, one card's history, the console's runs
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/team/members\\?scope=project:" + PID + "$")},
             new Object[]{"GET", Pattern.compile("^/v1/console/task-tracking/kb/week\\?(?:week=\\d{4}-W\\d{2}&)?scope=project:" + PID + "(?:&week=\\d{4}-W\\d{2})?$")},
@@ -301,6 +325,12 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("session_id", assertSid(sid));
         send("POST", "/v1/console/projects/" + projectId + "/attach", body, true);
+    }
+
+    /** Cost and token-efficiency of one chat (console ADR-2324): the figures the cost chip shows. */
+    public JsonObject chatEfficiency(String sid) throws CorvinException {
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/efficiency", null, true);
+        return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
     }
 
     /** Which project a chat works in: {project_id, title, ...}; project_id is absent or null when it has none. */
@@ -449,6 +479,58 @@ public final class CorvinClient {
         return session != null;
     }
 
+    /** A read with an entity tag: 304 (body null) when the console's copy still carries {@code etag}. */
+    public record Conditional(int status, JsonElement body, String etag) {
+    }
+
+    /**
+     * {@code GET path} with {@code If-None-Match: etag} (when given), for the anchor index (ADR-2352): the same allowlist as {@link #api},
+     * the same login retry; a 304 is an answer, not an error.
+     */
+    public Conditional apiGetIfNoneMatch(String path, String etag) throws CorvinException {
+        if (!isAllowedApi("GET", path)) {
+            throw new CorvinException("Not allowed: GET " + path, 0, "not_allowed");
+        }
+        for (int attempt = 0; ; attempt++) {
+            Session sess = session;
+            if (sess == null) {
+                login();
+                sess = session;
+            }
+            HttpRequest.Builder b = request(path, sess.cookie()).GET();
+            if (etag != null && etag.matches("\"[A-Za-z0-9._-]{1,80}\"")) {
+                b.header("If-None-Match", etag);
+            }
+            HttpResponse<byte[]> r = exchange(b.build());
+            if ((r.statusCode() == 401 || r.statusCode() == 403) && attempt == 0) {
+                synchronized (this) {
+                    if (session == sess) {
+                        login();
+                    }
+                }
+                continue;
+            }
+            String tag = r.headers().firstValue("etag").orElse(null);
+            if (r.statusCode() == 304) {
+                return new Conditional(304, null, tag == null ? etag : tag);
+            }
+            if (r.statusCode() == 503) {
+                // "not ready yet" (the anchor index is being built, no cache): the caller retries once after Retry-After
+                String ra = r.headers().firstValue("retry-after").orElse(null);
+                CorvinException e = httpError("GET", path, r.statusCode(), r.body());
+                throw new NotReady(e.getMessage(), ra == null ? null : (ra.length() > 64 ? ra.substring(0, 64) : ra));
+            }
+            if (r.statusCode() < 200 || r.statusCode() >= 300) {
+                throw httpError("GET", path, r.statusCode(), r.body());
+            }
+            try {
+                return new Conditional(r.statusCode(), JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8)), tag);
+            } catch (RuntimeException e) {
+                throw new CorvinException("The console returned an unreadable answer", 0, "bad_answer");
+            }
+        }
+    }
+
     private HttpResponse<byte[]> raw(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean retry)
             throws CorvinException {
         return raw(method, path, body, contentType, retry, 120);
@@ -555,7 +637,7 @@ public final class CorvinClient {
     }
 
     public JsonArray turns(String sid) throws CorvinException {
-        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/turns?limit=500", null, true);
+        JsonElement d = send("GET", "/v1/console/chat/sessions/" + assertSid(sid) + "/turns?limit=500&voice_recaps=true", null, true);
         if (d.isJsonObject() && d.getAsJsonObject().has("turns") && d.getAsJsonObject().get("turns").isJsonArray()) {
             return d.getAsJsonObject().getAsJsonArray("turns");
         }
@@ -563,6 +645,11 @@ public final class CorvinClient {
     }
 
     public JsonObject btw(String sid, String instruction) throws CorvinException {
+        return btw(sid, instruction, null);
+    }
+
+    /** `clientId` (8-64 of [A-Za-z0-9_-]) names the note in `btw_flushed` / `btw_undelivered`. */
+    public JsonObject btw(String sid, String instruction, String clientId) throws CorvinException {
         String t = instruction == null ? "" : instruction.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Empty note");
@@ -570,6 +657,9 @@ public final class CorvinClient {
         JsonObject body = new JsonObject();
         body.addProperty("instruction", t.length() > 4000 ? t.substring(0, 4000) : t);
         body.addProperty("via", "text");
+        if (clientId != null && clientId.matches("[A-Za-z0-9_-]{8,64}")) {
+            body.addProperty("client_id", clientId);
+        }
         JsonElement d = send("POST", "/v1/console/chat/sessions/" + assertSid(sid) + "/btw", body, true);
         return d.isJsonObject() ? d.getAsJsonObject() : new JsonObject();
     }
@@ -630,6 +720,36 @@ public final class CorvinClient {
     }
 
     public Audio tts(String text, String lang, String sid) throws CorvinException {
+        return tts(text, lang, sid, null, false);
+    }
+
+    /**
+     * With a turn id (the console's {@code result.turn_id}) the console lets ONE client of the chat speak the turn (plugin ADR-0010):
+     * the answer is {@code null} when another client speaks it - nothing was synthesised and this client stays silent.
+     */
+    public Audio tts(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
+        try {
+            return ttsOnce(text, lang, sid, turnId, origin);
+        } catch (CorvinException e) {
+            // once more, like the VS Code host: a hiccup of the engine or the connection must not cost the summary. The claim is spent.
+            boolean lost = "unreachable".equals(e.code);
+            if (text == null || text.isBlank() || !(lost || e.status >= 500 || "bad_answer".equals(e.code))) {
+                throw e;
+            }
+            if (lost && !origin) {
+                return null;            // nobody knows whether the claim was granted: a watcher stays silent
+            }
+            try {
+                Thread.sleep(600);
+            } catch (InterruptedException i) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+            return ttsOnce(text, lang, sid, null, true);
+        }
+    }
+
+    private Audio ttsOnce(String text, String lang, String sid, String turnId, boolean origin) throws CorvinException {
         String t = text == null ? "" : text.trim();
         if (t.isEmpty()) {
             throw new CorvinException("Nothing to speak");
@@ -638,11 +758,42 @@ public final class CorvinClient {
         body.addProperty("text", t.length() > 50_000 ? t.substring(0, 50_000) : t);
         body.addProperty("lang", lang != null && LANG.matcher(lang).matches() ? lang : "de");
         // With the chat's id the console also keeps the audio in the chat, so the console shows a player for it.
-        if (sid != null && SID.matcher(sid).matches()) {
+        boolean named = sid != null && SID.matcher(sid).matches();
+        if (named) {
             body.addProperty("sid", sid);
         }
-        HttpResponse<byte[]> r = raw("POST", "/v1/console/voice/tts",
-                HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+        if (!origin && turnId != null && claimUnsupported) {
+            return null;
+        }
+        HttpResponse<byte[]> r = null;
+        boolean fellBack = false;
+        if (named && !claimUnsupported && turnId != null && TURN.matcher(turnId).matches()) {
+            JsonObject claimed = body.deepCopy();
+            claimed.addProperty("turn_id", turnId);
+            claimed.addProperty("origin", origin);
+            try {
+                r = raw("POST", "/v1/console/voice/tts",
+                        HttpRequest.BodyPublishers.ofString(gson.toJson(claimed), StandardCharsets.UTF_8), "application/json", true);
+            } catch (CorvinException e) {
+                // A console that predates the claim rejects the unknown fields (HTTP 422, extra=forbid): speak without them, as
+                // before, and remember it, so there is neither silence nor a rejected request per turn.
+                if (e.status != 422) {
+                    throw e;
+                }
+                if (!origin) {
+                    return null;        // a watcher never speaks unasked: without claims two clients would
+                }
+                fellBack = true;
+            }
+        }
+        if (r == null) {
+            r = raw("POST", "/v1/console/voice/tts",
+                    HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8), "application/json", true);
+            claimUnsupported |= fellBack;   // only once the plain request worked: the claim fields were the problem
+        }
+        if (r.statusCode() == 204 && "other".equals(r.headers().firstValue("x-corvin-voice-owner").orElse(""))) {
+            return null;
+        }
         String mime = r.headers().firstValue("content-type").orElse("audio/mpeg").split(";")[0].trim();
         if (!mime.startsWith("audio/") || r.body().length == 0) {
             throw new CorvinException("The console returned no audio", 0, "bad_answer");
@@ -653,8 +804,19 @@ public final class CorvinClient {
     /** Opens the streaming socket. Text frames are reassembled and handed to onEvent as JSON objects. */
     public CompletableFuture<WebSocket> openSocket(String sid, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
             throws CorvinException {
+        return open(sid, "stream", onEvent, onClose);
+    }
+
+    /** The voice call of one chat: microphone frames up, events with WAV audio down. */
+    public CompletableFuture<WebSocket> openVoiceCall(String sid, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
+            throws CorvinException {
+        return open(sid, "voice-call", onEvent, onClose);
+    }
+
+    private CompletableFuture<WebSocket> open(String sid, String kind, Consumer<JsonObject> onEvent, Consumer<Integer> onClose)
+            throws CorvinException {
         assertSid(sid);
-        String ws = baseUrl.replaceFirst("^http", "ws") + "/v1/console/chat/sessions/" + sid + "/stream";
+        String ws = baseUrl.replaceFirst("^http", "ws") + "/v1/console/chat/sessions/" + sid + "/" + kind;
         WebSocket.Listener listener = new WebSocket.Listener() {
             private final StringBuilder buf = new StringBuilder();
             private volatile boolean closed;
@@ -702,7 +864,8 @@ public final class CorvinClient {
         };
         WebSocket.Builder b = http.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
-                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION);
+                .header("User-Agent", CLIENT_NAME + "/" + CLIENT_VERSION)
+                .header("X-Corvin-IDE-Kind", "jetbrains");
         Session sess = session;
         if (sess != null) {
             b.header("Cookie", COOKIE + "=" + sess.cookie());

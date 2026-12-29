@@ -1,8 +1,8 @@
 {
   "version": "2.0",
   "schema": "ADR-0511",
-  "generated_at": "2026-12-13T16:50:29Z",
-  "plugin_count": 42,
+  "generated_at": "2026-12-19T13:31:57Z",
+  "plugin_count": 47,
   "plugins": [
     {
       "id": "plugin:contributor-integration-slack_notifier",
@@ -105,7 +105,7 @@
       "id": "plugin:buildin-media-corvintv",
       "type": "plugin",
       "name": "CorvinTV",
-      "version": "1.12.1",
+      "version": "1.13.1",
       "author": "CorvinOS Contributors",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -184,7 +184,7 @@
       "id": "plugin:buildin-knowledge_management-corvin_knowledge",
       "type": "plugin",
       "name": "Corvin-Knowledge: Knowledge Graph",
-      "version": "1.4.5",
+      "version": "1.4.7",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -1389,7 +1389,7 @@
       "id": "plugin:buildin-knowledge_management-project_templates",
       "type": "plugin",
       "name": "Project Templates",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -1477,7 +1477,7 @@
       "id": "plugin:buildin-integration-ide_chat",
       "type": "plugin",
       "name": "IDE Chat (VS Code and PyCharm)",
-      "version": "0.1.0",
+      "version": "0.6.119",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -1548,6 +1548,237 @@
       },
       "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
       "last_updated": "2026-12-15"
+    },
+    {
+      "id": "plugin:buildin-integration-sketch_window",
+      "type": "plugin",
+      "name": "Sketch an idea",
+      "version": "1.0.0",
+      "author": "CorvinOS Contributors",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "integration",
+      "plugin_type": "surface",
+      "description": "An IDE window with the sketch tool: draw an idea, add a question, send both to the assistant as an editable chat message. Data only (a corvin.surface v1 file, no code), shown by the ide_chat extension.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/sketch_window/README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/sketch_window"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "security_audit": {
+        "audited": false
+      },
+      "tags": [
+        "integration",
+        "ide",
+        "surface"
+      ],
+      "origin": "vetted"
+    },
+    {
+      "id": "plugin:buildin-media-paint",
+      "type": "plugin",
+      "name": "Paint",
+      "version": "1.1.1",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/paint/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "drawing",
+        "integration"
+      ],
+      "capabilities": [
+        "drawing",
+        "shapes",
+        "text",
+        "layers",
+        "image_import",
+        "image_export",
+        "agent_drawing"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "paint-panel",
+            "title": "Paint",
+            "icon": "palette",
+            "route": "/paint",
+            "component": "PaintPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-slides",
+      "type": "plugin",
+      "name": "Slides",
+      "version": "1.4.1",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "presentation_editing",
+        "pptx_export",
+        "narration"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "slides-panel",
+            "title": "Slides",
+            "icon": "layers",
+            "route": "/slides",
+            "component": "SlidesPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-documents",
+      "type": "plugin",
+      "name": "Documents",
+      "version": "1.2.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "document_editing",
+        "docx_export",
+        "docx_import",
+        "pdf_export"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "documents-panel",
+            "title": "Documents",
+            "icon": "file-text",
+            "route": "/documents",
+            "component": "DocumentsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    {
+      "id": "plugin:buildin-media-sheets",
+      "type": "plugin",
+      "name": "Sheets",
+      "version": "1.1.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "spreadsheet_editing",
+        "xlsx",
+        "csv",
+        "charts"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "sheets-panel",
+            "title": "Sheets",
+            "icon": "table",
+            "route": "/sheets",
+            "component": "SheetsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
     },
     {
       "id": "plugin:buildin-security_compliance-child_safety",
@@ -1700,7 +1931,7 @@
       "id": "plugin:buildin-media-corvintv",
       "type": "plugin",
       "name": "CorvinTV",
-      "version": "1.12.1",
+      "version": "1.13.1",
       "author": "CorvinOS Contributors",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -2939,7 +3170,7 @@
       "id": "plugin:buildin-knowledge_management-corvin_knowledge",
       "type": "plugin",
       "name": "Corvin-Knowledge: Knowledge Graph",
-      "version": "1.4.5",
+      "version": "1.4.7",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -2984,7 +3215,7 @@
       "id": "plugin:buildin-knowledge_management-project_templates",
       "type": "plugin",
       "name": "Project Templates",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3072,7 +3303,7 @@
       "id": "plugin:buildin-integration-ide_chat",
       "type": "plugin",
       "name": "IDE Chat (VS Code and PyCharm)",
-      "version": "0.1.0",
+      "version": "0.6.119",
       "author": "CorvinLabs (Shumway + Claude)",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3144,22 +3375,55 @@
       "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace/issues",
       "last_updated": "2026-12-15"
     },
-    "plugin:buildin-security_compliance-child_safety": {
-      "id": "plugin:buildin-security_compliance-child_safety",
+    "plugin:buildin-integration-sketch_window": {
+      "id": "plugin:buildin-integration-sketch_window",
       "type": "plugin",
-      "name": "Child Safety",
+      "name": "Sketch an idea",
       "version": "1.0.0",
+      "author": "CorvinOS Contributors",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "integration",
+      "plugin_type": "surface",
+      "description": "An IDE window with the sketch tool: draw an idea, add a question, send both to the assistant as an editable chat message. Data only (a corvin.surface v1 file, no code), shown by the ide_chat extension.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/sketch_window/README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/sketch_window"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "security_audit": {
+        "audited": false
+      },
+      "tags": [
+        "integration",
+        "ide",
+        "surface"
+      ],
+      "origin": "vetted"
+    },
+    "plugin:buildin-media-paint": {
+      "id": "plugin:buildin-media-paint",
+      "type": "plugin",
+      "name": "Paint",
+      "version": "1.1.1",
       "author": "CorvinLabs",
       "license": "Apache-2.0",
       "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
       "tier": "buildin",
-      "category": "security_compliance",
-      "description": "Parental controls for children and beginners: a parent password, weekly usage windows, temporary lock and unlock, release of blocked items, and the Guardian protection layer (input, output and tool filtering) on the audit chain. Metadata only - no content is stored. Local only.",
-      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/security_compliance/child_safety/README.md",
+      "category": "media",
+      "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
+      "documentation": "README.md",
       "distribution": {
         "supports_source": true,
         "supports_wheel": false,
-        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/security_compliance/child_safety"
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/paint/src"
       },
       "dependencies": [],
       "requires_version": ">=1.0.0",
@@ -3167,24 +3431,174 @@
       "sla_level": "buildin",
       "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
       "tags": [
-        "security",
-        "compliance"
+        "media",
+        "drawing",
+        "integration"
       ],
       "capabilities": [
-        "parental_controls",
-        "usage_windows",
-        "content_filter",
-        "tool_gate"
+        "drawing",
+        "shapes",
+        "text",
+        "layers",
+        "image_import",
+        "image_export",
+        "agent_drawing"
       ],
       "entry_points": {
         "console_panels": [
           {
-            "id": "child-safety-panel",
-            "title": "Child Safety",
-            "icon": "shield",
-            "route": "/child-safety",
-            "component": "ChildSafetyPage",
-            "category": "security_compliance"
+            "id": "paint-panel",
+            "title": "Paint",
+            "icon": "palette",
+            "route": "/paint",
+            "component": "PaintPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    "plugin:buildin-media-slides": {
+      "id": "plugin:buildin-media-slides",
+      "type": "plugin",
+      "name": "Slides",
+      "version": "1.4.1",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "presentation_editing",
+        "pptx_export",
+        "narration"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "slides-panel",
+            "title": "Slides",
+            "icon": "layers",
+            "route": "/slides",
+            "component": "SlidesPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    "plugin:buildin-media-documents": {
+      "id": "plugin:buildin-media-documents",
+      "type": "plugin",
+      "name": "Documents",
+      "version": "1.2.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "document_editing",
+        "docx_export",
+        "docx_import",
+        "pdf_export"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "documents-panel",
+            "title": "Documents",
+            "icon": "file-text",
+            "route": "/documents",
+            "component": "DocumentsPage",
+            "category": "media"
+          }
+        ]
+      },
+      "security_audit": {
+        "audited": false
+      }
+    },
+    "plugin:buildin-media-sheets": {
+      "id": "plugin:buildin-media-sheets",
+      "type": "plugin",
+      "name": "Sheets",
+      "version": "1.1.0",
+      "author": "CorvinLabs",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+      "tier": "buildin",
+      "category": "media",
+      "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+      "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+      "documentation": "README.md",
+      "distribution": {
+        "supports_source": true,
+        "supports_wheel": false,
+        "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+      },
+      "dependencies": [],
+      "requires_version": ">=1.0.0",
+      "boot_layer": "installed",
+      "sla_level": "buildin",
+      "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+      "tags": [
+        "media",
+        "integration"
+      ],
+      "capabilities": [
+        "spreadsheet_editing",
+        "xlsx",
+        "csv",
+        "charts"
+      ],
+      "entry_points": {
+        "console_panels": [
+          {
+            "id": "sheets-panel",
+            "title": "Sheets",
+            "icon": "table",
+            "route": "/sheets",
+            "component": "SheetsPage",
+            "category": "media"
           }
         ]
       },
@@ -3437,7 +3851,7 @@
         "id": "plugin:buildin-integration-ide_chat",
         "type": "plugin",
         "name": "IDE Chat (VS Code and PyCharm)",
-        "version": "0.1.0",
+        "version": "0.6.119",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3469,6 +3883,38 @@
         "security_audit": {
           "audited": false
         }
+      },
+      {
+        "id": "plugin:buildin-integration-sketch_window",
+        "type": "plugin",
+        "name": "Sketch an idea",
+        "version": "1.0.0",
+        "author": "CorvinOS Contributors",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "integration",
+        "plugin_type": "surface",
+        "description": "An IDE window with the sketch tool: draw an idea, add a question, send both to the assistant as an editable chat message. Data only (a corvin.surface v1 file, no code), shown by the ide_chat extension.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/sketch_window/README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/sketch_window"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "security_audit": {
+          "audited": false
+        },
+        "tags": [
+          "integration",
+          "ide",
+          "surface"
+        ],
+        "origin": "vetted"
       }
     ],
     "learning": [
@@ -3820,7 +4266,7 @@
         "id": "plugin:buildin-media-corvintv",
         "type": "plugin",
         "name": "CorvinTV",
-        "version": "1.12.1",
+        "version": "1.13.1",
         "author": "CorvinOS Contributors",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3894,6 +4340,205 @@
           "learning:write",
           "audit:read"
         ]
+      },
+      {
+        "id": "plugin:buildin-media-paint",
+        "type": "plugin",
+        "name": "Paint",
+        "version": "1.1.1",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/paint/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "drawing",
+          "integration"
+        ],
+        "capabilities": [
+          "drawing",
+          "shapes",
+          "text",
+          "layers",
+          "image_import",
+          "image_export",
+          "agent_drawing"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "paint-panel",
+              "title": "Paint",
+              "icon": "palette",
+              "route": "/paint",
+              "component": "PaintPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-slides",
+        "type": "plugin",
+        "name": "Slides",
+        "version": "1.4.1",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "presentation_editing",
+          "pptx_export",
+          "narration"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "slides-panel",
+              "title": "Slides",
+              "icon": "layers",
+              "route": "/slides",
+              "component": "SlidesPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-documents",
+        "type": "plugin",
+        "name": "Documents",
+        "version": "1.2.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "document_editing",
+          "docx_export",
+          "docx_import",
+          "pdf_export"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "documents-panel",
+              "title": "Documents",
+              "icon": "file-text",
+              "route": "/documents",
+              "component": "DocumentsPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-sheets",
+        "type": "plugin",
+        "name": "Sheets",
+        "version": "1.1.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "spreadsheet_editing",
+          "xlsx",
+          "csv",
+          "charts"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "sheets-panel",
+              "title": "Sheets",
+              "icon": "table",
+              "route": "/sheets",
+              "component": "SheetsPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
       }
     ],
     "knowledge_management": [
@@ -3901,7 +4546,7 @@
         "id": "plugin:buildin-knowledge_management-corvin_knowledge",
         "type": "plugin",
         "name": "Corvin-Knowledge: Knowledge Graph",
-        "version": "1.4.5",
+        "version": "1.4.7",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -3946,7 +4591,7 @@
         "id": "plugin:buildin-knowledge_management-project_templates",
         "type": "plugin",
         "name": "Project Templates",
-        "version": "1.2.0",
+        "version": "1.2.1",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -4528,54 +5173,6 @@
         ],
         "entry_point": "core.plugins.buildin.security_compliance.audit_logger.AuditLogger",
         "origin": "builtin"
-      },
-      {
-        "id": "plugin:buildin-security_compliance-child_safety",
-        "type": "plugin",
-        "name": "Child Safety",
-        "version": "1.0.0",
-        "author": "CorvinLabs",
-        "license": "Apache-2.0",
-        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
-        "tier": "buildin",
-        "category": "security_compliance",
-        "description": "Parental controls for children and beginners: a parent password, weekly usage windows, temporary lock and unlock, release of blocked items, and the Guardian protection layer (input, output and tool filtering) on the audit chain. Metadata only - no content is stored. Local only.",
-        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/security_compliance/child_safety/README.md",
-        "distribution": {
-          "supports_source": true,
-          "supports_wheel": false,
-          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/security_compliance/child_safety"
-        },
-        "dependencies": [],
-        "requires_version": ">=1.0.0",
-        "boot_layer": "installed",
-        "sla_level": "buildin",
-        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
-        "tags": [
-          "security",
-          "compliance"
-        ],
-        "capabilities": [
-          "parental_controls",
-          "usage_windows",
-          "content_filter",
-          "tool_gate"
-        ],
-        "entry_points": {
-          "console_panels": [
-            {
-              "id": "child-safety-panel",
-              "title": "Child Safety",
-              "icon": "shield",
-              "route": "/child-safety",
-              "component": "ChildSafetyPage",
-              "category": "security_compliance"
-            }
-          ]
-        },
-        "security_audit": {
-          "audited": false
-        }
       }
     ],
     "observability": [
@@ -6110,7 +6707,7 @@
         "id": "plugin:buildin-knowledge_management-corvin_knowledge",
         "type": "plugin",
         "name": "Corvin-Knowledge: Knowledge Graph",
-        "version": "1.4.5",
+        "version": "1.4.7",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -6155,7 +6752,7 @@
         "id": "plugin:buildin-media-corvintv",
         "type": "plugin",
         "name": "CorvinTV",
-        "version": "1.12.1",
+        "version": "1.13.1",
         "author": "CorvinOS Contributors",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -6234,7 +6831,7 @@
         "id": "plugin:buildin-knowledge_management-project_templates",
         "type": "plugin",
         "name": "Project Templates",
-        "version": "1.2.0",
+        "version": "1.2.1",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -6322,7 +6919,7 @@
         "id": "plugin:buildin-integration-ide_chat",
         "type": "plugin",
         "name": "IDE Chat (VS Code and PyCharm)",
-        "version": "0.1.0",
+        "version": "0.6.119",
         "author": "CorvinLabs (Shumway + Claude)",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
@@ -6356,21 +6953,54 @@
         }
       },
       {
-        "id": "plugin:buildin-security_compliance-child_safety",
+        "id": "plugin:buildin-integration-sketch_window",
         "type": "plugin",
-        "name": "Child Safety",
+        "name": "Sketch an idea",
         "version": "1.0.0",
+        "author": "CorvinOS Contributors",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "integration",
+        "plugin_type": "surface",
+        "description": "An IDE window with the sketch tool: draw an idea, add a question, send both to the assistant as an editable chat message. Data only (a corvin.surface v1 file, no code), shown by the ide_chat extension.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/integration/sketch_window/README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/integration/sketch_window"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "security_audit": {
+          "audited": false
+        },
+        "tags": [
+          "integration",
+          "ide",
+          "surface"
+        ],
+        "origin": "vetted"
+      },
+      {
+        "id": "plugin:buildin-media-paint",
+        "type": "plugin",
+        "name": "Paint",
+        "version": "1.1.1",
         "author": "CorvinLabs",
         "license": "Apache-2.0",
         "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
         "tier": "buildin",
-        "category": "security_compliance",
-        "description": "Parental controls for children and beginners: a parent password, weekly usage windows, temporary lock and unlock, release of blocked items, and the Guardian protection layer (input, output and tool filtering) on the audit chain. Metadata only - no content is stored. Local only.",
-        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/security_compliance/child_safety/README.md",
+        "category": "media",
+        "description": "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/paint/README.md",
+        "documentation": "README.md",
         "distribution": {
           "supports_source": true,
           "supports_wheel": false,
-          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/security_compliance/child_safety"
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/paint/src"
         },
         "dependencies": [],
         "requires_version": ">=1.0.0",
@@ -6378,24 +7008,174 @@
         "sla_level": "buildin",
         "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
         "tags": [
-          "security",
-          "compliance"
+          "media",
+          "drawing",
+          "integration"
         ],
         "capabilities": [
-          "parental_controls",
-          "usage_windows",
-          "content_filter",
-          "tool_gate"
+          "drawing",
+          "shapes",
+          "text",
+          "layers",
+          "image_import",
+          "image_export",
+          "agent_drawing"
         ],
         "entry_points": {
           "console_panels": [
             {
-              "id": "child-safety-panel",
-              "title": "Child Safety",
-              "icon": "shield",
-              "route": "/child-safety",
-              "component": "ChildSafetyPage",
-              "category": "security_compliance"
+              "id": "paint-panel",
+              "title": "Paint",
+              "icon": "palette",
+              "route": "/paint",
+              "component": "PaintPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-slides",
+        "type": "plugin",
+        "name": "Slides",
+        "version": "1.4.1",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/slides/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/slides/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "presentation_editing",
+          "pptx_export",
+          "narration"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "slides-panel",
+              "title": "Slides",
+              "icon": "layers",
+              "route": "/slides",
+              "component": "SlidesPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-documents",
+        "type": "plugin",
+        "name": "Documents",
+        "version": "1.2.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/documents/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/documents/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "document_editing",
+          "docx_export",
+          "docx_import",
+          "pdf_export"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "documents-panel",
+              "title": "Documents",
+              "icon": "file-text",
+              "route": "/documents",
+              "component": "DocumentsPage",
+              "category": "media"
+            }
+          ]
+        },
+        "security_audit": {
+          "audited": false
+        }
+      },
+      {
+        "id": "plugin:buildin-media-sheets",
+        "type": "plugin",
+        "name": "Sheets",
+        "version": "1.1.0",
+        "author": "CorvinLabs",
+        "license": "Apache-2.0",
+        "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+        "tier": "buildin",
+        "category": "media",
+        "description": "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage.",
+        "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/sheets/README.md",
+        "documentation": "README.md",
+        "distribution": {
+          "supports_source": true,
+          "supports_wheel": false,
+          "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/sheets/src"
+        },
+        "dependencies": [],
+        "requires_version": ">=1.0.0",
+        "boot_layer": "installed",
+        "sla_level": "buildin",
+        "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+        "tags": [
+          "media",
+          "integration"
+        ],
+        "capabilities": [
+          "spreadsheet_editing",
+          "xlsx",
+          "csv",
+          "charts"
+        ],
+        "entry_points": {
+          "console_panels": [
+            {
+              "id": "sheets-panel",
+              "title": "Sheets",
+              "icon": "table",
+              "route": "/sheets",
+              "component": "SheetsPage",
+              "category": "media"
             }
           ]
         },

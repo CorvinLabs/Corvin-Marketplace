@@ -1,4 +1,5 @@
 // The VS Code host's file reading (attachments.js) and task watching (tasks.js), against the real file system and a fake console client.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -275,12 +276,38 @@ test("a summary asked for while another is prepared is run next, not dropped; ol
   await ctl.speak("three", 3);                     // replaces "two"
   assert.equal(release.length, 1, "only one request to the speech engine at a time");
   release.shift()();
-  await new Promise((r) => setImmediate(r));
+  // between "one"'s audio and the next job, speak() awaits noteVoice()'s real (uncached) dynamic import of voice-check.mjs,
+  // which crosses actual async I/O and needs more than one setImmediate tick to settle - poll instead of guessing a tick count.
+  for (let i = 0; i < 50 && release.length < 1; i++) await new Promise((r) => setImmediate(r));
   assert.equal(release.length, 1, "the newest waiting request runs next");
   release.shift()();
   await first;
   const audio = posts.filter((m) => m.type === "audio");
   assert.deepEqual(audio.map((m) => [m.id, Buffer.from(m.base64, "base64").toString()]), [[1, "one"], [3, "three"]]);
+});
+
+test("voice claims: each summary is claimed for its own turn; a watcher without a turn, or whose request was lost, stays silent", async () => {
+  const ext = loadExtension();
+  const asked = [];
+  const ctl = Object.create(ext.ChatController.prototype);
+  const posts = [];
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d } }, sid: "s1", speaking: false, post: (m) => posts.push(m), _turnId: null,
+    client: { tts: async (text, _l, sid, claim) => { asked.push([text, sid, claim]); if (text === "boom") throw new Error("no engine"); return { mime: "audio/mpeg", data: Buffer.from("a") }; } } });
+  await ctl.speak("reply of a command", 1);
+  await ctl.speak("watched, no turn", 2, false);
+  ctl._turnId = "t-9";
+  await ctl.speak("watched", 3, false);
+  await ctl.speak("boom", 4);
+  assert.deepEqual(asked, [["reply of a command", "s1", undefined], ["watched", "s1", { turnId: "t-9", origin: false }], ["boom", "s1", { turnId: "t-9", origin: true }]]);
+  assert.deepEqual(posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 2 }, { type: "speakDone", id: 4, failed: true }]);
+  const { CorvinClient } = await import("../shared/client/corvin-client.mjs");
+  for (const [origin, tries] of [[false, 1], [true, 2]]) {
+    const c = new CorvinClient({ baseUrl: "http://127.0.0.1:1" });
+    let n = 0;
+    c._ttsOnce = async () => { n++; if (n === 1) throw Object.assign(new Error("gone"), { dropped: true }); return { mime: "audio/mpeg" }; };
+    assert.equal((await c.tts("x", "auto", "s1", { turnId: "t", origin })) === null, !origin);
+    assert.equal(n, tries);
+  }
 });
 
 // ---- the person's own docs/ makes room for Corvin's knowledge base -------------------------------------------------------------------
@@ -404,6 +431,7 @@ function mkUri(scheme, p, authority = "") {
 }
 const UriStub = {
   file: (p) => mkUri("file", pathMod.resolve(p)),
+  from: (c) => mkUri(c.scheme, c.path ?? "", c.authority ?? ""),
   joinPath: (u, ...parts) => u.with({ path: pathMod.posix.join(u.path, ...parts) }),
   parse: (s) => ({ toString: () => String(s), s: String(s) }),
 };
@@ -412,7 +440,7 @@ function setConfig(values) {
 }
 function freshCtl(ext, extra = {}) {
   const ctl = Object.create(ext.ChatController.prototype);
-  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [], extensionPath: join(root, "vscode") }, posts: [] }, extra);
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [], extensionPath: join(root, "vscode") }, posts: [], consoleUi: null, sessions: [], sid: null, recorder: { active: false }, connState: "connected", voiceIn: true }, extra);
   if (!extra.post) ctl.post = (m) => ctl.posts.push(m);
   return ctl;
 }
@@ -445,7 +473,7 @@ test("finding 1: two quick New chat clicks at 49 chats create ONE chat; the seco
 
 test("finding 2: the console tab uses corvinos.consoleUrl with no chat connected; a console that does not answer is offered, never opened blindly", async () => {
   const ext = loadExtension();
-  const up = http.createServer((q, r) => { r.writeHead(q.url === "/v1/console/healthz" ? 200 : 404); r.end("{}"); });
+  const up = http.createServer((q, r) => { r.writeHead(q.url === "/v1/console/healthz" || q.url === "/console/" ? 200 : 404, { "content-type": q.url === "/console/" ? "text/html" : "application/json" }); r.end("{}"); });
   await new Promise((r) => up.listen(0, "127.0.0.1", r));
   const dead = http.createServer(); await new Promise((r) => dead.listen(0, "127.0.0.1", r)); const deadPort = dead.address().port; dead.close();
   const infos = []; const opened = []; const bases = [];
@@ -478,17 +506,37 @@ test("finding 2: the console tab uses corvinos.consoleUrl with no chat connected
 
 /** Runs activate() against a stand-in that records commands, listeners and the status bar item. */
 function activateHarness(ext) {
-  const h = { commands: {}, config: [], bar: null, providers: [] };
+  const h = { commands: {}, config: [], bar: null, bars: [], providers: [], navProviders: [] };
   const disp = () => ({ dispose() {} });
   Object.assign(vscodeStub.window, {
     registerWebviewViewProvider: (id) => { h.providers.push(id); return disp(); },
-    createStatusBarItem: () => (h.bar = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }),
+    registerTreeDataProvider: (id) => { h.providers.push(id); return disp(); },        // "Windows" under the CorvinOS icon (ADR-0022)
+    registerWebviewPanelSerializer: () => disp(),
+    createStatusBarItem: () => { const b = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }; h.bars.push(b); return b; },
     onDidChangeActiveTextEditor: disp, onDidChangeTextEditorSelection: disp,
+    registerUriHandler: (handler) => { h.uriHandler = handler; return disp(); }, onDidChangeWindowState: disp,
+    onDidChangeVisibleTextEditors: disp,
+    visibleTextEditors: [],   // the lightbulb decorations (kbnav.js::decorateEditor) iterate this on sync() and on an anchor-index change
+    createTextEditorDecorationType: () => ({ dispose() {} }),
   });
+  // the editor navigation (kbnav.js): which providers activate() registers
+  vscodeStub.languages = {
+    registerDocumentLinkProvider: () => { h.navProviders.push("links"); return disp(); },
+    registerDefinitionProvider: () => { h.navProviders.push("definition"); return disp(); },
+    registerHoverProvider: () => { h.navProviders.push("hover"); return disp(); },
+    registerWorkspaceSymbolProvider: () => { h.navProviders.push("symbols"); return disp(); },
+    registerCodeLensProvider: () => { h.navProviders.push("codelens"); return disp(); },
+    registerReferenceProvider: () => { h.navProviders.push("references"); return disp(); },
+    registerCodeActionsProvider: () => { h.navProviders.push("codeactions"); return disp(); },
+  };
+  vscodeStub.CodeActionKind = { QuickFix: "quickfix" };
+  // the anchor index announces its changes (CodeLens refresh, task chips) through an EventEmitter
+  vscodeStub.EventEmitter = class { constructor() { this.fns = []; this.event = (fn) => { this.fns.push(fn); return disp(); }; } fire(v) { for (const f of this.fns) f(v); } dispose() {} };
   vscodeStub.commands.registerCommand = (id, fn) => { h.commands[id] = fn; return disp(); };
   Object.assign(vscodeStub.workspace, {
-    registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp,
+    registerTextDocumentContentProvider: disp, onDidChangeWorkspaceFolders: disp, onDidGrantWorkspaceTrust: disp,
     onDidChangeConfiguration: (fn) => { h.config.push(fn); return disp(); },
+    onDidChangeTextDocument: disp,
   });
   vscodeStub.StatusBarAlignment = { Right: 2 };
   vscodeStub.ConfigurationTarget = { Global: 1 };
@@ -524,7 +572,7 @@ test("finding 5: a failed spoken summary releases the button with its id; a wait
   const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => { throw new Error("no engine"); } } });
   setConfig({});
   await ctl.speak("hello", 7);
-  assert.deepEqual(ctl.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 7 }], JSON.stringify(ctl.posts));
+  assert.deepEqual(ctl.posts.filter((m) => m.type === "speakDone"), [{ type: "speakDone", id: 7, failed: true }], JSON.stringify(ctl.posts));
   // voice switched off while one is prepared and another waits
   let on = true; let release;
   const ctl2 = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: () => new Promise((r) => { release = () => r({ mime: "audio/mpeg", data: Buffer.from("a") }); }) } });
@@ -550,7 +598,18 @@ test("finding 6: the extension activates on startup (status bar visible at once)
     const h = activateHarness(ext);
     await tick(200);
     assert.deepEqual(calls, [], "no network work before a view or a command asks for it");
-    assert.equal(h.bar.shown, true, "the status bar item is shown");
+    const chatBar = h.bars.find((b) => b.command === "corvinos.openChat");
+    assert.equal(chatBar.shown, true, "the status bar item is shown");
+    // the knowledge-base navigation is registered from activate() (and reads nothing until a provider is used)
+    assert.deepEqual(h.navProviders, ["codelens", "links", "definition", "hover", "symbols", "codelens", "references", "codelens", "hover", "codeactions"]);   // first codelens: Voice Summary (CONCEPT-0149); codelens + hover next: the line-level layer; codeactions: the lightbulb
+    assert.ok(h.uriHandler && typeof h.uriHandler.handleUri === "function", "the vscode://corvinos.corvinos-chat URI handler is registered");
+    for (const c of ["corvinos.openRef", "corvinos.askAbout", "corvinos.refreshKbLinks", "corvinos.decisionForLine", "corvinos.adrsForFile",
+      "corvinos.tasksForFile", "corvinos.entryPoints", "corvinos.openKbEntry", "corvinos.pickRepoForFolder", "corvinos.anchorsAtLine", "corvinos.openLineAnchor",
+      "corvinos.openCodeLocations", "corvinos.askAboutLine"]) assert.ok(h.commands[c], `${c} is registered`);
+    assert.equal(h.bars.length, 3, "the Voice Summary item, the chat's item and the decisions item of the navigation");
+    assert.equal(chatBar.shown, true, "the chat's status item is shown");
+    assert.ok(h.api.nav, "activate() returns the navigation for the suite");
+    assert.ok(pkg.activationEvents.includes("onUri"), "a vscode:// link can start the extension");
   } finally { globalThis.fetch = realFetch; net.Socket.prototype.connect = realConnect; }
 });
 
@@ -567,7 +626,7 @@ test("finding 8: palette commands without a console say so instead of doing noth
   const infos = [];
   vscodeStub.window.showInformationMessage = async (m) => { infos.push(m); return undefined; };
   vscodeStub.window.showErrorMessage = async (m) => { infos.push(`error: ${m}`); return undefined; };
-  vscodeStub.window.activeTextEditor = { document: { uri: UriStub.file("/tmp/x.txt") } };
+  vscodeStub.window.activeTextEditor = { document: { uri: UriStub.file("/tmp/x.txt"), getText: () => "" } };
   setConfig({ statusBar: true });
   const h = activateHarness(ext);
   h.ctl.showChat = async () => {};
@@ -724,7 +783,7 @@ test("Sign in starts claude auth login by its ABSOLUTE path with fixed arguments
     cwd: "C:\\Users\\me\\.local\\bin", env: { NoDefaultCurrentDirectoryInExePath: "1" } });
 });
 
-test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' offers Start", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+test("Install: the person chooses Install / Install without Claude Code; the address's port is named; 'installed, console down' hands over to the automatic ladder", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
   const h = installHost(t, { git: "exit 0" }, { consoleUrl: "http://127.0.0.1:8799" });
   const dir = join(h.d, "CorvinOS");
   vscodeStub.workspace.getConfiguration = () => ({ get: (k) => ({ consoleUrl: "http://127.0.0.1:8799", "install.directory": dir })[k] });
@@ -743,16 +802,14 @@ test("Install: the person chooses Install / Install without Claude Code; the add
   assert.deepEqual(h.terminals[0].options.env, { NoDefaultCurrentDirectoryInExePath: "1" });
   assert.equal(h.ctl.setupBusy, "installing");
   assert.equal(h.waits.at(-1), 45);
-  // install.sh exits 2: installed, but the console is not up. corvinos-serve exists now: the card offers Start, and keeps looking.
-  writeFileSync(join(h.bin, "corvinos-serve"), "#!/bin/sh\nexit 0\n");
-  chmodSync(join(h.bin, "corvinos-serve"), 0o755);
+  // install.sh exits 2: installed, but the console is not up. No button: the host starts the console itself (tests/console-converge.test.mjs
+  // drives that ladder against a real console and a real corvinos-serve).
+  const converged = [];
+  h.ctl.convergeConsole = async (o) => { converged.push(o); return true; };
   h.terminals[0].exitStatus = { code: 2 };
   await new Promise((r) => setTimeout(r, 1800));
-  assert.equal(h.ctl.setupBusy, null);
-  assert.equal(h.ctl.setup.canStart, true);
-  assert.equal(h.ctl.setup.place, "terminal");
-  assert.match(h.ctl.setup.hint, /installed, but its console did not come up \(exit code 2\)\. Press Start CorvinOS/);
-  assert.equal(h.waits.at(-1), 5, "the console is still looked for");
+  assert.deepEqual(converged, [{ repaired: false, needReady: false, graceSeconds: 0 }], "console down: the ladder starts at once (no grace), no repair yet");
+  assert.equal(h.ctl.setupBusy, "starting", "the card shows the start, not a button");
 });
 
 test("Install: Cancel runs nothing; a failure and a closed terminal unlock the card with what happened", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
@@ -941,4 +998,109 @@ test("after the chat is connected to the folder's new project, the page gets the
   posts.length = 0;
   await ctl.ensureAttached();
   assert.equal(posts.length, 0, "an attach that changed nothing posts nothing");
+});
+
+// 0.6.3 first-run journey: the person pressed the button, so no second question stands in the way. The press IS the consent; the row
+// names what runs (the exact installer command) and what "Allow" allows.
+test("0.6.3: Install Claude Code and Allow edits open no modal dialog; the press starts the installer / sends the console's own confirm", { skip: process.platform === "win32" && "POSIX fake tools" }, async (t) => {
+  const h = installHost(t, {}, {});
+  h.ctl.watchClaude = () => {};
+  const saved = { setTimeout: global.setTimeout, setInterval: global.setInterval, clearInterval: global.clearInterval };
+  global.setTimeout = () => 1;                      // the installer's 30-minute timer and exit watcher must not keep the test process alive
+  global.setInterval = () => 1;
+  global.clearInterval = () => {};
+  t.after(() => Object.assign(global, saved));
+  await h.ctl.fix("claude_install");
+  assert.equal(h.asked.length, 0, "no dialog was asked");
+  assert.equal(h.terminals.length, 1, "the installer terminal opened at once");
+  const calls = [];
+  h.ctl.project = { id: "demo", title: "Demo" };
+  h.ctl.client = { api: async (method, path, body) => { calls.push({ method, path, body }); return {}; } };
+  await h.ctl.fix("allow_write");
+  assert.equal(h.asked.length, 0, "Allow edits asked nothing either");
+  assert.deepEqual(calls, [{ method: "PUT", path: "/v1/console/projects/demo/settings", body: { assistant_access: "write", confirm: true } }]);
+});
+
+
+// ---- the wrong-language voice is explained once per language and kind (docs/ADR-0015) --------------------------------------------------
+
+const WRONG = { mime: "audio/mpeg", data: Buffer.from("a"), lang: "de",
+  voice: { provider: "say.py:piper", voice: "en_US-lessac-medium", model: "", lastResort: "piper-other-language", skipped: "edge=TimeoutError;piper=no_model", langSource: "answer_text" } };
+const RIGHT = { mime: "audio/mpeg", data: Buffer.from("a"), lang: "de", voice: { provider: "say.py:edge", voice: "de-DE-KatjaNeural", model: "", lastResort: "", skipped: "", langSource: "answer_text" } };
+
+test("voice notice: a summary read by a voice of the wrong language is played AND explained, once per language and kind", async () => {
+  const ext = loadExtension();
+  let heard = WRONG;
+  const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => heard } });
+  setConfig({});
+  await ctl.speak("Hallo", 1);
+  await ctl.speak("Noch einmal", 2);
+  assert.equal(ctl.posts.filter((m) => m.type === "audio").length, 2, "the audio is played both times");
+  const notices = ctl.posts.filter((m) => m.type === "voiceNotice");
+  assert.equal(notices.length, 1, "the explanation comes once");
+  assert.equal(notices[0].kind, "other_language_voice");
+  assert.match(notices[0].text, /The German answer was read by an offline voice of another language/);
+  assert.match(notices[0].text, /the online voice did not answer in time/);
+  // another language is another fact
+  heard = { ...WRONG, lang: "fr" };
+  await ctl.speak("Bonjour", 3);
+  assert.equal(ctl.posts.filter((m) => m.type === "voiceNotice").length, 2);
+  // a different kind of defect in the same language is told too
+  heard = { ...WRONG, voice: { provider: "say.py:openai", voice: "nova", model: "tts-1", lastResort: "", skipped: "openai=model_unavailable_404" } };
+  await ctl.speak("Nochmal anders", 4);
+  assert.deepEqual(ctl.posts.filter((m) => m.type === "voiceNotice").map((m) => m.kind), ["other_language_voice", "other_language_voice", "accent"]);
+});
+
+test("voice notice: a voice that matches says nothing, and a failing check never costs the summary", async () => {
+  const ext = loadExtension();
+  const ctl = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => RIGHT } });
+  setConfig({});
+  await ctl.speak("Hallo", 1);
+  assert.equal(ctl.posts.filter((m) => m.type === "voiceNotice").length, 0);
+  assert.equal(ctl.posts.filter((m) => m.type === "audio").length, 1);
+  const ctl2 = freshCtl(ext, { sid: "s1", speaking: false, client: { tts: async () => ({ ...WRONG, voice: { get provider() { throw new Error("boom"); } } }) } });
+  await ctl2.speak("Hallo", 1);
+  assert.equal(ctl2.posts.filter((m) => m.type === "audio").length, 1, "the audio still plays");
+  assert.equal(ctl2.posts.filter((m) => m.type === "info").length, 0, "and no error is shown");
+});
+
+// ---- Corvin's own source folder: the chat gets the built-in project by itself (2026-12-18) ---------------------------------------------
+test("Corvin's own source folder: the readiness names the built-in Corvin project as the folder's project and no banner is asked for", async () => {
+  const ext = loadExtension();
+  const d = appWithDocs();                                    // a folder with its own docs/ (the build's)
+  mkdirSync(join(d, "core", "console", "corvin_console"), { recursive: true });
+  mkdirSync(join(d, "corvin_operator"));
+  writeFileSync(join(d, "CLAUDE.md"), "# repo conventions\n");
+  const before = digest(join(d, "docs"));
+  const keep = vscodeStub.workspace.workspaceFolders;
+  vscodeStub.workspace.workspaceFolders = [{ uri: { scheme: "file", fsPath: d }, name: "CorvinOS" }];   // a local folder, whatever an earlier test left in the shared stub
+  const make = (projects) => {
+    const ctl = Object.create(ext.ChatController.prototype);
+    Object.assign(ctl, {
+      workspaceFolder: () => ({ name: "CorvinOS", path: d }), realpath: (p) => p,
+      client: { api: async () => { throw new Error("no voice"); }, listProjects: async () => projects,
+                projectAt: async () => { throw new Error("a source folder is never looked up as a project folder"); } },
+    });
+    return ctl;
+  };
+  const ready = await make([{ id: "app", path: "/x/app" }, { id: "corvin", builtin: true, state: "ok", title: "Corvin", kb: true, path: "/kb" }]).computeReadiness();
+  assert.equal(ready.proj.id, "corvin", "the folder's project is the built-in one: ensureAttached hangs it on the chat");
+  assert.equal(ready.workspace.projectId, "corvin");
+  assert.equal(ready.workspace.docsOccupied, false, "the build's docs/ is not a problem to solve");
+  assert.equal(ready.workspace.canConvert, false);
+  const row = ready.items.find((i) => i.id === "project");
+  assert.equal(row.state, "ok");
+  assert.equal(row.action, undefined, "nothing to click");
+  // the knowledge base is still pending: no project is claimed, and the reason is shown instead of a guess
+  const pending = await make([{ id: "corvin", builtin: true, state: "pending", reason: "Corvin's knowledge base is being created" }]).computeReadiness();
+  assert.equal(pending.proj, null);
+  assert.equal(pending.workspace.projectId, null);
+  assert.match(pending.items.find((i) => i.id === "project").detail, /being created/);
+  // and the console has none at all
+  const none = await make([{ id: "app", path: "/x/app" }]).computeReadiness();
+  assert.equal(none.proj, null);
+  assert.match(none.items.find((i) => i.id === "project").detail, /no built-in Corvin project/);
+  assert.equal(digest(join(d, "docs")), before, "docs/ is untouched");
+  assert.ok(!existsSync(join(d, "project.yaml")), "the source folder was not made a project");
+  vscodeStub.workspace.workspaceFolders = keep;
 });

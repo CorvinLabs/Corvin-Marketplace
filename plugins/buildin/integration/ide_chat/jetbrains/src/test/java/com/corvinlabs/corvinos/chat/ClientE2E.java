@@ -80,6 +80,50 @@ public final class ClientE2E {
             check(ProjectPaths.resolve(roots, outside.resolve("secret.txt").toString()).info().contains("outside the open folders"), "an absolute path outside the folder is refused with a sentence");
             check(ProjectPaths.resolve(roots, root.toString() + "/../elsewhere/secret.txt").file() == null, "an absolute path with .. is refused");
             check(ProjectPaths.resolve(roots, "leak/secret.txt").file() == null, "a link that leads out of the folder is not followed");
+            // ADR-2353 rule 2 (review 2026-12-16): a registered project folder only reaches what an OPEN folder holds too. Only src/sub is
+            // open: src/sub/b.py of the project folder opens, a.py (in the unopened part of the same project folder) does not
+            List<Path> openSub = List.of(root.resolve("src/sub"));
+            check(ProjectPaths.resolveConfined(roots, openSub, "src/sub/b.py", false).file() != null,
+                    "a project path inside the open part of the project folder opens");
+            ProjectPaths.Resolved hidden = ProjectPaths.resolveConfined(roots, openSub, "a.py", false);
+            check(hidden.file() == null && hidden.info().contains("not in a folder open in this window"),
+                    "a crafted path into the unopened part of a registered project folder is refused: " + hidden.info());
+            check(ProjectPaths.resolveConfined(roots, List.of(), "a.py", false).file() == null, "no open folder: nothing of the project folder opens");
+            check(ProjectPaths.resolveConfined(roots, List.of(root), "a.py", false).file() != null, "the whole project folder open: it opens");
+            check(ProjectPaths.resolveConfined(roots, List.of(root), "leak/secret.txt", false).file() == null, "confined: a link out stays refused");
+            check(!ProjectPaths.insideOpen(root, openSub), "a project folder whose SUBfolder is open is not an open project folder");
+            check(ProjectPaths.insideOpen(root.resolve("src"), List.of(root)) && ProjectPaths.insideOpen(root, List.of(root)),
+                    "a project folder that is, or lies in, an open folder is one");
+            // review 2026-12-16 round 5: the Code Vision glob list never offers a link that leads out of the folder (a linked file or a
+            // linked folder), only files whose real path is inside it
+            Files.createDirectories(root.resolve("docs"));
+            Files.writeString(root.resolve("docs/real.md"), "r\n");
+            Files.createSymbolicLink(root.resolve("docs/notes.md"), outside.resolve("secret.txt"));      // a file link out
+            Files.createSymbolicLink(root.resolve("docs/inner.md"), root.resolve("a.py"));             // a file link that stays inside
+            Files.createSymbolicLink(root.resolve("docs/linked"), outside);                             // a folder link out
+            List<String> listed = new java.util.ArrayList<>();
+            for (Path h : ProjectPaths.listGlob(root, "docs/*", 50_000, 200).hits()) {
+                listed.add(root.relativize(h).toString().replace('\\', '/'));
+            }
+            java.util.Collections.sort(listed);
+            check(listed.equals(List.of("docs/inner.md", "docs/real.md")), "the glob list keeps only files really inside the folder: " + listed);
+            check(ProjectPaths.listGlob(root, "leak/*", 50_000, 200).hits().isEmpty() && ProjectPaths.listGlob(root, "*secret*", 50_000, 200).hits().isEmpty(),
+                    "a folder link out of the folder is not walked");
+            // review 2026-12-16 round 8: a walk the budget (or a cap) cut short says so - never "matches no file", never a silent part-list
+            ProjectPaths.Listing whole = ProjectPaths.listGlob(root, "docs/*", 50_000, 200);
+            check(!whole.incomplete() && whole.emptyNotice("docs/*", "r") == null && whole.title("docs/*", "2 files").equals("docs/*: 2 files (may include ignored files)") && whole.approx(),
+                    "a complete list is not marked: " + whole);
+            check(ProjectPaths.listGlob(root, "nothing/*", 50_000, 200).emptyNotice("nothing/*", "r").equals("nothing/* matches no file in r (looked up without git, so ignored files were included)."),
+                    "a complete empty list matches no file");
+            ProjectPaths.Listing cut = ProjectPaths.listGlob(root, "docs/*", 50_000, 200, new KbGlob.Budget(1));
+            check(cut.incomplete() && cut.hits().isEmpty() && cut.emptyNotice("docs/*", "r").contains("the list is incomplete, not empty")
+                    && cut.emptyNotice("docs/*", "r").contains("too much to look through at once") && !cut.emptyNotice("docs/*", "r").contains("matches no file"),
+                    "a budget that runs out is a stopped lookup, not an empty one: " + cut.emptyNotice("docs/*", "r"));
+            ProjectPaths.Listing capped = ProjectPaths.listGlob(root, "docs/*", 50_000, 1);
+            check(capped.incomplete() && capped.hits().size() == 1 && capped.title("docs/*", "1 file").equals("docs/*: 1 file (incomplete - the list stops at the first 1 matches) (may include ignored files)"),
+                    "a list cut at the hit cap says it is incomplete: " + capped);
+            check(ProjectPaths.resolveConfined(List.of(root), List.of(root), "docs/notes.md", false).file() == null,
+                    "opening a listed name is checked again: a link out is refused at open time too");
             check(ProjectPaths.resolve(roots, "missing.py").info().contains("does not exist"), "a missing file is reported");
             check(ProjectPaths.resolve(roots, "src").file() == null, "a folder is not a file");
             check(ProjectPaths.resolveEntry(roots, "src/sub").file() != null && ProjectPaths.resolveEntry(roots, "src/sub/b.py").file() != null, "resolveEntry accepts a folder and a file inside the folder");
@@ -535,6 +579,95 @@ public final class ClientE2E {
         }
     }
 
+    /**
+     * The anchor index and the repo map of the console (ADR-2352, T-0610) through the client's conditional read: a 200 with the schema's
+     * top-level keys and an ETag of the form "nav<N>-<16 hex>" (the builder version N may change), then a 304 for the same ETag; the repo map has version 1. An older console
+     * without the routes answers 404: said, not failed.
+     */
+    private static void liveAnchors(CorvinClient c) throws Exception {
+        CorvinClient.Conditional first;
+        try {
+            first = c.apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", null);
+        } catch (CorvinClient.CorvinException e) {
+            if (e.status == 404 || e.status == 422) {
+                System.out.println("SKIP anchors: this console has no anchor index for corvin (HTTP " + e.status + ")");
+                return;
+            }
+            throw e;
+        }
+        JsonObject b = first.body().getAsJsonObject();
+        check(first.status() == 200 && b.has("kb") && b.has("etag") && b.has("truncated") && b.has("entities"), "anchors: 200 with kb, etag, truncated, entities");
+        String state = b.getAsJsonObject("kb").has("graph_state") ? b.getAsJsonObject("kb").get("graph_state").getAsString() : "";
+        if (b.get("etag").isJsonNull()) {
+            // the contract for a knowledge base without a graph (a fresh sandbox): 200, entities [], etag null - nothing to revalidate
+            check("missing".equals(state) && b.getAsJsonArray("entities").isEmpty() && first.etag() == null,
+                    "anchors: a knowledge base without a graph is 200 with entities [] and a null ETag (graph_state " + state + ")");
+            JsonObject repos = c.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", null).getAsJsonObject();
+            check(repos.has("version") && repos.get("version").getAsInt() == 1 && repos.get("repos").isJsonArray(), "repo map: version 1 with a repos list");
+            return;
+        }
+        check(first.etag() != null && first.etag().matches("\"nav[0-9]+-[0-9a-f]{16}\"") && first.etag().equals(b.get("etag").getAsString()),
+                "anchors: the ETag header is \"nav<N>-<16 hex>\" and equals the body's etag (" + first.etag() + ")");
+        CorvinClient.Conditional again = c.apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=corvin", first.etag());
+        check(again.status() == 304 && again.body() == null, "anchors: If-None-Match with the same ETag answers 304 without a body");
+        JsonObject repos = c.api("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos", null).getAsJsonObject();
+        check(repos.has("version") && repos.get("version").getAsInt() == 1 && repos.get("repos").isJsonArray(), "repo map: version 1 with a repos list");
+    }
+
+    static final String LIVE_OPT_IN = "CORVIN_E2E_ALLOW_LIVE_CONSOLE";
+
+    /**
+     * Why a live run must not use {@code url} (null: it may) - tests/live-console.cjs in Java, held to it by tests/live-console-cases.json:
+     * not an http(s) URL, or port 8765 (the operator's own console; any host form, any path) without {@code CORVIN_E2E_ALLOW_LIVE_CONSOLE=1}.
+     */
+    static String liveConsoleRefusal(String url, String optIn) {
+        String raw = url == null ? "" : url.trim();
+        java.net.URI u;
+        try {
+            u = new java.net.URI(raw);
+        } catch (java.net.URISyntaxException e) {
+            return "CORVIN_URL is not a URL: " + raw;
+        }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            return u.getScheme() == null ? "CORVIN_URL is not a URL: " + raw : "CORVIN_URL is not http(s): " + raw;
+        }
+        if (u.getHost() == null || u.getPort() > 65535) {
+            return "CORVIN_URL is not a URL: " + raw;
+        }
+        int port = u.getPort() == -1 ? (scheme.equals("https") ? 443 : 80) : u.getPort();
+        if (port == 8765 && !"1".equals(optIn)) {
+            return "refused: CORVIN_URL " + raw + " is on port 8765, the operator's own console - a test chat there can delete a real one. Use a sandbox"
+                    + " console, or set " + LIVE_OPT_IN + "=1 if this really is a test console.";
+        }
+        return null;
+    }
+
+    /** The console's origin (a path in CORVIN_URL never changes which console is used). */
+    static String liveConsoleOrigin(String url) {
+        java.net.URI u = java.net.URI.create(url.trim());
+        return u.getScheme() + "://" + u.getRawAuthority();
+    }
+
+    /** tests/live-console-cases.json: the same answers as tests/live-console.cjs. */
+    private static void liveConsoleCases() throws Exception {
+        // test.sh names the file (LIVE_CONSOLE_CASES); run by hand from jetbrains/, the relative path finds it
+        String env = System.getenv("LIVE_CONSOLE_CASES");
+        Path f = env != null && !env.isEmpty() ? Path.of(env) : Path.of("../tests/live-console-cases.json");
+        com.google.gson.JsonArray cases = com.google.gson.JsonParser.parseString(Files.readString(f)).getAsJsonObject().getAsJsonArray("cases");
+        int n = 0;
+        for (com.google.gson.JsonElement e : cases) {
+            JsonObject c = e.getAsJsonObject();
+            String r = liveConsoleRefusal(c.get("url").getAsString(), c.has("optIn") ? c.get("optIn").getAsString() : null);
+            if ((r != null) != c.get("refused").getAsBoolean()) {
+                check(false, "live console gate on " + c.get("url").getAsString() + ": " + r);
+            }
+            n++;
+        }
+        check(n >= 15 && liveConsoleOrigin("http://127.0.0.1:8742/console/").equals("http://127.0.0.1:8742"),
+                "the live-console gate answers the " + n + " shared cases like tests/live-console.cjs");
+    }
+
     public static void main(String[] args) throws Exception {
         for (String bad : new String[]{"http://example.com", "http://127.0.0.1.evil.com", "file:///etc/passwd", "http://u:p@127.0.0.1:8765", "http://10.0.0.5"}) {
             expectThrows(() -> {
@@ -578,21 +711,54 @@ public final class ClientE2E {
         check(CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=project:my-proj"), "api allows reading one project's tasks");
         check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/doc/01AAAAAAAAAAAAAAAAAAAAAAA1?project=my-proj"), "api allows reading one knowledge entry");
         check(!CorvinClient.isAllowedApi("GET", "/v1/console/task-tracking/items?scope=personal"), "api refuses the personal scope");
+        // IDE navigation (ADR-2352 decision 7, T-0610): exactly the anchor index of one project and the repo map, read-only; a widened path is refused
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/anchors?project=a"), "api allows one knowledge base's anchor index");
+        check(CorvinClient.isAllowedApi("GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"), "api allows reading the repo map");
+        for (String[] no : new String[][]{
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=A"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors?project=../a"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/anchors/x?project=a"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos?x=1"},
+                {"GET", "/v1/console/plugins/corvin-knowledge/ide-nav/repos/x"},
+                {"PUT", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"},
+                {"POST", "/v1/console/plugins/corvin-knowledge/ide-nav/repos"},
+                {"POST", "/v1/console/plugins/corvin-knowledge/anchors?project=a"}}) {
+            check(!CorvinClient.isAllowedApi(no[0], no[1]), "api refuses " + no[0] + " " + no[1]);
+        }
+        boolean refused = false;
+        try {
+            new CorvinClient("http://127.0.0.1:1").apiGetIfNoneMatch("/v1/console/plugins/corvin-knowledge/anchors?project=a&x=1", null);
+        } catch (CorvinClient.CorvinException e) {
+            refused = "not_allowed".equals(e.code);
+        }
+        check(refused, "the conditional read refuses a widened anchors path before any request (not_allowed)");
         check(!CorvinClient.isAllowedApi("POST", "/v1/console/task-tracking/items/t1/kb-transition"), "api refuses moving a task");
         ClaudeCheck.Status cs = ClaudeCheck.status(null);
         System.out.println("INFO claude installed=" + cs.installed() + " loggedIn=" + cs.loggedIn());
 
+        liveConsoleCases();
+        if (failures > 0) {
+            System.out.println("FAIL the live-console gate is wrong: no live part runs");
+            System.exit(1);
+        }
         String base = System.getenv().getOrDefault("CORVIN_URL", "http://127.0.0.1:8799");
-        if (base.matches(".*:8765/?$")) {
-            System.out.println("REFUSED: port 8765 is the live console; run this against an isolated sandbox console");
+        // by the parsed PORT, in every host form and with any path (review 2026-12-16 round 9: ".*:8765/?$" let
+        // http://127.0.0.1:8765/console/ through, and the live part then created a chat in the operator's console)
+        String refusal = liveConsoleRefusal(base, System.getenv(LIVE_OPT_IN));
+        if (refusal != null) {
+            System.out.println("REFUSED: " + refusal);
             System.exit(2);
         }
+        base = liveConsoleOrigin(base);
         offlineAttachments();
         offlineOpenPaths();
         offlineDocsMove();
         offlineConsoleTarget();
         CorvinClient c = new CorvinClient(base);
         JsonObject who = c.login();
+        liveAnchors(c);
         // The console keeps at most 50 chats and deletes the oldest when one is created at the limit.
         // The live part creates one chat at a time and runs only while that cannot evict a real chat.
         if (c.listSessions().size() > 48) {
@@ -609,6 +775,9 @@ public final class ClientE2E {
             JsonObject here = c.projectAt(System.getenv().getOrDefault("CORVIN_PROBE_PROJECT", "/nonexistent"));
             check(here == null, "projectAt finds nothing for an unknown folder");
             check(c.turns(sid).size() == 0, "new chat has no turns");
+            JsonObject eff = c.chatEfficiency(sid);
+            check(eff.has("cost") && eff.getAsJsonObject("cost").has("basis") && eff.getAsJsonObject("coverage").get("turns").getAsInt() == 0,
+                  "chatEfficiency reads the cost and efficiency of a new chat: no answers counted, the basis named");
             attachmentsAndTasks(c, sid);
             check("no_active_stream".equals(c.btw(sid, "test note").get("status").getAsString()), "btw without a running turn");
 

@@ -17,3 +17,12 @@ test("a file that moved on since is never given a made-up before", () => {
   assert.equal(reverseApply("a\nOTHER\nc\n", h).ok, false);
   assert.equal(reverseApply("a\nb2\nc\n", []).ok, false);
 });
+
+test("a diff that ends with a newline has no extra line; a context line trimmed to nothing still counts", () => {
+  const ends = parseUnified("@@ -1,2 +1,2 @@\n a = 1\n-b = 0\n+b = 3\n");
+  assert.equal(ends[0].lines.length, 3);
+  assert.deepEqual(reverseApply("a = 1\nb = 3\n", ends), { ok: true, before: "a = 1\nb = 0\n" });
+  assert.equal(reverseApply("a = 1\nb = 2\n", ends).ok, false);
+  const trimmed = parseUnified("@@ -1,3 +1,3 @@\n a\n\n-b\n+c\n");
+  assert.deepEqual(reverseApply("a\n\nc\n", trimmed), { ok: true, before: "a\n\nb\n" });
+});

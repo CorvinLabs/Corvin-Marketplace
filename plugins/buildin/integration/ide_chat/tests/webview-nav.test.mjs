@@ -26,7 +26,7 @@ async function open(t, page0) {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => {
     window.__posted = window.__posted || [];
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");

@@ -180,28 +180,29 @@ def validate_tour(doc: Any, keys: Set[str], langs: Sequence[str], page_text: str
         scenes.append({"id": sid, "target": target, "view": view, "sentences": sents, "anchors": anchors})
     if f:
         raise TourError(f)
-    animation = doc.get("animation", "required")
-    if animation not in ("required", "off"):
-        f.append('animation: "required" (default: every scene must show a moving, animated part of the page) or "off"')
-        animation = "required"
+    animation = doc.get("animation", "preferred")
+    if animation not in ("preferred", "required", "off"):
+        f.append('animation: "preferred" (default: a scene without a moving part of the page is reported), "required" (it is refused) or "off"')
+        animation = "preferred"
     if f:
         raise TourError(f)
     return {"langs": langs, "intro": intro, "outro": outro, "outro_url": url_line, "intro_style": intro_style, "outro_style": outro_style, "animation": animation, "scenes": scenes}
 
 
 def audit_animation(tour: Dict[str, Any], entries: Sequence[Dict[str, Any]]) -> List[str]:
-    """Scenes whose target section has no running CSS/Web animation. A website tour explains through animation, never through text
-    slides: with ``animation: "required"`` (the default) such a tour is refused and the findings name the scenes."""
+    """Scenes whose target section has no running CSS/Web animation."""
     by_key = {e["key"]: e for e in entries}
     static = [sc["id"] for sc in tour["scenes"] if int(by_key.get(sc["target"], {}).get("animated", 0)) < 1]
     return static
 
 
 def enforce_animation(tour: Dict[str, Any], entries: Sequence[Dict[str, Any]]) -> List[str]:
+    """The static scenes, for the report. Refused only when the OPERATOR's tour says ``animation: "required"``: the page decides
+    what moves, so a tour the model wrote (already paid for) of a page that stands still is produced and reported."""
     static = audit_animation(tour, entries)
-    if static and tour.get("animation", "required") == "required":
+    if static and tour.get("animation") == "required":
         raise TourError([f"scene {sid}: its target section shows no animation; a website tour explains through animated visuals "
-                         f"(animate that part of the page, target another section, or set \"animation\": \"off\" on the tour)" for sid in static])
+                         f"(animate that part of the page, target another section, or drop \"animation\": \"required\" from the tour)" for sid in static])
     return static
 
 
@@ -215,6 +216,10 @@ def _outline_block(outline: Sequence[Dict[str, Any]]) -> str:
 def build_prompt(brief: str, outline: Sequence[Dict[str, Any]], langs: Sequence[str], minutes: int) -> str:
     n_scenes = max(4, min(MAX_SCENES, round(minutes * 60 / 20)))
     langs_txt = ", ".join(langs)
+    moving = [e["key"] for e in outline if int(e.get("animated", 0)) > 0]
+    motion = ("these sections of the page are animated: " + ", ".join(moving) + ". Prefer them as targets; a section that is not in this "
+              "list stands still, so target it only when the story needs it." if moving else
+              "no section of this page is animated. That is fine: choose the targets by content and do not speak of motion on the page.")
     return f"""You write the narration and the camera plan for a guided tour of a web page. The finished video scrolls down the REAL page
 while a voice speaks; the page's own animations run in time with the voice.
 
@@ -223,6 +228,7 @@ LENGTH: about {minutes} minutes, about {n_scenes} scenes, 1 to 4 sentences per s
 FACTS: use ONLY what the page text below says. A number, price or claim that is not in the page text must not appear.
 TARGETS: each scene names ONE outline key as "target" (never a selector, address or code). "view" is "top" (heading near the top),
 "fit" (center a whole figure) or "pan" (slowly travel down a tall section). A sentence may add "focus": another outline key to highlight.
+MOTION: {motion}
 Follow the order of the page. The first scene targets the first key and welcomes the viewer; the last scene closes with the next step.
 "intro" has two lines per language (a short welcome, then what the tour shows); "outro" has "line" and "sub" per language and an
 optional "url" (a plain host).

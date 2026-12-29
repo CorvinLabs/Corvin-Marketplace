@@ -2,7 +2,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="corvin-project-templates",
-    version="1.0.0",
+    version="1.2.1",
     description="Project templates (feature fragments) for CorvinOS projects",
     license="Apache-2.0",
     packages=find_packages(include=["src*"]),

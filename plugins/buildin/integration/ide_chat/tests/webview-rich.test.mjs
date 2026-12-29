@@ -27,7 +27,7 @@ async function open(t, { canMove = false } = {}) {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.addInitScript(() => {
     window.__posted = [];
-    window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__posted.push(m) });
+    window.acquireVsCodeApi = () => ({ postMessage: (m) => { if (m.type !== "refreshEfficiency") window.__posted.push(m); } });
   });
   await page.route("http://corvin.test/", (r) => r.fulfill({ contentType: "text/html", body: html }));
   await page.goto("http://corvin.test/");
@@ -220,7 +220,7 @@ test("background work of the answer and the tasks of every chat are shown", { sk
   assert.match(text, /recent failure/);
   assert.doesNotMatch(text, /old job/, "a task that ended long ago is not shown");
   assert.match(await page.locator("#chats option[value=s2]").textContent(), /Other\s+\[1 running, 2 queued\]/);
-  assert.equal(await page.locator("#chats option[value=s1]").textContent(), "IDE chat");
+  assert.equal(await page.locator("#chats option[value=s1]").textContent(), "🟢 IDE chat", "its running task marks it");
   await page.click(".act-cancel");
   assert.deepEqual((await posted()).at(-1), { type: "cancelTask", sid: "s1", taskId: "t1" });
   // another chat's change must not empty the open chat's list
@@ -253,12 +253,13 @@ test("the main area has no management buttons of its own: they live behind Setti
   assert.equal(await page.isVisible("#delete-chat"), true);
   await send({ type: "settings", location: "right", canPlace: true, project: { id: "calc", title: "Calc" }, folderIsProject: false, hasFolder: true });
   assert.equal(await page.isVisible("#set-place-row"), true);
-  assert.equal(await page.locator('[data-place="right"].on').count(), 1);
   assert.match(await page.textContent("#set-project"), /Calc/);
   assert.equal(await page.isVisible("#set-detach"), true);
   assert.equal(await page.isVisible("#set-setup"), true);
-  await page.click('[data-place="editor"]');
-  assert.deepEqual((await posted()).at(-1), { type: "setLocation", where: "editor" });
+  // where the chat opens is no longer an inline picker here - one consolidated settings button for it instead (ADR-2368, T-0671)
+  await page.click("#set-open-settings");
+  assert.deepEqual((await posted()).at(-1), { type: "openSettings" });
+  await page.click("#open-settings");
   await page.click("#set-attach");
   assert.deepEqual((await posted()).at(-1), { type: "attachProjectPick" });
   await page.click("#set-detach");
@@ -465,5 +466,12 @@ test("the page tells the browser whether the IDE is dark or light, so the audio 
   // a voice summary's player really is built, and carries the scheme
   await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "x" }] } })));
   await dark.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "event", event: { type: "voice", name: "v.mp3", path: "voice/v.mp3", mime: "audio/mpeg", size: 100 } } })));
-  assert.equal(await dark.locator(".artifact.voice button").count(), 1);
+  assert.equal(await dark.locator(".artifact.voice audio").count(), 1);
+});
+
+test("the CorvinOS source folder with the built-in project attached shows no banner and no setup row to click", { skip }, async (t) => {
+  const { page, send } = await open(t);
+  await send({ type: "readiness", items: [{ id: "project", label: "Project", state: "ok", detail: "attached" }], workspace: { name: "CorvinOS", path: "/p/CorvinOS", projectId: "corvin", docsOccupied: false, canConvert: false, corvinSource: true } });
+  assert.equal(await page.isHidden("#convert"), true, "the explanation is gone once the project is attached");
+  assert.equal(await page.locator("#onboard .ob-row").count(), 1, "the project row is shown again as a status");
 });

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "code_tour",
+  "name": {
+    "en": "Code tour",
+    "de": "Code-Tour"
+  },
+  "summary": {
+    "en": "A short look at one piece of code from a real project: the question it answers, the code itself, the result, one takeaway.",
+    "de": "Ein kurzer Blick auf ein Stueck Code aus einem echten Projekt: die Frage, die es beantwortet, der Code selbst, das Ergebnis, eine Erkenntnis."
+  },
+  "category": "engineer",
+  "sort": 25,
+  "audience": "Someone who already knows the project and wants a 30-second look at one change or piece of code",
+  "tone": "Direct, concrete, no filler; the code is the evidence, not an illustration",
+  "format": {
+    "aspect": "16:9",
+    "available": true
+  },
+  "duration": {
+    "target_s": 40,
+    "min_s": 20,
+    "max_s": 120
+  },
+  "scenes": {
+    "min": 4,
+    "max": 6
+  },
+  "scene_ms": {
+    "min": 4000,
+    "max": 16000
+  },
+  "didactic_strategy": "rich_visual",
+  "hook": {
+    "kind": "question",
+    "max_words": 14
+  },
+  "structure": [
+    {
+      "kind": "title",
+      "purpose": "A single question this code answers, asked directly (the hook)"
+    },
+    {
+      "kind": "solution",
+      "purpose": "The code itself, with the relevant lines highlighted (the code template, syntax-highlighted)"
+    },
+    {
+      "kind": "example",
+      "purpose": "What it produces or proves: a result, a diagram, or a before/after"
+    },
+    {
+      "kind": "summary",
+      "purpose": "One sentence to take away, named plainly"
+    }
+  ],
+  "preferred_slides": [
+    "code",
+    "compare",
+    "content",
+    "flow"
+  ],
+  "rules": [
+    "Show real code from the project's git-tracked files; never invent code, identifiers or output.",
+    "Use the code template with highlight and groups so the narrated sentence marks the lines it talks about.",
+    "Open with exactly one question; do not pad it with a greeting or a product name.",
+    "Keep it short: this template exists for a 20 to 60 second look, not a tutorial."
+  ],
+  "avoid": [
+    "A generic introduction before the question.",
+    "More than one code scene when the target length is under 45 seconds."
+  ],
+  "evidence": "sources",
+  "checks": [
+    "opens_with_question",
+    "has_code_scene",
+    "ends_with_takeaway"
+  ],
+  "recommended_model": "sonnet"
+}

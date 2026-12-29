@@ -1,0 +1,28 @@
+plugin_id: slides
+plugin_type: web_surface
+version: 1.4.1
+display_name: Slides
+description: "Slides: build real PowerPoint files together with the agent - text, shapes, Paint drawings, embedded video and spoken narration, exported as .pptx for Microsoft PowerPoint or LibreOffice Impress."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: external
+egress_hosts:
+  # Only the "Speak" button: narration through the CorvinOS voice chain, gated per request by L34/L35.
+  - api.openai.com
+  - speech.platform.bing.com
+pii_risk: medium   # a deck holds whatever the person writes; narration text may go to the TTS host
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties: {}
+console_panel:
+  label: Slides
+  route: slides
+  icon: Layers
+  group: marketplace
+  element_kind: react-component
+  component: SlidesPage

@@ -248,8 +248,12 @@ test("every start has a new token; a closed proxy answers nothing", async () => 
 // ---- the real thing: an iframe of the real console in a page of another site, with and without the proxy ----------------------------
 let chromium = null;
 try { chromium = createRequire(join(process.env.PLAYWRIGHT_DIR ?? root, "node_modules", "x.js"))("playwright").chromium; } catch { /* skipped */ }
-const consoleUrl = process.env.CORVIN_URL;
-const skipReal = !chromium ? "playwright not available" : !consoleUrl ? "set CORVIN_URL to a (sandbox) console" : false;
+import liveConsole from "./live-console.cjs";
+// only a console CORVIN_URL names, never 8765 without CORVIN_E2E_ALLOW_LIVE_CONSOLE=1 (tests/live-console.cjs)
+const target = liveConsole.liveConsoleTarget();
+if (target.refused) test("the live console is refused", () => { throw new Error(target.refused); });
+const consoleUrl = target.base;
+const skipReal = !chromium ? "playwright not available" : !consoleUrl ? target.skip || target.refused : false;
 
 test("an attacker page cannot frame the logged-in console; the webview's iframe (with the token) gets all of it", { skip: skipReal }, async (t) => {
   // the parent on http://localhost plays the VS Code webview (another site than 127.0.0.1); the proxy allows it as a frame ancestor here
@@ -323,4 +327,22 @@ test("the capability cookie is bound to the proxy's port: its name carries the p
   assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap=${proxy.token}` })).status, 403, "the port-less name is not a capability");
   assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port + 1}=${proxy.token}` })).status, 403, "another port's name is not either");
   assert.equal((await get(port, "/console/", { cookie: `corvin_ide_cap_${port}=${proxy.token}` })).status, 200);
+});
+
+// ADR-2368 (T-0669): a console window's pages may frame only themselves and the catalogued loopback servers.
+test("frame rule: every HTML page gets frame-src 'self', blob: + the catalogued loopback origins only; no catalog, no rule", async (t) => {
+  const html = http.createServer((req, res) => { res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'self'" }); res.end("<html></html>"); });
+  await new Promise((r) => html.listen(0, "127.0.0.1", r));
+  let list = ["http://127.0.0.1:8780", "https://evil.example", "http://10.0.0.5:80", "http://localhost:9100"];
+  const ruled = createConsoleProxy({ target: `http://127.0.0.1:${html.address().port}`, frameOrigins: () => list });
+  const plain = createConsoleProxy({ target: `http://127.0.0.1:${html.address().port}` });
+  const [rp, pp] = [await ruled.listen(), await plain.listen()];
+  t.after(async () => { await ruled.close(); await plain.close(); html.close(); });
+  const csp = String((await get(rp, "/console/app/trading-agent?embed=1", { cookie: cap(ruled) })).headers["content-security-policy"]);
+  assert.match(csp, /default-src 'self'/, "the console's own policy stays");
+  assert.match(csp, /frame-src 'self' blob: https: http:\/\/127\.0\.0\.1:8780 http:\/\/localhost:9100; child-src/);
+  assert.doesNotMatch(csp, /evil\.example|10\.0\.0\.5/, "only loopback origins are ever allowed");
+  list = [];
+  assert.match(String((await get(rp, "/console/", { cookie: cap(ruled) })).headers["content-security-policy"]), /frame-src 'self' blob: https:; child-src 'self' blob: https:/, "read per response: an empty catalog frames nothing else");
+  assert.doesNotMatch(String((await get(pp, "/console/", { cookie: cap(plain) })).headers["content-security-policy"]), /frame-src/, "the plain console tab has no rule");
 });

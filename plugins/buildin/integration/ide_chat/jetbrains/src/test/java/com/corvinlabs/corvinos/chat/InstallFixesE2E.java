@@ -49,7 +49,7 @@ public final class InstallFixesE2E {
                         && panel.contains("claudeInstalling = false;") && !panel.contains("30, TimeUnit.MINUTES"),
                 "a failed Claude Code install unlocks its button when the installer ends (no 30-minute lock)");
         check(panel.contains("CorvinSetup.installDialog(target, win, port, claudeMissing, INSTALL_PLACE")
-                        && panel.contains("CorvinSetup.installEnded(code, win, INSTALL_PLACE)") && panel.contains("case \"consoleDown\""),
+                        && panel.contains("CorvinSetup.installEnded(code, win, INSTALL_PLACE, log, plan.target(), repair)") && panel.contains("case \"consoleDown\""),
                 "the CorvinOS install asks the shared dialog and acts on the shared end decision (console down: Start CorvinOS)");
         check(panel.contains("CorvinSetup.startArgs(port)") && panel.contains("CorvinSetup.startFailedHint(pr.exitValue(), port)") && !panel.contains("8765"),
                 "Start CorvinOS uses the port of the console address; no 8765 is written into the panel");

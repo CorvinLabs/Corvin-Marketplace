@@ -1,14 +1,14 @@
 {
   "name": "corvinos-chat",
   "displayName": "CorvinOS: The Amplifier for Claude Code",
-  "description": "CorvinOS in your IDE: the full chat with a spoken voice summary of every answer, up to 60 % lower costs, Infinite Session, graph and context engineering, task board and knowledge graph.",
-  "version": "0.5.3",
+  "description": "Hear a spoken summary of every answer, spend less through automatic model routing, and keep one chat going for weeks (Infinite Session). With task board, knowledge graph and context engineering. Runs locally with your Claude Code sign-in.",
+  "version": "0.6.125",
   "publisher": "corvinos",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#161b26",
-    "theme": "dark"
+    "color": "#C9A227",
+    "theme": "light"
   },
   "repository": {
     "type": "git",
@@ -25,14 +25,34 @@
   ],
   "keywords": [
     "corvinos",
-    "chat",
-    "voice",
-    "voice summary",
-    "assistant",
-    "ai",
+    "claude code",
     "claude",
+    "anthropic",
+    "agent",
+    "ai agent",
+    "coding agent",
+    "mcp",
+    "voice coding",
+    "voice",
+    "speech to text",
+    "text to speech",
+    "voice summary",
+    "ai",
+    "ai chat",
+    "chat",
+    "assistant",
+    "llm",
+    "pair programming",
+    "kanban",
+    "task board",
+    "adr",
+    "architecture decision records",
     "knowledge base",
-    "tasks",
+    "knowledge graph",
+    "context engineering",
+    "model routing",
+    "cost optimization",
+    "infinite session",
     "slash commands"
   ],
   "engines": {
@@ -40,16 +60,27 @@
   },
   "main": "./src/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only your selected text is sent along with a question; file names are not."
+      "restrictedConfigurations": [
+        "corvinos.consoleUrl",
+        "corvinos.install.directory",
+        "corvinos.install.auto",
+        "corvinos.autoInstall"
+      ],
+      "description": "In Restricted Mode CorvinOS still sets itself up: it starts the installed CorvinOS and installs it from github.com/CorvinLabs/CorvinOS, because nothing of that comes from the open folder (the settings that decide it cannot be set by a folder). The one exception: when the code that would run lies INSIDE a folder you opened, nothing runs until you trust it. Otherwise only your selected text is sent along with a question; file names are not, and Corvin cannot read files, open tabs or problems of the folder. A Voice Summary sends the file you ask it about. Links, hovers, Go to Definition, References and the knowledge-base lenses on Corvin references (decision, concept and task ids, repo:<Repo>/<path>, paths: and docs: of a knowledge-base file) stay on: they only read and open files of the open folders. Everything that reads the git history is off: Open the decision behind this line, the commits: lenses and commit diffs of task evidence."
     },
     "virtualWorkspaces": true
   },
   "contributes": {
+    "configurationDefaults": {
+      "diffEditor.renderSideBySide": true,
+      "diffEditor.useInlineViewWhenSpaceIsLimited": false
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -64,30 +95,131 @@
           "title": "CorvinOS",
           "icon": "media/activity.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "corvinosVoiceSummaryPanel",
+          "title": "Voice Summary",
+          "icon": "media/activity.svg"
+        }
       ]
     },
     "views": {
-      "corvinos": [
-        {
-          "type": "webview",
-          "id": "corvinos.chat",
-          "name": "Chat",
-          "icon": "media/activity.svg"
-        }
-      ],
       "corvinosRight": [
         {
           "type": "webview",
           "id": "corvinos.chatRight",
           "name": "Chat",
+          "icon": "media/activity.svg",
+          "when": "config.corvinos.chat.location == 'right'"
+        }
+      ],
+      "corvinosVoiceSummaryPanel": [
+        {
+          "type": "webview",
+          "id": "corvinos.voiceSummaryBottomPanel",
+          "name": "Voice Summary",
           "icon": "media/activity.svg"
+        }
+      ],
+      "corvinos": [
+        {
+          "id": "corvinos.windows",
+          "name": "Windows",
+          "icon": "media/activity.svg",
+          "contextualTitle": "CorvinOS"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.chat",
+          "name": "Chat",
+          "icon": "media/activity.svg",
+          "when": "config.corvinos.chat.location == 'left'",
+          "visibility": "visible"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.sideChat",
+          "name": "Side chat",
+          "icon": "media/activity.svg",
+          "visibility": "visible"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.running",
+          "name": "Running",
+          "icon": "media/activity.svg",
+          "visibility": "visible"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.1",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.1.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.2",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.2.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.3",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.3.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.4",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.4.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.5",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.5.used"
+        },
+        {
+          "type": "webview",
+          "id": "corvinos.surface.6",
+          "name": "Corvin window",
+          "icon": "media/activity.svg",
+          "when": "corvinos.surface.6.used"
         }
       ]
     },
     "commands": [
       {
+        "command": "corvinos.running.refresh",
+        "title": "Refresh Running Tasks",
+        "category": "CorvinOS",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "corvinos.askSelection",
         "title": "Ask about the selection",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.voiceSummary.generateForActive",
+        "title": "Voice Summary: Generate for Active File",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.voiceSummary.regenerateForActive",
+        "title": "Voice Summary: Regenerate for Active File",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.voiceSummary.toggleEnabled",
+        "title": "Toggle Voice Summary On/Off",
         "category": "CorvinOS"
       },
       {
@@ -112,7 +244,7 @@
       },
       {
         "command": "corvinos.installCorvin",
-        "title": "Install CorvinOS",
+        "title": "Set Up CorvinOS Now",
         "category": "CorvinOS"
       },
       {
@@ -129,6 +261,28 @@
         "command": "corvinos.openChat",
         "title": "Open the chat",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.showDecisionPanel",
+        "title": "Show the Decision panel",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.detachDecisionPanel",
+        "title": "Detach the Decision panel into its own tab",
+        "category": "CorvinOS",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "corvinos.floatDecisionPanel",
+        "title": "Move the Decision panel into its own window",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.dockDecisionPanel",
+        "title": "Dock the Decision panel back",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-right)"
       },
       {
         "command": "corvinos.openChatLeft",
@@ -184,6 +338,212 @@
         "command": "corvinos.newProject",
         "title": "New project from a template",
         "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openRef",
+        "title": "Open a Corvin reference",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.askAbout",
+        "title": "Ask in the chat about a knowledge-base entry",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.decisionForLine",
+        "title": "Open the decision behind this line",
+        "category": "CorvinOS",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "corvinos.refreshKbLinks",
+        "title": "Refresh knowledge-base links",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.adrsForFile",
+        "title": "Decisions and concepts that constrain this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.tasksForFile",
+        "title": "Tasks that touch this file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openKbEntry",
+        "title": "Open an entry of a knowledge-base file",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.pickRepoForFolder",
+        "title": "Choose the repository of a folder for knowledge-base links",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.anchorsAtLine",
+        "title": "Knowledge bound to this line",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openCodeLocations",
+        "title": "Open the code bound to this knowledge entry",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.askAboutLine",
+        "title": "Ask Corvin about this line, with the knowledge bound to it",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "title": "Decisions, concepts and tasks for this file",
+        "category": "CorvinOS",
+        "icon": "$(book)"
+      },
+      {
+        "command": "corvinos.openSurface",
+        "title": "Open plugin window...",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.shareSurface",
+        "title": "Share window...",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.importSurface",
+        "title": "Import surface...",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openSideChat",
+        "title": "Open side chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.openSettings",
+        "title": "Open Settings",
+        "category": "CorvinOS",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "corvinos.autonomy.arm",
+        "title": "Arm autonomous control for this chat",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.autonomy.stop",
+        "title": "Stop autonomous control",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.autonomy.showLog",
+        "title": "Show autonomous actions",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.consolePanel.open",
+        "title": "Open a console panel as a window",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.consolePanel.compare",
+        "title": "Compare a console panel: VS Code look beside the classic look",
+        "category": "CorvinOS",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "corvinos.consolePanel.openVsLook",
+        "title": "Open in the VS Code look",
+        "category": "CorvinOS",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "corvinos.consolePanel.openClassic",
+        "title": "Open in the classic console look",
+        "category": "CorvinOS",
+        "icon": "$(history)"
+      },
+      {
+        "command": "corvinos.consolePanel.allow",
+        "title": "Allow a sensitive console panel in VS Code",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.windows.open",
+        "title": "Open",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.windows.refresh",
+        "title": "Refresh windows",
+        "category": "CorvinOS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "corvinos.surface.toSideBar",
+        "title": "Move window to the side bar",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "corvinos.surface.toTab",
+        "title": "Open window as editor tab",
+        "category": "CorvinOS",
+        "icon": "$(window)"
+      },
+      {
+        "command": "corvinos.surface.close",
+        "title": "Close window",
+        "category": "CorvinOS",
+        "icon": "$(close)"
+      },
+      {
+        "command": "corvinos.windows.toWindow",
+        "title": "Open in own window",
+        "category": "CorvinOS",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "corvinos.windows.dock",
+        "title": "Dock (side bar or tab)",
+        "category": "CorvinOS",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "corvinos.openTaskManager",
+        "title": "Open Task Manager",
+        "category": "CorvinOS"
+      },
+      {
+        "command": "corvinos.activeTasks.open",
+        "title": "Open Active Tasks",
+        "category": "CorvinOS",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "corvinos.openChatWindow",
+        "title": "New chat window",
+        "category": "CorvinOS",
+        "icon": "$(add)"
+      },
+      {
+        "command": "corvinos.windows.closeChat",
+        "title": "Close chat window",
+        "category": "CorvinOS",
+        "icon": "$(close)"
+      },
+      {
+        "command": "corvinos.applyLayout",
+        "title": "Apply window layout",
+        "category": "CorvinOS",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "corvinos.saveLayout",
+        "title": "Save window layout now",
+        "category": "CorvinOS"
       }
     ],
     "menus": {
@@ -192,6 +552,21 @@
           "command": "corvinos.askSelection",
           "when": "editorHasSelection",
           "group": "corvinos@1"
+        },
+        {
+          "command": "corvinos.decisionForLine",
+          "when": "isWorkspaceTrusted && resourceScheme == file",
+          "group": "corvinos@2"
+        },
+        {
+          "command": "corvinos.anchorsAtLine",
+          "when": "resourceScheme == file",
+          "group": "corvinos@3"
+        },
+        {
+          "command": "corvinos.askAboutLine",
+          "when": "resourceScheme == file",
+          "group": "corvinos@4"
         }
       ],
       "explorer/context": [
@@ -199,6 +574,11 @@
           "command": "corvinos.attachResources",
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
+        },
+        {
+          "command": "corvinos.entryPoints",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "corvinos@2"
         }
       ],
       "editor/title/context": [
@@ -207,9 +587,192 @@
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "corvinos@1"
         }
+      ],
+      "commandPalette": [
+        {
+          "command": "corvinos.attachResources",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.openCodeLocations",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.consolePanel.openVsLook",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.consolePanel.openClassic",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.openRef",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.askAbout",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.openKbEntry",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.dockDecisionPanel",
+          "when": "corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.detachDecisionPanel",
+          "when": "!corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.floatDecisionPanel",
+          "when": "!corvinos.decisionDetached"
+        },
+        {
+          "command": "corvinos.windows.open",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.windows.dock",
+          "when": "false"
+        },
+        {
+          "command": "corvinos.windows.closeChat",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "corvinos.entryPoints",
+          "when": "corvinos.hasAnchors && resourceScheme == file",
+          "group": "navigation@9"
+        },
+        {
+          "command": "corvinos.dockDecisionPanel",
+          "when": "activeWebviewPanelId == corvinos.decisionPanel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "activeWebviewPanelId == 'corvinos.surfaceTab'",
+          "group": "navigation"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "activeWebviewPanelId == 'corvinos.surfaceTab'",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "corvinos.running.refresh",
+          "when": "view == corvinos.running",
+          "group": "navigation"
+        },
+        {
+          "command": "corvinos.openSettings",
+          "when": "view == corvinos.chat || view == corvinos.chatRight",
+          "group": "navigation@9"
+        },
+        {
+          "command": "corvinos.windows.refresh",
+          "when": "view == corvinos.windows",
+          "group": "navigation"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@2"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "view =~ /^corvinos\\.surface\\.[1-6]$/",
+          "group": "navigation@0"
+        },
+        {
+          "command": "corvinos.openChatWindow",
+          "when": "view == corvinos.windows",
+          "group": "navigation@0"
+        },
+        {
+          "command": "corvinos.applyLayout",
+          "when": "view == corvinos.windows",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "corvinos.consolePanel.openClassic",
+          "when": "view == corvinos.windows && viewItem =~ /^consolepanel/",
+          "group": "z_classic@1"
+        },
+        {
+          "command": "corvinos.windows.toWindow",
+          "when": "view == corvinos.windows && viewItem =~ /^(core|surface|chatwin)/",
+          "group": "inline@0"
+        },
+        {
+          "command": "corvinos.windows.dock",
+          "when": "view == corvinos.windows && viewItem =~ /^(core|chatwin)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "corvinos.surface.toSideBar",
+          "when": "view == corvinos.windows && viewItem =~ /^surface/",
+          "group": "inline@1"
+        },
+        {
+          "command": "corvinos.surface.toTab",
+          "when": "view == corvinos.windows && viewItem =~ /^surface/",
+          "group": "inline@2"
+        },
+        {
+          "command": "corvinos.surface.close",
+          "when": "view == corvinos.windows && viewItem == surface-open",
+          "group": "inline@3"
+        },
+        {
+          "command": "corvinos.windows.closeChat",
+          "when": "view == corvinos.windows && viewItem == chatwin",
+          "group": "inline@3"
+        }
       ]
     },
     "keybindings": [
+      {
+        "command": "corvinos.voiceSummary.quickPickMicToggle",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "inQuickOpen"
+      },
+      {
+        "command": "corvinos.autonomy.stop",
+        "key": "ctrl+alt+escape",
+        "mac": "ctrl+alt+escape",
+        "when": "corvinos.autonomy.armed"
+      },
       {
         "command": "corvinos.toggleRecording",
         "key": "ctrl+alt+v",
@@ -225,95 +788,486 @@
         "command": "corvinos.openChat",
         "key": "ctrl+alt+k",
         "mac": "cmd+alt+k"
+      },
+      {
+        "command": "corvinos.entryPoints",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus"
       }
     ],
-    "configuration": {
-      "title": "CorvinOS",
-      "properties": {
-        "corvinos.consoleUrl": {
-          "type": "string",
-          "default": "http://127.0.0.1:8765",
-          "scope": "machine",
-          "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
-        },
-        "corvinos.voice.language": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "pattern": "^([a-zA-Z]{2,8})?$",
-          "markdownDescription": "Language for speech input and output, for example `de` or `en`. Empty uses the VS Code display language."
-        },
-        "corvinos.voice.autoSend": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Send the transcript as soon as a recording ends. When off, it is placed in the input box."
-        },
-        "corvinos.voice.maxSeconds": {
-          "type": "number",
-          "default": 120,
-          "minimum": 5,
-          "maximum": 600,
-          "scope": "machine",
-          "description": "Longest recording in seconds."
-        },
-        "corvinos.voice.inputDevice": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
-        },
-        "corvinos.autoInstall": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "markdownDescription": "When the extension starts and no CorvinOS console answers on this machine, start CorvinOS, or install and repair it, on its own. Not in Restricted Mode or in a remote window. Turn off to use the **Install CorvinOS** button instead."
-        },
-        "corvinos.install.directory": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "Where **Install CorvinOS** puts the CorvinOS checkout. Empty uses `CorvinOS` in your home directory."
-        },
-        "corvinos.voice.summary": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
-        },
-        "corvinos.chat.location": {
-          "type": "string",
-          "enum": [
-            "left",
-            "right",
-            "editor"
-          ],
-          "default": "left",
-          "scope": "machine",
-          "enumDescriptions": [
-            "The CorvinOS view in the left side bar",
-            "The CorvinOS view in the right (secondary) side bar",
-            "An editor tab beside the current one"
-          ],
-          "markdownDescription": "Where the chat opens when a command or the status bar item shows it. You can also drag the view to any side bar yourself."
-        },
-        "corvinos.statusBar": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Show a CorvinOS item in the status bar that opens the chat."
-        },
-        "corvinos.console.openIn": {
-          "type": "string",
-          "enum": [
-            "editor",
-            "browser"
-          ],
-          "default": "editor",
-          "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
+    "configuration": [
+      {
+        "title": "CorvinOS",
+        "properties": {
+          "corvinos.consoleUrl": {
+            "type": "string",
+            "default": "http://127.0.0.1:8765",
+            "scope": "machine",
+            "markdownDescription": "Address of the local CorvinOS console. Only addresses on this machine are accepted (127.0.0.1, localhost, ::1)."
+          },
+          "corvinos.install.auto": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Set CorvinOS up by itself: when VS Code starts and no CorvinOS console answers on this machine, start the installed CorvinOS, or install it (the official installer from github.com/CorvinLabs/CorvinOS, with the Claude Code CLI when it is missing) in a visible terminal, without a question. At most one automatic attempt runs at a time, and after a failed one the next automatic attempt waits an hour (**Retry** in the chat tries at once). Never in a remote window; in Restricted Mode only when nothing of what runs lies in the folder you opened. Turn off to install only after a confirmation."
+          },
+          "corvinos.autoInstall": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDeprecationMessage": "Replaced by `#corvinos.install.auto#`. A value set here still counts while `corvinos.install.auto` is not set.",
+            "markdownDescription": "Replaced by `#corvinos.install.auto#`."
+          },
+          "corvinos.install.directory": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Where CorvinOS is installed (the CorvinOS checkout). Empty uses `CorvinOS` in your home directory. A folder that exists and is not a CorvinOS checkout is never touched."
+          },
+          "corvinos.chat.location": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "editor"
+            ],
+            "default": "left",
+            "scope": "machine",
+            "enumDescriptions": [
+              "With the Windows menu in the CorvinOS side bar (where VS Code's side bar is - set workbench.sideBar.location to put it right or left): the Windows menu on top, the chat under it, each a section that folds by its header",
+              "Apart from the Windows menu, in the secondary side bar",
+              "An editor tab beside the current one"
+            ],
+            "markdownDescription": "Where the chat lives. Default: together with the Windows menu in the CorvinOS side bar, one place for both. You can also drag the view to any side bar yourself."
+          },
+          "corvinos.chat.revealOnStart": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Show the chat again when the right side bar has it hidden. VS Code remembers a hidden view, so the bar can end up with only the Decision panel; with this on, the chat is brought back at startup and when the Decision panel opens. Turn it off if you keep the chat hidden on purpose."
+          },
+          "corvinos.ide.control": {
+            "type": "string",
+            "enum": [
+              "off",
+              "view",
+              "ask"
+            ],
+            "default": "view",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The console may not steer VS Code.",
+              "The console may look (the open file, the selection, problems, a file's text) and arrange (open a file at a line, show a view, move the Decision panel). Default.",
+              "Also change text and run terminal commands or VS Code commands - each one asked first; a text change may be allowed for the rest of the chat, a command never."
+            ],
+            "markdownDescription": "What the CorvinOS console may do in this VS Code when the assistant asks. Changes and commands need a trusted workspace; files are reached only below the open folders. Every action is logged in the output channel \"CorvinOS IDE control\"."
+          },
+          "corvinos.decisionView": {
+            "type": "string",
+            "enum": [
+              "panel",
+              "chat",
+              "file"
+            ],
+            "default": "panel",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The dockable Decision panel, next to the code (drag it to any side bar or the panel area yourself)",
+              "The chat's own reader (the Knowledge tab's \"open\" view)",
+              "The raw Markdown file in an editor tab, as before"
+            ],
+            "markdownDescription": "Where a decision, concept or task referenced from code opens (the line-1 CodeLens, a hover link, Ctrl+click, \"Decisions and concepts that constrain this file\"): rendered as Markdown in the Decision panel or the chat, or as a plain file. Falls back to the file when no console is connected."
+          },
+          "corvinos.statusBar": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "description": "Show a CorvinOS item in the status bar that opens the chat."
+          },
+          "corvinos.kbNavigation": {
+            "type": "boolean",
+            "default": true,
+            "description": "Make Corvin references in every file navigable: decision, concept, idea, plan, review and note ids, task, epic and initiative ids a knowledge base knows, corvin://kb/<project>/<id>, kb:<uid>, repo:<Repo>/<path>#L42 and path:line become Ctrl+click links with a hover and Go to Definition. The knowledge graph is read from the console (read-only). Off: no links, hovers or definitions, and links into VS Code (vscode://corvinos.corvinos-chat/open) are refused."
+          },
+          "corvinos.console.openIn": {
+            "type": "string",
+            "enum": [
+              "editor",
+              "browser"
+            ],
+            "default": "editor",
+            "description": "Where the Console button opens the CorvinOS console: in an editor tab of the IDE (every page of the console, through a loopback pass-through that keeps its session), or in the system browser."
+          },
+          "corvinos.reviewPrompt": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Ask once, after the first answer that finished without an error, whether you would like to rate the extension on the Marketplace. Nothing is sent; Rate opens the listing in your browser."
+          },
+          "corvinos.kbStatusBar": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ],
+            "default": "auto",
+            "scope": "window",
+            "enumDescriptions": [
+              "Show it while a decision, concept or task names the active file",
+              "Always show it, also with 0",
+              "Never show it"
+            ],
+            "markdownDescription": "The status-bar item that counts the decisions, concepts and tasks naming the active file (click for the list, also `Ctrl+Alt+D`). Needs `#corvinos.kbNavigation#`."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Voice",
+        "properties": {
+          "corvinos.voice.language": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "enum": [
+              "",
+              "af",
+              "ar",
+              "hy",
+              "az",
+              "be",
+              "bs",
+              "bg",
+              "ca",
+              "zh",
+              "hr",
+              "cs",
+              "da",
+              "nl",
+              "en",
+              "et",
+              "fi",
+              "fr",
+              "gl",
+              "de",
+              "el",
+              "he",
+              "hi",
+              "hu",
+              "is",
+              "id",
+              "it",
+              "ja",
+              "kn",
+              "kk",
+              "ko",
+              "lv",
+              "lt",
+              "mk",
+              "ms",
+              "mr",
+              "mi",
+              "ne",
+              "no",
+              "fa",
+              "pl",
+              "pt",
+              "ro",
+              "ru",
+              "sr",
+              "sk",
+              "sl",
+              "es",
+              "sw",
+              "sv",
+              "tl",
+              "ta",
+              "th",
+              "tr",
+              "uk",
+              "ur",
+              "vi",
+              "cy"
+            ],
+            "markdownDescription": "Language for voice input (speech recognition) and voice output (the Voice Summary mic + mini chat, `ctl.standaloneStartRecording`/`speakStandalone`): with a language chosen here, both ALWAYS use it - never auto-detected from the audio or from the answer's text. Leave empty (the first, blank entry in the dropdown) for Auto-detect - the previous behaviour (speech input hears the language itself, voice output follows whatever language the answer is written in)."
+          },
+          "corvinos.voice.autoSend": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "description": "Send the transcript as soon as a recording ends. Off (default): it is placed in the message box, holding Space again records on and Enter sends."
+          },
+          "corvinos.voice.maxSeconds": {
+            "type": "number",
+            "default": 120,
+            "minimum": 5,
+            "maximum": 600,
+            "scope": "machine",
+            "description": "Longest recording in seconds."
+          },
+          "corvinos.voice.inputDevice": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Microphone to record from. Empty picks the default. Linux: an ALSA or PulseAudio device name; macOS: an avfoundation audio index; Windows: a DirectShow device name."
+          },
+          "corvinos.voice.autoplay": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Play every voice summary immediately and automatically (default: on). The player under the answer plays it, so you can stop it or jump back. Off: the player is added to the chat and waits for you to press play."
+          },
+          "corvinos.voice.summary": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "description": "Read a short spoken summary of every answer. On by default; you can also switch it with the Voice summary button."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Voice Summary",
+        "properties": {
+          "corvinos.voiceSummary.profile": {
+            "type": "string",
+            "default": "practitioner",
+            "enum": [
+              "beginner",
+              "practitioner"
+            ],
+            "enumDescriptions": [
+              "Explains terms and the step-by-step flow for someone new to the codebase.",
+              "Assumes familiarity with the language; focuses on what a change must respect."
+            ],
+            "markdownDescription": "Who the Voice Summary (Corvin-Knowledge CONCEPT-0149) is written for. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
+          },
+          "corvinos.voiceSummary.lengthMinutes": {
+            "type": "number",
+            "default": 2,
+            "minimum": 1,
+            "maximum": 10,
+            "markdownDescription": "Target length of a generated Voice Summary, in minutes when read aloud at a natural pace (roughly 150 words/minute) - approximate, a genuinely simple file may still come back shorter. Also adjustable with the +/- buttons on the quickpick popup's own length row, which shows the current value. Changes apply to summaries generated from now on; already-cached ones are not rewritten."
+          },
+          "corvinos.voiceSummary.popupStyle": {
+            "type": "string",
+            "default": "quickpick",
+            "enum": [
+              "panel",
+              "quickpick",
+              "top",
+              "window"
+            ],
+            "enumDescriptions": [
+              "Docked at the bottom of the window (next to Terminal/Output - drag it to the right if you want it there), with the full mic + text mini chat: click the mic or press Ctrl+Alt+M to dictate, Enter to send, ask as many questions as you like.",
+              "A small popup right above the button at the bottom right: read a new summary, ask by voice or typed, stop, jump 10 s, set the length.",
+              "An input line at the top of the window with a mic and a send button (VS Code offers no other place for a text field like this). Ctrl+Alt+M dictates while it is open.",
+              "The full mic + text mini chat, opened as a tab beside your code in this window - never a separate OS window. Same mic controls as panel."
+            ],
+            "markdownDescription": "What the Voice Summary button at the bottom right opens. **quickpick** (default): the popup right above the button."
+          },
+          "corvinos.voiceSummary.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Turns Voice Summary off entirely when unchecked: hides the status bar button, removes the `$(megaphone)` CodeLens above line 1, and every command refuses with a message instead of generating or speaking anything. Toggle from the Command Palette too (**CorvinOS: Toggle Voice Summary On/Off**)."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Windows & Layout",
+        "properties": {
+          "corvinos.diff.openIn": {
+            "type": "string",
+            "enum": [
+              "window",
+              "tab"
+            ],
+            "default": "window",
+            "enumDescriptions": [
+              "In a VS Code window of its own (default)",
+              "As a tab in this window"
+            ],
+            "description": "Where a comparison of a file opens."
+          },
+          "corvinos.windows.openIn": {
+            "type": "string",
+            "enum": [
+              "docked",
+              "window"
+            ],
+            "default": "docked",
+            "enumDescriptions": [
+              "Embedded in this VS Code window: a tab in the CorvinOS block beside your code, or its place in the side bar (default)",
+              "In a VS Code window of its own"
+            ],
+            "markdownDescription": "Where a CorvinOS window opens when you open it: embedded in this VS Code window (default) or in a window of its own. Any window can still go into its own window with \"Open in own window\" in the CorvinOS \"Windows\" list, and back with \"Dock\"."
+          },
+          "corvinos.windows.restoreLayout": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Keep your window arrangement: where each CorvinOS window is (its own window, a tab, the side bar), every open chat window with its chat and every plugin window are saved whenever you change them and come back when VS Code starts."
+          },
+          "corvinos.windows.layoutPreset": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "focus",
+              "workbench",
+              "detached"
+            ],
+            "default": "custom",
+            "enumDescriptions": [
+              "Your own arrangement, as you left it (nothing is moved)",
+              "Focus: only the chat; the other CorvinOS windows close",
+              "Workbench: the Task Manager and Knowledge as tabs beside the chat",
+              "Detached: the Task Manager, Knowledge and the side chat each in a window of its own"
+            ],
+            "markdownDescription": "A ready-made arrangement. Choosing one arranges the windows once; whatever you change afterwards is kept as your own. Also: \"CorvinOS: Apply window layout\"."
+          },
+          "corvinos.windows.listOrder": {
+            "type": "string",
+            "enum": [
+              "corvinos-chats-plugins",
+              "chats-corvinos-plugins",
+              "plugins-corvinos-chats"
+            ],
+            "default": "chats-corvinos-plugins",
+            "enumDescriptions": [
+              "Workspace, then Chats, then Plugins",
+              "Chats first, then Workspace, then Plugins",
+              "Plugins first, then Workspace, then Chats"
+            ],
+            "markdownDescription": "The order of the first three groups in the CorvinOS \"Windows\" list (the console's own areas - Overview, Messaging, Assistant, Build, Data, System, ... - and Settings always come last, each its own row)."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Console Panels",
+        "properties": {
+          "corvinos.consolePanels.look": {
+            "type": "string",
+            "enum": [
+              "vscode",
+              "classic"
+            ],
+            "default": "vscode",
+            "scope": "machine",
+            "enumDescriptions": [
+              "The console's pages restyled to VS Code: its font and size, square corners, flat cards, tighter spacing - the same pages and features.",
+              "The console's pages as they always looked (in VS Code's colours)."
+            ],
+            "markdownDescription": "How a console panel looks when it opens as a VS Code window. The other look stays one click away: the switch in the window's bar, **Open classic look** and **Compare** in the Windows list (both side by side)."
+          },
+          "corvinos.consolePanels.allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "Every panel of the CorvinOS console is also a VS Code window (Windows list, under the console's own areas; the list comes from the running console). **Sensitive** panels - backup and restore, API keys and secrets, audit and compliance exports, users and roles, licence, consent - are not offered here until you allow each one: their ids go in this list (or use `CorvinOS: Allow a sensitive console panel in VS Code`). Removing an id closes its window."
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Console",
+        "properties": {
+          "corvinos.extension.autoUpdate": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Keep this extension current: it asks the VS Code Marketplace every hour, installs a newer version in the background and switches over when nothing is running (by itself after the window was in the background for 10 minutes, else it asks). CorvinOS is then updated too (`#corvinos.console.autoUpdate#`)."
+          },
+          "corvinos.install.claudeFallback": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "When CorvinOS does not come up, or an update leaves it unreachable, and its own repair did not help: let Claude Code repair it (`claude -p`, at most once an hour, on your Claude account). It may only read the CorvinOS folder and run its installer, its updater and status commands."
+          },
+          "corvinos.console.autoUpdate": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "Update CorvinOS itself automatically on startup. Mirrors the console's own General Settings page (`GET`/`PUT /settings/auto-update`) - reading this opens the live value from your tenant, and changing it here changes it there too, the same as editing it in the console."
+          },
+          "corvinos.console.alwaysOnService": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "markdownDescription": "Keep CorvinOS running as an always-on system service, surviving a headless reboot with nobody logging in. Turning this on without admin/root rights will not silently fail: CorvinOS reports back the manual command to run yourself."
+          },
+          "corvinos.console.delegationBudget.timeoutSeconds": {
+            "type": "number",
+            "default": 86400,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: timeout in seconds for one delegated run.",
+            "minimum": 30,
+            "maximum": 86400
+          },
+          "corvinos.console.delegationBudget.maxWorkerTurns": {
+            "type": "number",
+            "default": 5000,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum worker turns.",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "corvinos.console.delegationBudget.maxLoops": {
+            "type": "number",
+            "default": 100,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum loop iterations.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "corvinos.console.delegationBudget.maxWallTime": {
+            "type": "number",
+            "default": 86400,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum wall-clock time in seconds.",
+            "minimum": 60,
+            "maximum": 86400
+          },
+          "corvinos.console.delegationBudget.maxTotalWorkers": {
+            "type": "number",
+            "default": 64,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum number of workers fanned out in total.",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "corvinos.console.delegationBudget.maxDepth": {
+            "type": "number",
+            "default": 4,
+            "scope": "machine",
+            "markdownDescription": "Delegation budget: maximum recursive delegation depth (an exponent, not a linear knob).",
+            "minimum": 1,
+            "maximum": 10
+          }
+        }
+      },
+      {
+        "title": "CorvinOS > Autonomy",
+        "properties": {
+          "corvinos.ide.autonomy": {
+            "type": "string",
+            "enum": [
+              "off",
+              "fill",
+              "press"
+            ],
+            "default": "off",
+            "scope": "machine",
+            "enumDescriptions": [
+              "Every change Corvin wants to make is asked first (default). Autonomous control cannot be armed.",
+              "Level 1 - once you arm it: Corvin fills fields and uses tools in plugin windows without asking each time. Every button press is still asked.",
+              "Level 2 - once you arm it: also presses buttons without asking, but only in builtin or vetted plugin windows and only buttons whose action does nothing beyond the window (it puts text into the chat box, or its author declared it safe). Buttons in imported windows are still asked."
+            ],
+            "markdownDescription": "How far Corvin may operate VS Code **without asking you each time** - only after you arm it (status bar or `CorvinOS: Arm autonomous control`) for one chat and a time you choose (at most 8 hours); a restart, another chat or a change here ends it, and **Stop** in the status bar or the chat ends it at once. Needs `#corvinos.ide.control#` = `ask` and a trusted workspace. Every action taken without a question is logged in the output channel \"CorvinOS autonomous actions\" and recorded by the console as not individually confirmed.\n\n**No level ever lets Corvin:** send a chat message or start a turn, rate or give feedback, consent, install, import or accept a licence, run a terminal command or any VS Code command, edit a file, read or fill a sensitive field without asking, or touch a window that is a web page (frame) rather than declared fields."
+          }
         }
       }
-    }
+    ]
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -321,6 +1275,5 @@
   "extensionKind": [
     "ui"
   ],
-  "preview": true,
   "qna": "marketplace"
 }

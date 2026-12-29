@@ -72,7 +72,7 @@ what the validator finds.
 | tour key `intro_style: "page"` (default since 1.11.0) | no opening card: the video starts on the page itself, its top with the title; `intro` is not needed |
 | tour key `intro_style: "header"` / `"plain"` | an opening card with two lines per language, over the page's frosted header / a flat colour |
 | tour key `outro_style: "none"` | no end card: the video ends on the page itself (`outro` not required; default `"card"`) |
-| tour key `animation: "required"` (default since 1.11.0) | every scene's target must show a running animation; a tour with a static scene is refused and the findings name it. `"off"` allows a static page (the report lists `static_scenes`) |
+| tour key `animation` | `"preferred"` (default): a scene whose target stands still is produced and counted as `static_scenes` in the report. `"required"`: such a tour is refused and the findings name the scenes; only a tour you supply can ask for this. `"off"`: motion does not matter |
 | `website_path` / `--site-path` | start the tour at a page inside the site folder (a folder is redirected to its slash form) |
 
 ## Voice
@@ -85,7 +85,8 @@ There is no second voice path.
 JavaScript timers of the page are frozen (a demo that only moves through `setInterval` stands still); videos and canvases show
 their state at load; content that only appears after a click is not shown; pages behind a login cannot be toured. Narration is
 English or German. A tour of an address is unavailable until the workspace has turned on website capture and has an egress
-policy.
+policy. The page of an address is opened in a sandboxed Chromium only: on a host where the sandbox cannot start (a console running as
+root, a container without user namespaces) the tour is refused with that reason.
 
 ## Example: a real tour of a live site
 
@@ -106,6 +107,6 @@ narration onsets within 0.02 s of the plan, 0 blocked requests. A page that buil
 
 ## Animation first (1.11.0)
 
-A website tour explains through motion, never through text slides. The job refuses a scene whose target section has no running
-CSS/Web animation (`animation: "required"`, the default); build the page's explanations as animated figures (SVG + CSS keyframes) or
-set `"animation": "off"` for a page that really is static. The tour opens on the finished page (its top and title), not on a card.
+A website tour explains through motion, never through text slides. The model is told which sections of the
+page are animated and prefers them. A static page can be toured as well: its still scenes are counted in the report. To have a tour
+of your own refused when a scene shows no running CSS/Web animation, set `"animation": "required"` in it. The tour opens on the finished page (its top and title), not on a card.

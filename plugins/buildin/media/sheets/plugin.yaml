@@ -1,0 +1,24 @@
+plugin_id: sheets
+plugin_type: web_surface
+version: 1.1.0
+display_name: Sheets
+description: "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: none
+pii_risk: medium   # a workbook holds whatever the person writes
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties: {}
+console_panel:
+  label: Sheets
+  route: sheets
+  icon: Table
+  group: marketplace
+  element_kind: react-component
+  component: SheetsPage

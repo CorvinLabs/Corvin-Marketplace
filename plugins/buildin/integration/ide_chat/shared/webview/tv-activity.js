@@ -4,7 +4,7 @@
 // with textContent; a run is never linked, opened as HTML or acted on.
 (function () {
   "use strict";
-  const TV = window.CorvinTV;
+  const TV = window.TaskViews;
   const { el, formatDuration, formatAgo } = TV;
   const SHOW = 50;
   const FINISHED_LIMIT = 100;

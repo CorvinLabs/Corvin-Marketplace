@@ -1,5 +1,6 @@
 // The VS Code console tab while the person edits `corvinos.consoleUrl`: the tab and its proxy always end on the address the setting holds
 // (never on an older one whose health check was slower), half-typed values do not close the tab for good, an invalid value leaves no dead tab.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -44,12 +45,12 @@ const ext = loadExtension();
 ext.ChatController.CONSOLE_URL_SETTLE_MS = 60;      // the debounce, short for the test
 function freshCtl() {
   const ctl = Object.create(ext.ChatController.prototype);
-  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [] }, posts: [] });
+  Object.assign(ctl, { context: { globalState: { get: (_k, d) => d, update: async () => {} }, subscriptions: [] }, posts: [], consoleUi: null, sessions: [], sid: null, recorder: { active: false }, connState: "connected", voiceIn: true });
   ctl.post = (m) => ctl.posts.push(m);
   return ctl;
 }
 async function server(healthDelay = 0) {
-  const s = http.createServer((q, r) => setTimeout(() => { r.writeHead(200); r.end("ok"); }, q.url.includes("healthz") ? healthDelay : 0));
+  const s = http.createServer((q, r) => setTimeout(() => { r.writeHead(200, { "content-type": "text/html" }); r.end("ok"); }, q.url.includes("healthz") ? healthDelay : 0));
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   return { s, url: `http://127.0.0.1:${s.address().port}` };
 }

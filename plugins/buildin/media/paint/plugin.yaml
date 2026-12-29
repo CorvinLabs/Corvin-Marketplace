@@ -1,0 +1,25 @@
+plugin_id: paint
+plugin_type: web_surface
+version: 1.1.1
+display_name: Paint
+description: "Paint: a paint program beside a chat, in the console sidebar and in VS Code - shapes, freehand, fill, shadow, text, layers and layer groups, image import, PNG export. You and the agent draw on the same canvas: ask in the chat under the drawing and watch it build up. Drawings are stored on this machine and every change is audited."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: none
+egress_hosts: []
+pii_risk: medium   # a drawing holds whatever the person draws or imports; it stays in the tenant's own canvas folder
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties: {}
+console_panel:
+  label: Paint
+  route: paint
+  icon: Palette
+  group: marketplace
+  element_kind: react-component
+  component: PaintPage

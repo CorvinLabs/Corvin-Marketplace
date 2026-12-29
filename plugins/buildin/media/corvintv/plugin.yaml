@@ -1,6 +1,6 @@
 plugin_id: video_producer
 plugin_type: web_surface
-version: 1.12.1
+version: 1.13.1
 display_name: CorvinTV
 description: "CorvinTV (formerly Video Producer): create narrated MP4s from a task description - storyboard
   written by the native Claude Code engine (the host's signed-in claude CLI; no other LLM, no fallback), narration
@@ -12,12 +12,16 @@ boot_layer: installed
 locality: local
 network_egress: external
 egress_hosts:
-  # Every host a job can reach, each gated by the console's own L34/L35 pre-spawn checks before the job
-  # starts (egress_gate.DEFAULT_ENGINE_HOSTS). Nothing is contacted at boot or in the background.
+  # The first three are what a job reaches, each gated by the console's own L34/L35 pre-spawn checks before the
+  # job starts (egress_gate.DEFAULT_ENGINE_HOSTS). Nothing is contacted at boot.
   - api.anthropic.com         # the storyboard: the host's Claude Code CLI (the only LLM engine)
   - api.openai.com            # narration, CorvinOS chain tier 1 (needs the operator's OpenAI key)
   - speech.platform.bing.com  # narration, CorvinOS chain tier 2, edge-tts (Microsoft voices, no key)
-  # tier 3, Piper, is local; CORVIN_TTS_LOCAL_ONLY=1 keeps the narration on it
+  # tier 3, Piper, speaks locally; CORVIN_TTS_LOCAL_ONLY=1 keeps the narration on it
+  - huggingface.co            # a missing Piper voice model, fetched once by the CorvinOS voice chain (say.py), not by this plugin
+  - www.youtube.com           # the panel's list of the CorvinTV channel; per tenant behind the L35 egress gate, no user data
+  - cdn.playwright.dev        # the Chromium download, only when the operator asks for it (Settings), audited
+  # A website tour or capture also loads the page the user names, only through the workspace's own egress policy.
 pii_risk: medium   # the narration text (derived from the operator's task) goes to the TTS host; never the task's files
 requires_consent: false
 audit_required: true

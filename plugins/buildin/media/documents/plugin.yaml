@@ -1,0 +1,24 @@
+plugin_id: documents
+plugin_type: web_surface
+version: 1.2.0
+display_name: Documents
+description: "Documents: write Word files together with the agent - headings, lists, tables, Paint drawings and pictures, exported as .docx (Microsoft Word, LibreOffice Writer) or PDF."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: none
+pii_risk: medium   # a document holds whatever the person writes
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties: {}
+console_panel:
+  label: Documents
+  route: documents
+  icon: FileText
+  group: marketplace
+  element_kind: react-component
+  component: DocumentsPage

@@ -1,0 +1,139 @@
+{
+ "comment": "Paths a knowledge base writes (paths:, docs:, done_evidence), checked by their TEXT before any file-system call: vscode/src/kbresolve.js safeKbPath and jetbrains KbAnchorContract.safeKbPath / ProjectPaths.resolveRelative must agree on every case, and a refused case must cause no file-system call (review 2026-12-16 round 2: a //host/share rest made toRealPath() contact the host on Windows).",
+ "cases": [
+  {
+   "value": "core/projects/kb_layout.py",
+   "ok": true,
+   "repo": null,
+   "rest": "core/projects/kb_layout.py"
+  },
+  {
+   "value": "repo:CorvinOS/core/plugins/",
+   "ok": true,
+   "repo": "CorvinOS",
+   "rest": "core/plugins/"
+  },
+  {
+   "value": "repo:fixture-code/core/*.py",
+   "ok": true,
+   "repo": "fixture-code",
+   "rest": "core/*.py"
+  },
+  {
+   "value": "docs\\notes.md",
+   "ok": true,
+   "repo": null,
+   "rest": "docs/notes.md"
+  },
+  {
+   "value": "repo:X///attacker.example/share/a.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "repo:X/\\\\attacker.example\\share\\a.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "repo:X//attacker.example/share/a.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "//attacker.example/share/x.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "\\\\attacker.example\\share\\x.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "\\\\?\\UNC\\attacker.example\\share\\x.py",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "/etc/passwd",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "~/secrets.txt",
+   "ok": false,
+   "why": "absolute"
+  },
+  {
+   "value": "repo:X/C:/x",
+   "ok": false,
+   "why": "drive"
+  },
+  {
+   "value": "C:\\Windows\\win.ini",
+   "ok": false,
+   "why": "drive"
+  },
+  {
+   "value": "c:x.py",
+   "ok": false,
+   "why": "drive"
+  },
+  {
+   "value": "core/C:/x.py",
+   "ok": false,
+   "why": "colon"
+  },
+  {
+   "value": "core/file.py:stream",
+   "ok": false,
+   "why": "colon"
+  },
+  {
+   "value": "repo:X/a/\\\\attacker.example/x",
+   "ok": false,
+   "why": "empty_part"
+  },
+  {
+   "value": "core/a\u0000b.py",
+   "ok": false,
+   "why": "NUL"
+  },
+  {
+   "value": "repo:X/a\u0000/b",
+   "ok": false,
+   "why": "NUL"
+  },
+  {
+   "value": "../outside.py",
+   "ok": false,
+   "why": "parent"
+  },
+  {
+   "value": "core/../../x.py",
+   "ok": false,
+   "why": "parent"
+  },
+  {
+   "value": "repo:X/..",
+   "ok": false,
+   "why": "parent"
+  },
+  {
+   "value": "",
+   "ok": false,
+   "why": "empty"
+  },
+  {
+   "value": "repo:X/",
+   "ok": false,
+   "why": "empty"
+  },
+  {
+   "value": "core//x.py",
+   "ok": false,
+   "why": "empty_part"
+  }
+ ]
+}

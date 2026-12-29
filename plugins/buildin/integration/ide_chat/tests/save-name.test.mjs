@@ -1,5 +1,6 @@
 // The file name offered in the Save dialog of a chat file (VS Code host). The same case list as the JetBrains host
 // (tests/save-name.json, jetbrains PlatformFixesE2E), so both IDEs name a saved file alike on every operating system.
+import "./sandbox-state.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

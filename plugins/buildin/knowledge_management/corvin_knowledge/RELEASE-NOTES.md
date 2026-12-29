@@ -1,5 +1,17 @@
 # Knowledge Graph — release notes
 
+## 1.4.7 (2026-12-29)
+
+- A knowledge base whose creation was interrupted (power cut, full disk) is finished or built again instead of being refused for good.
+- Sync uses the configured remote and stops when the fetch failed. On Windows it finds git's own files.
+
+## 1.4.6 (2026-12-17) - closing work that was delivered before its task was started
+
+- `kb task T done --retroactive --reason R --evidence ...` closes a code task that was NEVER started, directly from `open`. For a human
+  only (a named actor, not an agent), with a reason, and with evidence that is not older than the task. Everything else of the done
+  evidence stays required. The closure is marked (`done_evidence.retroactive`, `retroactive_reason`, an audit record with no invented
+  start). Corvin-Knowledge ADR-2356.
+
 ## 1.4.5 (2026-12-03) - the audit log is read again when hard-linked
 
 - 1.4.4 also refused a hard-linked `kb/audit.jsonl`. That blinded every reader of the log - including the autonomy

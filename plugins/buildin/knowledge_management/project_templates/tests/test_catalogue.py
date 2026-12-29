@@ -131,7 +131,7 @@ def test_plugin_manifests_agree():
     pj = json.loads((SRC.parent / "plugin.json").read_text(encoding="utf-8"))
     py = yaml.safe_load((SRC.parent / "plugin.yaml").read_text(encoding="utf-8"))
     assert pj["id"] == "plugin:buildin-knowledge_management-project_templates"
-    assert pj["version"] == py["version"] == "1.2.0"
+    assert pj["version"] == py["version"] == "1.2.1"
     assert py["plugin_id"] == "project_templates"
     assert pj["category"] == "knowledge_management" and pj["tier"] == "buildin"
     assert py["network_egress"] == "none" and py["requires_consent"] is False

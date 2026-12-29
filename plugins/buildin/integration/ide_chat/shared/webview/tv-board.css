@@ -24,6 +24,9 @@
 .tvb-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
 .tvb-tag.good { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, var(--bg)); }
 .tvb-tag.bad { color: var(--error); border-color: var(--error-line); }
+.tvb-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tvb-chip { font: inherit; font-size: 0.85em; color: var(--link, var(--fg)); background: transparent; border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; cursor: pointer; }
+.tvb-chip:hover, .tvb-chip:focus-visible { border-color: var(--link, var(--fg)); outline: none; }
 .tvb-prio { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--muted); white-space: nowrap; }
 .tvb-prio.crit { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 45%, var(--bg)); }
 .tvb-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); background: transparent; }

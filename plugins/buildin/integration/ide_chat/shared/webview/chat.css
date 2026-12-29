@@ -42,6 +42,10 @@ button:hover:not(:disabled) { background: color-mix(in srgb, var(--btn2-bg) 82%,
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-fg); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+/* "Stop" is a different action from "Send" (it interrupts a running answer) - a red button, not the blue send accent,
+   is the user-feedback cue the operator asked for (2026-12-22): "you see at a glance that the agent is working". */
+button.primary[data-state="stop"] { background: var(--error); color: #fff; }
+button.primary[data-state="stop"]:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 88%, var(--fg)); }
 button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 * { scrollbar-width: thin; scrollbar-color: var(--surface-2) transparent; }
@@ -90,6 +94,9 @@ header button.on { background: var(--accent-soft); color: var(--fg); }
 .msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); }
 .msg .body + .body, .msg .tool + .body, .msg .body + .tool, .msg .tool + .tool, .msg .artifact + .body { margin-top: 6px; }
 .msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.msg.user.note .body { background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 14%, var(--bg)); border-color: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 45%, var(--bg)); }
+.msg.user.note .role { color: var(--vscode-charts-purple, #b180d7); }
+.msg.user.note.refused .body { border-style: dashed; border-color: var(--error); }
 .msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; }
 .msg.assistant .body:empty { display: none; }
 .msg.assistant .body > :first-child { margin-top: 0; }
@@ -111,12 +118,43 @@ ul, ol { margin: 0 0 8px; padding-left: 20px; }
 li.md-nested { margin-left: 16px; }
 blockquote { margin: 0 0 8px; padding: 2px 10px; border-left: 3px solid var(--accent-line); color: var(--muted); }
 code.md-code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 5px; font-size: .94em; }
+.md-table { border-collapse: collapse; margin: 0 0 8px; display: block; overflow-x: auto; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
 .md-pre { position: relative; margin: 0 0 8px; }
 .md-pre pre, .tool pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 9px 10px; border-radius: 10px; overflow-x: auto; font: 12px/1.5 var(--mono); }
 .code-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .1s; }
 .md-pre:hover .code-actions, .md-pre:focus-within .code-actions { opacity: 1; }
 .code-actions button { font-size: 11px; padding: 1px 8px; background: var(--surface-2); }
 a.md-link { color: var(--link); }
+
+/* ---- code colours: those of VS Code's default themes, Dark+ and Light+ ----
+   The editor's own token colours are not exposed to a webview, so the two default palettes are fixed here. The light one applies when
+   the host theme is light (VS Code's body class, or the brightness check of chat.js, which also covers JetBrains); high contrast keeps
+   the dark one. Only the token colour is set: surfaces stay the host's. */
+:root {
+  --tk-kw: #569cd6; --tk-ctl: #c586c0; --tk-fn: #dcdcaa; --tk-ty: #4ec9b0; --tk-var: #9cdcfe; --tk-attr: #9cdcfe;
+  --tk-str: #ce9178; --tk-num: #b5cea8; --tk-cmt: #6a9955; --tk-tag: #569cd6; --tk-sel: #d7ba7d;
+}
+html[data-scheme="light"], body.vscode-light, body.vscode-high-contrast-light {
+  --tk-kw: #0000ff; --tk-ctl: #af00db; --tk-fn: #795e26; --tk-ty: #267f99; --tk-var: #001080; --tk-attr: #e50000;
+  --tk-str: #a31515; --tk-num: #098658; --tk-cmt: #008000; --tk-tag: #800000; --tk-sel: #800000;
+}
+.tk-kw, .tk-opt, .tk-lit, .tk-bi { color: var(--tk-kw); }
+.tk-ctl { color: var(--tk-ctl); }
+.tk-fn { color: var(--tk-fn); }
+.tk-ty { color: var(--tk-ty); }
+.tk-var { color: var(--tk-var); }
+.tk-key, .tk-attr { color: var(--tk-attr); }
+.tk-str { color: var(--tk-str); }
+.tk-num { color: var(--tk-num); }
+.tk-cmt { color: var(--tk-cmt); }
+.tk-tag { color: var(--tk-tag); }
+.tk-sel { color: var(--tk-sel); }
+.tk-meta { color: var(--muted); }
+.tk-add { color: var(--add); }
+.tk-del { color: var(--del); }
+code.md-code { color: var(--tk-str); }
+.tool summary .tk-fn, .tool summary .tk-opt, .tool summary .tk-str, .tool summary .tk-var, .tool summary .tk-kw, .tool summary .tk-ctl { opacity: .95; }
 
 /* ---- tool calls ---- */
 .tool { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 4px 10px; font-size: 12px; background: var(--surface); }
@@ -176,6 +214,7 @@ footer { position: relative; display: flex; gap: 6px; padding: 6px 12px 12px; al
 textarea { flex: 1; resize: none; min-height: 38px; max-height: 200px; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font: inherit; line-height: 1.45; }
 textarea:focus { border-color: var(--accent-line); }
 footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
+#call.on { background: var(--error); color: #fff; }
 #mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
 #slash { position: absolute; left: 12px; right: 12px; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.28); z-index: 5; padding: 4px; }
 #slash[hidden] { display: none; }
@@ -219,16 +258,15 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 #setup .setup-row + .su-steps { margin-top: 10px; }
 #setup p.su-note[hidden] { display: none; }
 #setup .setup-row button[hidden] { display: none; }
-/* the connection row: Claude Code and the Corvin console, each with its own state */
-#conn-bar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 12px 4px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+/* the connection dots: Claude Code and the Corvin console, one tiny dot each (the words are the tooltip and the accessible name) */
+#conn-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 2px; }
 #conn-bar[hidden] { display: none; }
-.cb-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
-.cb-item strong { font-weight: 600; color: var(--fg); }
-.cb-detail { overflow: hidden; text-overflow: ellipsis; }
-.cb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-.cb-item.ok .cb-dot { background: var(--add); }
-.cb-item.warn .cb-dot { background: var(--accent); }
-.cb-item.todo .cb-dot { background: var(--error); }
+#conn-bar + #status { margin-left: 0; }
+.cb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.cb-dot.ok { background: var(--add); }
+.cb-dot.warn { background: var(--accent); }
+.cb-dot.todo { background: var(--error); }
+.cb-dot.unknown { background: var(--muted); opacity: .6; }
 /* the project picker in the composer row */
 .proj-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 50%; }
 .proj-chip .svg { width: 12px; height: 12px; flex: none; }
@@ -277,6 +315,18 @@ footer button { height: 38px; border-radius: 999px; padding: 0 14px; }
 .chip-x { padding: 0 6px; line-height: 1.3; background: transparent; }
 .chip-err { color: var(--error); }
 .muted { color: var(--muted); }
+/* the sketch dialog (drawing-canvas.js, T-0651): the drawing keeps its own white paper in every theme, so what is seen is what is saved */
+.sketch-pop { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }   /* layout: set by the module itself */
+.sketch-pop[hidden] { display: none; }
+.sketch-head { font-size: 12px; }
+
+.sketch-bar { font-size: 11px; }
+.sketch-bar button, .sketch-bar select { background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font: inherit; cursor: pointer; }
+.sketch-bar button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sketch-bar .sketch-color { width: 18px; height: 18px; padding: 0; border-radius: 50%; }
+
+.sketch-canvas { background: #fff; outline: 1px solid var(--border); border-radius: 6px; cursor: crosshair; }
+.sketch-text { font: 13px sans-serif; padding: 1px 4px; }
 body.dragging::after { content: "Drop files or a folder to attach them"; position: fixed; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--fg); font-size: 14px; pointer-events: none; z-index: 20; }
 .artifact { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; background: var(--surface); }
 .artifact-head { display: flex; gap: 8px; align-items: center; font-size: 12px; }
@@ -287,7 +337,13 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 .artifact-img, .artifact-video { max-width: 100%; max-height: 360px; border-radius: 8px; display: block; }
 .artifact audio { width: 100%; border-radius: 999px; }
 .artifact-text { max-height: 240px; overflow: auto; margin: 0; background: var(--code-bg); border: 1px solid var(--border); padding: 8px; border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
-.artifact.voice { border-style: dashed; }
+/* The recorded voice summary: one slim line (play button, then a slim player), not a card around a full-height media control. */
+.artifact.voice { border-style: dashed; display: flex; align-items: center; gap: 6px; width: 300px; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 999px; }
+.msg .body + .artifact.voice { margin-top: 6px; }
+.artifact.voice .voice-stop { flex: none; }
+.artifact.voice audio { height: 28px; flex: 1; min-width: 0; border-radius: 999px; }
+/* a narrow side bar: the player takes the avatar's column too, so its play button and position stay visible */
+@media (max-width: 300px) { .artifact.voice { padding: 0; border: 0; } .msg.assistant .artifact.voice { width: calc(100vw - 36px); max-width: none; margin-left: -36px; } }
 #activity { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 11px; max-height: 150px; overflow-y: auto; background: var(--surface); }
 #activity[hidden] { display: none; }
 .act-head { color: var(--muted); margin-top: 2px; }
@@ -304,6 +360,10 @@ body.dragging::after { content: "Drop files or a folder to attach them"; positio
 /* the chat is open in another place: this surface is read-only until the person brings it here */
 #moved { display: flex; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; }
 #moved[hidden] { display: none; }
+/* Autonomous IDE control is armed (ADR-2369): impossible to overlook, one click to stop. */
+#autonomy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 12px; padding: 8px 12px; border: 1px solid var(--vscode-statusBarItem-errorBackground, #c72e0f); border-radius: var(--radius); background: color-mix(in srgb, var(--vscode-statusBarItem-errorBackground, #c72e0f) 18%, transparent); font-size: 12px; font-weight: 600; }
+#autonomy[hidden] { display: none; }
+#autonomy span { flex: 1 1 180px; min-width: 0; }      /* narrow side bar: Stop wraps below the text, never cut off */
 #moved span { flex: 1; }
 body.moved #log, body.moved footer, body.moved .ctx, body.moved #attach-bar, body.moved #activity { opacity: .35; pointer-events: none; }
 
@@ -378,6 +438,13 @@ body[data-view]:not([data-view="chat"]) #onboard, body[data-view]:not([data-view
 body[data-view]:not([data-view="chat"]) #cards > section:not(#setup) { display: none !important; }
 /* ...except the Install/Start card: offline, every tab needs it (the other views only say the console cannot be read) */
 body[data-view]:not([data-view="chat"]) #cards:not(:has(> #setup:not([hidden]))) { display: none !important; }
+/* the Task Manager window (plugin ADR-0023): the same page without the chat - no Chat tab, none of the chat's header controls */
+body.panel-mode #tab-chat, body.panel-mode header > :not(#status):not(#conn-bar) { display: none !important; }
+body.panel-single #tabs { display: none !important; }
+/* CorvinTV left the chat's own tab row (plugin ADR-0037): it still shows beside Tasks/Projects/Knowledge in the Task
+   Manager window (panel-mode) and on its own (panel-single, where the whole row is hidden above anyway) - only the
+   plain chat (neither class) no longer offers it as a tab. */
+body:not(.panel-mode):not(.panel-single) #tab-video { display: none !important; }
 #to-bottom { position: fixed; right: 16px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: inline-flex; align-items: center; justify-content: center; }
 #to-bottom[hidden] { display: none; }
 #to-bottom .svg { width: 16px; height: 16px; }
@@ -426,6 +493,8 @@ button.icon.sm .svg { width: 14px; height: 14px; }
 body.fullscreen #kb-graph { height: min(55vh, 640px); }
 #kb-graph-note { position: absolute; left: 8px; bottom: 4px; font-size: 10.5px; pointer-events: none; }
 .wb-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.wb-card:not(.active) { opacity: 0.7; }
+.wb-card.active { background: var(--accent-soft); border-color: var(--accent-line); }
 .wb-card + .wb-card { margin-top: 4px; }
 .wb-card-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .wb-card-path { font-size: 11px; overflow-wrap: anywhere; }
@@ -480,3 +549,30 @@ header, #tabs, #settings, #moved, #attach-bar, .ctx, footer { flex-shrink: 0; }
 /* the earlier part of a long history, on request */
 button.show-earlier { display: block; margin: 0 auto 14px; font-size: 11.5px; padding: 3px 12px; border-radius: 999px; border-color: var(--border); background: transparent; color: var(--muted); }
 button.show-earlier:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+
+
+/* cost and efficiency of the chat: a small chip in the header, details in a popover (shared/webview/cost-chip.js) */
+.cost-chip { font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--border, transparent); border-radius: 10px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.cost-chip[hidden] { display: none; }
+.cost-chip:hover, .cost-chip[aria-expanded="true"] { color: inherit; }
+.cost-chip[data-level="partial"]::after { content: " +"; }
+#cost-pop { margin: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, var(--muted)); border-radius: 6px; font-size: 12px; }
+#cost-pop[hidden] { display: none; }
+#cost-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 0; }
+#cost-rows dt { color: var(--muted); }
+#cost-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cost-notes { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 11px; }
+/* foldable groups of the workbench views */
+.wb-fold { display: flex; flex-direction: column; gap: 4px; }
+.wb-fold-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; cursor: pointer; border-radius: 6px; }
+.wb-fold-head:hover { background: var(--surface-2); }
+.wb-fold-chev .svg, .wb-fold-ico .svg { width: 14px; height: 14px; display: block; }
+.wb-fold-chev { transition: transform .12s; }
+.wb-fold.collapsed .wb-fold-chev { transform: rotate(-90deg); }
+.wb-fold.collapsed > :not(.wb-fold-head) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .wb-fold-chev { transition: none; } }
+/* buttons with a symbol first and a short word */
+.icon-text { display: inline-flex; align-items: center; gap: 5px; }
+.icon-text .svg { width: 15px; height: 15px; display: block; }
+@media (max-width: 300px) { .icon-text .bt-label { display: none; } }
+.kb-tools button.on { background: var(--surface-2); }

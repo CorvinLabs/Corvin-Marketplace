@@ -36,6 +36,17 @@ except ImportError:  # standalone script use (no package context)
 logger = logging.getLogger(__name__)
 
 
+def _drop_frames(storage_base: Optional[str], job_id: str) -> None:
+    """Free the frames of a job that ended without a video; never raises (the job's end matters more)."""
+    try:
+        storage = get_storage(storage_base)
+        job = storage.get_job(job_id)
+        if job is None or job.status != "complete":
+            storage.drop_intermediate_frames(job_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[%s] intermediate frames not removed (%s)", job_id, type(e).__name__)
+
+
 class VideoProductionRunner:
     """Runs video production jobs on a small thread pool."""
 
@@ -56,8 +67,14 @@ class VideoProductionRunner:
 
         # Never log the task text: it is user content.
         logger.info("[%s] scheduling background job", job_id)
-        loop = asyncio.get_running_loop()
-        loop.run_in_executor(self.executor, self._run_orchestrator_sync, job_id, task, config, job_lock)
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(self.executor, self._run_orchestrator_sync, job_id, task, config, job_lock)
+        except BaseException:  # an executor that is shutting down: the job must not stay "running" here forever
+            with self.lock:
+                self._running.discard(job_id)
+            release_job_lock(job_lock)
+            raise
         return job_id
 
     def _run_orchestrator_sync(self, job_id: str, task: str, config: Dict[str, Any], job_lock=None):
@@ -67,9 +84,25 @@ class VideoProductionRunner:
         except Exception as e:  # noqa: BLE001 — the orchestrator already persisted the error
             logger.error("[%s] job failed: %s", job_id, type(e).__name__)
         finally:
+            self._close_if_open(job_id, config)
+            _drop_frames(config.get("storage_base"), job_id)
             release_job_lock(job_lock)
             with self.lock:
                 self._running.discard(job_id)
+
+    @staticmethod
+    def _close_if_open(job_id: str, config: Dict[str, Any]) -> None:
+        """A run that failed before the orchestrator could record it (an import, the asset store) left the job open."""
+        def _end(job) -> None:
+            job.status, job.error_message, job.completed_at = "error", "The job ended without a result.", datetime.now()
+
+        try:
+            storage = get_storage(config["storage_base"])
+            job = storage.get_job(job_id)
+            if job is not None and job.status not in TERMINAL_STATUSES:
+                storage.advance_job(job_id, _end, reason="child_exit")
+        except Exception as e:  # noqa: BLE001
+            logger.error("[%s] could not record the job's end (%s)", job_id, type(e).__name__)
 
     def is_job_running(self, job_id: str) -> bool:
         with self.lock:
@@ -384,6 +417,8 @@ class ProcessJobRunner:
                 pass
         if tail:
             logger.error("[%s] job process rc=%s, last output: %s", job_id, rc, tail)
+        # before the record is closed: whoever sees the job ended may delete it at once
+        _drop_frames(child.storage_base, job_id)
         if child.cancelled:
             self._close_job(child.storage_base, job_id, "cancelled", "Cancelled.", "cancelled")
         elif child.over_budget:

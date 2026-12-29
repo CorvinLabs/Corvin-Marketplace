@@ -1,5 +1,34 @@
 # CorvinTV (formerly Video Producer) — Release Notes
 
+## 1.13.1 (2026-12-29) — fixes from an adversarial review
+
+- **A tour of a web address opens the page in a sandboxed browser** and is refused, with the reason, on a host where the sandbox cannot start.
+- **A static page can be toured.** Scenes without motion are counted in the report (`static_scenes`); only a tour you supply with `"animation": "required"` is refused for them. The default of that key is now `"preferred"`.
+- **A job never downloads Chromium.** The console's Settings or `scripts/corvintv_doctor.py` installs it; films check their browser before the screenplay is paid for.
+- **A cancelled or failed job removes its intermediate frames**, and a job that dies before it could record anything ends as `error` instead of staying open.
+- **macOS:** cancelling a job also reaches its helper processes (no `/proc` needed).
+- **Films:** every number of a screenplay is checked (finite, bounded), and a frame that never finishes ends the render after 30 s.
+- `plugin.yaml` declares all hosts, also those for the Piper voice models, the YouTube channel list and the browser download.
+- Tests: `tests/test_review_2026_12_29.py` (33).
+
+## 1.13.0 — one screen, a channel you can fold, one settings window
+
+The CorvinTV page of the console (CorvinOS `main`, 2026-12-19) changed; this release carries it.
+
+- **One stage.** A video picked from the CorvinTV YouTube channel plays on the same large stage as your own videos, so there is one player on the page. Opening one of your own videos takes the stage back; a close button returns to it.
+- **The channel list is open on first use and shows how many videos the channel has**, and can be folded away to keep your own videos in view.
+- **Quality, learning, code, canvas, images, styles and settings are grouped in one window**, opened with "Settings" in the header, instead of sitting at the bottom of the page.
+- **Escape in the hotspot dialog stays with that dialog**, so unsaved hotspots are not lost.
+- Tests: the CorvinOS console suite for the page (124 video tests); the plugin's own code did not change.
+
+## 1.12.2 — a dropped connection no longer ends a video
+
+Found on Windows on 2026-12-19: Microsoft's speech host reset 4 of 15 connections, no offline voice of the language was on disk yet, and the job failed at its first scene.
+
+- **The narration asks the voice chain up to four times with growing pauses** (1.5 s, 6 s, 13.5 s; was twice). The first run starts fetching the offline voice, so a later one finds it.
+- **Reading a job record waits out the swap on Windows.** A progress read in the moment the record was being replaced got "permission denied" and was answered with an error, although the job was fine.
+- Tests: `tests/test_storage.py` (+1).
+
 ## 1.12.1 — long-form website tours
 
 - **A scene may carry up to twelve sentences** (was six), so a section explained in a few minutes of speech stays one scene with its own camera stop. Tests: `tests/test_website_tour.py` (42).

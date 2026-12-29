@@ -11,7 +11,7 @@ from src import skill
 from src import video_templates as vt
 
 SHIPPED = {"standard", "short", "marketing", "code_debugging", "research", "didactic", "tutorial",
-           "release_notes", "executive_brief", "postmortem", "faq", "website"}
+           "release_notes", "executive_brief", "postmortem", "faq", "website", "code_tour"}
 
 
 def _raw(tid="probe", **over):
@@ -68,6 +68,16 @@ def test_unknown_id_is_refused_and_none_means_default():
     assert vt.get(None).id == vt.get("").id == "standard"
     with pytest.raises(vt.TemplateError, match="unknown video template"):
         vt.get("nope")
+
+
+# -- code_tour (CONCEPT-0147 D3: a code-fit default short enough for a 30s look at real code) --------------
+
+def test_code_tour_allows_a_real_30_second_request():
+    t = vt.usable("code_tour")
+    assert t.aspect == "16:9" and t.available is True
+    assert t.min_s <= 30 <= t.max_s
+    assert t.min_s == 20 and t.max_s == 120
+    assert "opens_with_question" in t.checks and "has_code_scene" in t.checks and t.category == "engineer"
 
 
 # -- strict schema -------------------------------------------------------------------------------

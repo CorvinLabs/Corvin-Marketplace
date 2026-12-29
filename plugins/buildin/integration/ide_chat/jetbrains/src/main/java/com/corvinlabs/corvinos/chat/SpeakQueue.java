@@ -16,12 +16,14 @@ import java.util.function.Consumer;
 public final class SpeakQueue {
     /** Turns text into speech; the message of a thrown exception is shown to the person. */
     public interface Tts {
+        /** null: another client speaks this turn (the console refused the claim); nothing to play. */
         CorvinClient.Audio speak(String text) throws Exception;
     }
 
     private final Executor executor;
     private final Consumer<JsonObject> post;
     private final BooleanSupplier voiceOut;
+    private final BooleanSupplier autoplay;
     private final Object lock = new Object();
     private boolean speaking;
     private String pendingText;
@@ -29,9 +31,15 @@ public final class SpeakQueue {
     private Long current;               // the id being prepared (released by abandon() if an Error ends the loop)
 
     public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut) {
+        this(executor, post, voiceOut, () -> true);
+    }
+
+    /** {@code autoplay}: whether a finished summary plays by itself; off, the view still gets it and adds it to the chat as an audio message. */
+    public SpeakQueue(Executor executor, Consumer<JsonObject> post, BooleanSupplier voiceOut, BooleanSupplier autoplay) {
         this.executor = executor;
         this.post = post;
         this.voiceOut = voiceOut;
+        this.autoplay = autoplay;
     }
 
     private static JsonObject msg(String type, Long id) {
@@ -55,23 +63,45 @@ public final class SpeakQueue {
             post.accept(msg("speakDone", id));          // the view marked the summary as pending: release it
             return;
         }
+        // The one pending slot holds only the NEWEST waiting request by design (loop() already drops a stale one
+        // the same way) - but the request it REPLACES here must still get its own speakDone, or that id's view
+        // is left waiting forever (it was told "pending", and this is the only place that id is ever reachable).
+        Long replacedId = null;
+        boolean startNow;
         synchronized (lock) {
-            if (speaking) {
+            startNow = !speaking;
+            if (startNow) {
+                speaking = true;
+            } else {
+                if (pendingText != null) {
+                    replacedId = pendingId;
+                }
                 pendingText = text;
                 pendingId = id;
-                return;
             }
-            speaking = true;
+        }
+        if (replacedId != null) {
+            post.accept(msg("speakDone", replacedId));
+        }
+        if (!startNow) {
+            return;
         }
         try {
             executor.execute(() -> run(text, id, tts));
         } catch (RuntimeException e) {
+            Long droppedPending;
             synchronized (lock) {
                 speaking = false;
+                droppedPending = pendingText != null ? pendingId : null;
                 pendingText = null;
                 pendingId = null;
             }
             post.accept(msg("speakDone", id));
+            // a request that arrived (and was queued as pending) in the window between this request() releasing
+            // the lock above and executor.execute() throwing must not be silently dropped either.
+            if (droppedPending != null) {
+                post.accept(msg("speakDone", droppedPending));
+            }
         }
     }
 
@@ -120,13 +150,20 @@ public final class SpeakQueue {
             }
             try {
                 CorvinClient.Audio a = tts.speak(text);
-                JsonObject o = msg("audio", id);
-                o.addProperty("mime", a.mime);
-                o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
-                post.accept(o);
+                if (a == null) {
+                    post.accept(msg("speakDone", id));      // another client of the chat speaks this turn: nothing to play here, nothing to complain about
+                } else {
+                    JsonObject o = msg("audio", id);
+                    o.addProperty("mime", a.mime);
+                    o.addProperty("base64", Base64.getEncoder().encodeToString(a.data));
+                    o.addProperty("autoplay", autoplay.getAsBoolean());
+                    post.accept(o);
+                }
             } catch (Exception e) {
                 info("Speech output failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-                post.accept(msg("speakDone", id));      // no audio comes for this one: the view stops waiting for it
+                JsonObject done = msg("speakDone", id);      // no audio comes for this one: the view stops waiting for it
+                done.addProperty("failed", true);
+                post.accept(done);
             }
             Long dropped = null;
             boolean drop = false;

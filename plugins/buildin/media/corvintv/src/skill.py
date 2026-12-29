@@ -38,6 +38,7 @@ try:
     from .grounding import render_pack, validate_pack
     from . import grounded_storyboard as gsb
     from . import deadline as dl
+    from . import audio_codec
     from . import media_probe
     from . import report as rp
     from . import signals as sg
@@ -61,6 +62,7 @@ except ImportError:  # standalone script use (no package context)
     from grounding import render_pack, validate_pack
     import grounded_storyboard as gsb
     import deadline as dl
+    import audio_codec
     import media_probe
     import report as rp
     import signals as sg
@@ -694,7 +696,9 @@ def _apply_tts_override(argv: List[str], env: Dict[str, str]) -> Tuple[List[str]
     return argv, env
 
 
-_TTS_CHAIN_ATTEMPTS = 2
+# Four runs with growing pauses (1.5 s, 6 s, 13.5 s): when no offline voice of the language is on disk, the first run of
+# say.py starts fetching it in the background, and the later runs find it - so an unreachable edge-tts no longer ends the job.
+_TTS_CHAIN_ATTEMPTS = 4
 _TTS_CHAIN_RETRY_PAUSE_S = 1.5
 
 
@@ -730,7 +734,7 @@ def _tts_native(text: str, out_path: Path, lang: str) -> str:
             b = dl.current_budget()
             if b is not None:
                 b.check("narration")
-            time.sleep(_TTS_CHAIN_RETRY_PAUSE_S)
+            time.sleep(_TTS_CHAIN_RETRY_PAUSE_S * attempt * attempt)
         if not spoke:
             detail = "; ".join(_scrub_secrets(r) for r in reasons) or f"say.py exit {proc.returncode}, no audio"
             raise NoVoiceAvailable(
@@ -1389,10 +1393,10 @@ def _apply_web_scene_contract(scenes: List[Dict[str, Any]], strict: bool,
 
 def _video_args() -> List[str]:
     """Encoder settings shared by every scene clip, so the concat demuxer can
-    stream-copy them: 1920x1080, 30 fps, yuv420p, H.264 CRF 18, AAC 160k."""
+    stream-copy them: 1920x1080, 30 fps, yuv420p, H.264 CRF 18, MP3 160k (audio_codec: a webview has no AAC decoder)."""
     return [
         "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p", "-r", "30",
-        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+        *audio_codec.args(160),
     ]
 
 
@@ -1872,13 +1876,10 @@ async def orchestrate_video(
             raise ValueError("web_fps must be an integer between 12 and 60")
         if web_slides:
             # Preflight BEFORE the storyboard costs an LLM call: a host whose Chromium cannot start used to
-            # render every scene as a plain Pillow slide without a word. Repairs in user space, else names why.
+            # render every scene as a plain Pillow slide without a word. It names why; a job never downloads a browser.
             chrome = await asyncio.to_thread(host_env.ensure_chromium_cached)
             if not chrome["ok"] and not host_env.pillow_allowed():
                 raise RuntimeError(host_env.describe(chrome))
-            if chrome.get("repaired"):
-                _update_job_progress(storage, job, "storyboard_generating", 0,
-                                     "Web renderer repaired automatically (Chromium installed)")
         web_tokens = load_tokens(Path(web_tokens_path)) if web_tokens_path else None
         if web_style is not None:
             # the host resolved it from the tenant's own store; validated again here, never trusted

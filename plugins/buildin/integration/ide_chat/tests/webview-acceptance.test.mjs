@@ -84,12 +84,14 @@ for (const [w, h] of [[440, 560], [440, 760], [300, 640]]) {
   });
 }
 
-test("5: offline with a long history, the setup card shows Start and Retry whole", { skip }, async (t) => {
+test("5: offline with a long history, the setup card shows its setup button (Retry) whole", { skip }, async (t) => {
   const o = await open(t, {}, { width: 440, height: 600 });
   await o.send({ type: "state", conn: "connected", sid: "s1", sessions: [{ sid: "s1", title: "A" }] });
   await longHistory(o.page, 400);
   await o.send({ type: "state", conn: "offline", sid: "s1", sessions: [{ sid: "s1", title: "A" }], setup: { canStart: true, hint: "Run corvinos-serve in a terminal." } });
-  for (const sel of ["#setup-start", "#setup-retry"]) {
+  // installed and the automatic setup off: the setup step is labelled Retry (it starts CorvinOS); there is no Start button (ADR-0011)
+  assert.equal(await o.page.locator("#setup-start").count(), 0);
+  for (const sel of ["#setup-install"]) {
     const v = await fullyVisible(o.page, sel);
     assert.ok(v.ok, `${sel}: ${v.why}`);
   }
@@ -138,7 +140,7 @@ test("4: with the Tasks tab open, a folder made a project shows the new project'
   const text = await o.page.evaluate(() => document.getElementById("view-tasks").textContent);
   assert.match(text, /First task of the new project/, "the new project's tasks are shown");
   assert.doesNotMatch(text, /Corvin task/, "the old project's tasks are gone");
-  assert.equal(await o.page.inputValue("#view-tasks .wb-project"), "pcu-proj");
+  assert.equal(await o.page.$(".wb-project"), null, "there is no project dropdown: the project is the chat's");
 });
 
 test("4: a project made while the chat is shown is the one the Tasks tab opens with", { skip }, async (t) => {
@@ -159,5 +161,5 @@ test("4: a project made while the chat is shown is the one the Tasks tab opens w
     .catch(() => {});
   const text = await o.page.evaluate(() => document.getElementById("view-tasks").textContent);
   assert.match(text, /First task of the new project/);
-  assert.equal(await o.page.inputValue("#view-tasks .wb-project"), "pcu-proj");
+  assert.equal(await o.page.$(".wb-project"), null, "there is no project dropdown: the project is the chat's");
 });

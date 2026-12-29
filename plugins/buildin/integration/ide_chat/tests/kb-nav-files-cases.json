@@ -1,0 +1,25 @@
+{
+  "_comment": "The files the navigation lists (shared/nav/kb-walk.cjs, KbWalk.java). `files` is a tree; `tracked` are added to git with `git add -f` (tracked even where .gitignore ignores them); `links` are folder links (from -> to). In a trusted window and a git work tree both hosts must answer exactly what `git ls-files -z --cached --others --exclude-standard -- <start>` answers (computed with real git by the tests, skipped without git); `walk` pins the plain walk (no git: only walk-skip.json, no .gitignore), and `startSkipped` the starts inside a skip-list folder.",
+  "files": {
+    ".gitignore": "**/package-lock.json\nnode_modules/\n.claude/*\n*.log\n",
+    "bridges/discord/package-lock.json": "{}", "bridges/slack/package-lock.json": "{}", "bridges/discord/bot.js": "",
+    "core/a.py": "", "core/b.log": "", "core/sub/c.py": "", "core/__pycache__/a.cpython-312.pyc": "",
+    ".ruff_cache/.gitignore": "*\n", ".ruff_cache/0.1/x": "", ".pytest_cache/.gitignore": "*\n", ".pytest_cache/v/cache": "",
+    "node_modules/m/index.js": "", "build/wheels/w.whl": "", ".claude/worktrees/w1/core/a.py": "", ".claude/settings.json": "",
+    "docs/ä.md": "", "docs/a.md": "", "real/x.md": ""
+  },
+  "tracked": ["bridges/discord/package-lock.json", "bridges/slack/package-lock.json", "bridges/discord/bot.js", "core/a.py", "core/sub/c.py", "build/wheels/w.whl", "docs/a.md"],
+  "links": { "linked": "real" },
+  "starts": ["", "bridges", "core", "node_modules", "build", "docs", "linked", ".claude"],
+  "walk": {
+    "": [".claude/settings.json", ".gitignore", "bridges/discord/bot.js", "bridges/discord/package-lock.json", "bridges/slack/package-lock.json", "build/wheels/w.whl", "core/a.py", "core/b.log", "core/sub/c.py", "docs/a.md", "docs/ä.md", "real/x.md"],
+    "bridges": ["bridges/discord/bot.js", "bridges/discord/package-lock.json", "bridges/slack/package-lock.json"],
+    "core": ["core/a.py", "core/b.log", "core/sub/c.py"],
+    "node_modules": [],
+    "build": ["build/wheels/w.whl"],
+    "docs": ["docs/a.md", "docs/ä.md"],
+    "linked": [],
+    ".claude": [".claude/settings.json"]
+  },
+  "startSkipped": ["node_modules"]
+}

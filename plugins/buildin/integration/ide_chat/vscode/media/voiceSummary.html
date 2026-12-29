@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; media-src data:;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Summary</title>
+<style nonce="{{NONCE}}">
+:root {
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1f22));
+  --fg: var(--vscode-foreground, #dfe1e5);
+  --muted: var(--vscode-descriptionForeground, #9da0a8);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, #393b40));
+  --input-bg: var(--vscode-input-background, #2b2d30);
+  --input-fg: var(--vscode-input-foreground, #dfe1e5);
+  --btn-bg: var(--vscode-button-background, var(--vscode-focusBorder, #3574f0));
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --font: var(--vscode-font-family, system-ui, sans-serif);
+  --size: var(--vscode-font-size, 13px);
+  --accent: var(--btn-bg);
+  --accent-fg: var(--btn-fg);
+  --surface: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  --surface-2: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --accent-line: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  --error: var(--vscode-errorForeground, #f75464);
+  --error-soft: color-mix(in srgb, var(--error) 11%, var(--bg));
+  --error-line: color-mix(in srgb, var(--error) 38%, var(--bg));
+  --add: var(--vscode-gitDecoration-addedResourceForeground, #5fb865);
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--surface-2) transparent; }
+html, body { height: 100%; }
+body { margin: 0; font-family: var(--font); font-size: var(--size); color: var(--fg); background: var(--bg); display: flex; flex-direction: column; }
+@keyframes pulse { 50% { opacity: .5; } }
+
+header { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+#file { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#profile { flex: 1 1 auto; min-width: 0; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font: inherit; }
+button.icon-text { display: inline-flex; align-items: center; gap: 5px; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+button.icon-text:hover:not(:disabled) { background: var(--surface-2); }
+button.icon-text:disabled { opacity: 0.6; cursor: default; }
+button.icon-text .svg { width: 15px; height: 15px; }
+#generate.generating { color: var(--accent); border-color: var(--accent-line); animation: pulse 1.2s infinite; }
+
+#status { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; font-size: 0.82em; color: var(--muted); }
+#status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+#status[data-state="ready"]::before { background: var(--add); }
+#status[data-state="error"]::before { background: var(--error); }
+#status[data-state="loading"]::before { animation: pulse 1s infinite; background: var(--accent); }
+#status[hidden] { display: none; }
+
+main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 10px 10px; }
+#empty { color: var(--muted); padding: 10px 2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+.card h3 { font-size: 0.8em; margin: 0 0 5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.card div { white-space: pre-wrap; line-height: 1.5; }
+
+details#qa { flex: none; border-top: 1px solid var(--border); background: var(--bg); }
+details#qa summary { cursor: pointer; padding: 8px 10px; color: var(--muted); display: flex; align-items: center; gap: 6px; list-style: none; user-select: none; }
+details#qa summary::-webkit-details-marker { display: none; }
+details#qa summary .svg { width: 14px; height: 14px; }
+details#qa summary:hover { color: var(--fg); }
+#qaLog { max-height: 240px; overflow-y: auto; padding: 2px 10px; }
+#qaEmpty { color: var(--muted); font-size: 0.85em; padding: 2px 0 10px; }
+
+.msg { display: flex; gap: 0; margin: 0 0 10px; }
+.msg.user { justify-content: flex-end; }
+.msg .col { min-width: 0; max-width: 94%; display: flex; flex-direction: column; align-items: flex-start; }
+.msg.user .col { align-items: flex-end; }
+.msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); white-space: pre-wrap; font-size: 0.92em; }
+.msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 12px 12px 3px 12px; }
+.msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 12px 12px 12px 3px; }
+.msg.assistant .body.error { background: var(--error-soft); border-color: var(--error-line); color: var(--error); }
+.msg.assistant .body.thinking { min-width: 44px; min-height: 10px; }
+.msg.assistant .body.thinking::before { content: ""; display: block; width: 6px; height: 6px; margin: 5px 0; border-radius: 50%; background: var(--muted); animation: pulse 1s infinite; }
+
+#qaInputRow { display: flex; gap: 6px; padding: 6px 10px 10px; align-items: center; }
+#textWrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+#questionText { width: 100%; min-width: 0; resize: none; min-height: 30px; max-height: 120px; font: inherit; color: var(--input-fg); background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 30px 6px 8px; }
+#questionText:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+#mic { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); flex: none; width: 24px; height: 24px; border-radius: 50%; background: transparent; color: var(--muted); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+#mic:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+#mic:disabled { opacity: 0.6; cursor: default; }
+#mic .svg { width: 15px; height: 15px; }
+#mic.recording { background: var(--error); color: #fff; animation: pulse 1.2s infinite; }
+#mic.transcribing { color: var(--accent); animation: pulse 1s infinite; }
+#micStatus { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); }
+#micStatus[data-state="recording"] { background: var(--error); border-color: var(--error); animation: pulse 1s infinite; }
+#micStatus[data-state="transcribing"] { background: var(--accent); border-color: var(--accent); animation: pulse 1s infinite; }
+#micStatus[data-state="thinking"] { background: var(--accent); border-color: var(--accent); animation: pulse 1s infinite; }
+#micStatus[data-state="ready"] { background: var(--add); border-color: var(--add); }
+#ask { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+#ask:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+#ask:disabled { opacity: 0.5; cursor: default; }
+#ask .svg { width: 16px; height: 16px; }
+
+/* Thin replay player (user feedback 2026-12-21: "ein kleiner Mediaplayer mit sehr dünnen Formen unter dem
+   Textfeld... damit User sich die Voice Summary nochmal anhören können") - a 20px play/pause button and a 3px
+   progress line, nothing wider. Hidden until a spoken clip actually arrives; the real <audio> element is never
+   shown, this bar is the only UI for it. */
+#player { display: none; align-items: center; gap: 8px; padding: 0 10px 8px; }
+#player.visible { display: flex; }
+#playBtn { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); color: var(--fg); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+#playBtn:hover { background: var(--surface-2); }
+#playBtn .svg { width: 11px; height: 11px; }
+#playTrack { flex: 1; height: 3px; border-radius: 2px; background: var(--surface-2); position: relative; cursor: pointer; }
+#playProgress { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: var(--accent); border-radius: 2px; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <div id="file">No file open</div>
+  <select id="profile" aria-label="Voice Summary profile">
+    <option value="beginner">Beginner</option>
+    <option value="practitioner" selected>Practitioner</option>
+  </select>
+  <button id="generate" type="button" class="icon-text" title="Generate a fresh Voice Summary of the active file (always a new one)"><span class="svg" data-icon="megaphone"></span>Generate</button>
+</header>
+<div id="status" hidden></div>
+<main>
+  <div id="empty">Open a file and click Generate to see a Voice Summary.</div>
+  <div id="sections"></div>
+</main>
+<details id="qa" open>
+  <summary><span class="svg" data-icon="chat"></span>Question or comment</summary>
+  <div id="qaLog">
+    <div id="qaEmpty">Ask about this file or ADR - answered right here, with the file as context. Press Ctrl+Alt+M or click the mic icon to speak instead of typing.</div>
+    <div id="qaMessages"></div>
+  </div>
+  <div id="qaInputRow">
+    <div id="textWrap">
+      <textarea id="questionText" placeholder="Ask about this file or ADR..." rows="1"></textarea>
+      <button id="mic" type="button" title="Voice input (press Ctrl+Alt+M to toggle)"><span class="svg" data-icon="mic"></span></button>
+    </div>
+    <span id="micStatus" data-state="idle" title="Idle"></span>
+    <button id="ask" type="button" title="Send"><span class="svg" data-icon="send"></span></button>
+  </div>
+  <div id="player">
+    <button id="playBtn" type="button" title="Play"><span class="svg" data-icon="play"></span></button>
+    <div id="playTrack"><div id="playProgress"></div></div>
+    <audio id="playAudio" style="display:none"></audio>
+  </div>
+</details>
+<script nonce="{{NONCE}}">
+const vscode = acquireVsCodeApi();
+const el = (id) => document.getElementById(id);
+
+const ICONS = {
+  megaphone: '<path d="M4 10v4h3l9 4.500v-13L7 10z"/><path d="M7.500 14l1.200 5h2.300l-1-4M19 9.500a4 4 0 0 1 0 5"/>',
+  chat: '<path d="M5 5.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/>',
+  send: '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" fill="currentColor" stroke="none"/>',
+};
+function icon(name) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ""}</svg>`;
+}
+for (const n of document.querySelectorAll("[data-icon]")) n.innerHTML = icon(n.dataset.icon);
+
+el("profile").addEventListener("change", () => vscode.postMessage({ type: "setProfile", profile: el("profile").value }));
+el("generate").addEventListener("click", () => {
+  el("generate").classList.add("generating");
+  el("generate").disabled = true;
+  vscode.postMessage({ type: "generate", force: true });
+});
+
+function bubble(role, text, opts) {
+  const outer = document.createElement("div");
+  outer.className = `msg ${role}`;
+  const col = document.createElement("div");
+  col.className = "col";
+  const body = document.createElement("div");
+  body.className = "body" + (opts && opts.thinking ? " thinking" : "") + (opts && opts.error ? " error" : "");
+  body.textContent = text;
+  col.appendChild(body);
+  outer.appendChild(col);
+  return { outer, body };
+}
+
+let qaSeq = 0;
+let qaFilePath = undefined;
+let answering = false;
+const pendingAsk = new Map();
+function appendQa(role, text, opts) {
+  el("qaEmpty").style.display = "none";
+  const { outer, body } = bubble(role, text, opts);
+  el("qaMessages").appendChild(outer);
+  el("qaLog").scrollTop = el("qaLog").scrollHeight;
+  return body;
+}
+function clearQa() {
+  el("qaMessages").innerHTML = "";
+  el("qaEmpty").style.display = "";
+  pendingAsk.clear();
+  // A question asked about the PREVIOUS file may still be in flight (up to the backend
+  // 120s turn timeout) when the person switches files - without this, "Ask" stayed
+  // disabled on the NEW file's view until that stale answer (or timeout) eventually
+  // arrived, even though this file never asked anything. The stale qaAnswer, once it
+  // does arrive, finds no pendingAsk entry and is otherwise a no-op (see the message
+  // handler below).
+  el("ask").disabled = false;
+  answering = false;
+  updateStatusDot();
+}
+
+function sendQuestion() {
+  const text = el("questionText").value;
+  if (!text.trim() || el("ask").disabled) return;
+  appendQa("user", text.trim());
+  const token = String(++qaSeq);
+  const thinking = appendQa("assistant", "", { thinking: true });
+  pendingAsk.set(token, thinking);
+  el("questionText").value = "";
+  el("ask").disabled = true;
+  answering = true;
+  updateStatusDot();
+  vscode.postMessage({ type: "ask", text: text.trim(), token });
+}
+el("ask").addEventListener("click", sendQuestion);
+el("questionText").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
+});
+
+const mic = { recording: false, starting: false, transcribing: false };
+function micStatusState() {
+  if (mic.recording || mic.starting) return "recording";
+  if (mic.transcribing) return "transcribing";
+  if (answering) return "thinking";
+  return "idle";
+}
+function updateStatusDot() {
+  const dot = el("micStatus");
+  const s = micStatusState();
+  const label = { idle: "Idle", recording: "Recording...", transcribing: "Transcribing...", thinking: "Thinking..." }[s];
+  dot.dataset.state = s;
+  dot.title = label;
+}
+function updateMic() {
+  const btn = el("mic");
+  const busy = mic.recording || mic.starting;
+  btn.classList.toggle("recording", busy);
+  btn.classList.toggle("transcribing", mic.transcribing && !busy);
+  btn.disabled = mic.transcribing && !busy;
+  btn.title = busy ? "Stop recording (Ctrl+Alt+M)" : mic.transcribing ? "Transcribing..." : "Voice input (press Ctrl+Alt+M to toggle)";
+  updateStatusDot();
+}
+function startDictation() {
+  if (mic.transcribing || mic.recording || mic.starting) return;
+  mic.starting = true;
+  updateMic();
+  vscode.postMessage({ type: "micStart" });
+}
+function stopDictation() {
+  if (!mic.recording && !mic.starting) return;
+  vscode.postMessage({ type: "micStop" });
+}
+function toggleDictation() {
+  if (mic.transcribing) return;
+  if (mic.recording || mic.starting) stopDictation();
+  else startDictation();
+}
+el("mic").addEventListener("click", () => toggleDictation());
+
+// Ctrl+Alt+M toggles the mic (user feedback 2026-12-21: "gibts keine andere Taste die frei ist... wie Strg+M",
+// then "die Tastenkombination Strg+M geht nicht" - plain Ctrl+M is VS Code's own default binding for
+// editor.action.toggleTabFocusMode and wins over a webview's own keydown listener for that chord; Ctrl+Alt+M has
+// no such default anywhere in VS Code, so nothing competes for it). A modifier chord never collides with typing
+// either way, so it needs no target/focus restriction and the text field stays fully normal.
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.isComposing || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== "m" || e.repeat) return;
+  e.preventDefault();
+  toggleDictation();
+});
+
+// Thin replay player (user feedback 2026-12-21: "wenn die Voice Summary fertig ist soll ein kleiner Mediaplayer...
+// aufgehen, damit User sich die Voice Summary nochmal anhören können"). The clip already played once natively
+// (ctl.speakStandalone) by the time this arrives - this bar never autoplays, it only offers a replay of the exact
+// same audio, with no second TTS call.
+const playAudio = el("playAudio");
+const playBtn = el("playBtn");
+function setPlayIcon(playing) {
+  playBtn.innerHTML = icon(playing ? "pause" : "play");
+  playBtn.title = playing ? "Pause" : "Play";
+}
+function showPlayer(mime, base64) {
+  playAudio.pause();
+  playAudio.src = `data:${mime};base64,${base64}`;
+  el("playProgress").style.width = "0%";
+  setPlayIcon(false);
+  el("player").classList.add("visible");
+}
+playBtn.addEventListener("click", () => {
+  if (!playAudio.src) return;
+  if (playAudio.paused) playAudio.play(); else playAudio.pause();
+});
+playAudio.addEventListener("play", () => setPlayIcon(true));
+playAudio.addEventListener("pause", () => setPlayIcon(false));
+playAudio.addEventListener("ended", () => { setPlayIcon(false); el("playProgress").style.width = "0%"; });
+playAudio.addEventListener("timeupdate", () => {
+  if (!playAudio.duration) return;
+  el("playProgress").style.width = `${(playAudio.currentTime / playAudio.duration) * 100}%`;
+});
+el("playTrack").addEventListener("click", (e) => {
+  if (!playAudio.duration) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  playAudio.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * playAudio.duration;
+});
+
+function render(s) {
+  if (qaFilePath !== undefined && s.filePath !== qaFilePath) clearQa();
+  qaFilePath = s.filePath;
+  el("file").textContent = s.filePath ? s.filePath : "No file open";
+  el("profile").value = s.profile || "practitioner";
+  const statusEl = el("status");
+  const statusText = { loading: "Generating...", ready: "Up to date", stale: "File changed since this summary was generated", error: s.error || "Could not generate a summary" };
+  const text = statusText[s.status];
+  statusEl.hidden = !text;
+  statusEl.textContent = text || "";
+  statusEl.dataset.state = s.status || "";
+  if (s.status !== "loading") { el("generate").classList.remove("generating"); el("generate").disabled = false; }
+  const sections = s.sections || {};
+  const keys = Object.keys(sections);
+  el("empty").style.display = keys.length ? "none" : "block";
+  el("sections").innerHTML = "";
+  for (const k of keys) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const h = document.createElement("h3"); h.textContent = k;
+    const body = document.createElement("div"); body.textContent = sections[k];
+    card.appendChild(h); card.appendChild(body);
+    el("sections").appendChild(card);
+  }
+}
+
+window.addEventListener("message", (e) => {
+  const m = e.data;
+  if (!m) return;
+  if (m.type === "state") { render(m); return; }
+  if (m.type === "audio") { showPlayer(m.mime, m.base64); return; }
+  if (m.type === "micState") {
+    mic.recording = !!m.recording;
+    mic.starting = !!m.starting;
+    mic.transcribing = !!m.transcribing;
+    updateMic();
+    return;
+  }
+  if (m.type === "micTranscript") {
+    const ta = el("questionText");
+    const sep = ta.value && !ta.value.endsWith(" ") ? " " : "";
+    ta.value = (ta.value || "") + sep + String(m.text || "");
+    ta.focus();
+    return;
+  }
+  if (m.type === "error") {
+    appendQa("assistant", String(m.message || "Voice input failed."), { error: true });
+    return;
+  }
+  if (m.type === "qaAnswer") {
+    el("ask").disabled = false;
+    answering = false;
+    updateStatusDot();
+    const thinking = pendingAsk.get(String(m.token));
+    pendingAsk.delete(String(m.token));
+    if (!thinking) return;
+    thinking.classList.remove("thinking");
+    if (m.error) { thinking.classList.add("error"); thinking.textContent = m.error; }
+    else thinking.textContent = m.answer || "";
+    el("qaLog").scrollTop = el("qaLog").scrollHeight;
+  }
+});
+vscode.postMessage({ type: "ready" });
+</script>
+</body>
+</html>
