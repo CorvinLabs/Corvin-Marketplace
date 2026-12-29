@@ -1,0 +1,21 @@
+plugin_id: child_safety
+plugin_type: web_surface
+version: 1.0.0
+display_name: Child Safety
+description: "Parental controls for children and beginners: a parent password, weekly usage windows, temporary lock and unlock, release of blocked items, and the Guardian protection layer (input, output and tool filtering) recorded on the audit chain - metadata only, never content. First-party, local-only: no network, no telemetry."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: none
+pii_risk: low
+requires_consent: false
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+console_panel:
+  label: Child Safety
+  route: child-safety
+  icon: ShieldCheck
+  group: marketplace
+  element_kind: react-component
+  component: ChildSafetyPage

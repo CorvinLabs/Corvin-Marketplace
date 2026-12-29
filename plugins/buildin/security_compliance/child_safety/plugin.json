@@ -1,0 +1,48 @@
+{
+  "id": "plugin:buildin-security_compliance-child_safety",
+  "type": "plugin",
+  "name": "Child Safety",
+  "version": "1.0.0",
+  "author": "CorvinLabs",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "security_compliance",
+  "description": "Parental controls for children and beginners: a parent password, weekly usage windows, temporary lock and unlock, release of blocked items, and the Guardian protection layer (input, output and tool filtering) on the audit chain. Metadata only - no content is stored. Local only.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/security_compliance/child_safety/README.md",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/security_compliance/child_safety"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+  "tags": [
+    "security",
+    "compliance"
+  ],
+  "capabilities": [
+    "parental_controls",
+    "usage_windows",
+    "content_filter",
+    "tool_gate"
+  ],
+  "entry_points": {
+    "console_panels": [
+      {
+        "id": "child-safety-panel",
+        "title": "Child Safety",
+        "icon": "shield",
+        "route": "/child-safety",
+        "component": "ChildSafetyPage",
+        "category": "security_compliance"
+      }
+    ]
+  },
+  "security_audit": {
+    "audited": false
+  }
+}
