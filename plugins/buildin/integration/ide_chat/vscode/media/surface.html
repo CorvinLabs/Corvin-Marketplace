@@ -102,6 +102,9 @@ header button.on { background: var(--accent-soft); color: var(--fg); }
 .msg .body { max-width: 100%; word-break: break-word; padding: 8px 12px; border-radius: var(--radius); }
 .msg .body + .body, .msg .tool + .body, .msg .body + .tool, .msg .tool + .tool, .msg .artifact + .body { margin-top: 6px; }
 .msg.user .body { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.msg.user.note .body { background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 14%, var(--bg)); border-color: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 45%, var(--bg)); }
+.msg.user.note .role { color: var(--vscode-charts-purple, #b180d7); }
+.msg.user.note.refused .body { border-style: dashed; border-color: var(--error); }
 .msg.assistant .body { background: var(--surface); border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; }
 .msg.assistant .body:empty { display: none; }
 .msg.assistant .body > :first-child { margin-top: 0; }

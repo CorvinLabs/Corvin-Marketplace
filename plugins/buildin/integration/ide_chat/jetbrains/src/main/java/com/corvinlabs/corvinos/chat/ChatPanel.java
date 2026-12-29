@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.intellij.execution.ui.ConsoleView;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.RunContentExecutor;
 import com.intellij.execution.configurations.GeneralCommandLine;
@@ -13,8 +14,6 @@ import com.intellij.execution.process.OSProcessHandler;
 import com.intellij.execution.process.ProcessHandler;
 import com.intellij.execution.ui.RunContentDescriptor;
 import com.intellij.execution.ui.RunContentManager;
-import com.intellij.terminal.TerminalExecutionConsole;
-import com.intellij.terminal.TerminalExecutionConsoleBuilder;
 import com.intellij.execution.process.ProcessEvent;
 import com.intellij.execution.process.ProcessListener;
 import com.intellij.ide.BrowserUtil;
@@ -149,6 +148,7 @@ public final class ChatPanel implements Disposable {
     private volatile CorvinClient client;
     private volatile ChatConnection conn;
     private volatile String sid;
+    private volatile VoiceCall call;
     /** The console's id of the last answered turn (result.turn_id), null when the console sends none. */
     private volatile String turnId;
     private volatile String shownSid;           // the chat whose history the view shows
@@ -548,6 +548,15 @@ public final class ChatPanel implements Disposable {
         return o;
     }
 
+    /** What became of a note the view sent: "undelivered" (the view sends it as a message) or "refused". */
+    private void noteState(String clientId, String status, String reason) {
+        JsonObject o = msg("btwState");
+        o.addProperty("clientId", clientId);
+        o.addProperty("status", status);
+        o.addProperty("reason", reason);
+        post(o);
+    }
+
     private void info(String type, String text) {
         JsonObject o = msg(type);
         o.addProperty("message", text);
@@ -858,6 +867,7 @@ public final class ChatPanel implements Disposable {
     }
 
     private void closeConn() {
+        endCall();                      // the call belongs to the chat that goes
         ChatConnection c;
         synchronized (connLock) {
             c = conn;
@@ -946,6 +956,10 @@ public final class ChatPanel implements Disposable {
                     JsonObject m = msg("event");
                     m.add("event", ev);
                     post(m);
+                    VoiceCall onCall = call;
+                    if (onCall != null && evType.equals("result") && newSid.equals(onCall.sid)) {
+                        onCall.hear(ev);
+                    }
                     if (evType.equals("done") || evType.equals("result")) {
                         tasks.poke();
                     }
@@ -1143,13 +1157,17 @@ public final class ChatPanel implements Disposable {
                     return;
                 }
                 CorvinClient cl = client;
+                String clientId = str(m, "clientId", 64);
                 pool("The note", () -> {
                     try {
-                        String notice = CorvinClient.btwNotice(cl.btw(s, text));
-                        if (notice != null) {
-                            info("info", notice);
+                        JsonObject answer = cl.btw(s, text, clientId);
+                        if (CorvinClient.btwNotice(answer) != null) {
+                            // no answer is running any more: the view sends it as an ordinary message
+                            String status = answer.get("status").getAsString();
+                            noteState(clientId, "no_active_stream".equals(status) ? "undelivered" : "refused", status);
                         }
                     } catch (CorvinClient.CorvinException e) {
+                        noteState(clientId, "refused", e.getMessage());
                         info("error", e.getMessage());
                     }
                 });
@@ -1315,6 +1333,7 @@ public final class ChatPanel implements Disposable {
                 });
             }
             case "recordStart" -> startRecording();
+            case "callToggle" -> toggleCall();
             case "recordStop" -> stopRecordingAsync();
             case "setVoiceOut" -> {
                 d.voiceOut = bool(m, "on");
@@ -2044,8 +2063,62 @@ public final class ChatPanel implements Disposable {
 
     // ---- voice --------------------------------------------------------------
 
+    /** Starts or ends the voice call of the open chat. */
+    private void toggleCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+            return;
+        }
+        CorvinClient cl = client;
+        String chat = sid;
+        if (cl == null || chat == null || recorder.active()) {
+            info("error", recorder.active() ? "Stop the recording first." : "Not connected to CorvinOS.");
+            postCallState("off", "");
+            return;
+        }
+        VoiceCall[] self = new VoiceCall[1];
+        self[0] = new VoiceCall(cl, chat, new VoiceCall.Listener() {
+            @Override
+            public void state(String phase, String heard) {
+                if ("off".equals(phase) && call == self[0]) {
+                    call = null;
+                }
+                postCallState(phase, heard);
+            }
+
+            @Override
+            public void delegate(String text) {
+                JsonObject m = msg("callDelegate");
+                m.addProperty("text", text);
+                post(m);
+            }
+
+            @Override
+            public void error(String message) {
+                info("error", message);
+            }
+        });
+        call = self[0];
+        pool("Starting the voice call", self[0]::start);
+    }
+
+    private void postCallState(String phase, String heard) {
+        JsonObject m = msg("callState");
+        m.addProperty("phase", phase);
+        m.addProperty("heard", heard);
+        post(m);
+    }
+
+    private void endCall() {
+        VoiceCall running = call;
+        if (running != null) {
+            running.stop();
+        }
+    }
+
     private void startRecording() {
-        if (recorder.active() || transcribing || stoppingRecording) {
+        if (call != null || recorder.active() || transcribing || stoppingRecording) {
             return;
         }
         ChatConnection c = conn;
@@ -3021,7 +3094,7 @@ public final class ChatPanel implements Disposable {
                 new RunContentExecutor(project, handler).withTitle(title).withActivateToolWindow(true).run();
                 return;
             }
-            TerminalExecutionConsole console = new TerminalExecutionConsoleBuilder(project).build();
+            ConsoleView console = Compat.terminal(project, handler);
             console.attachToProcess(handler);
             RunContentDescriptor descriptor = new RunContentDescriptor(console, handler, console.getComponent(), title);
             RunContentManager.getInstance(project).showRunContent(DefaultRunExecutor.getRunExecutorInstance(), descriptor);
@@ -3439,16 +3512,10 @@ public final class ChatPanel implements Disposable {
 
     /**
      * True in the backend (host) process of a remote-development session: nothing may be installed or started unasked there. The platform's
-     * own product mode answers it ({@code IdeProductMode}, experimental but public); the former {@code AppMode.isRemoteDevHost()} is
-     * {@code @ApiStatus.Internal}, which the JetBrains Marketplace verifier reports. A platform that cannot answer is treated as remote
-     * (fail-closed: the card then offers the confirmed path).
+     * own product mode answers it (Compat); one that cannot answer is treated as remote (the card then offers the confirmed path).
      */
     static boolean remoteWindow() {
-        try {
-            return com.intellij.platform.ide.productMode.IdeProductMode.isBackend();
-        } catch (RuntimeException | LinkageError e) {
-            return true;
-        }
+        return Compat.remoteBackend();
     }
 
     /** The decision (CorvinSetup.autoSetupPlan, the same as VS Code's) on this computer's facts. */
@@ -3746,6 +3813,7 @@ public final class ChatPanel implements Disposable {
             disposed = true;
         }
         PANELS.remove(this);
+        endCall();
         tasks.stop();
         cancelPoll();
         ScheduledFuture<?> ui = uiPoll;

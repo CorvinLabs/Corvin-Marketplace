@@ -1039,9 +1039,13 @@ class ChatController {
       case "btw": {
         const text = str(m.text, 4000).trim();
         if (!text || !this.sid) return;
-        const r = await this.client.btw(this.sid, text);
+        const clientId = /^[A-Za-z0-9_-]{8,64}$/.test(str(m.clientId, 64)) ? m.clientId : undefined;
+        let r;
+        try { r = await this.client.btw(this.sid, text, "text", clientId); }
+        catch (e) { this.post({ type: "btwState", clientId, status: "refused", reason: e.message }); throw e; }
         if (r?.status && r.status !== "injected" && r.status !== "queued") {
-          this.post({ type: "info", message: `Note not delivered (${r.status}${r.reason ? `: ${r.reason}` : ""}).` });
+          // no answer is running any more: the view sends it as an ordinary message; a gate's refusal stays refused
+          this.post({ type: "btwState", clientId, status: r.status === "no_active_stream" ? "undelivered" : "refused", reason: r.reason || r.status });
         }
         break;
       }
@@ -3009,7 +3013,7 @@ class ChatController {
         try {
           const r = await runToEnd(shell, ["-NoProfile", "-NonInteractive", "-Command",
             "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:CORVIN_SERVE_CMDLINE }; if ($r.ReturnValue -ne 0) { exit 3 }"],
-          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline }, windowsHide: true, timeout: 45000 });
+          { env: { ...process.env, CORVIN_SERVE_CMDLINE: cmdline, PSModulePath: undefined }, windowsHide: true, timeout: 45000 });   // 5.1 must not inherit 7's modules
           if (r.status === 0) return true;
         } catch { /* this shell is not installed, or the call itself failed: try the next one, then the plain spawn */ }
       }

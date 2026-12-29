@@ -4,12 +4,12 @@
 //   node tests/fresh/update-in-fresh-system.mjs [--minutes 30]
 import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { syncOnce } = require(join(root, "vscode/src/versionSync.js"));
-const { CorvinClient } = await import(join(root, "vscode/lib/corvin-client.mjs"));
+const { CorvinClient } = await import(pathToFileURL(join(root, "vscode/lib/corvin-client.mjs")).href);
 const minutes = Number(process.argv.find((a, i) => process.argv[i - 1] === "--minutes") || 30);
 
 const base = "http://127.0.0.1:8765";
@@ -25,7 +25,8 @@ while (result !== "done" && Date.now() < deadline) {
     notify: (m) => events.push(m), log: (l) => { events.push(l); console.error(l); },
     fallback: async () => { fallbacks++; return false; },
   });
-  if (result !== "done") await new Promise((r) => setTimeout(r, 15_000));
+  // the extension looks every 5 minutes; a minute here keeps "away for long" meaning minutes, not one restart
+  if (result !== "done") await new Promise((r) => setTimeout(r, 60_000));
 }
 const client = new CorvinClient({ baseUrl: base });
 const check = await client._request("GET", "/v1/console/settings/update/check", undefined, { timeoutMs: 120_000 });

@@ -1,0 +1,34 @@
+name: ide-chat-platforms
+# The VS Code plugin installs, heals and updates CorvinOS on fresh Linux, Windows and macOS machines.
+on:
+  push:
+    branches: ["platforms/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-heal-update:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: plugins/buildin/integration/ide_chat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The plugin's runtime dependencies
+        run: |
+          cd vscode
+          npm ci --omit=dev
+      - name: Install, heal, update
+        env:
+          CORVIN_FRESH_RUNNER: "1"
+        run: node tests/fresh/all-platforms.mjs

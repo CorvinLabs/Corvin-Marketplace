@@ -67,11 +67,11 @@ shows each call and its diff but does not add a second approval step — see `do
 
 - **VS Code**: `dist/corvinos-chat-0.6.125.vsix` → *Extensions → … → Install from VSIX*, or
   `code --install-extension dist/corvinos-chat-0.6.125.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2026.3+)**: `dist/corvinos-chat-jetbrains-0.6.125.zip` → *Settings → Plugins →
+- **PyCharm / IntelliJ (2025.2+)**: `dist/corvinos-chat-jetbrains-0.6.125.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
-  One ZIP serves Windows, macOS (Intel and Apple Silicon) and Linux, and every PyCharm 2026.3+ (the single PyCharm that replaced
+  One ZIP serves Windows, macOS (Intel and Apple Silicon) and Linux, and every PyCharm 2025.2+ (the standalone Community edition of 2025.2 and the single PyCharm that replaced
   Community and Professional); `docs/PLATFORMS.md` lists what differs per system and what was checked where.
 
 When no CorvinOS console answers, the plugin sets CorvinOS up by itself (0.6.3, [ADR-0011](docs/ADR-0011-corvinos-installs-itself-with-the-plugin.md),

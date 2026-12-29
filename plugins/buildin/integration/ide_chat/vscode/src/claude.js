@@ -61,6 +61,7 @@ async function claudeStatus(find) {
 function installCommand(platform = process.platform) {
   if (platform === "win32") {
     const script = "$ErrorActionPreference='Stop'; "
+      + "if ($PSVersionTable.PSVersion.Major -le 5) { $env:PSModulePath = \"$env:ProgramFiles\\WindowsPowerShell\\Modules;\" + \"$env:windir\\system32\\WindowsPowerShell\\v1.0\\Modules\" }; "
       + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; "
       + "try { irm -TimeoutSec 60 https://claude.ai/install.ps1 | iex } "
       + "catch { Write-Host ('Claude Code could not be installed: ' + $_.Exception.Message); Write-Host 'Check your network or proxy (HTTPS_PROXY), then try again.'; exit 1 }";

@@ -18,6 +18,14 @@ Fixes from a full review of the extension:
 - Recording uses an ffmpeg named by the console only when it belongs to you or to the system.
 - Commands that need a list entry are no longer offered in the palette.
 
+Also in this release:
+
+- A note typed while an answer runs looks like a message of yours, in the side chat's colour. A note the answer can no longer
+  take is sent as a normal message when the answer is done, instead of being dropped.
+- Windows: the installation works when the editor was started from PowerShell 7.
+- PyCharm / IntelliJ: still from 2025.2 on, Community included, with the voice call of 0.6.124. The office suite runs in the
+  CorvinOS console window.
+
 ## 0.6.124 (2026-12-28)
 
 - Voice Summary: the summary of a file, the answers to questions about it and their read-out use the language set under
