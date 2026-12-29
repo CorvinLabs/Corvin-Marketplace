@@ -8,7 +8,7 @@
 - **Infinite Session.** Every round is saved in full and restored after a reset or a compaction, so a conversation can run for days
   and weeks.
 
-![A tour in VS Code with invented demo data: a report with pictures, a linked table and a chart in Documents, a workbook with three charts in Sheets, a narrated deck in Slides, a drawing in Paint, the shared Storage, then the chat, the task board and graph, the knowledge graph, a narrated CorvinTV film, a workflow, Learnings and the Marketplace](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
+![A tour in VS Code with invented demo data: a report with pictures, a linked table and a chart in Documents, a workbook with three charts in Sheets, a narrated deck in Slides, a drawing in Paint and the shared Storage; the chat with a poster and a chart the agent made; the side chat with its idea board and a picture drawn on the shared canvas; the chat, the tasks and the knowledge base in the side bar next to a document; the Running section with agents at work; then the task board and graph, the knowledge graph, a narrated CorvinTV film, a workflow, Learnings and the Marketplace](https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/gifs/ide-vscode-full-tour.gif)
 
 <sub>Recorded in a real VS Code. The outdoor shop in the pictures is invented.</sub>
 
@@ -19,19 +19,27 @@ with the official installer in a terminal you can watch (one attempt at a time; 
 <sub>* Measured on our own installation; your savings depend on your work, and the console's cost view shows your own numbers.</sub>
 [corvin-labs.com](https://corvin-labs.com/) · [CorvinOS on GitHub](https://github.com/CorvinLabs/CorvinOS)
 
-## The office suite
+## The agentic office suite
 
-Write, calculate and present together with the agent, without leaving the editor. The files stay on your computer.
+**You say what you need, the agent does it in the open file.** It writes the report, fills in the sheet, draws the chart, builds the
+slides and speaks the notes. You watch it happen, edit the same file by hand at any time, and undo any step.
 
-| App | What it does | Opens and saves |
-|---|---|---|
-| **Documents** | Reports, letters and minutes with headings, tables, pictures and page numbers | Word format `.docx`; saves PDF and Markdown too |
-| **Sheets** | Formulas, number formats and charts | Excel format `.xlsx` and `.csv` |
-| **Slides** | Decks with charts, drawings, speaker notes and a spoken narration | PowerPoint format `.pptx` |
-| **Paint** | Drawings with layers that you and the agent make on one canvas | saves `.png` |
+| | App | What the agent does with you | Opens and saves |
+|:-:|---|---|---|
+| <img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/office-icons/word.png" width="28" height="28" alt="Word format"> | **Documents** | Writes and rewrites reports, letters and minutes; adds headings, tables, pictures and page numbers | Word format `.docx`; saves PDF and Markdown too |
+| <img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/office-icons/excel.png" width="28" height="28" alt="Excel format"> | **Sheets** | Fills in cells, writes formulas, formats numbers, draws charts and explains them | Excel format `.xlsx` and `.csv` |
+| <img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/office-icons/powerpoint.png" width="28" height="28" alt="PowerPoint format"> | **Slides** | Builds decks with charts and drawings, writes the speaker notes and reads them aloud | PowerPoint format `.pptx` |
+| | **Paint** | Draws with you on one canvas, in layers that show who drew what | saves `.png` |
 
-**Storage** holds all of it in one place, so the apps can use each other's work: put a range of a sheet into a report, a chart into a
-slide, a drawing into both. Change a number and refresh the linked table in the report.
+**The apps work together.** **Storage** holds all files in one place, and the agent moves between them: a range of a sheet becomes a
+table in the report, a chart goes onto a slide, a drawing into both. When a number changes, refresh the linked table.
+
+Try it: *"Turn this CSV into a sheet with a chart, write a one-page report around it and make three slides for Monday."*
+
+**Your version wins.** When you changed something in the meantime, the agent has to read the file again before it writes. The files
+are stored on your computer; what the agent reads for an answer goes to the model you use.
+
+<sub>Word, Excel and PowerPoint and their icons are trademarks of Microsoft and stand for the file formats. CorvinOS is not affiliated with or endorsed by Microsoft.</sub>
 
 ## Also in the box
 
