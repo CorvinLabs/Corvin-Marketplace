@@ -4,12 +4,14 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime
+import decimal
 import json
 import math
 import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -19,12 +21,14 @@ from . import formulas as fx
 MAX_SHEETS, MAX_ROWS, MAX_COLS, MAX_CELLS = 20, 10_000, 200, 50_000
 MAX_TEXT, MAX_TITLE, MAX_HISTORY, MAX_CHARTS = 5_000, 200, 50, 20
 ACTORS = ("user", "agent")
-FORMATS = ("general", "number", "integer", "currency", "percent", "date")
+FORMATS = ("general", "number", "integer", "currency", "percent", "date", "datetime", "time")
+SYMBOLS = ("€", "$", "£")
 ALIGNS = ("left", "center", "right")
 CHARTS = ("bar", "line", "pie")
-_STYLE = {"bold": bool, "italic": bool, "color": str, "fill": str, "align": str, "format": str}
+_STYLE = {"bold": bool, "italic": bool, "color": str, "fill": str, "align": str, "format": str, "symbol": str}
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
-_SHEET_NAME = re.compile(r"[^\[\]:*?/\\]{1,31}")
+_SHEET_NAME = re.compile(r"[^\[\]:*?/\\\x00-\x1f\x7f]{1,31}")
+_EPOCH = datetime.datetime(1899, 12, 30)
 _NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?|-?\.\d+")
 
 
@@ -54,11 +58,23 @@ def load(path: Path) -> dict:
         raise WorkbookError("this is not a workbook file") from None
 
 
+def _replace(tmp: str | Path, path: Path) -> None:
+    """``os.replace``, repeated for a moment: on Windows it fails while another thread reads the file."""
+    for attempt in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.025)
+
+
 def save(path: Path, workbook: dict) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(workbook, fh, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, path)
+    _replace(tmp, path)
 
 
 @contextlib.contextmanager
@@ -92,6 +108,22 @@ def _text(value: Any, field: str, limit: int = MAX_TEXT) -> str:
     return value
 
 
+def serial(moment: datetime.date | datetime.datetime) -> int | float:
+    """Days since 1899-12-30, the way spreadsheets count dates; a time of day is the fraction."""
+    if not isinstance(moment, datetime.datetime):
+        moment = datetime.datetime(moment.year, moment.month, moment.day)
+    delta = moment.replace(tzinfo=None) - _EPOCH
+    seconds = delta.seconds + delta.microseconds / 1e6
+    return delta.days + seconds / 86400 if seconds else delta.days
+
+
+def moment(value: float) -> datetime.datetime | None:
+    try:
+        return _EPOCH + datetime.timedelta(seconds=round(value * 86400))
+    except (OverflowError, ValueError):
+        return None
+
+
 def parse_input(raw: Any) -> dict | None:
     """What a typed entry means: a formula, a number, a truth value, a date, or text. None: an empty cell."""
     if raw is None or raw == "":
@@ -99,12 +131,14 @@ def parse_input(raw: Any) -> dict | None:
     if isinstance(raw, bool):
         return {"v": raw}
     if isinstance(raw, (int, float)):
-        if not math.isfinite(raw):
+        if abs(raw) > 1e307 or raw != raw:
             raise WorkbookError("value must be a finite number")
         return {"v": raw}
     text = _text(raw, "value")
     if text.startswith("=") and len(text) > 1:
-        return {"f": text[1:]}
+        formula = fx.normal(text[1:])
+        is_date = re.fullmatch(r"\s*TODAY\(\s*\)\s*(?:[-+]\s*\d+\s*)?", formula, re.IGNORECASE)
+        return {"f": formula, **({"style": {"format": "date"}} if is_date else {})}
     if text.startswith("'"):
         return {"v": text[1:]}
     stripped = text.strip()
@@ -116,8 +150,7 @@ def parse_input(raw: Any) -> dict | None:
         return {"v": stripped.upper() == "TRUE"}
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stripped):
         try:
-            datetime.date.fromisoformat(stripped)
-            return {"v": stripped, "style": {"format": "date"}}
+            return {"v": serial(datetime.date.fromisoformat(stripped)), "style": {"format": "date"}}
         except ValueError:
             pass
     return {"v": text}
@@ -128,6 +161,10 @@ def parse_area(area: Any) -> tuple[int, int, int, int]:
     if not isinstance(area, str):
         raise WorkbookError("range must be like A1:C5")
     ends = area.upper().replace("$", "").split(":")
+    if len(ends) == 2 and all(e.isalpha() and e.isascii() and len(e) <= 3 for e in ends):
+        ends = [f"{ends[0]}1", f"{ends[1]}{MAX_ROWS}"]
+    elif len(ends) == 2 and all(e.isdigit() and e.isascii() and len(e) <= 7 for e in ends):
+        ends = [f"A{ends[0]}", f"{fx.column_name(MAX_COLS)}{ends[1]}"]
     try:
         points = [fx.split_ref(e) for e in ends]
     except ValueError:
@@ -160,55 +197,113 @@ def used(sheet: dict) -> tuple[int, int]:
 
 # ── calculation ──────────────────────────────────────────────────────────────
 
-def calculate(workbook: dict) -> dict[str, dict[str, Any]]:
-    """``{sheet_id: {cell: value}}`` of every filled cell; formulas are computed, cycles become ``#CYCLE!``."""
-    by_name = {s["name"].lower(): s for s in workbook["sheets"]}
-    done: dict[tuple[str, str], Any] = {}
-    active: set[tuple[str, str]] = set()
-    budget = [2_000_000]
-
-    def value(sheet: dict, name: str) -> Any:
-        key = (sheet["sheet_id"], name)
-        if key in done:
-            return done[key]
-        cell = sheet["cells"].get(name)
-        if cell is None or ("f" not in cell and "v" not in cell):
-            return None
-        if "f" not in cell:
-            return cell["v"]
-        if key in active or len(active) > 120:
-            return fx.CYCLE
-        active.add(key)
+def _constant(cell: dict) -> Any:
+    value = cell.get("v")
+    if isinstance(value, str) and cell.get("style", {}).get("format") == "date":  # files of the first release
         try:
-            def resolve(sheet_name: str | None, area: str) -> Any:
-                target = sheet if sheet_name is None else by_name.get(sheet_name.lower())
-                if target is None:
-                    return fx.REF
+            return serial(datetime.date.fromisoformat(value))
+        except ValueError:
+            pass
+    return value
+
+
+def calculate(workbook: dict) -> dict[str, dict[str, Any]]:
+    """``{sheet_id: {cell: value}}`` of every filled cell. Formulas are computed after what they read, without
+    recursion, so a chain may be as long as the sheet; only a real cycle is ``#CYCLE!``."""
+    by_name = {s["name"].lower(): s["sheet_id"] for s in workbook["sheets"]}
+    values: dict[str, dict[tuple[int, int], Any]] = {}
+    formulas: dict[str, dict[tuple[int, int], str]] = {}
+    waiting: dict[str, dict[int, set[int]]] = {}  # rows of formulas not computed yet, by column
+    extent: dict[str, tuple[int, int]] = {}
+    for sheet in workbook["sheets"]:
+        sid = sheet["sheet_id"]
+        values[sid], formulas[sid], waiting[sid], extent[sid] = {}, {}, {}, used(sheet)
+        for name, cell in sheet["cells"].items():
+            at = fx.split_ref(name)
+            if "f" in cell:
+                formulas[sid][at] = cell["f"]
+                waiting[sid].setdefault(at[1], set()).add(at[0])
+            elif "v" in cell:
+                values[sid][at] = _constant(cell)
+    active: set[tuple[str, tuple[int, int]]] = set()
+    budget = 20_000_000
+
+    def read(sid: str, r1: int, c1: int, r2: int, c2: int) -> list[list[Any]]:
+        nonlocal budget
+        budget -= (r2 - r1 + 1) * (c2 - c1 + 1)
+        if budget < 0:
+            return [[fx.LIMIT]]
+        have, missing = values[sid], []
+        for column in range(c1, c2 + 1):
+            rows = waiting[sid].get(column)
+            if rows:
+                span = range(r1, r2 + 1)  # look through the shorter side: most references are one cell
+                inside = (row for row in span if row in rows) if len(span) < len(rows) else (row for row in rows if row in span)
+                missing += [(sid, (row, column)) for row in inside]
+        if missing:
+            if any(cell in active for cell in missing):
+                return [[fx.CYCLE]]
+            raise fx.Need(missing)
+        return [[have.get((r, c)) for c in range(c1, c2 + 1)] for r in range(r1, r2 + 1)]
+
+    def resolver(own: str):
+        def resolve(sheet_name: str | None, area: str) -> Any:
+            sid = own if sheet_name is None else by_name.get(sheet_name.lower())
+            if sid is None:
+                return fx.REF
+            try:
+                r1, c1, r2, c2 = parse_area(area)
+            except WorkbookError:
+                return fx.REF
+            last_row, last_column = max(extent[sid][0], r1), max(extent[sid][1], c1)
+            rows = read(sid, r1, c1, min(r2, last_row), min(c2, last_column))
+            return fx.as_range(rows, (r2 - r1 + 1, c2 - c1 + 1), lambda height, width: read(
+                sid, r1, c1, min(r1 + height - 1, MAX_ROWS), min(c1 + width - 1, MAX_COLS)))
+        return resolve
+
+    resolvers = {sid: resolver(sid) for sid in values}
+    for sid, cells in formulas.items():
+        for start in sorted(cells):  # top down: most formulas find what they read already computed
+            stack = [(sid, start)]
+            while stack:
+                key = stack[-1]
+                own, at = key
+                if at[0] not in waiting[own].get(at[1], ()):
+                    active.discard(key)
+                    stack.pop()
+                    continue
+                active.add(key)
                 try:
-                    r1, c1, r2, c2 = parse_area(area)
-                except WorkbookError:
-                    return fx.REF
-                if r1 == r2 and c1 == c2:
-                    return value(target, fx.cell_name(r1, c1))
-                max_row, max_col = used(target)
-                r2, c2 = min(r2, max(max_row, r1)), min(c2, max(max_col, c1))
-                budget[0] -= (r2 - r1 + 1) * (c2 - c1 + 1)
-                if budget[0] < 0:
-                    return fx.NUM
-                return fx.as_range([[value(target, fx.cell_name(r, c)) for c in range(c1, c2 + 1)]
-                                    for r in range(r1, r2 + 1)])
-
-            result = fx.evaluate(cell["f"], resolve)
-        finally:
-            active.discard(key)
-        done[key] = result
-        return result
-
+                    result = fx.evaluate(formulas[own][at], resolvers[own])
+                except fx.Need as need:
+                    stack.extend(need.cells)
+                    continue
+                values[own][at] = result
+                waiting[own][at[1]].discard(at[0])
+                active.discard(key)
+                stack.pop()
     out = {}
     for sheet in workbook["sheets"]:
-        order = sorted(sheet["cells"], key=fx.split_ref)  # top down, so long chains stay shallow
-        out[sheet["sheet_id"]] = {name: value(sheet, name) for name in order}
+        have = values[sheet["sheet_id"]]
+        out[sheet["sheet_id"]] = {name: have.get(fx.split_ref(name)) for name in sheet["cells"]}
     return out
+
+
+def _rounded(value: float, digits: int) -> str:
+    """Half away from zero, on the digits a person sees (0.125 -> 0.13), with thousands separators."""
+    step = decimal.Decimal(1).scaleb(-digits)
+    try:
+        number = decimal.Decimal(f"{value:.15g}").quantize(step, rounding=decimal.ROUND_HALF_UP)
+    except decimal.InvalidOperation:
+        return f"{value:.6g}"
+    return f"{number if number else abs(number):,}"
+
+
+def plain_number(value: float) -> str:
+    """Every digit that counts, for files that other programs read."""
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        value = int(value)
+    return str(value) if isinstance(value, int) else f"{value:.15g}"
 
 
 def display(value: Any, style: dict | None) -> str:
@@ -220,22 +315,25 @@ def display(value: Any, style: dict | None) -> str:
     kind = (style or {}).get("format", "general")
     if isinstance(value, (int, float)):
         if kind == "number":
-            return f"{value:,.2f}"
+            return _rounded(value, 2)
         if kind == "integer":
-            return f"{value:,.0f}"
+            return _rounded(value, 0)
         if kind == "currency":
-            return f"{value:,.2f} €"
+            symbol = (style or {}).get("symbol", "€")
+            text = _rounded(value, 2)
+            return f"{text} €" if symbol == "€" else f"-{symbol}{text[1:]}" if text.startswith("-") else f"{symbol}{text}"
         if kind == "percent":
-            return f"{value * 100:.1f} %"
-        if kind == "date":
-            try:
-                return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(value))).isoformat()
-            except (OverflowError, ValueError):
-                return str(value)
+            return f"{_rounded(value * 100, 1)} %"
+        if kind in ("date", "datetime", "time"):
+            at = moment(value)
+            if at is None:
+                return plain_number(value)
+            return at.strftime("%H:%M") if kind == "time" else \
+                at.date().isoformat() + (at.strftime(" %H:%M") if kind == "datetime" else "")
         if isinstance(value, float):
             if value.is_integer() and abs(value) < 1e15:
                 return str(int(value))
-            return f"{value:.10g}"
+            return f"{value:.12g}"
     return str(value)
 
 
@@ -288,6 +386,8 @@ def _style(raw: Any) -> dict:
             raise WorkbookError(f"style.{key} must be a colour like #e89b2c")
         if key == "align" and value not in ALIGNS:
             raise WorkbookError(f"style.align must be one of {', '.join(ALIGNS)}")
+        if key == "symbol" and value not in SYMBOLS:
+            raise WorkbookError(f"style.symbol must be one of {', '.join(SYMBOLS)}")
         if key == "format" and value not in FORMATS:
             raise WorkbookError(f"style.format must be one of {', '.join(FORMATS)}")
     return raw
@@ -342,10 +442,17 @@ def _move(workbook: dict, sheet: dict, axis: str, at: int, count: int) -> None:
         for cell in other["cells"].values():
             if "f" in cell:
                 cell["f"] = fx.shift(cell["f"], other["name"], sheet["name"], axis, at, count)
+    kept = []
     for chart in sheet["charts"]:
         shifted = fx.shift(chart["range"], sheet["name"], sheet["name"], axis, at, count)
-        if shifted != "#REF!":
+        try:  # a chart whose labels or numbers were deleted goes with them
+            r1, c1, r2, c2 = parse_area(shifted)
+        except WorkbookError:
+            continue
+        if r2 > r1 and c2 > c1:
             chart["range"] = shifted
+            kept.append(chart)
+    sheet["charts"] = kept
     if axis == "col":
         widths = {}
         for key, width in sheet["widths"].items():
@@ -387,21 +494,40 @@ def _sort(workbook: dict, sheet: dict, op: dict, guard: _Guard, actor: str) -> N
                 moved = copy.deepcopy(cell)
                 moved["by"] = actor
                 if "f" in moved and source != target:
-                    moved["f"] = _relocate(moved["f"], source, target)
+                    moved["f"] = fx.relocate(moved["f"], target - source, sheet["name"])
                 sheet["cells"][name] = moved
 
 
-def _relocate(formula: str, source: int, target: int) -> str:
-    """A formula that moved with its row keeps pointing at its own row."""
-    def shift_row(match: re.Match) -> str:
-        if match[3]:
-            return match[0]
-        row = int(match[4]) + target - source
-        return f"{match[1]}{match[2]}{row}" if row >= 1 else match[0]
-
-    parts = re.split(r'("(?:[^"]|"")*")', formula)
-    return "".join(p if p.startswith('"') else re.sub(r"(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7})(?![A-Za-z0-9_(!])",
-                                                     shift_row, p) for p in parts)
+def _copy_range(workbook: dict, sheet: dict, op: dict, guard: _Guard, actor: str) -> None:
+    """Copy (or move) cells with their style. A copy's relative references move along; one block fills a larger
+    target that is a whole multiple of it, like in every spreadsheet."""
+    source = find_sheet(workbook, op.get("from_sheet") or sheet["sheet_id"])
+    r1, c1, r2, c2 = parse_area(op.get("range"))
+    t1, u1, t2, u2 = parse_area(op.get("to"))
+    height, width, move = r2 - r1 + 1, c2 - c1 + 1, bool(op.get("move"))
+    down = (t2 - t1 + 1) // height if not move and (t2 - t1 + 1) % height == 0 else 1
+    right = (u2 - u1 + 1) // width if not move and (u2 - u1 + 1) % width == 0 else 1
+    if t1 + height * down - 1 > MAX_ROWS or u1 + width * right - 1 > MAX_COLS:
+        raise WorkbookError(f"a sheet has at most {MAX_ROWS} rows and {MAX_COLS} columns")
+    if height * down * width * right > MAX_CELLS:
+        raise WorkbookError("too many cells")
+    block = {(r, c): copy.deepcopy(source["cells"].get(fx.cell_name(r1 + r, c1 + c)))
+             for r in range(height) for c in range(width)}
+    if move:
+        for r, c in block:
+            guard(source["cells"].pop(fx.cell_name(r1 + r, c1 + c), None))
+    for r in range(height * down):
+        for c in range(width * right):
+            name = fx.cell_name(t1 + r, u1 + c)
+            guard(sheet["cells"].get(name))
+            cell = copy.deepcopy(block[r % height, c % width])
+            if cell is None:
+                sheet["cells"].pop(name, None)
+                continue
+            cell["by"] = actor
+            if "f" in cell and not move:
+                cell["f"] = fx.relocate(cell["f"], t1 + r - r1 - r % height, None, u1 + c - c1 - c % width)
+            sheet["cells"][name] = cell
 
 
 def _chart(sheet: dict, raw: dict, old: dict | None) -> dict:
@@ -500,7 +626,7 @@ def _apply_one(workbook: dict, op: dict, actor: str, stale: bool) -> None:
         sheet["widths"][column.upper()] = width
     elif name == "freeze":
         rows = op.get("rows")
-        if rows not in (0, 1, 2, 3):
+        if type(rows) is not int or rows not in (0, 1, 2, 3):
             raise WorkbookError("rows must be 0 to 3")
         sheet["freeze"] = rows
     elif name in ("insert_rows", "delete_rows", "insert_cols", "delete_cols"):
@@ -514,16 +640,16 @@ def _apply_one(workbook: dict, op: dict, actor: str, stale: bool) -> None:
                     guard(cell)
             count = -count
         _move(workbook, sheet, axis, at, count)
+    elif name == "copy_range":
+        _copy_range(workbook, sheet, op, guard, actor)
     elif name == "sort":
         _sort(workbook, sheet, op, guard, actor)
     elif name == "rename_sheet":
         old, new = sheet["name"], _sheet_name(workbook, op.get("name"), ignore=sheet)
-        quoted = f"'{new.replace(chr(39), chr(39) * 2)}'" if not re.fullmatch(r"[A-Za-z_]\w*", new) else new
         for other in workbook["sheets"]:
             for cell in other["cells"].values():
                 if "f" in cell:
-                    cell["f"] = re.sub(rf"(?<![\w'])(?:'{re.escape(old.replace(chr(39), chr(39) * 2))}'|{re.escape(old)})!",
-                                       lambda _: quoted + "!", cell["f"], flags=re.IGNORECASE)
+                    cell["f"] = fx.rename_sheet(cell["f"], old, new)
         sheet["name"] = new
     elif name == "delete_sheet":
         if len(workbook["sheets"]) == 1:
@@ -622,9 +748,9 @@ def redo(path: Path, before_commit: Callable[[dict], None] | None = None) -> dic
     return _step(path, _redo(path), _history(path), "redo", before_commit)
 
 
-def view(workbook: dict) -> dict:
+def view(workbook: dict, values: dict | None = None) -> dict:
     """The workbook with every cell's computed value and shown text."""
-    values = calculate(workbook)
+    values = calculate(workbook) if values is None else values
     out = copy.deepcopy(workbook)
     for sheet in out["sheets"]:
         computed = values[sheet["sheet_id"]]
@@ -634,13 +760,15 @@ def view(workbook: dict) -> dict:
             if isinstance(value, fx.Error):
                 cell["error"] = True
             elif isinstance(value, (int, float)) and not isinstance(value, bool):
-                cell["number"] = True
+                cell["number"] = value  # what the text rounds
+                if cell.get("style", {}).get("format") in ("date", "datetime") and "f" not in cell:
+                    cell["input"] = cell["text"]  # a date is edited as a date, not as its day number
     return out
 
 
-def warnings(workbook: dict) -> list[str]:
+def warnings(workbook: dict, values: dict | None = None) -> list[str]:
     out = []
-    values = calculate(workbook)
+    values = calculate(workbook) if values is None else values
     for sheet in workbook["sheets"]:
         broken = [n for n, v in values[sheet["sheet_id"]].items() if isinstance(v, fx.Error)]
         if broken:

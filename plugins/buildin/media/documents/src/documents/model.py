@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -72,11 +73,23 @@ def load(path: Path) -> dict:
         raise DocumentError("this is not a document file") from None
 
 
+def _replace(tmp: str | Path, path: Path) -> None:
+    """``os.replace``, repeated for a moment: on Windows it fails while another thread reads the file."""
+    for attempt in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.025)
+
+
 def save(path: Path, document: dict) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(document, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    _replace(tmp, path)
 
 
 @contextlib.contextmanager
@@ -214,18 +227,63 @@ def image_suffix(data: bytes) -> str:
     raise DocumentError("not a PNG or JPEG file")
 
 
+def readable_picture(data: bytes) -> bytes:
+    """PNG or JPEG bytes every office library can place: a damaged picture is refused, an odd one (CMYK, a phone's
+    MPO, a JPEG without the usual header) is written again."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("PNG", "JPEG", "MPO"):
+                raise DocumentError("not a PNG or JPEG file")
+            if image.width * image.height > 80_000_000:
+                raise DocumentError("the picture has more than 80 million pixels")
+            image.load()
+            plain = image.format == "PNG" or (image.format == "JPEG" and image.mode in ("RGB", "L")
+                                              and data[6:10] in (b"JFIF", b"Exif"))
+            if plain:
+                return data
+            out = io.BytesIO()
+            ImageOps.exif_transpose(image).convert("RGB").save(out, "JPEG", quality=92)
+            return out.getvalue()
+    except DocumentError:
+        raise
+    except Exception:  # noqa: BLE001 - Pillow raises many types for a broken file
+        raise DocumentError("the picture is damaged and cannot be read") from None
+
+
+def _drop_unused(path: Path) -> None:
+    """Files no stored state names any more (replaced pictures, refused ops); the last hour is left alone."""
+    known = "".join(p.read_text(encoding="utf-8", errors="replace")
+                    for p in path.parent.rglob("*.json"))
+    for file in assets_dir(path).iterdir():
+        if file.name not in known and time.time() - file.stat().st_mtime > 3600:
+            file.unlink(missing_ok=True)
+
+
 def add_asset(path: Path, data: bytes) -> str:
     """Store bytes named by their sha256, so deleting the original never breaks the document."""
     if len(data) > MAX_ASSET_BYTES:
         raise DocumentError("the picture is larger than 25 MB")
+    image_suffix(data)
+    data = readable_picture(data)
     name = hashlib.sha256(data).hexdigest() + image_suffix(data)
     folder = assets_dir(path)
     folder.mkdir(exist_ok=True)
     target = folder / name
-    if not target.exists():
-        if sum(p.stat().st_size for p in folder.iterdir()) + len(data) > MAX_DOC_ASSET_BYTES:
-            raise DocumentError("the document's pictures would exceed 200 MB")
-        target.write_bytes(data)
+    if not target.exists() or target.stat().st_size != len(data):  # also one a crash left half written
+        def full() -> bool:
+            return sum(p.stat().st_size for p in folder.iterdir()) + len(data) > MAX_DOC_ASSET_BYTES
+
+        if full():
+            _drop_unused(path)
+            if full():
+                raise DocumentError("the document's pictures would exceed 200 MB")
+        partial = folder / f"{new_id()}.part"
+        partial.write_bytes(data)
+        _replace(partial, target)
     return name
 
 
@@ -278,6 +336,10 @@ def _drawing_content(path: Path, raw: dict) -> dict:
         elif kind not in ("stroke_group", "text"):
             raise DocumentError("layer type must be stroke_group, text or image")
     try:
+        json.dumps(layers, allow_nan=False)
+    except (ValueError, TypeError):
+        raise DocumentError("a drawing holds only finite numbers and text") from None
+    try:
         png = render.render_png(layers, assets_dir(path))
     except ImportError:
         raise
@@ -287,7 +349,7 @@ def _drawing_content(path: Path, raw: dict) -> dict:
 
 
 def _new_block(path: Path, raw: Any, actor: str) -> dict:
-    if not isinstance(raw, dict) or raw.get("type") not in TYPES:
+    if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in TYPES:
         raise DocumentError(f"block.type must be one of {', '.join(TYPES)}")
     kind = raw["type"]
     extra = {"image": ("file", "asset"), "drawing": ("file", "layers")}.get(kind, ())
@@ -449,6 +511,12 @@ def _apply_one(path: Path, document: dict, op: dict, actor: str, stale: bool) ->
             block["edited_by"] = "user"
 
     name = op.get("op")
+    if name in ("set_title", "set_settings"):
+        mine = document.setdefault("user_set", [])
+        if actor == "user" and name not in mine:
+            mine.append(name)
+        elif actor == "agent" and stale and name in mine:
+            raise DocumentError("the person changed this document since you read it; run show again")
     if name == "set_title":
         document["title"] = _text(op.get("title"), "title", MAX_TITLE)
     elif name == "set_settings":

@@ -12,6 +12,7 @@ import math
 import os
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -53,11 +54,23 @@ def load(path: Path) -> dict:
         raise DeckError(f"{path} is not a deck file") from None
 
 
+def _replace(tmp: str | Path, path: Path) -> None:
+    """``os.replace``, repeated for a moment: on Windows it fails while another thread reads the file."""
+    for attempt in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.025)
+
+
 def save(path: Path, deck: dict) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(deck, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    _replace(tmp, path)
 
 
 @contextlib.contextmanager
@@ -85,8 +98,9 @@ def assets_dir(deck_path: Path) -> Path:
 
 
 def _text(value: Any, field: str) -> str:
-    if not isinstance(value, str) or len(value) > MAX_TEXT:
-        raise DeckError(f"{field} must be text of at most {MAX_TEXT} characters")
+    limit = 200 if field == "title" else MAX_TEXT
+    if not isinstance(value, str) or len(value) > limit:
+        raise DeckError(f"{field} must be text of at most {limit} characters")
     if any(ord(c) < 32 and c not in "\n\t" for c in value):
         raise DeckError(f"{field} contains a control character")
     return value
@@ -112,16 +126,55 @@ def _check_fields(fields: dict) -> None:
     for key, value in fields.items():
         if key in ("x", "y", "w", "h", "size"):
             _number(value, key)
-            if key in ("w", "h", "size") and value < 0:
+            if key in ("w", "h") and value < 0:
                 raise DeckError(f"{key} must not be negative")
+            if key == "size" and not 1 <= value <= 400:
+                raise DeckError("size must be 1 to 400")
         elif key == "text":
             _text(value, key)
         elif key in ("color", "fill"):
-            _colour(value, key)
+            if not (key == "fill" and value == "none"):
+                _colour(value, key)
         elif key == "shape" and value not in SHAPES:
             raise DeckError(f"shape must be one of {', '.join(SHAPES)}")
         elif key in ("bold", "bullets") and not isinstance(value, bool):
             raise DeckError(f"{key} must be true or false")
+
+
+def readable_picture(data: bytes) -> bytes:
+    """PNG or JPEG bytes every office library can place: a damaged picture is refused, an odd one (CMYK, a phone's
+    MPO, a JPEG without the usual header) is written again."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("PNG", "JPEG", "MPO"):
+                raise DeckError("not a PNG or JPEG file")
+            if image.width * image.height > 80_000_000:
+                raise DeckError("the picture has more than 80 million pixels")
+            image.load()
+            plain = image.format == "PNG" or (image.format == "JPEG" and image.mode in ("RGB", "L")
+                                              and data[6:10] in (b"JFIF", b"Exif"))
+            if plain:
+                return data
+            out = io.BytesIO()
+            ImageOps.exif_transpose(image).convert("RGB").save(out, "JPEG", quality=92)
+            return out.getvalue()
+    except DeckError:
+        raise
+    except Exception:  # noqa: BLE001 - Pillow raises many types for a broken file
+        raise DeckError("the picture is damaged and cannot be read") from None
+
+
+def _drop_unused(deck_path: Path) -> None:
+    """Files no stored state names any more (replaced pictures, refused ops); the last hour is left alone."""
+    known = "".join(p.read_text(encoding="utf-8", errors="replace")
+                    for p in [deck_path, *_history(deck_path).glob("*.json")] if p.is_file())
+    for file in assets_dir(deck_path).iterdir():
+        if file.name not in known and time.time() - file.stat().st_mtime > 3600:
+            file.unlink(missing_ok=True)
 
 
 def add_asset(deck_path: Path, source: str) -> str:
@@ -134,12 +187,24 @@ def add_asset(deck_path: Path, source: str) -> str:
         raise DeckError(f"{src.name} is larger than 100 MB")
     target_dir = assets_dir(deck_path)
     target_dir.mkdir(exist_ok=True)
-    digest = hashlib.sha256(src.read_bytes()).hexdigest()
-    name = f"{digest}{src.suffix.lower()}"
-    if not (target_dir / name).exists():
-        if sum(p.stat().st_size for p in target_dir.iterdir()) + size > MAX_DECK_ASSET_BYTES:
-            raise DeckError("the deck's media would exceed 500 MB")
-        shutil.copyfile(src, target_dir / name)
+    data, suffix = src.read_bytes(), src.suffix.lower()
+    if data.startswith((b"\x89PNG", b"\xff\xd8\xff")):
+        fixed = readable_picture(data)
+        if fixed is not data:
+            data, suffix = fixed, ".jpg"
+    name = f"{hashlib.sha256(data).hexdigest()}{suffix}"
+    target = target_dir / name
+    if not target.exists() or target.stat().st_size != len(data):  # also one a crash left half written
+        def full() -> bool:
+            return sum(p.stat().st_size for p in target_dir.iterdir()) + len(data) > MAX_DECK_ASSET_BYTES
+
+        if full():
+            _drop_unused(deck_path)
+            if full():
+                raise DeckError("the deck's media would exceed 500 MB")
+        partial = target_dir / f"{uuid.uuid4().hex[:8]}.part"
+        partial.write_bytes(data)
+        _replace(partial, target)
     return name
 
 
@@ -161,7 +226,11 @@ def _drawing(deck_path: Path, source: str) -> dict:
     try:
         canvas = json.loads(src.read_text(encoding="utf-8"))
         layers = copy.deepcopy(canvas["layers"])
-        assert isinstance(layers, list)
+        assert isinstance(layers, list) and all(isinstance(layer, dict) for layer in layers)
+        json.dumps(layers, allow_nan=False)
+        for layer in layers:
+            for stroke in layer.get("strokes") or ():
+                assert all(len(p) == 2 and all(type(v) in (int, float) for v in p) for p in stroke["points"])
     except (OSError, ValueError, KeyError, TypeError, AssertionError):
         raise DeckError(f"{source} is not a Paint canvas file") from None
     for layer in layers:
@@ -191,7 +260,7 @@ def _find_element(deck: dict, element_id: Any) -> tuple[dict, dict]:
 
 
 def _new_element(deck_path: Path, raw: Any, actor: str) -> dict:
-    if not isinstance(raw, dict) or raw.get("type") not in KINDS:
+    if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in KINDS:
         raise DeckError(f"element.type must be one of {', '.join(KINDS)}")
     kind = raw["type"]
     fields = {k: v for k, v in raw.items() if k not in ("type", "file", "poster", "element_id")}
@@ -230,6 +299,13 @@ def _apply_one(deck_path: Path, deck: dict, op: dict, actor: str, stale: bool) -
             raise DeckError("the user changed this deck since you read it; run show again")
 
     name = op.get("op")
+    look = {"set_title": "title", "set_theme": "look", "set_template": "look", "remove_template": "look"}.get(name)
+    if look:
+        mine = deck.setdefault("user_set", [])
+        if actor == "user" and look not in mine:
+            mine.append(look)
+        elif actor == "agent" and stale and look in mine:
+            raise DeckError("the user changed this deck since you read it; run show again")
     if name == "set_title":
         deck["title"] = _text(op.get("title"), "title")
     elif name == "set_theme":
@@ -243,6 +319,9 @@ def _apply_one(deck_path: Path, deck: dict, op: dict, actor: str, stale: bool) -
             raise DeckError("set_template needs a .pptx or .potx file")
         if Path(source).read_bytes()[:4] != b"PK\x03\x04":
             raise DeckError("this is not a PowerPoint file")
+        from .export import _from_template
+
+        _from_template(Path(source))  # refuse now what every later export would refuse
         deck["template"] = add_asset(deck_path, source)
     elif name == "remove_template":
         deck.pop("template", None)
@@ -274,6 +353,7 @@ def _apply_one(deck_path: Path, deck: dict, op: dict, actor: str, stale: bool) -
         source = op.get("file")
         if not isinstance(source, str) or not Path(source).is_file():
             raise DeckError("set_narration needs an existing MP3 file")
+        guard(slide)
         _sniff(Path(source), "audio")
         slide["narration"] = add_asset(deck_path, source)
     elif name == "remove_slide":
@@ -293,6 +373,7 @@ def _apply_one(deck_path: Path, deck: dict, op: dict, actor: str, stale: bool) -
         deck["slides"].insert(deck["slides"].index(source) + 1, clone)
     elif name == "move_slide":
         slide = _find_slide(deck, op.get("slide_id"))
+        guard(slide)
         index = int(_number(op.get("index"), "index"))
         deck["slides"].remove(slide)
         deck["slides"].insert(max(0, index), slide)
@@ -360,6 +441,7 @@ def undo(deck_path: Path, before_commit: Callable[[dict], None] | None = None) -
             raise DeckError("nothing to undo")
         restored = load(states[-1])
         restored["version"] = deck["version"] + 1
+        restored["deck_id"] = deck["deck_id"]  # a copy stays itself, whatever its history came from
         if before_commit:
             before_commit(restored)
         save(deck_path, restored)
@@ -384,7 +466,7 @@ def warnings(deck: dict) -> list[str]:
             if not is_line and (x < 0 or y < 0 or x + w > WIDTH or y + h > HEIGHT):
                 out.append(f"{where}: reaches outside the slide")
             if element["type"] == "text" and w > 0:
-                size = element.get("size", 24)
+                size = max(element.get("size", 24), 1)
                 per_line = max(int(w / (size * 0.52)), 1)
                 lines = sum(max(-(-len(line) // per_line), 1) for line in element["text"].split("\n"))
                 if lines * size * 1.2 > h:

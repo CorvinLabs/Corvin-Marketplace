@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.4.1 (2026-12-29)
+
+- Opening .pptx: shapes without fill and theme colours look right; rotation, hyperlinks, hidden slides and backgrounds that are left out are named.
+- Font sizes, titles, pictures and templates that would break the file are refused at once.
+- Undo in a copied presentation stays in the copy. The agent cannot change theme, order or narration it has not seen.
+
 ## 1.4.0 (2026-12-28)
 
 First release. Slides is a standard plugin: a new CorvinOS installation has it from the first start, and it is

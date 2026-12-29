@@ -2,7 +2,7 @@
   "id": "plugin:buildin-media-sheets",
   "type": "plugin",
   "name": "Sheets",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "CorvinLabs",
   "license": "Apache-2.0",
   "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",

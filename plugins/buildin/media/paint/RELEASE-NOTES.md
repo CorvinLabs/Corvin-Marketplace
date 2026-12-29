@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.1.1 (2026-12-29)
+
+- "Save as PNG", "Insert into document" and "Insert into slide" include the text you are still typing.
+- Delete puts a drawing into the trash of the Storage, where it can be restored.
+
 ## 1.1.0 (2026-12-27)
 
 - The chat is on the page: input right under the drawing, history in a side bar that folds away, project choice beside the input.

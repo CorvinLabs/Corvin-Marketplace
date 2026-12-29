@@ -8,14 +8,16 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from lxml import etree
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 
-from .deck import (MAX_ELEMENTS, MAX_SLIDES, MAX_TEXT, PLAYER_NAME, DeckError, _sniff, add_asset, new_deck,
+from .deck import (MAX_ELEMENTS, MAX_SLIDES, MAX_TEXT, PLAYER_NAME, THEMES, DeckError, _sniff, add_asset, new_deck,
                    save)
 
-MAX_UNPACKED, MAX_ENTRIES = 600 * 1024 * 1024, 5000
+MAX_UNPACKED, MAX_ENTRIES = 400 * 1024 * 1024, 5000
 _SHAPES = {
     MSO_SHAPE.RECTANGLE: "rect", MSO_SHAPE.ROUNDED_RECTANGLE: "round-rect", MSO_SHAPE.DIAMOND: "diamond",
     MSO_SHAPE.OVAL: "ellipse", MSO_SHAPE.ISOSCELES_TRIANGLE: "triangle", MSO_SHAPE.STAR_5_POINT: "star",
@@ -47,14 +49,41 @@ def open_presentation(path: Path):
 
 def _clean(text: str) -> str:
     text = text.replace("\v", "\n").replace("\r", "")
-    return "".join(c for c in text if ord(c) >= 32 or c in "\n\t")[:MAX_TEXT]
+    return "".join(c for c in text if ord(c) >= 32 or c in "\n\t")
 
 
-def _colour(fill_owner) -> str | None:
-    try:
-        return "#" + str(fill_owner.fore_color.rgb).lower()
-    except (AttributeError, TypeError):
-        return None
+class _Colours:
+    """The colours a master's theme gives to names like ``accent1`` or ``tx1``."""
+
+    def __init__(self, master) -> None:
+        self.named: dict[str, str] = {}
+        try:
+            theme = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+            for entry in theme.find(f".//{qn('a:clrScheme')}"):
+                value = entry[0].get("lastClr") or entry[0].get("val")
+                self.named[etree.QName(entry).localname] = "#" + value.lower()
+            for name, target in master._element.find(qn("p:clrMap")).attrib.items():
+                self.named.setdefault(name, self.named.get(target, ""))
+        except Exception:  # noqa: BLE001 - a file without a usable theme keeps only its own colours
+            pass
+
+    def of(self, node) -> str | None:
+        """The colour in a fill, line or text node, with its lighter/darker variation."""
+        if node is None:
+            return None
+        rgb, scheme = node.find(qn("a:srgbClr")), node.find(qn("a:schemeClr"))
+        found = rgb if rgb is not None else scheme
+        if found is None:
+            return None
+        base = "#" + rgb.get("val").lower() if rgb is not None else self.named.get(scheme.get("val"), "")
+        if len(base) != 7:
+            return None
+        channels = [int(base[i:i + 2], 16) for i in (1, 3, 5)]
+        factor = found.find(qn("a:lumMod"))
+        offset = found.find(qn("a:lumOff"))
+        by = int(factor.get("val")) / 100000 if factor is not None else 1
+        plus = int(offset.get("val")) / 100000 * 255 if offset is not None else 0
+        return "#" + "".join(f"{max(0, min(255, round(c * by + plus))):02x}" for c in channels)
 
 
 class _Reader:
@@ -63,6 +92,13 @@ class _Reader:
         self.sx, self.sy = 960 / width, 540 / height
         self.font = 960 * 12700 / width
         self.lost: Counter = Counter()
+        self.colours = _Colours(None)
+
+    def cut(self, text: str, limit: int = MAX_TEXT) -> str:
+        text = _clean(text)
+        if len(text) > limit:
+            self.lost[f"text beyond {limit} characters"] += 1
+        return text[:limit]
 
     def box(self, shape, transform) -> dict:
         left, top = shape.left, shape.top
@@ -79,20 +115,25 @@ class _Reader:
             _sniff(target, kind)
         except DeckError:
             return None
-        return add_asset(self.deck_path, str(target))
+        try:
+            return add_asset(self.deck_path, str(target))
+        except DeckError:  # damaged
+            return None
 
     def text(self, frame, bullets: bool) -> dict:
         runs = [r for p in frame.paragraphs for r in p.runs]
-        out = {"text": _clean(frame.text)}
+        out = {"text": self.cut(frame.text)}
+        if any(r.hyperlink.address for r in runs):
+            self.lost["hyperlink (its text was kept)"] += 1
         first = runs[0].font if runs else None
         if first is not None and first.size is not None:
-            out["size"] = round(min(first.size.pt * self.font, 400), 1)
+            out["size"] = round(max(1, min(first.size.pt * self.font, 400)), 1)
         if first is not None and first.bold:
             out["bold"] = True
-        try:
-            out["color"] = "#" + str(first.color.rgb).lower()
-        except (AttributeError, TypeError):
-            pass
+        properties = first._element if first is not None else None
+        colour = self.colours.of(properties.find(qn("a:solidFill"))) if properties is not None else None
+        if colour:
+            out["color"] = colour
         if bullets:
             out["bullets"] = True
         return out
@@ -134,6 +175,8 @@ class _Reader:
                 self.shape(child, (ax, ay, bx, by), out)
             return
         box = self.box(shape, transform)
+        if getattr(shape, "rotation", 0):
+            self.lost["rotation"] += 1
         media = self.media(shape, box)
         if media is not None:
             if media:
@@ -141,7 +184,7 @@ class _Reader:
             return
         if getattr(shape, "has_table", False) and shape.has_table:
             rows = ["  |  ".join(c.text for c in row.cells) for row in shape.table.rows]
-            out.append({"type": "text", "text": _clean("\n".join(rows)), "size": 18, **box})
+            out.append({"type": "text", "text": self.cut("\n".join(rows)), "size": 18, **box})
             self.lost["table layout (kept as plain text)"] += 1
         elif getattr(shape, "has_chart", False) and shape.has_chart:
             self.lost["chart"] += 1
@@ -152,6 +195,8 @@ class _Reader:
                 blob, ext = b"", ""
             name = self.asset(blob, f".{ext}", "image") if ext in ("png", "jpg", "jpeg") else None
             if name:
+                if any(abs(getattr(shape, f"crop_{side}", 0) or 0) > 0.001 for side in ("left", "right", "top", "bottom")):
+                    self.lost["crop of a picture (it shows whole)"] += 1
                 out.append({"type": "image", "asset": name, **box})
             else:
                 self.lost["picture that is not PNG or JPEG"] += 1
@@ -167,9 +212,7 @@ class _Reader:
             if shape.has_text_frame and shape.text_frame.text.strip():
                 item.update(self.text(shape.text_frame, False))
                 item.pop("bold", None)
-            fill = _colour(shape.fill) if shape.fill.type == 1 else None
-            if fill:
-                item["fill"] = fill
+            item["fill"] = self.fill(shape)
             out.append(item)
         elif shape.has_text_frame and shape.shape_type in (MSO_SHAPE_TYPE.TEXT_BOX, MSO_SHAPE_TYPE.PLACEHOLDER):
             if shape.text_frame.text.strip():
@@ -184,6 +227,25 @@ class _Reader:
                 out.append({"type": "drawing", "layers": [{"type": "stroke_group", "strokes": [stroke]}], **box})
             else:
                 self.lost["special shape"] += 1
+
+    def fill(self, shape) -> str:
+        """The shape's own fill, else what its style takes from the theme; "none" when it is see-through."""
+        properties = shape._element.spPr
+        if properties.find(qn("a:noFill")) is not None:
+            return "none"
+        own = properties.find(qn("a:solidFill"))
+        if own is not None:
+            return self.colours.of(own) or "none"
+        for name in ("a:gradFill", "a:pattFill", "a:blipFill"):
+            if properties.find(qn(name)) is not None:
+                self.lost["gradient, pattern or picture fill"] += 1
+                stop = properties.find(f".//{qn('a:gs')}")
+                return self.colours.of(stop) or "none"
+        style = shape._element.find(qn("p:style"))
+        reference = style.find(qn("a:fillRef")) if style is not None else None
+        if reference is None or reference.get("idx") == "0":
+            return "none"
+        return self.colours.of(reference) or "none"
 
     def freeform(self, shape, box: dict) -> dict | None:
         """A freeform of straight segments (what a pen stroke is) as a Paint stroke."""
@@ -220,7 +282,18 @@ def import_pptx(source: Path, deck_path: Path, title: str) -> tuple[dict, list[s
         slides = list(presentation.slides)
         if len(slides) > MAX_SLIDES:
             reader.lost[f"slides after number {MAX_SLIDES}"] = len(slides) - MAX_SLIDES
+        own = presentation.core_properties.author == "CorvinOS Slides"
+        backgrounds = []
         for source_slide in slides[:MAX_SLIDES]:
+            reader.colours = _Colours(source_slide.slide_layout.slide_master)
+            painted = source_slide._element.find(f".//{qn('p:bgPr')}")
+            backgrounds.append(reader.colours.of(painted.find(qn("a:solidFill"))) if painted is not None else None)
+            if painted is not None and not own:
+                reader.lost["background of a single slide"] += 1
+            if source_slide._element.get("show") == "0":
+                reader.lost["hidden slide (now visible)"] += 1
+            if not own and source_slide._element.find(f"{qn('p:timing')}//{qn('p:animEffect')}") is not None:
+                reader.lost["animation"] += 1
             elements: list[dict] = []
             heading = source_slide.shapes.title
             narration = None
@@ -242,11 +315,14 @@ def import_pptx(source: Path, deck_path: Path, title: str) -> tuple[dict, list[s
             if source_slide._element.find(qn("p:transition")) is not None:
                 reader.lost["slide transition"] += 1
             deck["slides"].append({
-                "slide_id": uuid.uuid4().hex[:8], "title": _clean(heading.text if heading is not None else ""),
-                "notes": _clean(notes), "added_by": "user", "elements": elements[:MAX_ELEMENTS]})
+                "slide_id": uuid.uuid4().hex[:8], "title": reader.cut(heading.text if heading is not None else "", 200),
+                "notes": reader.cut(notes), "added_by": "user", "elements": elements[:MAX_ELEMENTS]})
             if narration:
                 deck["slides"][-1]["narration"] = narration
-    if abs(width / height - 16 / 9) < 0.02:
+    look = next((name for name, theme in THEMES.items() if backgrounds and set(backgrounds) == {theme["bg"]}), None)
+    if own and look:  # a deck this program wrote: its design is one of ours
+        deck["theme"] = look
+    elif abs(width / height - 16 / 9) < 0.02:
         deck["template"] = add_asset(deck_path, str(source))
     else:
         reader.lost["original design (the file is not 16:9; positions were stretched)"] += 1

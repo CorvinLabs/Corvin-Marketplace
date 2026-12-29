@@ -206,6 +206,9 @@ def _from_template(path: Path):
     for slide_id in list(ids):
         prs.part.drop_rel(slide_id.get(qn("r:id")))
         ids.remove(slide_id)
+    for entry in list(prs.part._element.iter()):  # named sections would still list the removed slides
+        if isinstance(entry.tag, str) and entry.tag.endswith("}sectionLst"):
+            entry.getparent().getparent().remove(entry.getparent())
     prs.slide_width, prs.slide_height = _emu(WIDTH), _emu(HEIGHT)
     return prs
 
@@ -258,7 +261,7 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
         layout = prs.slide_layouts[5]  # "Title Only": titles show in the outline view
     fixed = dt.datetime(2000, 1, 1)
     props = prs.core_properties
-    props.title, props.author, props.last_modified_by = deck["title"], "CorvinOS Slides", "CorvinOS Slides"
+    props.title, props.author, props.last_modified_by = deck["title"][:200], "CorvinOS Slides", "CorvinOS Slides"
     props.created = props.modified = fixed
 
     for data in deck["slides"]:
@@ -292,7 +295,8 @@ def export(deck: dict, deck_path: Path, out: Path) -> dict:
             elif kind == "shape" and element["shape"] in ("line", "arrow"):
                 _line(slide.shapes, element["shape"], x, y, x + w, y + h, element.get("color", theme["ink"]), 2)
             elif kind == "shape":
-                item = _preset(slide.shapes, element["shape"], x, y, w, h, element.get("fill", theme["accent"]),
+                fill = element.get("fill", theme["accent"])
+                item = _preset(slide.shapes, element["shape"], x, y, w, h, None if fill == "none" else fill,
                                theme["ink"], 1.5)
                 if element.get("text"):
                     _write(item.text_frame, element["text"], element.get("size", 20), element.get("color", INK),

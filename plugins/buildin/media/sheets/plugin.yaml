@@ -1,6 +1,6 @@
 plugin_id: sheets
 plugin_type: web_surface
-version: 1.0.0
+version: 1.1.0
 display_name: Sheets
 description: "Sheets: spreadsheets built with the agent - formulas, charts, .xlsx and CSV, connected to Documents, Slides, Paint and the shared storage."
 origin: vetted

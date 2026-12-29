@@ -16,7 +16,7 @@ from corvin_plugins.protocol import HealthStatus, PluginContext
 class SheetsPlugin:
     plugin_id = "sheets"
     plugin_type = "web_surface"
-    version = "1.0.0"
+    version = "1.1.0"
     display_name = "Sheets"
 
     def __init__(self) -> None:

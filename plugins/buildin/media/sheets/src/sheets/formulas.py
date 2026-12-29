@@ -11,16 +11,18 @@ import re
 import statistics
 from typing import Any, Callable
 
-MAX_RANGE = 200_000
-MAX_DEPTH = 200
+MAX_DEPTH = 40  # nested parentheses and signs; far below Python's own recursion limit
+MAX_TEXT = 32_767  # characters a cell can hold, as in Excel
+MAX_ROW, MAX_COLUMN = 10_000, 200
 _TOKEN = re.compile(
     r"(?P<ws>\s+)"
     r"|(?P<str>\"(?:[^\"]|\"\")*\")"
     r"|(?P<err>#REF!|#DIV/0!|#VALUE!|#NAME\?|#N/A|#CYCLE!|#NUM!)"
-    r"|(?P<ref>(?:(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_]*)!)?\$?[A-Za-z]{1,3}\$?[0-9]{1,7}"
-    r"(?::\$?[A-Za-z]{1,3}\$?[0-9]{1,7})?(?![A-Za-z0-9_(]))"
+    r"|(?P<ref>(?:(?:'(?:[^']|'')+'|[^\W\d][\w.]*)!)?(?:\$?[A-Za-z]{1,3}\$?[0-9]{1,7}"
+    r"(?::\$?[A-Za-z]{1,3}\$?[0-9]{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]{1,7}:\$?[0-9]{1,7})"
+    r"(?![A-Za-z0-9_(:!]))"
     r"|(?P<num>(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
-    r"|(?P<name>[A-Za-z_][A-Za-z0-9_.]*)"
+    r"|(?P<name>[^\W\d][\w.]*)"
     r"|(?P<op><>|<=|>=|[-+*/^&=<>(),;%])")
 _CELL = re.compile(r"(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7})")
 
@@ -29,8 +31,16 @@ class Error(str):
     """A spreadsheet error value."""
 
 
-DIV0, REF, VALUE, NAME, NA, CYCLE, NUM = (Error(e) for e in
-                                          ("#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#CYCLE!", "#NUM!"))
+DIV0, REF, VALUE, NAME, NA, CYCLE, NUM, LIMIT = (Error(e) for e in (
+    "#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#CYCLE!", "#NUM!", "#LIMIT!"))
+
+
+class Need(Exception):
+    """Raised by ``resolve`` for cells that have to be computed first."""
+
+    def __init__(self, cells: list) -> None:
+        super().__init__("cells to compute first")
+        self.cells = cells
 
 
 class _Fail(Exception):
@@ -87,6 +97,86 @@ def _sheet_and_cells(reference: str) -> tuple[str | None, str]:
     return sheet, cells
 
 
+def quoted_sheet(name: str) -> str:
+    """A sheet name as it stands before ``!``: quoted unless it is a plain word that is no cell name."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and not re.fullmatch(r"[A-Za-z]{1,3}[0-9]+|[Rr][Cc]?[0-9]*", name):
+        return name
+    return "'" + name.replace("'", "''") + "'"
+
+
+def rewrite(formula: str, change: Callable[[str, str], str]) -> str:
+    """The formula with ``change(kind, text)`` applied to every token; unchanged when it is not fully understood."""
+    parts = [(m.lastgroup, m.group()) for m in _TOKEN.finditer(formula)]
+    if "".join(t for _, t in parts) != formula:
+        return formula
+    return "".join(change(k, t) for k, t in parts)
+
+
+def normal(formula: str) -> str:
+    """One spelling for what people type: ``,`` between arguments, no ``_xlfn.``, sheet names quoted where needed."""
+    def change(kind: str, text: str) -> str:
+        if kind == "op" and text == ";":
+            return ","
+        if kind == "name" and text.lower().startswith("_xlfn."):
+            return text[6:]
+        if kind == "ref" and "!" in text:
+            sheet, cells = _sheet_and_cells(text)
+            return f"{quoted_sheet(sheet)}!{cells}"
+        return text
+
+    return rewrite(formula, change)
+
+
+def rename_sheet(formula: str, old: str, new: str) -> str:
+    def change(kind: str, text: str) -> str:
+        if kind == "ref" and "!" in text:
+            sheet, cells = _sheet_and_cells(text)
+            if sheet.lower() == old.lower():
+                return f"{quoted_sheet(new)}!{cells}"
+        return text
+
+    return rewrite(formula, change)
+
+
+def relocate(formula: str, rows: int, own_sheet: str | None, columns: int = 0) -> str:
+    """The formula ``rows`` further down and ``columns`` further right: relative references move along - into its own
+    sheet only (sort), or into every sheet (``own_sheet`` None: a copy)."""
+    def change(kind: str, text: str) -> str:
+        if kind != "ref":
+            return text
+        sheet, cells = _sheet_and_cells(text)
+        if own_sheet is not None and sheet is not None and sheet.lower() != own_sheet.lower():
+            return text
+
+        def cell(match: re.Match) -> str:
+            row = int(match[4]) if match[3] else int(match[4]) + rows
+            column = column_index(match[2]) + (0 if match[1] else columns)
+            if row < 1 or column < 1 or row > MAX_ROW or column > MAX_COLUMN:
+                return "#REF!"
+            return f"{match[1]}{column_name(column)}{match[3]}{row}"
+
+        moved = _CELL.sub(cell, cells)
+        return "#REF!" if "#REF!" in moved else text[:len(text) - len(cells)] + moved
+
+    return rewrite(formula, change)
+
+
+def exportable(formula: str) -> str | None:
+    """The formula as other programs read it; None when it is not a complete formula."""
+    try:
+        items = tokens(formula)
+    except _Fail:
+        return None
+    depth = 0
+    for _, text in items:
+        depth += {"(": 1, ")": -1}.get(text, 0)
+        if depth < 0:
+            return None
+    if depth or not items or (items[-1][0] == "op" and items[-1][1] not in (")", "%")):
+        return None
+    return rewrite(formula, lambda kind, text: "_xlfn." + text if kind == "name" and text.upper() == "CONCAT" else text)
+
+
 def shift(formula: str, sheet_of_formula: str, edited_sheet: str, axis: str, at: int, count: int) -> str:
     """The formula after ``count`` rows/columns were inserted (negative: deleted) before index ``at``."""
     try:
@@ -96,22 +186,38 @@ def shift(formula: str, sheet_of_formula: str, edited_sheet: str, axis: str, at:
     if "".join(t for _, t in parts) != formula:
         return formula  # not fully understood: leave it, it shows its own error
 
+    limit = MAX_ROW if axis == "row" else MAX_COLUMN
+
     def moved(cell: str, is_end: bool) -> str | None:
+        whole = re.fullmatch(r"(\$?)([A-Za-z]{1,3}|[0-9]{1,7})", cell)
+        if whole:  # A:C or 3:5
+            if whole[2].isdigit() != (axis == "row"):
+                return cell
+            value = place(int(whole[2]) if axis == "row" else column_index(whole[2]), is_end)
+            return None if value < 1 else whole[1] + (str(value) if axis == "row" else column_name(value))
         col_abs, col, row_abs, row = _CELL.fullmatch(cell).groups()
         r, c = int(row), column_index(col)
-        value = r if axis == "row" else c
-        if count < 0 and at <= value < at - count:
-            # inside the deleted span: a range shrinks to its edge, a single cell is lost
-            value = at - 1 if is_end else at
-        elif value >= at:
-            value += count
+        value = place(r if axis == "row" else c, is_end)
         if value < 1:
             return None
         r, c = (value, c) if axis == "row" else (r, value)
         return f"{col_abs}{column_name(c)}{row_abs}{r}"
 
+    def place(value: int, is_end: bool) -> int:
+        if count < 0 and at <= value < at - count:
+            # inside the deleted span: a range shrinks to its edge, a single cell is lost
+            return at - 1 if is_end else at
+        return min(value + count, limit) if value >= at and value <= limit else value
+
     def lost(cells: list[str]) -> bool:
-        values = [split_ref(c.replace("$", ""))[0 if axis == "row" else 1] for c in cells]
+        values = []
+        for cell in (c.replace("$", "") for c in cells):
+            if cell.isdigit() or cell.isalpha():
+                if cell.isdigit() != (axis == "row"):
+                    return False
+                values.append(int(cell) if cell.isdigit() else column_index(cell))
+            else:
+                values.append(split_ref(cell)[0 if axis == "row" else 1])
         return count < 0 and all(at <= v < at - count for v in values)
 
     out = []
@@ -132,8 +238,14 @@ def shift(formula: str, sheet_of_formula: str, edited_sheet: str, axis: str, at:
 # ── parser ───────────────────────────────────────────────────────────────────
 
 class _Range:
-    def __init__(self, rows: list[list[Any]]) -> None:
+    """Values of a reference. ``rows`` may be cut to the used part of the sheet; ``shape`` is what was asked for and
+    ``resize(rows, columns)`` reads another size from the same corner."""
+
+    def __init__(self, rows: list[list[Any]], shape: tuple[int, int] | None = None,
+                 resize: Callable[[int, int], list[list[Any]]] | None = None) -> None:
         self.rows = rows
+        self.shape = shape or (len(rows), len(rows[0]) if rows else 0)
+        self.resize = resize
 
     def flat(self) -> list[Any]:
         return [v for row in self.rows for v in row]
@@ -205,6 +317,24 @@ def _numbers(args: list) -> list[float]:
     return out
 
 
+def _wildcard(pattern: str) -> re.Pattern | None:
+    """``*`` and ``?`` with ``~`` as escape; None when the text has none of them."""
+    if not re.search(r"[*?~]", pattern):
+        return None
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "~" and i + 1 < len(pattern) and pattern[i + 1] in "*?~":
+            i += 1
+            out += re.escape(pattern[i])
+        elif c == "*":
+            out += "" if out.endswith(".*") else ".*"
+        else:
+            out += "." if c == "?" else re.escape(c)
+        i += 1
+    return re.compile(out, re.DOTALL)
+
+
 def _matcher(criterion: Any) -> Callable[[Any], bool]:
     criterion = _scalar(criterion)
     text = _text(criterion)
@@ -214,8 +344,13 @@ def _matcher(criterion: Any) -> Callable[[Any], bool]:
         wanted: Any = float(rest)
     except ValueError:
         wanted = rest.lower()
+    pattern = _wildcard(wanted) if isinstance(wanted, str) and op in ("=", "<>") else None
 
     def test(value: Any) -> bool:
+        if isinstance(value, Error):
+            return False
+        if pattern is not None:
+            return (isinstance(value, str) and pattern.fullmatch(value.lower()) is not None) == (op == "=")
         if isinstance(wanted, float):
             if not isinstance(value, (int, float)) or isinstance(value, bool):
                 return op == "<>"
@@ -236,10 +371,18 @@ def _range(value: Any) -> _Range:
 
 def _sumif(args: list, how: str) -> float:
     area, test = _range(args[0]), _matcher(args[1])
-    values = _range(args[2]) if len(args) > 2 else area
-    picked = [v for a, v in zip(area.flat(), values.flat()) if test(a)]
     if how == "count":
         return float(sum(1 for a in area.flat() if test(a)))
+    values = area
+    if len(args) > 2:  # as large as the tested range, from its own first cell
+        values = _range(args[2])
+        size = (len(area.rows), len(area.rows[0]) if area.rows else 0)
+        if values.resize:
+            values = _Range(values.resize(*size))
+    picked = [v for a, v in zip(area.flat(), values.flat()) if test(a)]
+    for v in picked:
+        if isinstance(v, Error):
+            raise _Fail(v)
     numbers = [float(v) for v in picked if isinstance(v, (int, float)) and not isinstance(v, bool)]
     if how == "average":
         if not numbers:
@@ -249,44 +392,80 @@ def _sumif(args: list, how: str) -> float:
 
 
 def _lookup_equal(a: Any, b: Any) -> bool:
-    if isinstance(a, str) and isinstance(b, str):
-        return a.lower() == b.lower()
-    return a == b and not isinstance(a, str) and not isinstance(b, str)
+    return _rank(a) == _rank(b)
+
+
+def _digits(value: float) -> float:
+    """Numbers are compared as spreadsheets do: at 15 digits."""
+    return float(f"{value:.15g}") if math.isfinite(value) else value
+
+
+def _rank(value: Any) -> tuple:
+    """Order across types: numbers, then text, then truth values."""
+    if isinstance(value, bool):
+        return 2, float(value)
+    if isinstance(value, (int, float)):
+        return 0, _digits(float(value))
+    return 1, str(value).lower()
+
+
+def _ordered(a: Any, b: Any) -> tuple[tuple, tuple]:
+    """Two values to compare; a blank is 0 beside a number, FALSE beside a truth value and "" beside text."""
+    if a is None:
+        a = "" if isinstance(b, str) else False if isinstance(b, bool) else 0.0
+    if b is None:
+        b = "" if isinstance(a, str) else False if isinstance(a, bool) else 0.0
+    return _rank(a), _rank(b)
+
+
+def _find(key: Any, values: list, kind: int) -> int:
+    """Index of ``key``: exact (0), the last one not above it (1, ascending), the last one not below it (-1)."""
+    wanted = _rank("" if key is None else key)
+    if kind == 0:
+        pattern = _wildcard(key.lower()) if isinstance(key, str) else None
+        for i, value in enumerate(values):
+            if value is None or isinstance(value, Error):
+                continue
+            if _rank(value) == wanted or (pattern and isinstance(value, str) and pattern.fullmatch(value.lower())):
+                return i
+        raise _Fail(NA)
+    best = None
+    for i, value in enumerate(values):
+        if value is None or isinstance(value, Error) or _rank(value)[0] != wanted[0]:
+            continue
+        if (_rank(value) <= wanted) if kind > 0 else (_rank(value) >= wanted):
+            best = i
+        else:
+            break
+    if best is None:
+        raise _Fail(NA)
+    return best
 
 
 def _vlookup(args: list) -> Any:
     key, table, col = _scalar(args[0]), _range(args[1]), int(_number(args[2]))
     approximate = _truth(args[3]) if len(args) > 3 else True
-    if col < 1 or col > len(table.rows[0]):
+    if col < 1 or col > table.shape[1]:
         raise _Fail(REF)
-    best = None
-    for row in table.rows:
-        if _lookup_equal(row[0], key):
-            return row[col - 1]
-        if approximate and type(row[0]) is type(key) and row[0] is not None and row[0] <= key:
-            best = row
-    if approximate and best is not None:
-        return best[col - 1]
-    raise _Fail(NA)
+    rows = [row for row in table.rows if row[0] is not None and not isinstance(row[0], Error)]
+    at = _find(key, [row[0] for row in rows], 1 if approximate else 0)
+    return rows[at][col - 1] if col <= len(rows[at]) else None
 
 
 def _match(args: list) -> float:
-    key, area = _scalar(args[0]), _range(args[1]).flat()
-    for i, value in enumerate(area):
-        if _lookup_equal(value, key):
-            return float(i + 1)
-    raise _Fail(NA)
+    kind = _number(args[2]) if len(args) > 2 else 1.0
+    return float(_find(_scalar(args[0]), _range(args[1]).flat(), (kind > 0) - (kind < 0)) + 1)
 
 
 def _index(args: list) -> Any:
     table = _range(args[0])
     row = int(_number(args[1]))
     col = int(_number(args[2])) if len(args) > 2 else 1
-    if len(table.rows) == 1 and len(args) == 2:
+    if table.shape[0] == 1 and len(args) == 2:
         row, col = 1, row
-    if not (1 <= row <= len(table.rows) and 1 <= col <= len(table.rows[0])):
+    if not (1 <= row <= table.shape[0] and 1 <= col <= table.shape[1]):
         raise _Fail(REF)
-    return table.rows[row - 1][col - 1]
+    return table.rows[row - 1][col - 1] if row <= len(table.rows) and col <= len(table.rows[0]) else None
 
 
 def _round(args: list) -> float:
@@ -296,10 +475,37 @@ def _round(args: list) -> float:
 
 
 def _sumproduct(args: list) -> float:
-    columns = [_range(a).flat() for a in args]
-    if len({len(c) for c in columns}) != 1:
+    areas = [_range(a) for a in args]
+    if len({a.shape for a in areas}) != 1:
         raise _Fail(VALUE)
-    return sum(math.prod(float(v) if isinstance(v, (int, float)) else 0.0 for v in row) for row in zip(*columns))
+    for value in (v for a in areas for v in a.flat()):
+        if isinstance(value, Error):
+            raise _Fail(value)
+    height = min(len(a.rows) for a in areas)
+    width = min(len(a.rows[0]) if a.rows else 0 for a in areas)  # beyond the used part everything is blank
+    return sum(math.prod(float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+                         for v in (a.rows[r][c] for a in areas)) for r in range(height) for c in range(width))
+
+
+def _joined(parts: Any) -> str:
+    out = ""
+    for part in parts:
+        out += part
+        if len(out) > MAX_TEXT:
+            raise _Fail(VALUE)
+    return out
+
+
+def _side(args: list, right: bool) -> str:
+    text, count = _text(args[0]), int(_number(args[1])) if len(args) > 1 else 1
+    if count < 0:
+        raise _Fail(VALUE)
+    return (text[len(text) - count:] if count < len(text) else text) if right else text[:count]
+
+
+def _product(args: list) -> float:
+    numbers = _numbers(args)
+    return math.prod(numbers) if numbers else 0.0
 
 
 def _average(args: list) -> float:
@@ -339,7 +545,7 @@ FUNCTIONS: dict[str, Callable[[list], Any]] = {
     "MIN": lambda a: min(_numbers(a), default=0.0),
     "MAX": lambda a: max(_numbers(a), default=0.0),
     "MEDIAN": lambda a: statistics.median(_numbers(a) or [0.0]),
-    "PRODUCT": lambda a: math.prod(_numbers(a)),
+    "PRODUCT": _product,
     "COUNT": lambda a: float(sum(1 for x in a for v in _range(x).flat()
                                  if isinstance(v, (int, float)) and not isinstance(v, bool))),
     "COUNTA": lambda a: float(sum(1 for x in a for v in _range(x).flat() if v not in (None, ""))),
@@ -363,12 +569,12 @@ FUNCTIONS: dict[str, Callable[[list], Any]] = {
     "UPPER": lambda a: _text(a[0]).upper(),
     "LOWER": lambda a: _text(a[0]).lower(),
     "TRIM": lambda a: " ".join(_text(a[0]).split()),
-    "LEFT": lambda a: _text(a[0])[:int(_number(a[1])) if len(a) > 1 else 1],
-    "RIGHT": lambda a: _text(a[0])[-(int(_number(a[1])) if len(a) > 1 else 1):],
-    "MID": lambda a: _text(a[0])[int(_number(a[1])) - 1:int(_number(a[1])) - 1 + int(_number(a[2]))],
-    "CONCAT": lambda a: "".join(_text(v) for x in a for v in _range(x).flat()),
-    "CONCATENATE": lambda a: "".join(_text(x) for x in a),
-    "TODAY": lambda a: datetime.date.today().isoformat(),
+    "LEFT": lambda a: _side(a, False),
+    "RIGHT": lambda a: _side(a, True),
+    "MID": lambda a: _text(a[0])[max(int(_number(a[1])) - 1, 0):max(int(_number(a[1])) - 1 + int(_number(a[2])), 0)],
+    "CONCAT": lambda a: _joined(_text(v) for x in a for v in _range(x).flat()),
+    "CONCATENATE": lambda a: _joined(_text(x) for x in a),
+    "TODAY": lambda a: float((datetime.date.today() - datetime.date(1899, 12, 30)).days),
 }
 
 
@@ -394,10 +600,7 @@ class _Parser:
         while self.peek() in ("=", "<>", "<", "<=", ">", ">="):
             op = self.take()[1]
             a, b = _scalar(left), _scalar(self.concat())
-            if isinstance(a, str) or isinstance(b, str):
-                a, b = _text(a).lower(), _text(b).lower()
-            else:
-                a, b = _number(a), _number(b)
+            a, b = _ordered(a, b)
             left = {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
         return left
 
@@ -405,9 +608,7 @@ class _Parser:
         left = self.add()
         while self.peek() == "&":
             self.take()
-            left = _text(left) + _text(self.add())
-            if len(left) > 32_000:
-                raise _Fail(VALUE)
+            left = _joined((_text(left), _text(self.add())))
         return left
 
     def add(self) -> Any:
@@ -547,10 +748,11 @@ def evaluate(formula: str, resolve: Callable[[str | None, str], Any]) -> Any:
     except _Fail as fail:
         return fail.error
     except RecursionError:
-        return CYCLE
+        return VALUE
     except (ValueError, OverflowError, ZeroDivisionError):
         return VALUE
 
 
-def as_range(rows: list[list[Any]]) -> _Range:
-    return _Range(rows)
+def as_range(rows: list[list[Any]], shape: tuple[int, int] | None = None,
+             resize: Callable[[int, int], list[list[Any]]] | None = None) -> _Range:
+    return _Range(rows, shape, resize)

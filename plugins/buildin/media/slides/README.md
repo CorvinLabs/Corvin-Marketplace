@@ -34,7 +34,7 @@ plugin; "Slides" then appears in the sidebar.
 | Part | Place |
 |---|---|
 | Deck model, export | here, `src/slides` |
-| Storage, enablement, audit | CorvinOS `core/slides` (`<tenant_home>/slides/<deck_id>/`) |
+| Storage, enablement, audit | CorvinOS `core/slides` (`<tenant_home>/office/slides/<deck_id>/`) |
 | HTTP routes `/v1/console/slides/*` | CorvinOS `corvin_console/routes/slides_api.py` |
 | Page | CorvinOS `web-next/src/pages/slides.tsx` |
 | Agent tool `assistant.slides_deck` | CorvinOS `corvin_operator/forge/forge/slides_tools.py` |

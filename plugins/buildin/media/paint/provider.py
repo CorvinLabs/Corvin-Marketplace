@@ -15,7 +15,7 @@ from corvin_plugins.protocol import HealthStatus, PluginContext
 class PaintPlugin:
     plugin_id = "paint"
     plugin_type = "web_surface"
-    version = "1.1.0"
+    version = "1.1.1"
     display_name = "Paint"
 
     def __init__(self) -> None:

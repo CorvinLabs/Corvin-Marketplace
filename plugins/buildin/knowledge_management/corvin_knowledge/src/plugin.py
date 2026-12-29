@@ -83,12 +83,20 @@ class KnowledgeMeshSDK:
         self.graph_dir = self.repo_path / "graph"
         self.entities_file = self.graph_dir / "entities.jsonl"
 
+    def _remote(self) -> str:
+        """What a sync talks to: the configured ``remote_url``, else the checkout's own ``origin``. git reads some
+        remote strings as a command (``ext::``, an option), so only plain URLs and paths are passed on."""
+        url = (self.remote_url or "").strip()
+        if url.startswith("-") or "::" in url:
+            raise ValueError("remote_url is not a plain git URL or path")
+        return url or "origin"
+
     def ensure_repo_exists(self) -> bool:
         """Clone repo if it doesn't exist locally"""
         if not self.repo_path.exists():
             print(f"📦 Cloning knowledge repository to {self.repo_path}...")
             result = subprocess.run(
-                ["git", "clone", self.remote_url, str(self.repo_path)],
+                ["git", "clone", self._remote(), str(self.repo_path)],
                 capture_output=True,
                 text=True
             )
@@ -166,9 +174,10 @@ class KnowledgeMeshSDK:
         try:
             # Step 1: Git fetch
             if pull:
-                print(f"📥 Fetching from {self.remote_url}...")
+                remote = self._remote()
+                print(f"📥 Fetching from {remote}...")
                 fetch_result = subprocess.run(
-                    ["git", "fetch", "origin"],
+                    ["git", "fetch", remote, "main"],
                     cwd=str(self.repo_path),
                     capture_output=True,
                     text=True
@@ -180,7 +189,7 @@ class KnowledgeMeshSDK:
 
                 # Step 2: Merge
                 merge_result = subprocess.run(
-                    ["git", "merge", "origin/main"],
+                    ["git", "merge", "FETCH_HEAD"],
                     cwd=str(self.repo_path),
                     capture_output=True,
                     text=True
@@ -208,9 +217,10 @@ class KnowledgeMeshSDK:
 
             # Step 4: Push (if enabled and no conflicts)
             if push and result.status == "success":
-                print(f"📤 Pushing to {self.remote_url}...")
+                remote = self._remote()
+                print(f"📤 Pushing to {remote}...")
                 push_result = subprocess.run(
-                    ["git", "push", "origin", "main"],
+                    ["git", "push", remote, "main"],
                     cwd=str(self.repo_path),
                     capture_output=True,
                     text=True

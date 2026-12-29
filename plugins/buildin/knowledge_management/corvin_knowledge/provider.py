@@ -20,7 +20,7 @@ from corvin_plugins.protocol import HealthStatus, PluginContext
 class CorvinKnowledgeProvider:
     plugin_id = "corvin_knowledge"
     plugin_type = "web_surface"
-    version = "1.3.0"
+    version = "1.4.7"
     display_name = "Knowledge Graph"
 
     def __init__(self) -> None:

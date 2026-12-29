@@ -30,7 +30,7 @@ DATA = [["Item", "Qty", "Price", "Total"], ["Apple", 3, 2, "=B2*C2"], ["Pear", 1
 
 
 @pytest.mark.parametrize("formula,expected", [
-    ("=SUM(D2:D4)", "15"), ("=AVERAGE(B2:B4)", "2.666666667"), ("=MAX(B2:B4)-MIN(B2:B4)", "3"),
+    ("=SUM(D2:D4)", "15"), ("=AVERAGE(B2:B4)", "2.66666666667"), ("=MAX(B2:B4)-MIN(B2:B4)", "3"),
     ("=IF(B2>2,\"many\",\"few\")", "many"), ("=IFERROR(1/0,\"none\")", "none"), ("=1/0", "#DIV/0!"),
     ("=VLOOKUP(\"pear\",A2:D4,3,FALSE)", "5"), ("=INDEX(A2:A4,MATCH(4,B2:B4,0))", "Plum"),
     ("=SUMIF(B2:B4,\">1\",D2:D4)", "10"), ("=COUNTIF(A2:A4,\"Apple\")", "1"),

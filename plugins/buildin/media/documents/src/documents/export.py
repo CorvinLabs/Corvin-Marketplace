@@ -11,32 +11,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from .inline import plain, spans
 from .model import MARGINS, PAGES, THEMES, assets_dir, text_width_mm
 
-_INLINE = re.compile(
-    r"(\*\*(?P<b>.+?)\*\*)|(__(?P<u>.+?)__)|(~~(?P<s>.+?)~~)|(`(?P<c>[^`]+)`)"
-    r"|(\[(?P<label>[^\]]+)\]\((?P<url>(?:https?://|mailto:)[^)\s]+)\))|(\*(?P<i>[^*\s](?:[^*]*[^*\s])?)\*)",
-    re.DOTALL)
 _EPOCH = datetime.datetime(2000, 1, 1)
-
-
-def spans(text: str, marks: frozenset = frozenset(), url: str | None = None):
-    """``(text, marks, url)`` pieces of the inline markup; marks may nest."""
-    position = 0
-    for match in _INLINE.finditer(text):
-        if match.start() > position:
-            yield text[position:match.start()], marks, url
-        groups = match.groupdict()
-        if groups["c"] is not None:
-            yield groups["c"], marks | {"c"}, url
-        elif groups["label"] is not None:
-            yield from spans(groups["label"], marks, groups["url"])
-        else:
-            key = next(k for k in ("b", "u", "s", "i") if groups[k] is not None)
-            yield from spans(groups[key], marks | {key}, url)
-        position = match.end()
-    if position < len(text):
-        yield text[position:], marks, url
 
 
 def _rgb(colour: str):
@@ -100,7 +78,7 @@ def _page_field(paragraph) -> None:
 def _toc(doc, document: dict) -> None:
     """A real TOC field, pre-filled with the headings so it reads before anyone updates it."""
     headings = [b for b in document["blocks"] if b["type"] == "heading" and b["text"].strip()]
-    entries = [("".join(p for p, _, _ in spans(b["text"])), b["level"]) for b in headings] or [("No headings", 1)]
+    entries = [(plain(b["text"]), b["level"]) for b in headings] or [("No headings", 1)]
     for number, (text, level) in enumerate(entries):
         paragraph = doc.add_paragraph()
         paragraph.paragraph_format.left_indent = _pt(14 * (level - 1))
@@ -171,16 +149,24 @@ def _align(paragraph, align: str | None) -> None:
 
 
 def _numbering(doc) -> int:
-    """A fresh instance of the ``List Number`` definition, so every numbered list starts at 1."""
-    from docx.oxml.ns import qn
+    """A fresh two-level numbering (1. / a.), so every list starts at 1 and sub-items start over under each item."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls, qn
 
     numbering = doc.part.numbering_part.element
-    base = doc.styles["List Number"].element.pPr.numPr.numId.val
-    num = next(n for n in numbering.findall(qn("w:num")) if n.get(qn("w:numId")) == str(base))
-    abstract = num.find(qn("w:abstractNumId")).get(qn("w:val"))
-    new = numbering.add_num(int(abstract))
-    new.add_lvlOverride(ilvl=0).add_startOverride(1)
-    return new.numId
+    abstract = 1 + max((int(a.get(qn("w:abstractNumId"))) for a in numbering.findall(qn("w:abstractNum"))), default=0)
+    levels = "".join(
+        f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="{form}"/><w:lvlText w:val="%{level + 1}."/>'
+        f'<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="{left}" w:hanging="360"/></w:pPr></w:lvl>'
+        for level, form, left in ((0, "decimal", 360), (1, "lowerLetter", 720)))
+    definition = parse_xml(f'<w:abstractNum {nsdecls("w")} w:abstractNumId="{abstract}">'
+                           f'<w:multiLevelType w:val="multilevel"/>{levels}</w:abstractNum>')
+    first = numbering.find(qn("w:num"))  # definitions stand before the lists that use them
+    if first is None:
+        numbering.append(definition)
+    else:
+        first.addprevious(definition)
+    return numbering.add_num(abstract).numId
 
 
 def _list(doc, block: dict) -> None:
@@ -190,9 +176,9 @@ def _list(doc, block: dict) -> None:
         level = 2 if item.startswith("  ") else 1
         style = ("List Number" if ordered else "List Bullet") + (" 2" if level == 2 else "")
         paragraph = doc.add_paragraph(style=style)
-        if ordered and level == 1:
+        if ordered:
             properties = paragraph._p.get_or_add_pPr().get_or_add_numPr()
-            properties.get_or_add_ilvl().val = 0
+            properties.get_or_add_ilvl().val = level - 1
             properties.get_or_add_numId().val = number
         _write(paragraph, item.strip())
 
@@ -203,9 +189,8 @@ def _table(doc, block: dict, width_mm: float, accent: str) -> None:
     rows = block["rows"]
     table = doc.add_table(rows=len(rows), cols=len(rows[0]))
     table.style = "Table Grid"
-    for i, row in enumerate(rows):
-        for j, value in enumerate(row):
-            cell = table.cell(i, j)
+    for i, (row, target) in enumerate(zip(rows, table.rows)):
+        for value, cell in zip(row, target.cells):  # once per row: table.cell() walks the whole grid each time
             cell.width = Mm(width_mm / len(row))
             _write(cell.paragraphs[0], value, bold=True if i == 0 and block.get("header") else None)
             cell.paragraphs[0].paragraph_format.space_after = 0
@@ -276,7 +261,9 @@ def export(document: dict, path: Path, out: Path) -> dict:
         elif kind == "code":
             paragraph = doc.add_paragraph()
             paragraph.paragraph_format.left_indent = Mm(5)
-            paragraph._p.get_or_add_pPr().append(_element("w:shd", w_val="clear", w_color="auto", w_fill="F2F2F2"))
+            paragraph._p.get_or_add_pPr().insert_element_before(
+                _element("w:shd", w_val="clear", w_color="auto", w_fill="F2F2F2"),
+                "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:contextualSpacing", "w:jc", "w:rPr")
             run = paragraph.add_run(block["text"])
             run.font.name, run.font.size = "Courier New", _pt(9)
         elif kind in ("image", "drawing"):

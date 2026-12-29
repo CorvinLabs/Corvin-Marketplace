@@ -23,7 +23,7 @@ sidebar.
 | Part | Place |
 |---|---|
 | Model, export, import, drawing renderer | here, `src/documents` |
-| Storage, enablement, audit | CorvinOS `core/documents` (`<tenant_home>/documents/<doc_id>/`) |
+| Storage, enablement, audit | CorvinOS `core/documents` (`<tenant_home>/office/documents/<doc_id>/`) |
 | HTTP routes `/v1/console/documents/*` | CorvinOS `corvin_console/routes/documents_api.py` |
 | Page | CorvinOS `web-next/src/pages/documents.tsx` |
 | Agent tool `assistant.document` | CorvinOS `corvin_operator/forge/forge/documents_tools.py` |
