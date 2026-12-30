@@ -1,5 +1,28 @@
 # Release notes
 
+## 0.6.126 (2026-12-30)
+
+The setup says why it failed, and goes on after the IDE was closed (ADR-0042). Tested on real Windows machines (GitHub runners)
+after a real install, through the extension's own start path.
+
+- "The IDE was closed before the setup ended" no longer hides the real cause. That sentence was written before every attempt and
+  stayed when the setup stopped on an error or the window reloaded - and the next start then waited an hour. An attempt the IDE
+  did not finish is now continued at the next start; an error is shown with its message.
+- When the setup fails, the card names the cause: the installer's own reason (a Group Policy that forbids scripts, the network, a
+  full disk, a lock) with its last lines, the program that holds the console's port, or the start that ended, with its output.
+- New: **CorvinOS: Create Setup Diagnostics Report** (and a *Diagnostics report* button on the card). It is also written by itself
+  after every failed attempt. Home folder, user and computer name, e-mail and IP addresses, keys and tokens are removed.
+- Several CorvinOS folders: the extension uses the setting, else the one the installed `corvinos-serve` runs, else `~/CorvinOS` -
+  it no longer clones a second CorvinOS beside one it found.
+- Windows: the console is started through the installer's own autostart task first, so it outlives the editor; a slow first start
+  is waited for while it runs; PowerShell 7 alone is enough to install.
+- Claude Code repairs after every failed setup when it is installed and signed in (setting `corvinos.install.claudeFallback`):
+  you see every command it runs in the *CorvinOS Setup* output, it can only run the installer, the updater and status commands,
+  never edits files, never runs with administrator rights, and treats the logs it reads as untrusted. Whether it worked is decided
+  by asking the console.
+- PyCharm / IntelliJ: an attempt cut off by a closed IDE is continued at the next start too, and an error of the setup is shown with
+  its message. The diagnostics report, the port check and the Claude Code repair are VS Code only in this release.
+
 ## 0.6.125 (2026-12-29)
 
 - Workspace has a "Storage" row: every document, spreadsheet, presentation, drawing and file of CorvinOS in one place.

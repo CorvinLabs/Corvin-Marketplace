@@ -56,6 +56,7 @@
   const setupInstall = $("setup-install");
   const setupRepair = $("setup-repair");
   const setupShow = $("setup-show");
+  const setupDiag = $("setup-diag");
   const setupClose = $("setup-close");
   const connBar = $("conn-bar");
   const model = window.CorvinOnboardModel;
@@ -1335,6 +1336,7 @@
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
   setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
+  if (setupDiag) setupDiag.addEventListener("click", () => post({ type: "setupDiagnostics" }));
   setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
 
   // The connection dots: Claude Code and the Corvin console, one tiny dot each. No text: the sentence is the dot's tooltip and its accessible
@@ -1361,7 +1363,7 @@
   // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
   let setupTick = null;
   let readyTimer = null;
-  const ACTION_BUTTONS = { install: setupInstall, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  const ACTION_BUTTONS = { install: setupInstall, repair: setupRepair, show: setupShow, diagnostics: setupDiag, dismiss: setupClose };
   function renderSetup() {
     const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError, consoleUi: state.consoleUi }) : null;
     if (!v) {
@@ -1414,6 +1416,7 @@
     }
     const wanted = new Map(v.actions.map((a) => [a.id, a]));
     for (const [id, b] of Object.entries(ACTION_BUTTONS)) {
+      if (!b) continue;
       const a = wanted.get(id);
       b.hidden = !a;
       if (!a) continue;

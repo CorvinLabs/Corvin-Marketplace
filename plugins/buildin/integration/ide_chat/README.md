@@ -65,9 +65,9 @@ shows each call and its diff but does not add a second approval step — see `do
 
 ## Install
 
-- **VS Code**: `dist/corvinos-chat-0.6.125.vsix` → *Extensions → … → Install from VSIX*, or
-  `code --install-extension dist/corvinos-chat-0.6.125.vsix`. Publisher id `corvinos.corvinos-chat`.
-- **PyCharm / IntelliJ (2025.2+)**: `dist/corvinos-chat-jetbrains-0.6.125.zip` → *Settings → Plugins →
+- **VS Code**: `dist/corvinos-chat-0.6.126.vsix` → *Extensions → … → Install from VSIX*, or
+  `code --install-extension dist/corvinos-chat-0.6.126.vsix`. Publisher id `corvinos.corvinos-chat`.
+- **PyCharm / IntelliJ (2025.2+)**: `dist/corvinos-chat-jetbrains-0.6.126.zip` → *Settings → Plugins →
   ⚙ → Install Plugin from Disk*. Plugin id `com.corvinlabs.corvinos-chat`. Installing, uninstalling or disabling
   it needs no restart; installing a ZIP from disk *over* an installed version always does (the IDE's own rule for
   every plugin from disk). Without a restart: uninstall the old version first, then install the ZIP.
@@ -123,9 +123,23 @@ window tries again by itself (0.6.11).
 - **CorvinOS follows** (`corvinos.console.autoUpdate`, default on): the console's own updater (verify, roll back on failure); the
   extension follows the run to its end.
 - **Ladder when CorvinOS is not reachable:** start it, run the installer (or its repair), then Claude Code
-  (`corvinos.install.claudeFallback`, default on, at most once an hour; `claude -p` with an allow-list of installer, updater and status
-  commands, everything else refused). A console that answers without its web interface is repaired at start the same way.
-  The report is in `corvinos-claude-repair.log` in the temp folder.
+  (`corvinos.install.claudeFallback`, default on, once per cause and hour; `claude -p` with an allow-list of installer, updater and status
+  commands, editing and web tools disallowed, never elevated, shown line by line in the *CorvinOS Setup* output; success is decided by
+  asking the console). A console that answers without its web interface is repaired at start the same way. Its transcript is
+  `claude-repair.log` in the per-user setup folder.
+
+## When the setup fails (0.6.126, ADR-0042)
+
+- **The card names the cause**: the installer's own reason (a Group Policy that forbids scripts, the network, a full disk, a lock) and
+  its last lines; the program holding the console's port; or the start that ended, with its last output.
+- **Diagnostics report**: *CorvinOS: Create Setup Diagnostics Report* or the card's *Diagnostics report* button writes
+  `setup-diagnostics.txt` (Windows `%LOCALAPPDATA%\corvinos-ide`, macOS `~/Library/Application Support/corvinos-ide`, Linux
+  `~/.local/state/corvinos-ide`) - with the home folder, user and computer name, e-mail and IP addresses, keys and tokens removed.
+  It is also written by itself after every failed attempt.
+- **A closed or reloaded IDE** no longer counts as a failure: the next start continues the attempt at once.
+- **Several CorvinOS folders**: the IDE uses the setting, else the one the installed `corvinos-serve` runs, else `~/CorvinOS`; it never
+  clones a second one beside an installation it found. The report lists the others.
+- **Windows**: the console is started through the installer's own autostart task first (it outlives the IDE); PowerShell 7 alone is enough.
 
 ## Layout
 
@@ -144,8 +158,8 @@ window tries again by itself (0.6.11).
 
 ```sh
 node scripts/build.mjs                         # shared parts → vscode/ and jetbrains/
-(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.125.vsix)   # Node >= 20
-(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.125.zip ../dist/corvinos-chat-jetbrains-0.6.125.zip)
+(cd vscode && npm install --omit=dev && npx @vscode/vsce package --out ../dist/corvinos-chat-0.6.126.vsix)   # Node >= 20
+(cd jetbrains && ./build.sh && cp build/dist/corvinos-chat-0.6.126.zip ../dist/corvinos-chat-jetbrains-0.6.126.zip)
 PLAYWRIGHT_DIR=<dir with playwright> node scripts/render-icons.mjs   # only after an icon change
 ```
 
@@ -159,7 +173,7 @@ VSCODE_BIN=<electron binary of VS Code> KB_SCRIPTS=<Corvin-Knowledge>/scripts CO
 CORVINOS_DIR=<CorvinOS checkout> node vscode/test/nav-sample.mjs   # share of decision ids in 200 CorvinOS files the editor resolves
 (cd jetbrains && CORVIN_URL=http://127.0.0.1:<test port> CORVIN_SRC=<CorvinOS checkout> ./test.sh)   # Java client against a test console; grammar and glob parity
 KB_SCRIPTS=<Corvin-Knowledge>/scripts CORVINOS_SERVE=<corvinos-serve> PLAYWRIGHT_DIR=<dir> bash jetbrains/test/ide-e2e.sh   # navigation in a real PyCharm on Xvfb, own sandbox console on 8798
-java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.125.zip <IDE dir>
+java -jar verifier-cli-all.jar check-plugin dist/corvinos-chat-jetbrains-0.6.126.zip <IDE dir>
 ```
 
 The live tests need a running console and create and delete their own chats. Run them only against a

@@ -699,9 +699,49 @@ public final class CorvinSetup {
         return autoStateDir(platform, System::getenv, System.getProperty("user.home", ""));
     }
 
-    /** The attempt record: attempts, lastAttemptAt (ms), lastError. */
-    public record AutoState(int attempts, long lastAttemptAt, String lastError) {
+    /**
+     * The attempt record: attempts, lastAttemptAt (ms), lastError, and (setup.mjs readAutoState) phase "running" while an attempt goes on (or
+     * was cut off: nobody holds the lock then), the step it is at, and how many attempts in a row were cut off.
+     */
+    public record AutoState(int attempts, long lastAttemptAt, String lastError, String phase, String step, int interrupts) {
         public static final AutoState NONE = new AutoState(0, 0, "");
+
+        /** A record without a phase: an attempt that ended (the form before 0.6.126). */
+        public AutoState(int attempts, long lastAttemptAt, String lastError) {
+            this(attempts, lastAttemptAt, lastError, "", "", 0);
+        }
+
+        /** This record, ended without a console: phase "failed" with the cause. */
+        public AutoState failed(String why) {
+            return new AutoState(attempts, lastAttemptAt, why, "failed", step, interrupts);
+        }
+    }
+
+    /** Mirrors setup.mjs MAX_RESUMES. */
+    public static final int MAX_RESUMES = 3;
+
+    /** Mirrors setup.mjs attemptInterrupted: an attempt still "running" whose lock is free was cut off and is resumed at once. */
+    public static boolean attemptInterrupted(AutoState st) {
+        return st != null && "running".equals(st.phase()) && st.interrupts() < MAX_RESUMES;
+    }
+
+    /** Mirrors setup.mjs interruptedSentence. */
+    public static String interruptedSentence(String step) {
+        String words = switch (step == null ? "" : step) {
+            case "start" -> "starting the console";
+            case "install" -> "running the installer";
+            case "repair" -> "repairing the installation";
+            case "claude" -> "Claude Code repaired it";
+            default -> "setting CorvinOS up";
+        };
+        return "The last setup attempt did not finish: the IDE window was closed, reloaded or stopped while " + words + ".";
+    }
+
+    /** Mirrors setup.mjs runningAttempt: the record written when an attempt begins. */
+    public static AutoState runningAttempt(AutoState prev, long now, String step) {
+        AutoState p = prev == null ? AutoState.NONE : prev;
+        int resumed = "running".equals(p.phase()) ? p.interrupts() + 1 : 0;
+        return new AutoState(p.attempts() + 1, now, interruptedSentence(step), "running", step, resumed);
     }
 
     /** What to do: action none / start / install / blocked / ask, and why. */
@@ -738,7 +778,8 @@ public final class CorvinSetup {
         AutoState st = f.state() == null ? AutoState.NONE : f.state();
         // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
         // `scheduledRetry`: the panel's own follow-up of a failed attempt - the hour binds the attempts of a new start, not the retries inside the panel
-        if (!f.manual() && !f.triedStart() && !f.scheduledRetry() && st.attempts() > 0 && f.now() - st.lastAttemptAt() < AUTO_RETRY_MINUTES * 60_000L) {
+        if (!f.manual() && !f.triedStart() && !f.scheduledRetry() && st.attempts() > 0 && f.now() - st.lastAttemptAt() < AUTO_RETRY_MINUTES * 60_000L
+                && !attemptInterrupted(st)) {
             return new AutoPlan("none", "backoff");
         }
         if (f.serve() && !f.triedStart()) {
@@ -955,7 +996,10 @@ public final class CorvinSetup {
             return AutoState.NONE;
         }
         String err = text(o, "lastError");
-        return new AutoState((int) num(o, "attempts"), num(o, "lastAttemptAt"), err.length() > 2000 ? err.substring(0, 2000) : err);
+        String phase = text(o, "phase");
+        String step = text(o, "step");
+        return new AutoState((int) num(o, "attempts"), num(o, "lastAttemptAt"), err.length() > 2000 ? err.substring(0, 2000) : err,
+                phase.length() > 16 ? phase.substring(0, 16) : phase, step.length() > 16 ? step.substring(0, 16) : step, (int) num(o, "interrupts"));
     }
 
     /** Writes the attempt record atomically; null removes it. Never throws (a folder that cannot be written only loses the limit). */
@@ -975,6 +1019,15 @@ public final class CorvinSetup {
             o.addProperty("lastAttemptAt", state.lastAttemptAt());
             String err = state.lastError() == null ? "" : state.lastError();
             o.addProperty("lastError", err.length() > 2000 ? err.substring(0, 2000) : err);
+            if (state.phase() != null && !state.phase().isEmpty()) {
+                o.addProperty("phase", state.phase());
+            }
+            if (state.step() != null && !state.step().isEmpty()) {
+                o.addProperty("step", state.step());
+            }
+            if (state.interrupts() > 0) {
+                o.addProperty("interrupts", state.interrupts());
+            }
             Path tmp = Files.createTempFile(Path.of(dir), AUTO_STATE_FILE + ".", ".tmp");
             Files.writeString(tmp, AUTO_GSON.toJson(o), java.nio.charset.StandardCharsets.UTF_8);
             Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);

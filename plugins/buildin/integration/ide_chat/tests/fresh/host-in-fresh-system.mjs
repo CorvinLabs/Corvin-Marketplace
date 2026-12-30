@@ -7,10 +7,13 @@
 //   * every state the setup card went through was run through the shared model (shared/webview/onboard-model.js): at no time did it show a
 //     Retry button or a button at all while the setup was running or between automatic attempts.
 //
-//   node tests/fresh/host-in-fresh-system.mjs [--minutes 30]
+//   node tests/fresh/host-in-fresh-system.mjs [--minutes 30] [--expect connected|stuck] [--expect-hint <regex>] [--marker <file>]
+//   CORVIN_HOST_SETTINGS='{"install.directory":"C:\\x y\\CorvinOS"}' overrides package defaults (what a person sets in VS Code).
+//   --expect stuck: passes when NO console came up and the card, the attempt record or the setup diagnostics name the cause (--expect-hint).
+//   --marker <file>: the host writes "starting" / "installing" there the moment a run begins (a harness that kills the "IDE" waits on it).
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -18,7 +21,11 @@ import { homedir } from "node:os";
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
-const minutes = Number((process.argv.find((a, i) => process.argv[i - 1] === "--minutes")) || 30);
+const arg = (name) => process.argv.find((a, i) => process.argv[i - 1] === name);
+const minutes = Number(arg("--minutes") || 30);
+const expect = arg("--expect") || "connected";
+const expectHint = arg("--expect-hint") ? new RegExp(arg("--expect-hint"), "i") : null;
+const marker = arg("--marker") || "";
 const logDir = join(homedir(), "host-e2e");
 mkdirSync(logDir, { recursive: true });
 const terminalLog = join(logDir, "terminal.log");
@@ -39,6 +46,7 @@ const settings = {};
   const pkg = JSON.parse(readFileSync(join(root, "vscode/package.json"), "utf8"));
   const blocks = [].concat(pkg.contributes.configuration || []);
   for (const b of blocks) for (const [k, v] of Object.entries(b.properties || {})) if ("default" in v) settings[k.replace(/^corvinos\./, "")] = v.default;
+  if (process.env.CORVIN_HOST_SETTINGS) Object.assign(settings, JSON.parse(process.env.CORVIN_HOST_SETTINGS));
 }
 const anything = new Proxy(function () {}, {
   get: (_t, k) => (k === "then" ? undefined : k === "dispose" ? () => {} : anything),
@@ -68,6 +76,8 @@ const vscodeStub = lax({
       c.stdout.on("data", (d) => appendFileSync(terminalLog, d));
       c.stderr.on("data", (d) => appendFileSync(terminalLog, d));
       c.on("exit", (code) => { t.exitStatus = { code }; log("terminal", o.name, "ended with", code); });
+      // what VS Code does when the shell cannot be started: the terminal says so and ends with exit code 1
+      c.on("error", (e) => { appendFileSync(terminalLog, `The terminal process failed to launch: ${e.message}\n`); t.exitStatus = { code: 1 }; log("terminal", o.name, "failed to launch:", e.message); });
       return t;
     },
     onDidCloseTerminal: () => ({ dispose() {} }),
@@ -105,8 +115,16 @@ let buttonsWhileRunning = false;
 const attempts = [];                                  // the installer's terminals: one per automatic attempt
 ctl.view = { visible: true, webview: { postMessage: async (m) => { seen(m); return true; } }, onDidDispose: () => ({ dispose() {} }) };
 ctl.surfaces.add(ctl.view);
+let lastHint = "";
+let markedBusy = "";
 function seen(m) {
   if (!m || m.type !== "state") return;
+  if (m.setup && m.setup.hint) lastHint = m.setup.hint;
+  const busyNow = (m.setup && m.setup.busy) || "";
+  if (marker && busyNow !== markedBusy && (busyNow === "starting" || busyNow === "installing")) {
+    markedBusy = busyNow;
+    try { writeFileSync(marker, busyNow); } catch { /* the harness then waits in vain and says so */ }
+  }
   const v = model.onboardingView({ setup: m.setup, conn: m.conn, now: Date.now(), ran: true, consoleUi: m.consoleUi });
   const next = m.setup && Number(m.setup.nextAttemptAt) > 0 ? ` | next attempt in ${Math.max(0, Math.round((m.setup.nextAttemptAt - Date.now()) / 1000))} s` : "";
   const row = v ? `${m.conn} | ${v.title} | buttons: ${v.actions.map((a) => a.label).join(", ") || "-"}${next}` : `${m.conn} | (no card)`;
@@ -137,9 +155,25 @@ while (Date.now() < deadline) {
     break;
   }
 }
-const ok = !!verdict && verdict.consoleStatus === 200 && verdict.healthStatus === 200 && !retryEver && !buttonsWhileRunning;
+// What the setup left behind for the person: the attempt record shared by every window, and the diagnostics report.
+const setupMod = await import(new URL("../../vscode/lib/setup.mjs", import.meta.url).href);
+const stateDir = setupMod.autoStateDir();
+const readText = (f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
+const record = readText(join(stateDir, setupMod.AUTO_STATE_FILE));
+const diagnosticsFile = join(stateDir, "setup-diagnostics.txt");
+const diagnostics = existsSync(diagnosticsFile) ? readText(diagnosticsFile) : "";
+const finalHint = (ctl.setup && ctl.setup.hint) || lastHint || "";
+const hintOk = !expectHint || expectHint.test(finalHint) || expectHint.test(diagnostics) || expectHint.test(record);
+const ok = expect === "stuck"
+  ? !verdict && hintOk
+  : !!verdict && verdict.consoleStatus === 200 && verdict.healthStatus === 200 && !retryEver && !buttonsWhileRunning && hintOk;
 const out = {
   ok,
+  expect,
+  expectHint: expectHint ? String(expectHint) : null,
+  finalHint,
+  attemptRecord: record,
+  diagnosticsReport: diagnostics ? diagnostics.slice(-6000) : "(none written)",
   connected: !!verdict,
   consoleStatus: verdict && verdict.consoleStatus,
   healthStatus: verdict && verdict.healthStatus,

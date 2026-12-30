@@ -28,3 +28,7 @@ auto-update can be off and never touches a package installed from a file. The st
 
 The fallback can only do what the installer and updater can, plus retry and diagnose; a cause outside them (no git, full disk, a
 foreign process on the port) is reported, not fixed. The extension now makes one outbound request (the Marketplace query).
+
+Amended by ADR-0042 (2026-12-30): the fallback runs once per cause and hour, after every failed setup, update or repair; it is shown
+line by line in the *CorvinOS Setup* output, gets the setup diagnostics as untrusted data, has editing, web and sub-agent tools
+disallowed, is refused when the IDE runs elevated, and works in the installation the IDE resolved (not always `~/CorvinOS`).

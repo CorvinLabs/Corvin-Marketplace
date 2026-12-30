@@ -204,6 +204,8 @@
       if (canRepair && !autoMode) actions.push({ id: "repair", label: "Repair (run the installer again)" });
     }
     if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    // a host that writes the setup diagnostics report (s.diagnostics) offers it on every card that says the setup did not work
+    if (s && s.diagnostics === true && !busy && (failed || precheck)) actions.push({ id: "diagnostics", label: "Diagnostics report" });
     if (connected && !repairing) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
