@@ -102,6 +102,7 @@
     <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
     <button id="setup-repair" type="button" hidden>Repair (run the installer again)</button>
     <button id="setup-show" type="button" hidden>Show the terminal</button>
+    <button id="setup-diag" type="button" hidden>Diagnostics report</button>
     <button id="setup-close" type="button" hidden>Close</button>
   </div>
   <div id="setup-steps" class="su-steps" role="list" aria-label="Setup steps"></div>

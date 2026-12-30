@@ -3711,9 +3711,10 @@ public final class ChatPanel implements Disposable {
         }
         autoLock = lock.info();
         boolean ok = false;
+        // "running" while it goes on (setup.mjs runningAttempt): an attempt cut off by a closed IDE is resumed at the next start, not waited
+        // out for an hour; every way it ends writes what really happened over it.
+        CorvinSetup.AutoState attempt = CorvinSetup.runningAttempt(state, System.currentTimeMillis(), plan.action());
         try {
-            // counted before it runs: a window closed in the middle still makes the next automatic attempt wait its hour
-            CorvinSetup.AutoState attempt = new CorvinSetup.AutoState(state.attempts() + 1, System.currentTimeMillis(), "The IDE was closed before the setup ended.");
             CorvinSetup.writeAutoState(stateDir, attempt);
             if (!manual) {
                 noticeOnce();
@@ -3725,6 +3726,9 @@ public final class ChatPanel implements Disposable {
                         sayAutoPlan(plan, state);
                         break;
                     }
+                    attempt = new CorvinSetup.AutoState(attempt.attempts(), attempt.lastAttemptAt(), CorvinSetup.interruptedSentence(plan.action()),
+                            "running", plan.action(), attempt.interrupts());
+                    CorvinSetup.writeAutoState(stateDir, attempt);
                 }
                 autoRun = true;
                 try {
@@ -3743,12 +3747,18 @@ public final class ChatPanel implements Disposable {
             }
             JsonObject sNow = setup;
             String why = sNow != null && sNow.has("hint") && !sNow.get("hint").getAsString().isEmpty() ? sNow.get("hint").getAsString() : "The console did not come up.";
-            CorvinSetup.writeAutoState(stateDir, ok ? null : new CorvinSetup.AutoState(attempt.attempts(), attempt.lastAttemptAt(), why));
+            CorvinSetup.writeAutoState(stateDir, ok ? null : attempt.failed(why));
             autoHint = ok ? null : new CorvinSetup.AutoHint(why, "run");
             // the card says what failed and when the panel tries again; a notification waits for the last failure
             if (!ok && !manual && !disposed && !scheduleAutoRetry()) {
                 notifySetup("CorvinOS could not be set up automatically. " + why, com.intellij.notification.NotificationType.ERROR);
             }
+        } catch (RuntimeException e) {
+            // an error of the setup itself: said with its message, never left behind a "running" record
+            String why = "The setup stopped on an unexpected error: " + e;
+            CorvinSetup.writeAutoState(stateDir, attempt.failed(why));
+            autoHint = new CorvinSetup.AutoHint(why, "run");
+            notifySetup(why, com.intellij.notification.NotificationType.ERROR);
         } finally {
             CorvinSetup.releaseAutoLock(stateDir, lock.info());
             autoLock = null;

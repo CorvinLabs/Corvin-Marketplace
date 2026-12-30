@@ -17,6 +17,8 @@ export const DEFAULT_PORT = 8765;
 export const INSTALL_WAIT_MINUTES = 45;
 export const AFTER_INSTALL_WAIT_MINUTES = 5;
 export const START_WAIT_MINUTES = 3;
+/** While the process a start runs in still lives, the host waits this long for a slow first boot before it gives the start up. */
+export const START_MAX_MINUTES = 10;
 
 function isExe(p, platform) {
   try {
@@ -151,7 +153,7 @@ export const realProbe = { exists: (p) => existsSync(p), isEmptyDir };
  *  - an empty folder is cloned into; any other folder is refused so nothing of the person's is touched or run.
  * `port` goes to install.ps1 -Port; install.sh has no port option (installDialog warns). `resumes` tells the host to say so.
  */
-export function installPlan({ dir, withClaudeCode = false, platform = process.platform, port = DEFAULT_PORT, probe = realProbe, repair = false } = {}) {
+export function installPlan({ dir, withClaudeCode = false, platform = process.platform, port = DEFAULT_PORT, probe = realProbe, repair = false, psShell = "powershell.exe" } = {}) {
   const target = dir || defaultInstallDir();
   const win = platform === "win32";
   const paths = win ? path.win32 : path.posix;
@@ -242,7 +244,7 @@ export function installPlan({ dir, withClaudeCode = false, platform = process.pl
     shown.push(`Set-Location -LiteralPath ${q}`, run);
     return {
       target, hasCheckout, resumes, repair: !!repair,
-      shell: "powershell.exe",
+      shell: psShell || "powershell.exe",
       args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", steps.join("; ")],
       display: shown.join("\n"),
     };
@@ -471,6 +473,12 @@ export function setupState(platform = process.platform) {
   };
 }
 
+/** The PowerShell that runs the Windows install script: Windows PowerShell 5.1 when it can be found, else PowerShell 7 (pwsh). */
+export function windowsShell(find = (n) => findExecutable(n, "win32")) {
+  if (find("powershell")) return "powershell.exe";
+  return find("pwsh") || "powershell.exe";
+}
+
 /**
  * What happens, without a click, after an installer ended and the console does not answer. The installer starts the console itself, but a
  * start can fail on a first boot (a slow first run, a start that died with the installer's terminal, a missing web build). The ladder:
@@ -548,7 +556,9 @@ export function autoSetupPlan({ enabled = true, manual = false, trusted = true, 
   // the hourly limit binds the automatic runs only; the second round of a run (its start did not help) is part of the same attempt
   // `scheduledRetry`: the window's own follow-up of a failed attempt (VS Code only: 1 and 5 minutes later, twice at most) - the hour binds the
   // attempts of a new start, not the retries that run inside the window that just failed
-  if (!manual && !triedStart && !scheduledRetry && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000) return { action: "none", reason: "backoff" };
+  // An attempt that never ended (its record still says "running" and nobody holds the lock: the IDE was closed or reloaded in the middle)
+  // did not FAIL - it is resumed at once, a few times in a row at most (an attempt that itself takes the IDE down must not loop).
+  if (!manual && !triedStart && !scheduledRetry && attempts > 0 && now - last < AUTO_RETRY_MINUTES * 60_000 && !attemptInterrupted(state)) return { action: "none", reason: "backoff" };
   if (serve && !triedStart) return { action: "start", reason: "installed-not-running" };
   if (!git) return { action: "blocked", reason: "git-missing" };
   if (folderProblem) return { action: "blocked", reason: "folder-refused" };
@@ -678,11 +688,17 @@ export function releaseAutoLock(dir, info) {
   if (held && held.token === info.token) { try { unlinkSync(join(dir, AUTO_LOCK_FILE)); } catch { /* gone */ } }
 }
 
-/** The attempt record: { attempts, lastAttemptAt, lastError } ({} when none). */
+/**
+ * The attempt record: { attempts, lastAttemptAt, lastError, phase, step, interrupts } ({} when none). `phase` "running" = an attempt is going on
+ * (or was cut off: then nobody holds the lock), "failed" or "" = it ended without a console; `step` what it was doing ("start", "install",
+ * "repair", "claude"); `interrupts` how many attempts in a row were cut off. Mirrored by CorvinSetup.readAutoState.
+ */
 export function readAutoState(dir) {
   const v = dir ? readJson(join(dir, AUTO_STATE_FILE)) : null;
   if (!v) return {};
-  return { attempts: Number(v.attempts) || 0, lastAttemptAt: Number(v.lastAttemptAt) || 0, lastError: typeof v.lastError === "string" ? v.lastError.slice(0, 2000) : "" };
+  const s = (x, n) => (typeof x === "string" ? x.slice(0, n) : "");
+  return { attempts: Number(v.attempts) || 0, lastAttemptAt: Number(v.lastAttemptAt) || 0, lastError: s(v.lastError, 2000),
+    phase: s(v.phase, 16), step: s(v.step, 16), interrupts: Number(v.interrupts) || 0 };
 }
 
 /** Writes the attempt record (atomically: a temp file renamed over it); null removes it (the console answered). Never throws. */
@@ -693,10 +709,44 @@ export function writeAutoState(dir, state) {
     if (!state) { try { unlinkSync(file); } catch { /* none */ } return; }
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ attempts: Number(state.attempts) || 0, lastAttemptAt: Number(state.lastAttemptAt) || 0,
-      lastError: String(state.lastError || "").slice(0, 2000) }), { mode: 0o600 });
+    const rec = { attempts: Number(state.attempts) || 0, lastAttemptAt: Number(state.lastAttemptAt) || 0, lastError: String(state.lastError || "").slice(0, 2000) };
+    if (state.phase) rec.phase = String(state.phase).slice(0, 16);
+    if (state.step) rec.step = String(state.step).slice(0, 16);
+    if (Number(state.interrupts) > 0) rec.interrupts = Number(state.interrupts);
+    writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
     renameSync(tmp, file);
   } catch { /* the record is a limit, not a duty: a folder that cannot be written only loses the limit */ }
+}
+
+/** How many cut-off attempts in a row are resumed at once before the hourly limit applies again. */
+export const MAX_RESUMES = 3;
+
+const STEP_WORDS = { start: "starting the console", install: "running the installer", repair: "repairing the installation", claude: "Claude Code repaired it" };
+
+/** True when the record is an attempt that was cut off (still "running", and the lock - checked before - is free) and may be resumed now. */
+export function attemptInterrupted(state) {
+  return !!state && state.phase === "running" && (Number(state.interrupts) || 0) < MAX_RESUMES;
+}
+
+/**
+ * The attempt record written when an attempt BEGINS. Its lastError is what a reader sees if the IDE never comes back to finish it (closed,
+ * reloaded, crashed): a sentence about that, with the step - never a claim about a cause nobody saw. Mirrored by CorvinSetup.runningAttempt.
+ */
+export function runningAttempt(prev = {}, { now = Date.now(), step = "start" } = {}) {
+  const resumed = (prev && prev.phase === "running") ? (Number(prev.interrupts) || 0) + 1 : 0;
+  return { attempts: (Number(prev && prev.attempts) || 0) + 1, lastAttemptAt: now, phase: "running", step, interrupts: resumed,
+    lastError: interruptedSentence(step) };
+}
+
+/** The sentence for an attempt that never ended. */
+export function interruptedSentence(step = "start") {
+  return `The last setup attempt did not finish: the IDE window was closed, reloaded or stopped while ${STEP_WORDS[step] || "setting CorvinOS up"}.`;
+}
+
+/** The card's note when a cut-off attempt is resumed (null when the record is no cut-off attempt). */
+export function resumeNote(state) {
+  if (!state || state.phase !== "running") return null;
+  return `${interruptedSentence(state.step || "start")} It continues now.`;
 }
 
 /**
@@ -736,4 +786,275 @@ export function errorKindOf(code, status = 0) {
   if (code === "unreachable") return "unreachable";
   if (code === "bad_url" || code === "not_loopback" || code === "tls") return "address";
   return "api";
+}
+
+// ---- which CorvinOS installation this IDE uses -------------------------------------------------------------------------------------------
+// install.ps1 / install.sh install corvinos-serve as ONE uv tool, editable from the checkout they ran in (uv tool install --editable <checkout>):
+// the shim in ~/.local/bin runs the code of THAT checkout and keeps its data in <checkout>/.corvin. A second checkout (a developer's clone, an
+// earlier IDE install into the default folder) is a second installation: whichever installer ran last owns the tool. The IDE must therefore
+// never assume ~/CorvinOS - it finds the installations and uses ONE, by a fixed order (resolveInstallDir).
+
+/** The uv tool directory of corvinos (UV_TOOL_DIR, else uv's default per platform). */
+export function uvToolDir({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  const sep = platform === "win32" ? "\\" : "/";
+  if (env.UV_TOOL_DIR) return `${env.UV_TOOL_DIR}${sep}corvinos`;
+  if (platform === "win32") return env.APPDATA ? `${env.APPDATA}\\uv\\tools\\corvinos` : "";
+  const data = env.XDG_DATA_HOME && env.XDG_DATA_HOME.startsWith("/") ? env.XDG_DATA_HOME : home ? `${home}/.local/share` : "";
+  return data ? `${data}/uv/tools/corvinos` : "";
+}
+
+/** The folder the uv tool was installed from (`editable = "..."` in uv-receipt.toml), "" when the receipt names none. */
+export function parseToolReceipt(text) {
+  const s = String(text ?? "");
+  const basic = /editable\s*=\s*"((?:[^"\\\r\n]|\\.)*)"/.exec(s);
+  if (basic) return basic[1].replace(/\\(["\\])/g, "$1");
+  const literal = /editable\s*=\s*'([^'\r\n]*)'/.exec(s);
+  return literal ? literal[1] : "";
+}
+
+/** True when `dir` holds a CorvinOS checkout (its installer, pyproject.toml and the .corvin_repo marker). */
+export function isCheckout(dir, { platform = process.platform, probe = realProbe } = {}) {
+  if (!dir) return false;
+  const sep = platform === "win32" ? "\\" : "/";
+  const at = (n) => `${dir.replace(/[\\/]+$/, "")}${sep}${n}`;
+  return probe.exists(at(platform === "win32" ? "install.ps1" : "install.sh")) && probe.exists(at("pyproject.toml")) && probe.exists(at(".corvin_repo"));
+}
+
+/** Every `name` executable on PATH and in the install places findExecutable looks at, in that order, each once. */
+export function findAllExecutables(name, platform = process.platform, env = process.env) {
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  const home = homedir();
+  const up = env.USERPROFILE ?? home;
+  const extra = platform === "win32" ? [join(up, ".local", "bin")] : [join(home, ".local", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"];
+  const dirs = [...(env.PATH ?? env.Path ?? "").split(delimiter), ...extra].filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (const d of dirs) for (const e of exts) {
+    const p = join(d, name + e);
+    const key = platform === "win32" ? p.toLowerCase() : p;
+    if (seen.has(key) || !isExe(p, platform)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
+/** The corvinos-serve shim the installers put next to uv (UV_INSTALL_DIR, else ~/.local/bin). */
+export function toolShim({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  const win = platform === "win32";
+  const dir = env.UV_INSTALL_DIR || (win ? `${env.USERPROFILE || home}\\.local\\bin` : `${home}/.local/bin`);
+  return `${dir}${win ? "\\" : "/"}corvinos-serve${win ? ".exe" : ""}`;
+}
+
+const fold = (p, platform) => {
+  const x = String(p || "").replace(/[\\/]+$/, "");
+  return platform === "win32" ? x.replace(/\//g, "\\").toLowerCase() : x;
+};
+
+/**
+ * The CorvinOS installations on this computer and the one the IDE uses. Read only. `configured` = the install directory setting ("" = unset).
+ * The order (deterministic, the first that applies):
+ *   1. the setting, when it is set (the person chose it; an empty folder there is where a new installation goes);
+ *   2. the checkout the installed corvinos-serve runs (the uv tool's editable source) - what install.ps1 / install.sh made and every
+ *      start, autostart and update uses;
+ *   3. the default folder ~/CorvinOS, when it holds a checkout;
+ *   4. another checkout a corvinos-serve on PATH belongs to (<checkout>/.venv), the first in PATH order;
+ *   5. the default folder (nothing is installed yet: a new installation goes there).
+ * Returns { dir, why, toolCheckout, serves, checkouts: [{ dir, from }], others } - `others` = the checkouts that are NOT used.
+ */
+export function findInstallations({ configured = "", platform = process.platform, env = process.env, home = homedir(), probe = realProbe,
+  readText = (f) => readFileSync(f, "utf8"), serves = null } = {}) {
+  const sep = platform === "win32" ? "\\" : "/";
+  const def = `${home.replace(/[\\/]+$/, "")}${sep}CorvinOS`;
+  let toolCheckout = "";
+  const tool = uvToolDir({ platform, env, home });
+  if (tool) { try { toolCheckout = parseToolReceipt(readText(`${tool}${sep}uv-receipt.toml`)); } catch { toolCheckout = ""; } }
+  // uv writes the Windows path with forward slashes (measured on a runner: editable = "C:/Users/runneradmin/CorvinOS")
+  if (platform === "win32") toolCheckout = toolCheckout.replace(/\//g, "\\");
+  const found = serves ?? findAllExecutables("corvinos-serve", platform, env);
+  const checkouts = [];
+  const add = (dir, from) => {
+    if (!dir || !isCheckout(dir, { platform, probe })) return;
+    const k = fold(dir, platform);
+    const had = checkouts.find((c) => fold(c.dir, platform) === k);
+    if (had) { if (!had.from.includes(from)) had.from.push(from); } else checkouts.push({ dir: dir.replace(/[\\/]+$/, ""), from: [from] });
+  };
+  const venvOf = (p) => { const m = /^(.*)[\\/]\.venv[\\/](?:Scripts|bin)[\\/]corvinos-serve(?:\.exe|\.cmd)?$/i.exec(p); return m ? m[1] : ""; };
+  if (configured) add(configured, "setting");
+  add(toolCheckout, "uv tool");
+  add(def, "default folder");
+  for (const s of found) add(venvOf(s), `venv of ${s}`);
+  let chosen;
+  if (configured) chosen = { dir: configured.replace(/[\\/]+$/, ""), why: "the install directory setting" };
+  else if (toolCheckout && isCheckout(toolCheckout, { platform, probe })) chosen = { dir: toolCheckout.replace(/[\\/]+$/, ""), why: "the installed corvinos-serve runs this checkout" };
+  else if (isCheckout(def, { platform, probe })) chosen = { dir: def, why: "the default folder" };
+  else {
+    const other = checkouts.find((c) => c.from.some((f) => f.startsWith("venv of ")));
+    chosen = other ? { dir: other.dir, why: "the only CorvinOS checkout a corvinos-serve on PATH belongs to" } : { dir: def, why: "the default folder (no CorvinOS found yet)" };
+  }
+  const others = checkouts.filter((c) => fold(c.dir, platform) !== fold(chosen.dir, platform)).map((c) => c.dir);
+  return { ...chosen, toolCheckout, serves: found, checkouts, others };
+}
+
+/**
+ * The corvinos-serve that belongs to the installation in `dir`: the installers' shim when the uv tool runs that checkout, else the checkout's
+ * own .venv one, else the first on PATH (null when there is none). Deterministic: PATH order decides only when nothing else does.
+ */
+export function serveFor(inst, { platform = process.platform, env = process.env, home = homedir(), probe = realProbe } = {}) {
+  const win = platform === "win32";
+  const shim = toolShim({ platform, env, home });
+  if (inst.toolCheckout && fold(inst.toolCheckout, platform) === fold(inst.dir, platform) && probe.exists(shim)) return shim;
+  const venv = `${inst.dir}${win ? "\\.venv\\Scripts\\corvinos-serve.exe" : "/.venv/bin/corvinos-serve"}`;
+  if (probe.exists(venv)) return venv;
+  return (inst.serves && inst.serves[0]) || null;
+}
+
+// ---- why an installer run failed: the cause, in a sentence, from its own output ----------------------------------------------------------
+const INSTALL_CAUSES = [
+  [/running scripts is disabled on this system|about_Execution_Policies|PSSecurityException|cannot be loaded because running scripts/i,
+    "Windows does not allow PowerShell scripts on this computer (an execution policy set by Group Policy), so install.ps1 cannot run. This is your organisation's setting and the IDE does not work around it: ask your administrator to allow scripts for your user (RemoteSigned), then the setup continues by itself."],
+  [/This program is blocked by group policy|blocked by your system administrator|AppLocker|Software Restriction Policies|0x800704EC/i,
+    "A program the installer needs was blocked by a policy of this computer (AppLocker / Software Restriction). Ask your administrator to allow the CorvinOS folders (%USERPROFILE%\\.local\\bin, %APPDATA%\\uv, the install folder)."],
+  [/There is not enough space|No space left on device|ENOSPC|disk is full/i, "The disk is full. Free some space, then the setup continues where it stopped."],
+  [/Filename too long|path too long|MAX_PATH|The filename or extension is too long/i, "A path became too long for Windows. Choose a shorter install folder (setting corvinos.install.directory), for example C:\\CorvinOS."],
+  [/Could not resolve host|getaddrinfo|Name or service not known|Connection timed out|unable to access 'https|SSL certificate problem|CERTIFICATE_VERIFY_FAILED|proxy/i,
+    "The download failed: the network, a proxy or TLS inspection blocks it (check HTTPS_PROXY / the system proxy). The setup continues where it stopped once the network works."],
+  [/Access is denied|os error 5|being used by another process|EBUSY|EPERM/i,
+    "A file of CorvinOS was locked or not writable (a running CorvinOS process, an antivirus scan, or files created by an elevated run). Close CorvinOS terminals; the setup retries by itself."],
+  [/is held by .* port|address already in use|EADDRINUSE|Only one usage of each socket address/i, "The console's port is held by another program. The setup diagnostics name it."],
+];
+
+/** The cause of a failed installer run as one sentence ("" when the output names none of the known ones). */
+export function installFailureCause(log) {
+  const s = String(log ?? "");
+  for (const [re, why] of INSTALL_CAUSES) if (re.test(s)) return why;
+  return "";
+}
+
+/** The last meaningful lines of a log (no blank lines, no PowerShell transcript frame), at most `n` lines and 600 characters. */
+export function logTail(text, n = 6, max = 600) {
+  const lines = String(text ?? "").replace(/\u0000/g, "").replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").split(/\r?\n/)
+    .map((l) => l.trimEnd()).filter((l) => l.trim() && !/^\*{5,}|^(Windows PowerShell transcript|Start time|End time|Username|RunAs User|Configuration Name|Machine|Host Application|Process ID|PSVersion|PSEdition|PSCompatibleVersions|BuildVersion|CLRVersion|WSManStackVersion|PSRemotingProtocolVersion|SerializationVersion|Transcript started)\b/.test(l));
+  return lines.slice(-n).join("\n").slice(-max);
+}
+
+// ---- the port: which program holds it ----------------------------------------------------------------------------------------------------
+/**
+ * The command that names the program listening on `port` (read only). Windows: Get-NetTCPConnection + Win32_Process; elsewhere lsof.
+ * The host runs it and passes the output to parsePortOwner.
+ */
+export function portOwnerCommand(port, platform = process.platform) {
+  const p = Number(port) || DEFAULT_PORT;
+  if (platform === "win32") {
+    return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command",
+      `$c = Get-NetTCPConnection -LocalPort ${p} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $w = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $c.OwningProcess) -ErrorAction SilentlyContinue; [Console]::Out.Write(("pid=" + $c.OwningProcess + "\`nname=" + $w.Name + "\`npath=" + $w.ExecutablePath + "\`ncmd=" + $w.CommandLine)) }`] };
+  }
+  return { file: "lsof", args: ["-nP", `-iTCP:${p}`, "-sTCP:LISTEN", "-F", "pcn"] };
+}
+
+/** { pid, name, path, cmd, corvin } from portOwnerCommand's output, null when nobody listens (or it could not be read). */
+export function parsePortOwner(out, platform = process.platform) {
+  const s = String(out ?? "");
+  if (platform === "win32") {
+    const get = (k) => { const m = new RegExp(`^${k}=(.*)$`, "m").exec(s); return m ? m[1].trim() : ""; };
+    const pid = Number(get("pid"));
+    if (!pid) return null;
+    const o = { pid, name: get("name"), path: get("path"), cmd: get("cmd").slice(0, 300) };
+    return { ...o, corvin: /corvin/i.test(`${o.name} ${o.path} ${o.cmd}`) };
+  }
+  const pid = Number((/^p(\d+)/m.exec(s) || [])[1]);
+  if (!pid) return null;
+  const name = ((/^c(.*)$/m.exec(s) || [])[1] || "").trim();
+  return { pid, name, path: "", cmd: "", corvin: /corvin|python/i.test(name) };
+}
+
+/** The card's sentence for a port held by a program that is not CorvinOS. */
+export function portHeldSentence(owner, port) {
+  const who = `${owner.name || "a program"} (PID ${owner.pid}${owner.path ? `, ${owner.path}` : ""})`;
+  return `Port ${port} is in use by ${who}, which is not a CorvinOS console, so CorvinOS cannot start there. Close that program, or set corvinos.consoleUrl to another port (for example http://127.0.0.1:${Number(port) === 8766 ? 8767 : 8766}); the setup then continues by itself.`;
+}
+
+// ---- the diagnostics report ---------------------------------------------------------------------------------------------------------------
+export const DIAGNOSTICS_FILE = "setup-diagnostics.txt";
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Removes personal data and secrets from text that leaves the person's view (the diagnostics report, the prompt of the repair agent):
+ * the home folder, the user and computer name, e-mail addresses, IP addresses other than loopback, and anything shaped like a key, token,
+ * password or session. Over-redacts on purpose: a report that misses a path is still useful, one that leaks a token is not.
+ */
+export function redact(text, { home = homedir(), user = "", host = "" } = {}) {
+  let s = String(text ?? "");
+  const variants = (p) => (p ? [...new Set([p, p.replace(/\\/g, "/"), p.replace(/\//g, "\\"), p.replace(/\\/g, "\\\\")])] : []);
+  for (const v of variants(home).sort((a, b) => b.length - a.length)) if (v.length > 2) s = s.replace(new RegExp(escapeRe(v), "gi"), "<home>");
+  s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "<secret>");
+  s = s.replace(/\b(sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[abprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})/g, "<secret>");
+  s = s.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <secret>");
+  s = s.replace(/((?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|authorization|cookie|session[_-]?id|credential|private[_-]?key)["']?\s*[:=]\s*["']?)([^\s"',;&]{3,})/gi, "$1<secret>");
+  s = s.replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1<secret>@");
+  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>");
+  s = s.replace(/\b(?!127\.)(?!0\.0\.0\.0)(\d{1,3}\.){3}\d{1,3}\b/g, "<ip>");
+  if (user && user.length >= 2) s = s.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(user)}(?![A-Za-z0-9])`, "gi"), "<user>");
+  if (host && host.length >= 2) s = s.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(host)}(?![A-Za-z0-9])`, "gi"), "<computer>");
+  return s;
+}
+
+/**
+ * The setup diagnostics report: what the setup knows, as plain text, already redacted (redact()). `facts` is gathered by the host; every
+ * field is optional. Pure.
+ */
+export function diagnosticsReport(facts = {}, { now = Date.now(), home = homedir(), user = "", host = "" } = {}) {
+  const f = facts;
+  const lines = [];
+  const kv = (k, v) => lines.push(`${k.padEnd(22)} ${v === undefined || v === null || v === "" ? "-" : v}`);
+  lines.push("CorvinOS setup diagnostics");
+  lines.push("Personal data and secrets are removed (home folder, user and computer name, e-mail and IP addresses, keys and tokens).");
+  lines.push("");
+  kv("created", new Date(now).toISOString());
+  kv("why", f.reason);
+  kv("plugin", `${f.host || "vscode"} ${f.version || ""}`.trim());
+  kv("system", `${f.platform || process.platform} ${f.release || ""} ${f.arch || ""}`.trim());
+  kv("elevated (admin)", f.elevated === true ? "yes" : f.elevated === false ? "no" : "unknown");
+  kv("console address", f.base);
+  kv("console probe", f.probe ? `${f.probe.state} (${f.probe.kind}${f.probe.status ? `, HTTP ${f.probe.status}` : ""})` : "");
+  kv("port owner", f.portOwner ? `${f.portOwner.name || "?"} PID ${f.portOwner.pid}${f.portOwner.corvin ? " (CorvinOS)" : " (not CorvinOS)"}${f.portOwner.path ? ` ${f.portOwner.path}` : ""}` : "nobody listens");
+  lines.push("");
+  lines.push("== installations");
+  const i = f.installations || {};
+  kv("used", i.dir ? `${i.dir} (${i.why})` : "");
+  kv("uv tool runs", i.toolCheckout || "(no uv tool receipt)");
+  kv("corvinos-serve used", f.serve);
+  for (const s of i.serves || []) kv("corvinos-serve found", s);
+  for (const c of i.checkouts || []) kv("checkout", `${c.dir} [${c.from.join(", ")}]`);
+  if ((i.others || []).length) lines.push(`NOTE: ${i.others.length + 1} CorvinOS installations exist. Only ${i.dir} is used; the others are left untouched (${i.others.join("; ")}).`);
+  kv("git", f.git);
+  kv("claude", f.claude);
+  kv("install dir problem", f.folderProblem);
+  lines.push("");
+  lines.push("== the last attempt");
+  kv("record", f.record ? JSON.stringify(f.record) : "");
+  kv("card says", f.hint);
+  kv("start method", (f.startTrail || []).join(" -> "));
+  kv("start PID", f.servePid);
+  kv("start exit", f.serveExit);
+  kv("claude repair", f.claudeNote);
+  const block = (title, text) => { if (text && String(text).trim()) { lines.push(""); lines.push(`== ${title}`); lines.push(String(text).trim()); } };
+  block("console start output (tail)", f.startLog);
+  block("installer output (tail)", f.installLog);
+  block("claude code repair output (tail)", f.claudeLog);
+  return redact(lines.join("\n") + "\n", { home, user, host });
+}
+
+/** Writes the report as `setup-diagnostics.txt` in `dir` (the per-user folder of the automatic setup). Returns the path, "" when it failed. */
+export function writeDiagnostics(dir, text) {
+  if (!dir) return "";
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, DIAGNOSTICS_FILE);
+    const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    writeFileSync(tmp, text, { mode: 0o600 });
+    renameSync(tmp, file);
+    return file;
+  } catch { return ""; }
 }

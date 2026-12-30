@@ -1079,6 +1079,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     <button id="setup-install" type="button" class="primary">Install CorvinOS</button>
     <button id="setup-repair" type="button" hidden>Repair (run the installer again)</button>
     <button id="setup-show" type="button" hidden>Show the terminal</button>
+    <button id="setup-diag" type="button" hidden>Diagnostics report</button>
     <button id="setup-close" type="button" hidden>Close</button>
   </div>
   <div id="setup-steps" class="su-steps" role="list" aria-label="Setup steps"></div>
@@ -1462,6 +1463,8 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
       if (canRepair && !autoMode) actions.push({ id: "repair", label: "Repair (run the installer again)" });
     }
     if ((offline || repairing) && terminal && (installing || failed)) actions.push({ id: "show", label: `Show the ${place}` });
+    // a host that writes the setup diagnostics report (s.diagnostics) offers it on every card that says the setup did not work
+    if (s && s.diagnostics === true && !busy && (failed || precheck)) actions.push({ id: "diagnostics", label: "Diagnostics report" });
     if (connected && !repairing) actions.push({ id: "dismiss", label: "Close" });
 
     let help = "";
@@ -2830,6 +2833,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   const setupInstall = $("setup-install");
   const setupRepair = $("setup-repair");
   const setupShow = $("setup-show");
+  const setupDiag = $("setup-diag");
   const setupClose = $("setup-close");
   const connBar = $("conn-bar");
   const model = window.CorvinOnboardModel;
@@ -4109,6 +4113,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   setupInstall.addEventListener("click", () => post({ type: "installCorvin" }));
   setupRepair.addEventListener("click", () => post({ type: "installCorvin", repair: true }));
   setupShow.addEventListener("click", () => post({ type: "showInstaller" }));
+  if (setupDiag) setupDiag.addEventListener("click", () => post({ type: "setupDiagnostics" }));
   setupClose.addEventListener("click", () => { state.ran = false; renderSetup(); });
 
   // The connection dots: Claude Code and the Corvin console, one tiny dot each. No text: the sentence is the dot's tooltip and its accessible
@@ -4135,7 +4140,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
   // It replaces the old one-line setup card; the host's facts arrive in state.setup, every sentence comes from onboard-model.js.
   let setupTick = null;
   let readyTimer = null;
-  const ACTION_BUTTONS = { install: setupInstall, repair: setupRepair, show: setupShow, dismiss: setupClose };
+  const ACTION_BUTTONS = { install: setupInstall, repair: setupRepair, show: setupShow, diagnostics: setupDiag, dismiss: setupClose };
   function renderSetup() {
     const v = model ? model.onboardingView({ setup: state.setup, conn: state.conn, now: Date.now(), ran: state.ran, connectError: state.connectError, consoleUi: state.consoleUi }) : null;
     if (!v) {
@@ -4188,6 +4193,7 @@ th[aria-sort="ascending"] .tvtb-sort, th[aria-sort="descending"] .tvtb-sort { co
     }
     const wanted = new Map(v.actions.map((a) => [a.id, a]));
     for (const [id, b] of Object.entries(ACTION_BUTTONS)) {
+      if (!b) continue;
       const a = wanted.get(id);
       b.hidden = !a;
       if (!a) continue;
