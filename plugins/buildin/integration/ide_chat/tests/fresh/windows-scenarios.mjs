@@ -38,7 +38,10 @@ async function consoleStatus() {
 /** One run of the real host. Its stdout is one JSON verdict (host-in-fresh-system.mjs); stderr goes to the job log as it comes. */
 function host(args, { settings = null, env = {} } = {}) {
   return new Promise((resolve) => {
-    const e = { ...process.env, ...env };
+    const e = { ...process.env };
+    // Windows names are case-insensitive: one Path key, never "Path" and "PATH" side by side
+    if (env.Path !== undefined) for (const k of Object.keys(e)) if (/^path$/i.test(k)) delete e[k];
+    Object.assign(e, env);
     if (settings) e.CORVIN_HOST_SETTINGS = JSON.stringify(settings); else delete e.CORVIN_HOST_SETTINGS;
     const c = spawn(process.execPath, [join(here, "host-in-fresh-system.mjs"), ...args], { env: e, stdio: ["ignore", "pipe", "inherit"] });
     let out = "";
@@ -65,7 +68,8 @@ function layout(tag) {
     "'--- editable .pth'; Get-ChildItem (Join-Path $env:APPDATA 'uv\\tools\\corvinos\\Lib\\site-packages') -Filter '*.pth' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ': ' + (Get-Content $_.FullName -Raw) }",
     "'--- scheduled tasks'; Get-ScheduledTask -TaskPath '\\CorvinOS\\' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName + ' ' + $_.State + ' ' + (($_.Actions | ForEach-Object { $_.Execute + ' ' + $_.Arguments }) -join ' | ') }",
     "'--- startup launchers'; Get-ChildItem ([Environment]::GetFolderPath('Startup')) -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }",
-    "'--- CORVIN_HOME candidates'; foreach ($d in @((Join-Path $env:USERPROFILE '.corvin'), (Join-Path $env:USERPROFILE 'CorvinOS\\.corvin'))) { $d + ' exists=' + (Test-Path $d) }",
+    "'--- CORVIN_HOME candidates'; foreach ($d in @((Join-Path $env:USERPROFILE '.corvin'), (Join-Path $env:USERPROFILE 'CorvinOS\\.corvin'), (Join-Path $env:USERPROFILE 'my projects\\CorvinOS\\.corvin'))) { $d + ' exists=' + (Test-Path $d); if (Test-Path $d) { '   ' + ((Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '); $t = Join-Path $d 'tenants'; if (Test-Path $t) { '   tenants: ' + ((Get-ChildItem -LiteralPath $t -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ') } } }",
+    "'--- running CorvinOS processes'; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'corvin' -and $_.ProcessId -ne $PID } | ForEach-Object { '' + $_.ProcessId + ' ' + $_.Name + ' ' + $_.CommandLine }",
     "'--- user PATH'; [Environment]::GetEnvironmentVariable('Path','User')",
   ].join("; "));
   console.error(`========== layout (${tag})\n${r.stdout}${r.stderr}`);
@@ -113,7 +117,7 @@ const scenarios = {
     stopConsole();
     const marker = join(tmpdir(), "corvin-ide-marker.txt");
     const k = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "win-job.ps1"), "-Marker", marker, "-Want", "starting",
-      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "1", "-Arguments", "--minutes", "10"], { stdio: "inherit", timeout: 15 * 60_000 });
+      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "1", "-HostArgs", "--minutes 10"], { stdio: "inherit", timeout: 15 * 60_000 });
     step("the IDE was closed while the console was starting", k.status === 0, { exit: k.status });
     await new Promise((r) => setTimeout(r, 45_000));
     const survived = await consoleStatus();
@@ -130,7 +134,7 @@ const scenarios = {
     if (!cloneIfBranch(defaultDir)) return step("clone", false);
     if (!(await install())) return false;
     stopConsole();
-    const squatter = spawn(process.execPath, ["-e", "require('http').createServer((q,s)=>{s.statusCode=404;s.end('not corvin')}).listen(8765,'127.0.0.1')"], { stdio: "ignore", detached: true });
+    const squatter = spawn(process.execPath, ["-e", "require('http').createServer((q,s)=>{s.statusCode=404;s.end('someone else')}).listen(8765,'127.0.0.1')"], { stdio: "ignore", detached: true });
     squatter.unref();
     await new Promise((r) => setTimeout(r, 2000));
     const r = await host(["--minutes", "6", "--expect", "stuck", "--expect-hint", "8765[^\\n]*node(\\.exe)?|node(\\.exe)?[^\\n]*8765"]);
@@ -142,9 +146,12 @@ const scenarios = {
   // Windows PowerShell 5.1 (powershell.exe) is not reachable, only PowerShell 7 (pwsh.exe): install and start must still work.
   async "pwsh-only"() {
     const path = (process.env.Path || process.env.PATH || "").split(";").filter((d) => d && !/WindowsPowerShell/i.test(d)).join(";");
-    const env = { Path: path, PATH: path };
-    const pwsh = spawnSync("where.exe", ["pwsh"], { encoding: "utf8", env }).stdout.trim();
-    const p51 = spawnSync("where.exe", ["powershell"], { encoding: "utf8", env });
+    const env = { Path: path };
+    const probeEnv = { ...process.env };
+    for (const k of Object.keys(probeEnv)) if (/^path$/i.test(k)) delete probeEnv[k];
+    probeEnv.Path = path;
+    const pwsh = spawnSync("where.exe", ["pwsh"], { encoding: "utf8", env: probeEnv }).stdout.trim();
+    const p51 = spawnSync("where.exe", ["powershell"], { encoding: "utf8", env: probeEnv });
     say(`pwsh: ${pwsh || "none"}; powershell.exe reachable: ${p51.status === 0}`);
     if (!cloneIfBranch(defaultDir)) return step("clone", false);
     const r = await host(["--minutes", "30"], { env });
@@ -179,20 +186,22 @@ const scenarios = {
     if (!cloneIfBranch(defaultDir)) return step("clone", false);
     if (!(await install())) return false;
     stopConsole();
+    // Deny "Execute Methods" (WBEM_METHOD_EXECUTE) on root\cimv2 to this user, and keep the installer's autostart task from being the way
+    // out: the start must then go through what is left (a one-shot scheduled task) and still outlive the IDE.
     const deny = ps([
       "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-      "$ss = Get-WmiObject -Namespace root/cimv2 -Class __SystemSecurity",
-      "$sd = $ss.GetSecurityDescriptor().Descriptor",
-      "$t = ([wmiclass]'Win32_Trustee').CreateInstance(); $t.SIDString = $sid",
-      "$ace = ([wmiclass]'Win32_ACE').CreateInstance(); $ace.AccessMask = 2; $ace.AceType = 1; $ace.AceFlags = 0; $ace.Trustee = $t",
+      "$sd = (Invoke-WmiMethod -Namespace root\\cimv2 -Path '__SystemSecurity=@' -Name GetSecurityDescriptor).Descriptor",
+      "$t = ([wmiclass]'root\\cimv2:Win32_Trustee').CreateInstance(); $t.SIDString = $sid",
+      "$ace = ([wmiclass]'root\\cimv2:Win32_ACE').CreateInstance(); $ace.AccessMask = 2; $ace.AceType = 1; $ace.AceFlags = 0; $ace.Trustee = $t",
       "$sd.DACL = @($ace) + @($sd.DACL)",
-      "$r = $ss.SetSecurityDescriptor($sd); 'SetSD ' + $r.ReturnValue",
-      "$x = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /c exit 0' } -ErrorAction SilentlyContinue; 'Create now returns: ' + $(if ($x) { $x.ReturnValue } else { 'error' })",
+      "$r = Invoke-WmiMethod -Namespace root\\cimv2 -Path '__SystemSecurity=@' -Name SetSecurityDescriptor -ArgumentList $sd; 'SetSD ' + $r.ReturnValue",
+      "try { $x = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /c exit 0' } -ErrorAction Stop; 'Create now returns ' + $x.ReturnValue } catch { 'Create now throws: ' + $_.Exception.Message }",
+      "Get-ScheduledTask -TaskPath '\\CorvinOS\\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | ForEach-Object { 'disabled task ' + $_.TaskName }",
     ].join("; "));
     say(`WMI deny:\n${deny.stdout}${deny.stderr}`);
     const marker = join(tmpdir(), "corvin-ide-marker.txt");
     const k = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "win-job.ps1"), "-Marker", marker, "-Want", "starting",
-      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "20", "-Arguments", "--minutes", "10"], { stdio: "inherit", timeout: 15 * 60_000 });
+      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "20", "-HostArgs", "--minutes 10"], { stdio: "inherit", timeout: 15 * 60_000 });
     await new Promise((r) => setTimeout(r, 60_000));
     const status = await consoleStatus();
     step("WMI refused: the console started anyway and outlived the IDE", k.status === 0 && status === 200, { exit: k.status, consoleStatus: status });

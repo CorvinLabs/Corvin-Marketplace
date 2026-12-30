@@ -1,7 +1,7 @@
 # Runs a command the way VS Code runs its extension host on Windows: inside a job object that kills every process in it when the
 # job's last handle closes. "The IDE was closed" is then exactly what happens to the IDE's processes: the job is closed, and whatever
 # the host started without leaving the job dies with it. Used by tests/fresh/windows-scenarios.mjs (scenario ide-closed).
-#   powershell -NoProfile -ExecutionPolicy Bypass -File win-job.ps1 -Marker <file> -Want starting -Node <node.exe> -Script <host.mjs> [-Arguments ...]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File win-job.ps1 -Marker <file> -Want starting -Node <node.exe> -Script <host.mjs> [-HostArgs "--minutes 10"]
 param(
     [Parameter(Mandatory = $true)][string]$Marker,
     [Parameter(Mandatory = $true)][string]$Want,
@@ -9,8 +9,10 @@ param(
     [Parameter(Mandatory = $true)][string]$Script,
     [int]$AfterSeconds = 1,
     [int]$TimeoutSeconds = 600,
-    [string[]]$Arguments = @()
+    # the host's own arguments, one string ("--minutes 10"): a string[] parameter of -File binds only its first word
+    [string]$HostArgs = ""
 )
+$Arguments = @($HostArgs -split '\s+' | Where-Object { $_ })
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"
 using System;

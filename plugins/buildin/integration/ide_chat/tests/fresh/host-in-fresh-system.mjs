@@ -76,6 +76,8 @@ const vscodeStub = lax({
       c.stdout.on("data", (d) => appendFileSync(terminalLog, d));
       c.stderr.on("data", (d) => appendFileSync(terminalLog, d));
       c.on("exit", (code) => { t.exitStatus = { code }; log("terminal", o.name, "ended with", code); });
+      // what VS Code does when the shell cannot be started: the terminal says so and ends with exit code 1
+      c.on("error", (e) => { appendFileSync(terminalLog, `The terminal process failed to launch: ${e.message}\n`); t.exitStatus = { code: 1 }; log("terminal", o.name, "failed to launch:", e.message); });
       return t;
     },
     onDidCloseTerminal: () => ({ dispose() {} }),
