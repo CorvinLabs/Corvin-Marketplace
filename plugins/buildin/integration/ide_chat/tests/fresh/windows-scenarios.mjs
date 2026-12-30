@@ -186,22 +186,30 @@ const scenarios = {
     if (!cloneIfBranch(defaultDir)) return step("clone", false);
     if (!(await install())) return false;
     stopConsole();
-    // Deny "Execute Methods" (WBEM_METHOD_EXECUTE) on root\cimv2 to this user, and keep the installer's autostart task from being the way
-    // out: the start must then go through what is left (a one-shot scheduled task) and still outlive the IDE.
-    const deny = ps([
-      "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-      "$sd = (Invoke-WmiMethod -Namespace root\\cimv2 -Path '__SystemSecurity=@' -Name GetSecurityDescriptor).Descriptor",
-      "$t = ([wmiclass]'root\\cimv2:Win32_Trustee').CreateInstance(); $t.SIDString = $sid",
-      "$ace = ([wmiclass]'root\\cimv2:Win32_ACE').CreateInstance(); $ace.AccessMask = 2; $ace.AceType = 1; $ace.AceFlags = 0; $ace.Trustee = $t",
-      "$sd.DACL = @($ace) + @($sd.DACL)",
-      "$r = Invoke-WmiMethod -Namespace root\\cimv2 -Path '__SystemSecurity=@' -Name SetSecurityDescriptor -ArgumentList $sd; 'SetSD ' + $r.ReturnValue",
-      "try { $x = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /c exit 0' } -ErrorAction Stop; 'Create now returns ' + $x.ReturnValue } catch { 'Create now throws: ' + $_.Exception.Message }",
-      "Get-ScheduledTask -TaskPath '\\CorvinOS\\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | ForEach-Object { 'disabled task ' + $_.TaskName }",
-    ].join("; "));
-    say(`WMI deny:\n${deny.stdout}${deny.stderr}`);
+    // WMI answers Win32_Process.Create with ReturnValue 2 (access denied), as on the managed machine where it was measured. (Denying
+    // "Execute Methods" in the WMI namespace security does not bind an administrator: measured on the runner, Create still returned 0.)
+    // A stand-in powershell.exe / pwsh.exe first on PATH refuses exactly that call and passes every other one to the real PowerShell.
+    // The installer's autostart task is disabled too, so the start must go through what is left and still outlive the IDE.
+    const shimDir = join(tmpdir(), "wmi-refuses");
+    mkdirSync(shimDir, { recursive: true });
+    const csc = join(process.env.WINDIR || "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    const built = spawnSync(csc, ["/nologo", `/out:${join(shimDir, "powershell.exe")}`, join(here, "wmi-refuses.cs")], { encoding: "utf8" });
+    say(`csc: ${built.status} ${built.stdout}${built.stderr}`);
+    spawnSync("cmd.exe", ["/c", "copy", "/y", join(shimDir, "powershell.exe"), join(shimDir, "pwsh.exe")], { stdio: "ignore" });
+    const realPwsh = (spawnSync("where.exe", ["pwsh"], { encoding: "utf8" }).stdout || "").split(/\r?\n/)[0].trim();
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key];
+    env.Path = `${shimDir};${process.env.Path || process.env.PATH || ""}`;
+    env.CORVIN_REAL_POWERSHELL = join(process.env.WINDIR || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    env.CORVIN_REAL_PWSH = realPwsh || env.CORVIN_REAL_POWERSHELL;
+    const check = spawnSync("powershell.exe", ["-NoProfile", "-Command", "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /c exit 0' }; 'rv=' + $r.ReturnValue"], { encoding: "utf8", env });
+    say(`WMI through the stand-in: exit ${check.status} ${String(check.stdout).trim()}`);
+    step("the stand-in refuses WMI process creation like a managed machine", check.status === 3 && /rv=2/.test(check.stdout), { stdout: String(check.stdout).trim() });
+    const dis = ps("Get-ScheduledTask -TaskPath '\\CorvinOS\\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | ForEach-Object { 'disabled task ' + $_.TaskName }");
+    say(String(dis.stdout).trim());
     const marker = join(tmpdir(), "corvin-ide-marker.txt");
     const k = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "win-job.ps1"), "-Marker", marker, "-Want", "starting",
-      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "20", "-HostArgs", "--minutes 10"], { stdio: "inherit", timeout: 15 * 60_000 });
+      "-Node", process.execPath, "-Script", join(here, "host-in-fresh-system.mjs"), "-AfterSeconds", "20", "-HostArgs", "--minutes 10"], { stdio: "inherit", timeout: 15 * 60_000, env });
     await new Promise((r) => setTimeout(r, 60_000));
     const status = await consoleStatus();
     step("WMI refused: the console started anyway and outlived the IDE", k.status === 0 && status === 200, { exit: k.status, consoleStatus: status });
