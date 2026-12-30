@@ -2506,7 +2506,13 @@ class ChatController {
       return;
     }
     this._poll = setInterval(async () => {
-      if (Date.now() > until && stillStarting && Date.now() < hardUntil && stillStarting()) until = Math.min(hardUntil, Date.now() + 60_000);
+      if (Date.now() > until && stillStarting && Date.now() < hardUntil) {
+        if (this._stillAsking) return;                  // one look at a time: the tick that asks decides
+        this._stillAsking = true;
+        let still = false;
+        try { still = !!(await stillStarting()); } catch { still = false; } finally { this._stillAsking = false; }
+        if (still) until = Math.min(hardUntil, Date.now() + 60_000);
+      }
       if (Date.now() > until) {
         clearInterval(this._poll);
         this._poll = null;
@@ -2865,7 +2871,8 @@ class ChatController {
     let crashed = null;
     try {
       setup.writeAutoState(stateDir, attempt);
-      if (resumed) { this.setup = { ...(this.setup || {}), hint: resumed, hintKind: "run" }; this.postState(); }
+      // said in the setup output, not on the card: a "run" hint before the start sets its busy state reads as a failure for a moment
+      if (resumed) this.setupOutput().appendLine(`${new Date().toISOString()} ${resumed}`);
       if (!manual) this.autoNoticeOnce();
       for (let round = 0; round < 2 && !ok; round++) {
         if (round > 0) {
@@ -3054,6 +3061,21 @@ class ChatController {
       if (lock) setup.releaseAutoLock(stateDir, lock.info);
       this.postState();
     }
+  }
+
+  /** True when a corvinos-serve for `port` runs (a console started by the installer's task, whose PID the IDE does not get). */
+  async serveProcessAlive(port) {
+    if (process.platform === "win32") {
+      const q = `@(Get-CimInstance Win32_Process -Filter "Name='corvinos-serve.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '--port ${Number(port)}( |$)' }).Count`;
+      for (const shell of ["powershell.exe", "pwsh.exe"]) {
+        const r = await runToEnd(shell, ["-NoProfile", "-NonInteractive", "-Command", q], { timeout: 20_000 });
+        if (r.error === "ENOENT") continue;
+        return r.status === 0 && Number(r.stdout.trim()) > 0;
+      }
+      return false;
+    }
+    const r = await runToEnd("pgrep", ["-f", `corvinos-serve.*--port ${Number(port)}( |$)`], { timeout: 10_000 });
+    return r.status === 0;
   }
 
   /** The "CorvinOS Setup" output channel: what the automatic setup and the repair agent do, line by line. */
@@ -3380,7 +3402,8 @@ class ChatController {
     // While the process it was started in lives, a slow first boot is waited for (up to START_MAX_MINUTES); a start whose process is not
     // known (the autostart task) is judged by the console alone, after START_WAIT_MINUTES.
     await this.waitForConsole(START_WAIT_MINUTES, {
-      stillStarting: () => !!pid && pidAlive(pid), hardMaxMinutes: START_MAX_MINUTES,
+      // the process it was started in when that is known (WMI, a child); else (the autostart task) a corvinos-serve for this port
+      stillStarting: async () => (pid ? pidAlive(pid) : this.serveProcessAlive(port)), hardMaxMinutes: START_MAX_MINUTES,
       onTimeout: () => {
         const tail = this.startLogTail(logPath);
         return `The console did not answer within ${pid && pidAlive(pid) ? START_MAX_MINUTES : START_WAIT_MINUTES} minutes${pid && pidAlive(pid) ? " although its process still runs" : ""} (started by: ${(this._startTrail || []).slice(-1)[0] || "?"}).${tail ? ` Its last output: ${tail}` : ""}`;
