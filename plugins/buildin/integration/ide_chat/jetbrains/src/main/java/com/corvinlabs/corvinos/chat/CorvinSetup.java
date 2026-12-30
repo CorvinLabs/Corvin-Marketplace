@@ -892,8 +892,16 @@ public final class CorvinSetup {
         if (at == 0 || now - at >= AUTO_LOCK_STALE_MINUTES * 60_000L || at - now > 60_000L) {
             return false;
         }
+        // a holder that beats (VS Code) and stopped beating is gone, whatever its PID says (Windows reuses PIDs); this IDE writes no beat
+        long beat = num(info, "beatAt");
+        if (beat != 0 && now - beat > AUTO_LOCK_BEAT_STALE_SECONDS * 1000L) {
+            return false;
+        }
         return alive.test(num(info, "pid"));
     }
+
+    /** Mirrors setup.mjs AUTO_LOCK_BEAT_STALE_SECONDS. */
+    public static final int AUTO_LOCK_BEAT_STALE_SECONDS = 70;
 
     public static com.google.gson.JsonObject readAutoLock(String dir) {
         return dir == null || dir.isEmpty() ? null : readJsonFile(Path.of(dir, AUTO_LOCK_FILE));
