@@ -73,6 +73,7 @@ const EXEMPT = {
   "vscode/test/windows-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=windows), which asks liveConsoleTarget()"],
   "vscode/test/upgrade-place-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=upgrade-place), which asks liveConsoleTarget()"],
   "vscode/test/layout-diag-suite.js":[/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=layout-diag), which asks liveConsoleTarget()"],
+  "vscode/test/running-suite.js": [/assert\.ok\(process\.env\.CORVIN_URL && home && claude, "CORVIN_URL, CORVIN_E2E_HOME/, "started only by run.js (CORVIN_E2E_SUITE=running), which asks liveConsoleTarget()"],
   "vscode/test/reclick-suite.js":[/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=reclick), which asks liveConsoleTarget()"],
   "vscode/test/console-workspace-suite.js":[/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=console-workspace), which asks liveConsoleTarget()"],
   "vscode/test/sidebar-suite.js":[/assert\.ok\(process\.env\.CORVIN_URL, "CORVIN_URL names the console/, "started only by run.js (CORVIN_E2E_SUITE=sidebar), which asks liveConsoleTarget()"],

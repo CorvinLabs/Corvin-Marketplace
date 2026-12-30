@@ -2846,14 +2846,18 @@ class ChatController {
         vscode.window.showWarningMessage(`CorvinOS could not be set up automatically. ${h ? h.hint : ""}`, "Open CorvinOS chat")
           .then((pick) => { if (pick === "Open CorvinOS chat") this.showChat().catch(() => {}); }, () => {});
       }
-      if (plan.reason === "attempt-in-progress") this.waitForConsole(setup.INSTALL_WAIT_MINUTES + setup.AFTER_INSTALL_WAIT_MINUTES).catch(() => {});
+      if (plan.reason === "attempt-in-progress") {
+        this.waitForConsole(setup.INSTALL_WAIT_MINUTES + setup.AFTER_INSTALL_WAIT_MINUTES).catch(() => {});
+        this.armRecheck();                 // a holder that stops beating (its IDE was closed) is taken over by the next look
+      }
       return;
     }
     this._autoHint = null;
-    const lock = setup.acquireAutoLock(stateDir, { host: "vscode" });
+    const lock = this.takeLock(setup, stateDir);
     if (!lock.ok && lock.info) {
       this.sayAutoPlan(setup, { action: "none", reason: "attempt-in-progress" }, state, dir);
       this.waitForConsole(setup.INSTALL_WAIT_MINUTES + setup.AFTER_INSTALL_WAIT_MINUTES).catch(() => {});
+      this.armRecheck();
       return;
     }
     // The lock cannot be written at all (no user folder, no rights): nothing runs on its own; a "Set CorvinOS up now" the person chose runs anyway.
@@ -2917,7 +2921,7 @@ class ChatController {
           this._autoHint = null;
         }
       } finally {
-        setup.releaseAutoLock(stateDir, lock.info);
+        this.giveLock(setup, stateDir, lock.info);
       }
     }
     // a console that was just started can answer without its web interface (an interrupted build before it stopped)
@@ -2948,7 +2952,7 @@ class ChatController {
     const stateDir = setup.autoStateDir();
     const state = setup.readAutoState(stateDir);
     if (state.attempts && Date.now() - state.lastAttemptAt < setup.AUTO_RETRY_MINUTES * 60_000) return false;
-    const lock = setup.acquireAutoLock(stateDir, { host: "vscode" });
+    const lock = this.takeLock(setup, stateDir);
     if (!lock.ok) return false;
     let attempt = setup.runningAttempt(state, { step: "repair" });
     let up = false;
@@ -2974,7 +2978,7 @@ class ChatController {
         const why = `${(this.setup && this.setup.hint) || "The web interface repair did not finish."}${report ? ` Details: ${report}` : ""}`;
         setup.writeAutoState(stateDir, { ...attempt, phase: "failed", lastError: why });
       }
-      setup.releaseAutoLock(stateDir, lock.info);
+      this.giveLock(setup, stateDir, lock.info);
     }
   }
 
@@ -3013,7 +3017,7 @@ class ChatController {
     if (!status.loggedIn && !status.unknown) return skip("Claude Code is not signed in");
     if (await isElevated()) return skip("this IDE runs with administrator rights, and the repair agent never runs elevated");
     const stateDir = setup.autoStateDir();
-    const lock = locked ? null : setup.acquireAutoLock(stateDir, { host: "vscode" });
+    const lock = locked ? null : this.takeLock(setup, stateDir);
     if (lock && !lock.ok) return skip("another window runs a setup");
     this._fallbackBusy = true;
     const logPath = path.join(stateDir || os.tmpdir(), "claude-repair.log");
@@ -3058,9 +3062,29 @@ class ChatController {
     } finally {
       this._fallbackBusy = false;
       this.setupBusy = null;
-      if (lock) setup.releaseAutoLock(stateDir, lock.info);
+      if (lock) this.giveLock(setup, stateDir, lock.info);
       this.postState();
     }
+  }
+
+  /**
+   * Takes the setup lock shared by every window and both IDEs, and beats it while this window holds it (setup.mjs beatAutoLock): an IDE
+   * that is closed stops beating, so the next one does not wait for a setup nobody runs - a PID alone cannot tell, Windows reuses them.
+   */
+  takeLock(setup, stateDir) {
+    const lock = setup.acquireAutoLock(stateDir, { host: "vscode" });
+    if (lock.ok && lock.info) {
+      const t = setInterval(() => setup.beatAutoLock(stateDir, lock.info), setup.AUTO_LOCK_BEAT_SECONDS * 1000);
+      if (t.unref) t.unref();
+      (this._lockBeats ??= new Map()).set(lock.info.token, t);
+    }
+    return lock;
+  }
+
+  /** Stops the beat and gives the lock back (only the lock this window took). */
+  giveLock(setup, stateDir, info) {
+    if (info && this._lockBeats) { clearInterval(this._lockBeats.get(info.token)); this._lockBeats.delete(info.token); }
+    setup.releaseAutoLock(stateDir, info);
   }
 
   /** True when a corvinos-serve for `port` runs (a console started by the installer's task, whose PID the IDE does not get). */

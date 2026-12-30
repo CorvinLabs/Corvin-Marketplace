@@ -2,13 +2,17 @@
 
 ## 1.0.0 (2026-12-31)
 
-The first stable release of CorvinOS for VS Code and the JetBrains IDEs. It contains everything up to 0.6.126; no setting or
+The first stable release of CorvinOS for VS Code and the JetBrains IDEs. It contains everything up to 0.6.127; no setting or
 command was renamed or removed, so an update needs no action.
 
 - Chat, side chat and voice call in the editor, with sessions shared with the CorvinOS console on your own machine.
 - Console pages as windows inside VS Code: Tasks, Projects, Storage, Documents, Sheets, Slides, Paint and your plugins.
 - Setup from inside the IDE on Windows, macOS and Linux: it continues after an interruption and says why it failed.
 - `/model opus`, `/model sonnet once` and `/model auto` choose the model of a chat (needs CorvinOS 1.0.0).
+
+## 0.6.127 (2026-12-30)
+
+- Windows: after VS Code was closed during a setup, the next start no longer waits for a setup nobody runs. The setup lock now carries a heartbeat; a process number alone could not tell, because Windows gives the number of a closed program to another one within seconds (seen on a test machine). PyCharm reads the heartbeat too.
 
 ## 0.6.126 (2026-12-30)
 

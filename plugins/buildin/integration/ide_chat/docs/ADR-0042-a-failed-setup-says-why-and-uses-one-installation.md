@@ -72,6 +72,12 @@ failed*, while `corvinos-serve` started by hand worked. The cause on that machin
    `pwsh` only, a Group Policy that forbids scripts, WMI refusing `Win32_Process.Create`. CorvinOS CI runs the `ide-closed` scenario
    against every commit's own `install.ps1` and fails the build when its console does not come up that way.
 
+8. **The setup lock beats** (amendment, 0.6.127): the VS Code holder rewrites `beatAt` every `AUTO_LOCK_BEAT_SECONDS` (20); a lock
+   whose beat is older than `AUTO_LOCK_BEAT_STALE_SECONDS` (70) is free whatever its PID answers, and a window that finds the lock held
+   looks again by itself (armRecheck). Measured in CorvinOS CI: an IDE closed during a start left a lock whose PID was alive again a
+   minute later (Windows reuses PIDs), and the next IDE waited for a setup nobody ran. A lock without a beat (JetBrains) keeps the PID
+   rule; JetBrains reads the beat of a VS Code lock.
+
 ## Alternatives
 
 - Keep the pre-written sentence and add a `catch`: an IDE reload still reads as a failure and waits an hour. Rejected.
