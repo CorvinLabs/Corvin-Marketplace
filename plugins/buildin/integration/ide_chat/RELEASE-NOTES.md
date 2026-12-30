@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.0.0 (2026-12-31)
+
+The first stable release of CorvinOS for VS Code and the JetBrains IDEs. It contains everything up to 0.6.126; no setting or
+command was renamed or removed, so an update needs no action.
+
+- Chat, side chat and voice call in the editor, with sessions shared with the CorvinOS console on your own machine.
+- Console pages as windows inside VS Code: Tasks, Projects, Storage, Documents, Sheets, Slides, Paint and your plugins.
+- Setup from inside the IDE on Windows, macOS and Linux: it continues after an interruption and says why it failed.
+- `/model opus`, `/model sonnet once` and `/model auto` choose the model of a chat (needs CorvinOS 1.0.0).
+
 ## 0.6.126 (2026-12-30)
 
 The setup says why it failed, and goes on after the IDE was closed (ADR-0042). Tested on real Windows machines (GitHub runners)

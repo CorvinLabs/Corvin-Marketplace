@@ -20,6 +20,7 @@
     { cmd: "/audit", args: "[last <n>]", desc: "Show the most recent audit events" },
     { cmd: "/engine", args: "", desc: "Show the configured engine" },
     { cmd: "/quota", args: "", desc: "Check your message quota" },
+    { cmd: "/model", args: "opus|sonnet|haiku [once] | auto", desc: "Pin the model of this chat, or route automatically again" },
     { cmd: "/btw", args: "<text>", desc: "Inject a note into the running answer" },
     { cmd: "/whoami", args: "", desc: "Show your identity and role" },
     { cmd: "/role", args: "", desc: "Show your current role" },
