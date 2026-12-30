@@ -637,7 +637,30 @@ export function autoLockHeld(info, now = Date.now(), alive = pidAlive) {
   if (!info || typeof info !== "object") return false;
   const at = Number(info.startedAt) || 0;
   if (!at || now - at >= AUTO_LOCK_STALE_MINUTES * 60_000 || at - now > 60_000) return false;
+  // A holder that beats (VS Code, 0.6.127) and stopped beating is gone, whatever its PID says: Windows hands a dead process's PID to a
+  // new one within seconds (measured on a runner: an IDE closed during a start left a lock whose PID was "alive" a minute later, and
+  // the next IDE waited for a setup nobody ran). A lock without a beat (JetBrains, an older VS Code) keeps the PID rule.
+  const beat = Number(info.beatAt) || 0;
+  if (beat && now - beat > AUTO_LOCK_BEAT_STALE_SECONDS * 1000) return false;
   return !!alive(info.pid);
+}
+
+/** The holder of the lock writes its beat this often; a beat older than AUTO_LOCK_BEAT_STALE_SECONDS means the holder is gone. */
+export const AUTO_LOCK_BEAT_SECONDS = 20;
+export const AUTO_LOCK_BEAT_STALE_SECONDS = 70;
+
+/** Writes the holder's beat into the lock (only the lock this holder took: its token). Atomic; never throws. */
+export function beatAutoLock(dir, info, now = Date.now()) {
+  if (!dir || !info) return false;
+  const file = join(dir, AUTO_LOCK_FILE);
+  const held = readAutoLock(dir);
+  if (!held || held.token !== info.token) return false;
+  try {
+    const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ ...held, beatAt: now }), { mode: 0o600 });
+    renameSync(tmp, file);
+    return true;
+  } catch { return false; }
 }
 
 /** The lock as it is on disk (null when there is none or it cannot be read). */
@@ -653,7 +676,7 @@ export function readAutoLock(dir) {
 export function acquireAutoLock(dir, { pid = process.pid, host = "vscode", now = Date.now(), alive = pidAlive } = {}) {
   if (!dir) return { ok: false, info: null };
   const file = join(dir, AUTO_LOCK_FILE);
-  const info = { pid, host, startedAt: now, token: randomBytes(12).toString("hex") };
+  const info = { pid, host, startedAt: now, beatAt: now, token: randomBytes(12).toString("hex") };
   try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { return { ok: false, info: null }; }
   for (let round = 0; round < 2; round++) {
     try {

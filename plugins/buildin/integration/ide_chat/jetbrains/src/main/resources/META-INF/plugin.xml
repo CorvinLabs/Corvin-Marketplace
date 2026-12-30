@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.corvinlabs.corvinos-chat</id>
   <name>CorvinOS</name>
-  <version>0.6.126</version>
+  <version>0.6.127</version>
   <vendor url="https://corvin-labs.com/">CorvinLabs</vendor>
   <idea-version since-build="252"/>
   <description><![CDATA[
@@ -34,7 +34,7 @@
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-04-graph-dark-fullscreen.png" alt="Task graph, full screen (VS Code)" width="800"><br/><i>Task graph, full screen (VS Code)</i></p>
     <p><img src="https://raw.githubusercontent.com/CorvinLabs/Corvin-Marketplace/main/plugins/buildin/integration/ide_chat/docs/screenshots/ide-vscode-06-knowledge-neighbourhood-dark-fullscreen.png" alt="Knowledge graph: the neighbourhood of a decision (VS Code)" width="800"><br/><i>Knowledge graph: the neighbourhood of a decision (VS Code)</i></p>
   ]]></description>
-  <change-notes><![CDATA[<p>0.6.126: the setup says why it failed and goes on after the IDE was closed: an attempt cut off by a closed or reloaded IDE is resumed at the next start instead of waiting an hour (shared with VS Code), and an error of the setup is shown with its message.</p><p>0.6.125: the office suite (Documents, Sheets, Slides, Paint and their shared Storage) is described here with a new tour; it runs in the CorvinOS console window and needs a current CorvinOS. Notes to a running answer look like messages and are never dropped. The other changes of this release are VS Code-only.</p>
+  <change-notes><![CDATA[<p>0.6.127: a setup lock left by a closed VS Code window is no longer mistaken for a running setup when Windows has given its process number to another program.</p><p>0.6.126: the setup says why it failed and goes on after the IDE was closed: an attempt cut off by a closed or reloaded IDE is resumed at the next start instead of waiting an hour (shared with VS Code), and an error of the setup is shown with its message.</p><p>0.6.125: the office suite (Documents, Sheets, Slides, Paint and their shared Storage) is described here with a new tour; it runs in the CorvinOS console window and needs a current CorvinOS. Notes to a running answer look like messages and are never dropped. The other changes of this release are VS Code-only.</p>
 <p>0.6.124: runs from 2025.2 on (also PyCharm Community); a voice call in the chat; notes to a running answer look like messages and are never dropped.</p>
 <p>0.6.123: VS Code-only in this release.</p>
 <p>0.6.120: VS Code-only in this release - no visible change in this IDE's own Settings form.</p>

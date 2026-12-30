@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.127 (2026-12-30)
+
+- Windows: after VS Code was closed during a setup, the next start no longer waits for a setup nobody runs. The setup lock now carries a heartbeat; a process number alone could not tell, because Windows gives the number of a closed program to another one within seconds (seen on a test machine). PyCharm reads the heartbeat too.
+
 ## 0.6.126 (2026-12-30)
 
 The setup says why it failed, and goes on after the IDE was closed (ADR-0042). Tested on real Windows machines (GitHub runners)

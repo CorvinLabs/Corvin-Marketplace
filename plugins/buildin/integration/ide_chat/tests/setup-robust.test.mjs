@@ -28,6 +28,23 @@ test("an attempt cut off by a closed IDE is resumed at once; a failed one waits 
   assert.equal(S.resumeNote({ ...running, phase: "failed" }), null);
 });
 
+test("a lock whose holder stopped beating is free even when its PID is alive again (Windows reuses PIDs); one without a beat keeps the PID rule", () => {
+  const recycled = () => true;                       // the dead holder's PID now belongs to another process
+  const lock = { pid: 3792, startedAt: NOW - 60_000, beatAt: NOW - 60_000, token: "t" };
+  assert.equal(S.autoLockHeld(lock, NOW, recycled), true, "a beat within the window: held");
+  assert.equal(S.autoLockHeld({ ...lock, beatAt: NOW - (S.AUTO_LOCK_BEAT_STALE_SECONDS + 1) * 1000 }, NOW, recycled), false, "no beat for longer: free");
+  assert.equal(S.autoLockHeld({ pid: 3792, startedAt: NOW - 30 * 60_000, token: "j" }, NOW, recycled), true, "JetBrains' lock has no beat: the PID decides");
+  assert.ok(S.AUTO_LOCK_BEAT_SECONDS * 3 <= S.AUTO_LOCK_BEAT_STALE_SECONDS, "a holder misses two beats before it counts as gone");
+  const dir = mkdtempSync(join(tmpdir(), "lock-"));
+  const got = S.acquireAutoLock(dir, { now: NOW });
+  assert.ok(got.ok && got.info.beatAt === NOW);
+  assert.equal(S.beatAutoLock(dir, got.info, NOW + 20_000), true);
+  assert.equal(S.readAutoLock(dir).beatAt, NOW + 20_000);
+  assert.equal(S.beatAutoLock(dir, { ...got.info, token: "someone else" }, NOW + 40_000), false, "only the holder beats");
+  // the holder is gone (no beat): another window takes the lock although the PID answers
+  assert.equal(S.acquireAutoLock(dir, { now: NOW + 200_000, alive: recycled }).ok, true);
+});
+
 test("the record round-trips with its phase, step and resume count; an old record (no phase) reads as an ended attempt", () => {
   const dir = mkdtempSync(join(tmpdir(), "auto-state-"));
   S.writeAutoState(dir, { ...S.runningAttempt({}, { now: NOW, step: "install" }), interrupts: 2 });
