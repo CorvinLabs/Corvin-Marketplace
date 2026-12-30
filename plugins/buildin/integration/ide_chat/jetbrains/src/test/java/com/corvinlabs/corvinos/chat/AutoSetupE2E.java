@@ -72,10 +72,18 @@ public final class AutoSetupE2E {
             // the attempt record: written by one, read by the other
             CorvinSetup.writeAutoState(d, new CorvinSetup.AutoState(3, 1_800_000_000_000L, "Café did not start: exit code 1."));
             String read = node(nodeBin, setupMjs, "process.stdout.write(JSON.stringify(m.readAutoState(" + quote(d) + ")));");
-            check("{\"attempts\":3,\"lastAttemptAt\":1800000000000,\"lastError\":\"Café did not start: exit code 1.\"}".equals(read), "Node reads the record PyCharm wrote: " + read);
+            check("{\"attempts\":3,\"lastAttemptAt\":1800000000000,\"lastError\":\"Café did not start: exit code 1.\",\"phase\":\"\",\"step\":\"\",\"interrupts\":0}".equals(read), "Node reads the record PyCharm wrote: " + read);
             node(nodeBin, setupMjs, "m.writeAutoState(" + quote(d) + ", { attempts: 4, lastAttemptAt: 1800000000001, lastError: 'from VS Code' });");
             CorvinSetup.AutoState st = CorvinSetup.readAutoState(d);
             check(st.attempts() == 4 && st.lastAttemptAt() == 1_800_000_000_001L && "from VS Code".equals(st.lastError()), "PyCharm reads the record VS Code wrote");
+            // ADR-0042: an attempt cut off in one IDE is a cut-off attempt in the other - phase, step and resume count travel both ways
+            CorvinSetup.writeAutoState(d, CorvinSetup.runningAttempt(CorvinSetup.AutoState.NONE, 1_800_000_000_002L, "install"));
+            String running = node(nodeBin, setupMjs, "const s = m.readAutoState(" + quote(d) + "); process.stdout.write([s.phase, s.step, s.interrupts, m.attemptInterrupted(s), s.lastError === m.interruptedSentence('install')].join(','));");
+            check("running,install,0,true,true".equals(running), "Node reads PyCharm's running attempt as cut off, with the same sentence: " + running);
+            node(nodeBin, setupMjs, "m.writeAutoState(" + quote(d) + ", m.runningAttempt({ phase: 'running', interrupts: 2, attempts: 5 }, { now: 1800000000003, step: 'start' }));");
+            CorvinSetup.AutoState vs = CorvinSetup.readAutoState(d);
+            check("running".equals(vs.phase()) && "start".equals(vs.step()) && vs.interrupts() == 3 && vs.attempts() == 6 && !CorvinSetup.attemptInterrupted(vs)
+                    && CorvinSetup.interruptedSentence("start").equals(vs.lastError()), "PyCharm reads VS Code's running attempt; the third resume in a row is the last");
             CorvinSetup.writeAutoState(d, null);
             check(CorvinSetup.readAutoState(d).attempts() == 0, "removed on success");
             if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
