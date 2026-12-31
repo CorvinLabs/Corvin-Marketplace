@@ -1,0 +1,24 @@
+plugin_id: mail
+plugin_type: web_surface
+version: 1.0.0
+display_name: Mail & Calendar
+description: "Mail & Calendar: several IMAP/SMTP accounts and a calendar in one panel, with the agent beside it. The agent reads, drafts and proposes; only you send."
+origin: vetted
+boot_layer: installed
+locality: local
+network_egress: external   # the mail servers of the accounts you add
+pii_risk: high   # mail is personal data, often of third parties
+requires_consent: true
+audit_required: true
+infrastructure_plugin: false
+orchestration_support: false
+settings_schema:
+  type: object
+  properties: {}
+console_panel:
+  label: Mail & Calendar
+  route: mail
+  icon: Mail
+  group: marketplace
+  element_kind: react-component
+  component: MailPage

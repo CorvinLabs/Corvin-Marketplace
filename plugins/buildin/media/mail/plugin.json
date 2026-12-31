@@ -1,0 +1,50 @@
+{
+  "id": "plugin:buildin-media-mail",
+  "type": "plugin",
+  "name": "Mail & Calendar",
+  "version": "1.0.0",
+  "author": "CorvinLabs",
+  "license": "Apache-2.0",
+  "license_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/LICENSE",
+  "tier": "buildin",
+  "category": "media",
+  "description": "Mail & Calendar: several IMAP/SMTP accounts and a calendar in one panel, with the agent beside it. The agent reads, drafts and proposes; only you send.",
+  "readme_url": "https://github.com/CorvinLabs/Corvin-Marketplace/blob/main/plugins/buildin/media/mail/README.md",
+  "documentation": "README.md",
+  "distribution": {
+    "supports_source": true,
+    "supports_wheel": false,
+    "source_url": "https://github.com/CorvinLabs/Corvin-Marketplace/tree/main/plugins/buildin/media/mail/src"
+  },
+  "dependencies": [],
+  "requires_version": ">=1.0.0",
+  "boot_layer": "installed",
+  "sla_level": "buildin",
+  "maintainer_url": "https://github.com/CorvinLabs/Corvin-Marketplace",
+  "tags": [
+    "media",
+    "integration"
+  ],
+  "capabilities": [
+    "mail",
+    "calendar",
+    "imap",
+    "smtp",
+    "ics"
+  ],
+  "entry_points": {
+    "console_panels": [
+      {
+        "id": "mail-panel",
+        "title": "Mail & Calendar",
+        "icon": "mail",
+        "route": "/mail",
+        "component": "MailPage",
+        "category": "media"
+      }
+    ]
+  },
+  "security_audit": {
+    "audited": false
+  }
+}
