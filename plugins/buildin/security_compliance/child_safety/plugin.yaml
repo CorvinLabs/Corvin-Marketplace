@@ -9,6 +9,7 @@ locality: local
 network_egress: none
 pii_risk: low
 requires_consent: false
+requires_corvinos: ">=1.0.0"
 audit_required: true
 infrastructure_plugin: false
 orchestration_support: false
