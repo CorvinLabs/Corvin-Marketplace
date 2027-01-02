@@ -201,7 +201,7 @@ def build(events: list[dict], method: str = "PUBLISH") -> str:
 
         def moment(key: str, iso: str) -> str:
             # A series keeps its zone, or it would move by an hour at the change to summer time.
-            if all_day:
+            if len(iso) == 10 or (all_day and key in ("DTSTART", "DTEND")):  # one timed day may have become all-day
                 return f"{key};VALUE=DATE:{_stamp(iso, True)}"
             if named and event.get("rrule"):
                 return f"{key};TZID={named.key}:{_aware(iso).astimezone(named):%Y%m%dT%H%M%S}"
@@ -216,8 +216,8 @@ def build(events: list[dict], method: str = "PUBLISH") -> str:
             lines.append(moment("DTEND", end))
         if event.get("recurrence_id"):  # without it, an answer about one day speaks for the whole series
             lines.append(moment("RECURRENCE-ID", event["recurrence_id"]))
-        lines += [moment("EXDATE", day) for day in event.get("exdates", [])[:500]]
-        lines += [moment("RDATE", day) for day in event.get("rdates", [])[:500]]
+        lines += [moment("EXDATE", each) for each in event.get("exdates", [])[:500]]
+        lines += [moment("RDATE", each) for each in event.get("rdates", [])[:500]]
         lines.append(f"SUMMARY:{_escape(event.get('title', ''))}")
         for key, name in (("location", "LOCATION"), ("notes", "DESCRIPTION")):
             if event.get(key):
@@ -264,8 +264,9 @@ def _monthly(start: dt.datetime, year: int, month: int, byday: list[str], bymont
             days += hits
         elif -len(hits) <= nth <= len(hits):
             days.append(hits[nth - 1 if nth > 0 else nth])
-    if not byday:
-        days = [d if d > 0 else last + 1 + d for d in (bymonthday or [start.day])]
+    if bymonthday or not byday:
+        dates = [d if d > 0 else last + 1 + d for d in (bymonthday or [start.day])]
+        days = [d for d in dates if d in days] if byday else dates  # both: "Friday the 13th"
     return [start.replace(year=year, month=month, day=d) for d in sorted(set(days)) if 1 <= d <= last]
 
 
@@ -362,7 +363,7 @@ def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int =
                 batch = _monthly(start, start.year + year, month + 1, byday, bymonthday)
             else:
                 opens = start.replace(year=start.year + step * interval, month=1, day=1)
-                batch = [d for m in (bymonth or [start.month])
+                batch = [d for m in (bymonth or (range(1, 13) if bymonthday else [start.month]))
                          for d in _monthly(start, start.year + step * interval, m, byday, bymonthday)]
         except (ValueError, OverflowError):
             return out  # past the last year there is

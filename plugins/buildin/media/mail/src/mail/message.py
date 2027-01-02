@@ -8,13 +8,14 @@ import html
 import re
 from email.header import decode_header
 from email.message import EmailMessage
-from email.utils import formataddr, formatdate, getaddresses, make_msgid, parsedate_to_datetime
+from email.utils import formataddr, formatdate, make_msgid, parsedate_to_datetime
 from html.parser import HTMLParser
 
 from .accounts import MailError
 
 MAX_TEXT = 200_000
-MAX_HEADER, MAX_ADDRESSES = 8_000, 64_000
+MAX_HEADER, MAX_LONG_HEADER = 8_000, 256_000
+MAX_PEOPLE = 1000
 MAX_NESTED, MAX_PARTS, MAX_WORK = 50, 500, 10_000_000  # WORK: containers times lines
 
 
@@ -27,14 +28,14 @@ class _Text(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.out: list[str] = []
-        self._skip: list[str] = []
+        self._skip: dict[str, int] = {}
         self._href: tuple[str, int] | None = None
 
     def handle_starttag(self, tag, attrs):
-        if self._skip == ["head"] and (tag == "body" or tag in self._BLOCK):
-            self._skip = []  # </head> may be left out
+        if self._skip == {"head": 1} and (tag == "body" or tag in self._BLOCK):
+            self._skip = {}  # </head> may be left out
         if tag in self._SKIP:
-            self._skip.append(tag)
+            self._skip[tag] = self._skip.get(tag, 0) + 1
         elif tag in self._BLOCK:
             self.out.append("\n")
         if tag == "a":
@@ -52,7 +53,9 @@ class _Text(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag in self._skip:
-            self._skip.remove(tag)
+            self._skip[tag] -= 1
+            if not self._skip[tag]:
+                del self._skip[tag]
         elif tag in self._BLOCK:
             self.out.append("\n")
         if tag == "a":
@@ -90,7 +93,7 @@ class _Policy(email.policy.Compat32):
 
     def header_source_parse(self, sourcelines):
         name, value = super().header_source_parse(sourcelines)
-        return name, value[:MAX_ADDRESSES if name.lower() in ("to", "cc") else MAX_HEADER]
+        return name, value[:MAX_LONG_HEADER if name.lower() in ("to", "cc", "references") else MAX_HEADER]
 
     def header_fetch_parse(self, name, value):
         return value if isinstance(value, str) else str(value)
@@ -101,18 +104,23 @@ _POLICY = _Policy()
 
 def _header(message, name: str) -> str:
     """One header as it arrived, on one line; bytes outside ASCII are read as UTF-8."""
-    value = str(message.get(name) or "")
+    value = ", ".join(str(v) for v in message.get_all(name, [])) if name in ("to", "cc") else str(message.get(name) or "")
     value = value.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
     return _clean(re.sub(r"[\r\n]+[ \t]*", " ", value)).strip()
 
 
 def _decoded(value: str) -> str:
     """Encoded words (=?utf-8?q?...?=) as text."""
-    if "=?" not in value:
-        return value
+    return _clean(_WORDS.sub(_decoded_words, value)) if "=?" in value else value
+
+
+_WORDS = re.compile(r"=\?[^?\s]+\?[bBqQ]\?[^?]*\?=(?:\s*=\?[^?\s]+\?[bBqQ]\?[^?]*\?=)*")
+
+
+def _decoded_words(run: re.Match) -> str:
     try:
         out = ""
-        for chunk, charset in decode_header(value):
+        for chunk, charset in decode_header(run[0]):
             if isinstance(chunk, str):
                 out += chunk
                 continue
@@ -120,16 +128,60 @@ def _decoded(value: str) -> str:
                 out += chunk.decode(charset or "ascii", "replace")
             except LookupError:
                 out += chunk.decode("utf-8", "replace")
-        return _clean(" ".join(out.split()))
+        return " ".join(out.split()) if "\n" in out or "\r" in out else out
     except Exception:  # noqa: BLE001 — shown as it arrived
-        return value
+        return run[0]
+
+
+def _entries(raw: str) -> list[str]:
+    """An address line cut at its commas and semicolons, outside quotes, comments and angle brackets. Real mail
+    breaks the grammar all the time; one odd entry never costs the others."""
+    entries, start, i = [], 0, 0
+    closing = {'"': '"', "(": ")", "<": ">"}
+    while i < len(raw) and len(entries) < MAX_PEOPLE:
+        char = raw[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char in closing:
+            end = raw.find(closing[char], i + 1)
+            while char == '"' and end > 0 and raw[end - 1] == "\\":
+                end = raw.find('"', end + 1)
+            if end < 0:
+                del closing[char]  # never closed: an ordinary character from here on
+            else:
+                i = end
+        elif char in ",;":
+            entries.append(raw[start:i])
+            start = i + 1
+        i += 1
+    return [*entries, raw[start:]] if len(entries) < MAX_PEOPLE else entries
+
+
+def _person(entry: str) -> dict | None:
+    """Name and address of one entry: the address in the last angle brackets, else the only word with an @."""
+    opened = entry.rfind("<")
+    if opened >= 0 and "@" in entry[opened:]:
+        name, address = entry[:opened], entry[opened + 1:].split(">")[0]
+    else:
+        comment = re.search(r"\(([^()]*)\)", entry)
+        name = comment[1] if comment else ""
+        address = next((w for w in re.sub(r"\([^()]*\)", " ", entry).split() if "@" in w), "")
+    address = "".join(address.split())
+    if address.count(":") == 1 and "@" in address.split(":")[1]:  # "Team:ada@example.test", a group
+        address = address.split(":")[1]
+    if "@" not in address:
+        return None
+    name = re.sub(r"\\(.)", r"\1", name.strip().strip('"'))
+    return {"name": _decoded(name)[:200], "email": address[:320]}
 
 
 def _people(message, header: str) -> list[dict]:
     """The addresses are read first and the names decoded afterwards: an encoded name cannot add an address."""
     raw = _header(message, header)
     try:
-        return [{"name": _decoded(name)[:200], "email": addr[:320]} for name, addr in getaddresses([raw]) if addr][:200]
+        found = [p for p in map(_person, _entries(raw)) if p]
+        return found or ([{"name": "", "email": raw[:320]}] if "@" in raw else [])
     except Exception:  # noqa: BLE001 — hostile headers raise all sorts of things
         return [{"name": "", "email": raw[:320]}] if raw else []
 
@@ -156,7 +208,7 @@ def _read(raw: bytes):
     """(message, readable). A structure built to exhaust the reader is not taken apart; its headers still show."""
     lowered = raw.lower()
     nested, parts_ = lowered.count(b"message/rfc822"), lowered.count(b"multipart/")
-    if nested <= MAX_NESTED and parts_ * raw.count(b"\n") <= MAX_WORK:
+    if nested <= MAX_NESTED and parts_ * (raw.count(b"\n") + raw.count(b"\r")) <= MAX_WORK:
         try:
             return email.message_from_bytes(raw, policy=_POLICY), True
         except RecursionError:
@@ -199,11 +251,13 @@ def _body(part, depth: int = 0) -> tuple[str, str] | None:
     if depth > 50 or kind == "message/rfc822":
         return None
     if part.is_multipart():
-        choices = (_body(p, depth + 1) for p in part.get_payload())
+        offered = [c for c in (_body(p, depth + 1) for p in part.get_payload()[:MAX_PARTS]) if c]
         if kind == "multipart/alternative":
-            offered = [c for c in choices if c]
             return next((c for c in offered if c[0] == "text/plain"), offered[0] if offered else None)
-        return next((c for c in choices if c), None)
+        if len(offered) < 2 or kind == "multipart/related":
+            return offered[0] if offered else None
+        # Text before and after an attachment (Apple Mail), a mailing list's footer: all of it was written.
+        return "text/plain", "\n\n".join((html_to_text(t) if k == "text/html" else t).strip("\r\n") for k, t in offered)
     if kind not in ("text/plain", "text/html") or _disposition(part) == "attachment":
         return None
     data = part.get_payload(decode=True) or b""

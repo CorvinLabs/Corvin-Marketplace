@@ -82,10 +82,10 @@ def test_nested_mails_are_one_attachment_and_endless_nesting_is_refused():
     assert deep["subject"] == "deep" and "cannot be read" in deep["text"] and time.monotonic() - started < 2
 
 
-def test_plain_text_wins_only_where_both_are_offered():
+def test_all_text_of_a_mail_is_shown():
     raw = mime("Content-Type: multipart/mixed; boundary=o", "", "--o", "Content-Type: text/html", "", "<p>the letter</p>",
                "--o", "Content-Type: text/plain", "", "list footer", "--o--", "")
-    assert message.parse(raw)["text"] == "the letter"
+    assert message.parse(raw)["text"] == "the letter\n\nlist footer"
 
 
 def test_an_encoded_name_cannot_add_an_address_and_raw_umlauts_are_read():
@@ -150,3 +150,67 @@ def test_duration_extra_dates_and_the_single_day_of_a_series():
     assert sorted(e["start"][8:10] for e in seen) == ["04", "06"]
     answer = ics.build([{**event, "rdates": [], "recurrence_id": "2027-01-11T09:00:00+00:00", "exdates": ["2027-01-18T09:00:00+00:00"]}], "REPLY")
     assert "RECURRENCE-ID:20270111T090000Z" in answer and "EXDATE:20270118T090000Z" in answer
+
+
+@pytest.mark.parametrize("line, emails", [
+    ("jo@x.de <jo@x.de>", ["jo@x.de"]), ("Jo Doe [EXT] <a@b.de>", ["a@b.de"]), ("Jo (HR, EU) <a@b.de>, c@d.de", ["a@b.de", "c@d.de"]),
+    ("a@b.de,", ["a@b.de"]), ("a@b.de; c@d.de", ["a@b.de", "c@d.de"]), ("Doe, Jo <a@b.de>", ["a@b.de"]),
+    ('"Doe, \\\\"Jo\\\\"" <a@b.de>, c@d.de (Carl)', ["a@b.de", "c@d.de"]), ("Team: a@b.de, c@d.de;", ["a@b.de", "c@d.de"]),
+    ("undisclosed-recipients:;", []), ('"open <a@b.de>, c@d.de', ["a@b.de", "c@d.de"]), ("<a@b.de>", ["a@b.de"]),
+])
+def test_address_lines_as_they_really_are(line, emails):
+    assert [p["email"] for p in message.summary(f"To: {line}\r\n".encode())["to"]] == emails
+
+
+def test_every_recipient_of_a_long_list_is_kept():
+    people = ", ".join(f'"{"n" * 700} {n}" <u{n}@example.test>' for n in range(95))
+    raw = f"To: {people}\r\nTo: last@example.test\r\nSubject: Grüße =?utf-8?q?f=C3=BCr?= =?utf-8?q?_dich?=\r\n".encode()
+    read = message.summary(raw)
+    assert len(read["to"]) == 96 and read["to"][-1]["email"] == "last@example.test" and read["subject"] == "Grüße für dich"
+
+
+def test_work_limits_hold_for_other_shapes():
+    started = time.monotonic()
+    nested = b"".join(b"Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%d\r\n" % (n, n) for n in range(200))
+    message.parse(nested + b"x\r" * 2_000_000)
+    message.html_to_text("<template>" * 60_000 + "</p>" * 60_000)
+    message.summary(b'To: ' + b'"\\"' * 60_000 + b"\r\n")
+    message.summary(b"To: " + b"<(" * 100_000 + b"\r\n")
+    assert time.monotonic() - started < 4
+
+
+def test_rules_that_name_a_weekday_and_a_date():
+    assert days("FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13", "2026-11-13", "2026-11-01", "2027-09-01") == ["11-13", "08-13"]
+    assert days("FREQ=YEARLY;BYMONTH=11;BYDAY=TU;BYMONTHDAY=2,3,4,5,6,7,8", "2026-11-03", "2026-01-01", "2028-01-01") == ["11-03", "11-02"]
+    assert len(days("FREQ=YEARLY;BYMONTHDAY=1", "2027-01-01", "2027-01-01", "2028-01-01")) == 12
+
+
+def test_against_the_reference_library():
+    rrule = pytest.importorskip("dateutil.rrule")
+    import random
+
+    pick, start = random.Random(7), dt.datetime(2026, 1, 31, 9, tzinfo=dt.timezone.utc)
+    first, last = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc), dt.datetime(2027, 1, 31, tzinfo=dt.timezone.utc)
+    compared = 0
+    for _ in range(1500):
+        freq = pick.choice(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"])
+        rule = [f"FREQ={freq}", f"INTERVAL={pick.randint(1, 4)}"]
+        if pick.random() < .5:
+            numbered = freq in ("MONTHLY", "YEARLY") and pick.random() < .5
+            rule.append("BYDAY=" + ",".join((str(pick.choice([1, 2, -1])) if numbered else "") + d for d in pick.sample(ics._DAYS, 2)))
+        if freq in ("MONTHLY", "YEARLY") and pick.random() < .5:
+            rule.append(f"BYMONTHDAY={pick.choice(['1', '13', '-1', '5,20'])}")
+        if pick.random() < .3:
+            rule.append(f"BYMONTH={pick.choice(['2', '3,11'])}")
+        # In the first, partial week dateutil counts positions from the start day; RFC 5545 counts the whole week.
+        if "BYDAY" in "".join(rule) and freq in ("MONTHLY", "YEARLY") and pick.random() < .3:
+            rule.append(f"BYSETPOS={pick.choice(['1', '-1'])}")
+        rule.append(pick.choice(["", "COUNT=5", "UNTIL=20260901T090000Z"]))
+        text = ";".join(r for r in rule if r)
+        if ics.unreadable_rule({"rrule": text}):
+            continue
+        compared += 1
+        theirs = [d.isoformat() for d in rrule.rrulestr(text, dtstart=start).between(first, last, inc=True)]
+        ours = [e["start"] for e in ics.occurrences({"start": start.isoformat(), "tz": "UTC", "rrule": text}, first, last, 10_000)]
+        assert ours == theirs, text
+    assert compared > 1000
