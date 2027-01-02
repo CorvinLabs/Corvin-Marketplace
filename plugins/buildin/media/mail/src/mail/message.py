@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import email
+import email.parser
 import email.policy
 import html
 import re
@@ -133,22 +134,54 @@ def _decoded_words(run: re.Match) -> str:
         return run[0]
 
 
+def _closing(raw: str, at: int) -> int:
+    """Where the quote, comment (they nest) or angle bracket that opens at ``at`` ends; -1 if it never does."""
+    opens, depth, i = raw[at], 0, at + 1
+    closes = {'"': '"', "(": ")", "<": ">"}[opens]
+    while i < len(raw):
+        if raw[i] == "\\":
+            i += 1
+        elif raw[i] == closes and not depth:
+            return i
+        elif opens == "(" and raw[i] in "()":
+            depth += 1 if raw[i] == "(" else -1
+        i += 1
+    return -1
+
+
+def _visible(entry: str) -> str:
+    """The entry with quoted text and comments blanked: an address inside them is decoration, not the sender."""
+    out, i, open_ = [], 0, {'"', "("}
+    while i < len(entry):
+        if entry[i] in open_:
+            end = _closing(entry, i)
+            if end < 0:
+                open_.discard(entry[i])
+                if "@" in "".join(out):  # unclosed: nothing behind it can replace the address before it
+                    break
+            else:
+                out.append(" " * (end + 1 - i))
+                i = end + 1
+                continue
+        out.append(entry[i])
+        i += 1
+    return "".join(out)
+
+
 def _entries(raw: str) -> list[str]:
     """An address line cut at its commas and semicolons, outside quotes, comments and angle brackets. Real mail
     breaks the grammar all the time; one odd entry never costs the others."""
     entries, start, i = [], 0, 0
-    closing = {'"': '"', "(": ")", "<": ">"}
+    closing = {'"', "(", "<"}
     while i < len(raw) and len(entries) < MAX_PEOPLE:
         char = raw[i]
         if char == "\\":
             i += 2
             continue
         if char in closing:
-            end = raw.find(closing[char], i + 1)
-            while char == '"' and end > 0 and raw[end - 1] == "\\":
-                end = raw.find('"', end + 1)
+            end = _closing(raw, i)
             if end < 0:
-                del closing[char]  # never closed: an ordinary character from here on
+                closing.discard(char)  # never closed: an ordinary character from here on
             else:
                 i = end
         elif char in ",;":
@@ -160,13 +193,14 @@ def _entries(raw: str) -> list[str]:
 
 def _person(entry: str) -> dict | None:
     """Name and address of one entry: the address in the last angle brackets, else the only word with an @."""
-    opened = entry.rfind("<")
-    if opened >= 0 and "@" in entry[opened:]:
-        name, address = entry[:opened], entry[opened + 1:].split(">")[0]
+    shown = _visible(entry)
+    opened = shown.rfind("<")
+    if opened >= 0 and "@" in shown[opened:]:
+        name, address = entry[:opened], shown[opened + 1:].split(">")[0]
     else:
         comment = re.search(r"\(([^()]*)\)", entry)
         name = comment[1] if comment else ""
-        address = next((w for w in re.sub(r"\([^()]*\)", " ", entry).split() if "@" in w), "")
+        address = next((w for w in shown.split() if "@" in w), "")
     address = "".join(address.split())
     if address.count(":") == 1 and "@" in address.split(":")[1]:  # "Team:ada@example.test", a group
         address = address.split(":")[1]
@@ -208,13 +242,13 @@ def _read(raw: bytes):
     """(message, readable). A structure built to exhaust the reader is not taken apart; its headers still show."""
     lowered = raw.lower()
     nested, parts_ = lowered.count(b"message/rfc822"), lowered.count(b"multipart/")
-    if nested <= MAX_NESTED and parts_ * (raw.count(b"\n") + raw.count(b"\r")) <= MAX_WORK:
+    if nested <= MAX_NESTED and parts_ * (raw.count(b"\n") + raw.count(b"\r") - raw.count(b"\r\n")) <= MAX_WORK:
         try:
             return email.message_from_bytes(raw, policy=_POLICY), True
         except RecursionError:
             pass
-    head = re.split(rb"\r?\n\r?\n", raw[:1_000_000], maxsplit=1)[0]
-    return email.message_from_bytes(head + b"\r\n\r\n", policy=_POLICY), False
+    head = re.split(rb"\r?\n\r?\n|\r\r", raw[:300_000], maxsplit=1)[0]
+    return email.parser.BytesHeaderParser(policy=_POLICY).parsebytes(head + b"\r\n\r\n"), False
 
 
 def _kind(part) -> str:

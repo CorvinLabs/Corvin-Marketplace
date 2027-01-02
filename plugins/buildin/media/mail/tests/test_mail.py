@@ -156,6 +156,10 @@ def test_duration_extra_dates_and_the_single_day_of_a_series():
     ("jo@x.de <jo@x.de>", ["jo@x.de"]), ("Jo Doe [EXT] <a@b.de>", ["a@b.de"]), ("Jo (HR, EU) <a@b.de>, c@d.de", ["a@b.de", "c@d.de"]),
     ("a@b.de,", ["a@b.de"]), ("a@b.de; c@d.de", ["a@b.de", "c@d.de"]), ("Doe, Jo <a@b.de>", ["a@b.de"]),
     ('"Doe, \\\\"Jo\\\\"" <a@b.de>, c@d.de (Carl)', ["a@b.de", "c@d.de"]), ("Team: a@b.de, c@d.de;", ["a@b.de", "c@d.de"]),
+    ("evil@evil.de (<ceo@bank.de>)", ["evil@evil.de"]), ("Ceo <evil@evil.de> (<ceo@bank.de>)", ["evil@evil.de"]),
+    ("evil@evil.de ((x), <ceo@bank.de>)", ["evil@evil.de"]), ('"<ceo@bank.de>" <evil@evil.de>', ["evil@evil.de"]),
+    ("evil@evil.de ( <ceo@bank.de>", ["evil@evil.de"]), ('evil@evil.de " <ceo@bank.de>', ["evil@evil.de"]),
+    ("Jo :( <a@b.de>, Al (x) <c@d.de>", ["a@b.de", "c@d.de"]),
     ("undisclosed-recipients:;", []), ('"open <a@b.de>, c@d.de', ["a@b.de", "c@d.de"]), ("<a@b.de>", ["a@b.de"]),
 ])
 def test_address_lines_as_they_really_are(line, emails):
@@ -175,7 +179,8 @@ def test_work_limits_hold_for_other_shapes():
     message.parse(nested + b"x\r" * 2_000_000)
     message.html_to_text("<template>" * 60_000 + "</p>" * 60_000)
     message.summary(b'To: ' + b'"\\"' * 60_000 + b"\r\n")
-    message.summary(b"To: " + b"<(" * 100_000 + b"\r\n")
+    for shape in (b"<(", b"(", b'("', b"\\(", b"(),", b'"(" '):
+        message.summary(b"To: " + shape * (250_000 // len(shape)) + b"\r\n")
     assert time.monotonic() - started < 4
 
 

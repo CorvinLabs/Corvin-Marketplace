@@ -201,7 +201,7 @@ def build(events: list[dict], method: str = "PUBLISH") -> str:
 
         def moment(key: str, iso: str) -> str:
             # A series keeps its zone, or it would move by an hour at the change to summer time.
-            if len(iso) == 10 or (all_day and key in ("DTSTART", "DTEND")):  # one timed day may have become all-day
+            if len(iso) == 10 or (all_day and key != "RECURRENCE-ID"):  # one timed day may have become all-day
                 return f"{key};VALUE=DATE:{_stamp(iso, True)}"
             if named and event.get("rrule"):
                 return f"{key};TZID={named.key}:{_aware(iso).astimezone(named):%Y%m%dT%H%M%S}"
