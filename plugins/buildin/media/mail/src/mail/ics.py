@@ -77,6 +77,20 @@ def _moment(value: str, params: dict) -> tuple[str, bool]:
     return when.isoformat(), False
 
 
+def _duration(value: str) -> dt.timedelta:
+    match = re.fullmatch(r"\+?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,5})H)?(?:(\d{1,6})M)?(?:(\d{1,8})S)?)?", value.strip().upper())
+    if not match:
+        raise ValueError(value[:40])
+    weeks, days, hours, minutes, seconds = (int(g or 0) for g in match.groups())
+    return dt.timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes, seconds=seconds)
+
+
+def _ends(event: dict, length: dt.timedelta) -> str:
+    if event.get("all_day"):
+        return (dt.date.fromisoformat(event["start"][:10]) + max(length, dt.timedelta(1))).isoformat()
+    return (_aware(event["start"]).astimezone(dt.timezone.utc) + length).isoformat()
+
+
 def _person(value: str, params: dict) -> dict:
     return {"email": re.sub(r"(?i)^mailto:", "", value).strip()[:254], "name": params.get("CN", "").strip('"')[:120],
             "status": params.get("PARTSTAT", "NEEDS-ACTION")[:30]}
@@ -101,6 +115,9 @@ def parse(text: str) -> dict:
         if name == "END":
             if value.upper() == "VEVENT" and current is not None and depth == 0:
                 if current.get("start") and len(events) < MAX_EVENTS:
+                    length = current.pop("duration", None)
+                    if length is not None and not current.get("end"):
+                        current["end"] = _ends(current, length)
                     current.setdefault("uid", str(uuid.uuid4()))
                     current.setdefault("title", "(no title)")
                     events.append(current)
@@ -120,6 +137,10 @@ def parse(text: str) -> dict:
                 named = zone(params.get("TZID", ""))
                 if name == "DTSTART" and named:
                     current["tz"] = named.key
+            elif name == "DURATION":
+                current["duration"] = _duration(value)
+            elif name == "RDATE" and len(current.setdefault("rdates", [])) < 500:
+                current["rdates"] += [_moment(v.split("/")[0], params)[0] for v in value.split(",")[:500]]
             elif name == "UID":
                 current["uid"] = value.strip()[:300]
             elif name == "SUMMARY":
@@ -193,6 +214,10 @@ def build(events: list[dict], method: str = "PUBLISH") -> str:
             if all_day:  # DTEND is the day after the last day
                 end = max(dt.date.fromisoformat(end[:10]), dt.date.fromisoformat(event["start"][:10]) + dt.timedelta(1)).isoformat()
             lines.append(moment("DTEND", end))
+        if event.get("recurrence_id"):  # without it, an answer about one day speaks for the whole series
+            lines.append(moment("RECURRENCE-ID", event["recurrence_id"]))
+        lines += [moment("EXDATE", day) for day in event.get("exdates", [])[:500]]
+        lines += [moment("RDATE", day) for day in event.get("rdates", [])[:500]]
         lines.append(f"SUMMARY:{_escape(event.get('title', ''))}")
         for key, name in (("location", "LOCATION"), ("notes", "DESCRIPTION")):
             if event.get(key):
@@ -229,8 +254,8 @@ def _monthly(start: dt.datetime, year: int, month: int, byday: list[str], bymont
     """The days of one month a rule names: the start's day, BYMONTHDAY, or BYDAY like 2TU / -1FR."""
     last = months.monthrange(year, month)[1]
     days: list[int] = []
-    for entry in byday:
-        match = re.fullmatch(r"([+-]?\d)?(MO|TU|WE|TH|FR|SA|SU)", entry)
+    for entry in dict.fromkeys(byday):
+        match = re.fullmatch(r"([+-]?[1-5])?(MO|TU|WE|TH|FR|SA|SU)", entry)
         if not match:
             continue
         hits = [d for d in range(1, last + 1) if dt.date(year, month, d).weekday() == _DAYS.index(match[2])]
@@ -244,9 +269,31 @@ def _monthly(start: dt.datetime, year: int, month: int, byday: list[str], bymont
     return [start.replace(year=year, month=month, day=d) for d in sorted(set(days)) if 1 <= d <= last]
 
 
+_KNOWN = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "WKST"}
+
+
+def _rule(event: dict) -> dict:
+    return dict(p.split("=", 1) for p in (event.get("rrule") or "").upper().split(";") if "=" in p)
+
+
+def unreadable_rule(event: dict) -> bool:
+    """A repeat rule with parts this calendar does not know: only the first day is shown, never wrong ones."""
+    rule = _rule(event)
+    if not rule:
+        return False
+    numbered = any(d[:-2] for d in rule.get("BYDAY", "").split(","))
+    return (rule.get("FREQ") not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or bool(set(rule) - _KNOWN)
+            or (rule["FREQ"] == "YEARLY" and "BYDAY" in rule and "BYMONTH" not in rule)
+            or (rule["FREQ"] in ("DAILY", "WEEKLY") and (numbered or "BYMONTHDAY" in rule)))
+
+
+def _numbers(value: str | None, limit: int) -> list[int]:
+    return [int(n) for n in dict.fromkeys((value or "").split(",")) if re.fullmatch(r"[+-]?\d{1,3}", n) and 0 < abs(int(n)) <= limit]
+
+
 def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int = 500) -> list[dict]:
     """The event's appearances that overlap [first, last): DAILY, WEEKLY, MONTHLY, YEARLY with INTERVAL, COUNT,
-    UNTIL, BYDAY and BYMONTHDAY. A series with a time zone keeps its clock time across daylight-saving changes."""
+    UNTIL, BYDAY, BYMONTHDAY, BYMONTH and BYSETPOS, plus RDATE. A series with a time zone keeps its clock time across daylight-saving changes."""
     start = _aware(event["start"])
     end = _aware(event.get("end") or event["start"])
     named = None if event.get("all_day") else zone(event.get("tz", ""))
@@ -255,7 +302,7 @@ def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int =
     if event.get("all_day"):
         end = max(end, start + dt.timedelta(1))
     length = max(end - start, dt.timedelta(0))
-    rule = dict(p.split("=", 1) for p in (event.get("rrule") or "").upper().split(";") if "=" in p)
+    rule = _rule(event)
     # All-day appearances are days, whatever offset the clock had on them.
     day = (lambda when: when.date()) if event.get("all_day") else (lambda when: when)
     skip = {day(_aware(x)) for x in event.get("exdates", [])}
@@ -267,7 +314,12 @@ def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int =
             out.append({**event, "start": when.date().isoformat() if event.get("all_day") else when.isoformat(),
                         "end": (when + length).date().isoformat() if event.get("all_day") else (when + length).isoformat()})
 
-    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
+    for extra in {day(_aware(x)): _aware(x) for x in event.get("rdates", [])[:500]}.values():
+        extra = extra.astimezone(named) if named else extra
+        if day(extra) != day(start):
+            add(extra)
+            skip.add(day(extra))  # the rule may name the same day
+    if freq is None or unreadable_rule(event):
         add(start)
         return out
     interval = max(1, _number(rule.get("INTERVAL"), 1))
@@ -277,31 +329,49 @@ def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int =
         until = _aware(_moment(rule["UNTIL"], {})[0])
         if len(rule["UNTIL"]) == 8:
             until, whole_day = until + dt.timedelta(1), True
-    byday = [d for d in rule.get("BYDAY", "").split(",") if d[-2:] in _DAYS]
-    bymonthday = [int(d) for d in rule.get("BYMONTHDAY", "").split(",") if re.fullmatch(r"-?\d{1,2}", d)]
+    byday = [d for d in dict.fromkeys(rule.get("BYDAY", "").split(",")) if d[-2:] in _DAYS]
+    bymonthday = _numbers(rule.get("BYMONTHDAY"), 31)
+    bymonth = sorted(_numbers(rule.get("BYMONTH"), 12))
+    positions = _numbers(rule.get("BYSETPOS"), 366)
     weekdays = sorted({_DAYS.index(d[-2:]) for d in byday})
+    week_start = _DAYS.index(rule["WKST"]) if rule.get("WKST") in _DAYS else 0
+    opening = start - dt.timedelta(days=(start.weekday() - week_start) % 7)
     # An old series without COUNT starts near the asked range instead of walking there step by step.
     skipped = 0
     if not count and freq in ("DAILY", "WEEKLY"):
         period = dt.timedelta(days=interval * (1 if freq == "DAILY" else 7))
         skipped = max(0, (first - start - length) // period - 1)
+    elif not count:
+        since = (first - length).astimezone(start.tzinfo)
+        gap = (since.year - start.year) * 12 + since.month - start.month
+        skipped = max(0, gap // (interval * (1 if freq == "MONTHLY" else 12)) - 1)
     made = 0
     for step in range(skipped, skipped + MAX_STEPS):
         try:
             if freq == "DAILY":
-                batch = [start + dt.timedelta(days=step * interval)]
+                opens = start + dt.timedelta(days=step * interval)
+                batch = [opens]
                 if weekdays:
                     batch = [d for d in batch if d.weekday() in weekdays]
             elif freq == "WEEKLY":
-                monday = start - dt.timedelta(days=start.weekday()) + dt.timedelta(weeks=step * interval)
-                batch = [monday + dt.timedelta(days=d) for d in (weekdays or [start.weekday()])]
+                opens = opening + dt.timedelta(weeks=step * interval)
+                batch = sorted(opens + dt.timedelta(days=(d - week_start) % 7) for d in (weekdays or [start.weekday()]))
             elif freq == "MONTHLY":
                 year, month = divmod(start.month - 1 + step * interval, 12)
+                opens = start.replace(year=start.year + year, month=month + 1, day=1)
                 batch = _monthly(start, start.year + year, month + 1, byday, bymonthday)
             else:
-                batch = _monthly(start, start.year + step * interval, start.month, byday, bymonthday)
+                opens = start.replace(year=start.year + step * interval, month=1, day=1)
+                batch = [d for m in (bymonth or [start.month])
+                         for d in _monthly(start, start.year + step * interval, m, byday, bymonthday)]
         except (ValueError, OverflowError):
             return out  # past the last year there is
+        if opens >= last:  # also where a rule names a day that never comes
+            return out
+        if bymonth:
+            batch = [d for d in batch if d.month in bymonth]
+        if positions:
+            batch = sorted({batch[p - 1 if p > 0 else p] for p in positions if -len(batch) <= p <= len(batch)})
         for when in batch:
             if when < start:
                 continue
@@ -309,6 +379,4 @@ def occurrences(event: dict, first: dt.datetime, last: dt.datetime, limit: int =
             if (count and made > count) or (until and (when.date() >= until.date() if whole_day else when > until)) or when >= last or len(out) >= limit:
                 return out
             add(when)
-        if batch and batch[0] >= last:
-            break
     return out

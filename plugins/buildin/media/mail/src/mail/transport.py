@@ -56,6 +56,8 @@ def _quoted(value: str) -> str:
 
 @contextlib.contextmanager
 def imap(account: dict, password: str) -> Iterator[imaplib.IMAP4]:
+    if any(c in password for c in "\r\n\0"):
+        raise MailError("the password cannot contain a line break")
     client = None
     try:
         context = ssl.create_default_context()
@@ -66,7 +68,7 @@ def imap(account: dict, password: str) -> Iterator[imaplib.IMAP4]:
             if account["imap_security"] == "starttls":
                 client.starttls(ssl_context=context)
         if (account["username"] + password).isascii():
-            client.login(account["username"], password)
+            client.login(_quoted(account["username"]), password)
         else:
             client.authenticate("PLAIN", lambda _: f"\0{account['username']}\0{password}".encode())
         # Servers such as Gmail announce MOVE and UIDPLUS only after the sign-in.
@@ -111,11 +113,20 @@ def folders(client) -> list[dict]:
     return sorted(out, key=lambda f: (order[f["role"]], f["name"].lower()))
 
 
-def _select(client, folder: str, readonly: bool) -> int:
+def _select(client, folder: str, readonly: bool, validity: int = 0) -> int:
+    """``validity``: the numbering the caller's message number belongs to. A server may renumber a folder; the old
+    number then names another mail."""
     status, data = client.select(_quoted(folder), readonly=readonly)
     if status != "OK":
         raise TransportError(f"the folder {_utf7(folder)!r} cannot be opened")
+    if validity and _validity(client) not in (0, int(validity)):
+        raise TransportError("the server renumbered this folder; refresh the list and choose the mail again")
     return int(data[0] or 0)
+
+
+def _validity(client) -> int:
+    found = (client.untagged_responses.get("UIDVALIDITY") or [b"0"])[-1]
+    return int(found) if found and found.isdigit() else 0
 
 
 def _summaries(data) -> list[dict]:
@@ -128,6 +139,8 @@ def _summaries(data) -> list[dict]:
         if not uid:
             continue
         flags = (_FLAGS.search(meta) or [None, b""])[1].decode("ascii", "replace").lower()
+        if "\\deleted" in flags:  # moved away on a server that cannot remove it from here
+            continue
         try:
             item = messages.summary(part[1])
         except Exception:  # noqa: BLE001 — one unreadable message never hides the others
@@ -141,6 +154,7 @@ def _summaries(data) -> list[dict]:
 def search(client, folder: str, query: str = "", limit: int = 50, unread_only: bool = False) -> dict:
     """Newest first: header summaries of up to ``limit`` messages."""
     exists = _select(client, folder, readonly=True)
+    validity = _validity(client)
     limit = max(1, min(limit, 200))
     what = f"(UID FLAGS RFC822.SIZE {_HEADERS})"
     text = query.strip()[:200]
@@ -150,7 +164,7 @@ def search(client, folder: str, query: str = "", limit: int = 50, unread_only: b
         status, data = client.fetch(f"{max(1, exists - limit + 1)}:{exists}", what)
         if status != "OK":
             raise TransportError("the messages could not be read")
-        return {"total": exists, "items": _summaries(data)}
+        return {"total": exists, "validity": validity, "items": _summaries(data)}
     criteria = ["UNSEEN"] if unread_only else []
     if text:
         if text.isascii():
@@ -167,11 +181,11 @@ def search(client, folder: str, query: str = "", limit: int = 50, unread_only: b
     status, data = client.uid("FETCH", b",".join(uids[-limit:]).decode(), what)
     if status != "OK":
         raise TransportError("the messages could not be read")
-    return {"total": len(uids), "items": _summaries(data)}
+    return {"total": len(uids), "validity": validity, "items": _summaries(data)}
 
 
-def fetch(client, folder: str, uid: int) -> bytes:
-    _select(client, folder, readonly=True)
+def fetch(client, folder: str, uid: int, validity: int = 0) -> bytes:
+    _select(client, folder, readonly=True, validity=validity)
     status, data = client.uid("FETCH", str(int(uid)), "(RFC822.SIZE)")
     size = _SIZE.search(b" ".join(d for d in data or [] if isinstance(d, bytes)))
     if size and int(size[1]) > MAX_MESSAGE:
@@ -188,8 +202,8 @@ def set_flag(client, folder: str, uid: int, flag: str, on: bool) -> None:
     client.uid("STORE", str(int(uid)), "+FLAGS" if on else "-FLAGS", f"({flag})")
 
 
-def move(client, folder: str, uid: int, target: str) -> None:
-    _select(client, folder, readonly=False)
+def move(client, folder: str, uid: int, target: str, validity: int = 0) -> None:
+    _select(client, folder, readonly=False, validity=validity)
     number = str(int(uid))
     if "MOVE" in client.capabilities:
         status, _ = client.uid("MOVE", number, _quoted(target))
@@ -236,6 +250,8 @@ def send(account: dict, password: str, message, recipients: list[str]) -> int:
         raise TransportError("the server did not accept the user name or password") from None
     except smtplib.SMTPRecipientsRefused:
         raise TransportError("the server refused every recipient; nothing was sent") from None
+    except smtplib.SMTPNotSupportedError:
+        raise TransportError("this mail server cannot send to an address with special letters; nothing was sent") from None
     except (smtplib.SMTPException, OSError, ssl.SSLError) as exc:
         error = TransportError(f"sending failed ({type(exc).__name__})")
         # An answer with a code is a clear no; a broken line or a time-out is not.

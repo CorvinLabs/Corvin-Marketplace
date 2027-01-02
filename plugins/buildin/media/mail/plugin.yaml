@@ -11,6 +11,7 @@ pii_risk: high   # mail is personal data, often of third parties
 requires_consent: true
 audit_required: true
 infrastructure_plugin: false
+requires_corvinos: ">=1.0.0"
 orchestration_support: false
 settings_schema:
   type: object

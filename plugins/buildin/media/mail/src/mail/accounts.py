@@ -23,7 +23,7 @@ PRESETS: dict[str, dict] = {
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 # Nothing a header parser reads as a comment, group, quoted or encoded word: what is shown is where it goes.
 _PLAIN = r"[^@\s<>\",;:()\[\]\\\x00-\x1f\x7f]"
-_ADDRESS = re.compile(rf"{_PLAIN}{{1,64}}@{_PLAIN}{{1,253}}\.{_PLAIN}{{2,24}}")
+_ADDRESS = re.compile(rf"{_PLAIN}{{1,64}}@{_PLAIN}{{1,253}}\.{_PLAIN}{{2,63}}")
 _HOST = re.compile(r"[A-Za-z0-9.\-:]{1,253}")
 
 
@@ -35,6 +35,21 @@ def address(value: str) -> str:
     value = (value or "").strip()
     if not _ADDRESS.fullmatch(value) or "=?" in value:
         raise MailError(f"not an e-mail address: {value[:80]!r}")
+    local, _, domain = value.rpartition("@")
+    if not domain.isascii():
+        # The technical form is where the mail goes, and a look-alike letter shows in it.
+        try:
+            if any(c in domain for c in "\u00df\u03c2\u200c\u200d"):  # Python's encoder would change the domain
+                raise UnicodeError
+            domain = domain.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise MailError(f"write the domain of {value[:80]!r} in its technical form (xn--...)") from None
+    return f"{local}@{domain}"
+
+
+def _no_control(value: str, what: str) -> str:
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise MailError(f"the {what} contains a control character")
     return value
 
 
@@ -48,7 +63,7 @@ def account(data: dict) -> dict:
         "provider": provider,
         "email": address(data.get("email", "")),
         "name": " ".join(str(data.get("name") or "").split())[:120],
-        "username": str(data.get("username") or data.get("email") or "").strip()[:200],
+        "username": _no_control(str(data.get("username") or data.get("email") or "").strip()[:200], "user name"),
         "imap_host": str(data.get("imap_host") or preset["imap_host"]).strip().lower(),
         "imap_port": int(data.get("imap_port") or 993),
         "imap_security": str(data.get("imap_security") or "ssl"),

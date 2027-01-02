@@ -6,6 +6,7 @@ import email
 import email.policy
 import html
 import re
+from email.header import decode_header
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid, parsedate_to_datetime
 from html.parser import HTMLParser
@@ -13,6 +14,8 @@ from html.parser import HTMLParser
 from .accounts import MailError
 
 MAX_TEXT = 200_000
+MAX_HEADER, MAX_ADDRESSES = 8_000, 64_000
+MAX_NESTED, MAX_PARTS, MAX_WORK = 50, 500, 10_000_000  # WORK: containers times lines
 
 
 class _Text(HTMLParser):
@@ -24,28 +27,36 @@ class _Text(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.out: list[str] = []
-        self._skip = 0
-        self._href: list[tuple[str, int]] = []
+        self._skip: list[str] = []
+        self._href: tuple[str, int] | None = None
 
     def handle_starttag(self, tag, attrs):
+        if self._skip == ["head"] and (tag == "body" or tag in self._BLOCK):
+            self._skip = []  # </head> may be left out
         if tag in self._SKIP:
-            self._skip += 1
+            self._skip.append(tag)
         elif tag in self._BLOCK:
             self.out.append("\n")
         if tag == "a":
+            self._close_link()
             href = (dict(attrs).get("href") or "").strip()
-            self._href.append((href if href.lower().startswith(("http://", "https://", "mailto:")) else "", len(self.out)))
+            self._href = (href if href.lower().startswith(("http://", "https://", "mailto:")) else "", len(self.out))
+
+    def _close_link(self) -> None:
+        """One link is open at a time, as in a browser; nested ones would read the same text again and again."""
+        if self._href:
+            href, at = self._href
+            self._href = None
+            if href and href.removeprefix("mailto:") not in "".join(self.out[at:]):
+                self.out.append(f" <{href[:300]}>")
 
     def handle_endtag(self, tag):
-        if tag in self._SKIP:
-            self._skip = max(0, self._skip - 1)
+        if tag in self._skip:
+            self._skip.remove(tag)
         elif tag in self._BLOCK:
             self.out.append("\n")
-        if tag == "a" and self._href:
-            href, at = self._href.pop()
-            label = "".join(self.out[at:]).strip()
-            if href and href.removeprefix("mailto:") not in label:
-                self.out.append(f" <{href[:300]}>")
+        if tag == "a":
+            self._close_link()
 
     def handle_data(self, data):
         if not self._skip:
@@ -73,86 +84,189 @@ def _clean(value: str) -> str:
     return value.encode("utf-8", "replace").decode("utf-8")
 
 
+class _Policy(email.policy.Compat32):
+    """Headers stay plain text and have a maximum length: the structured parser takes time that grows with the square
+    of a header's length, so one hostile mail would stop a whole folder from loading."""
+
+    def header_source_parse(self, sourcelines):
+        name, value = super().header_source_parse(sourcelines)
+        return name, value[:MAX_ADDRESSES if name.lower() in ("to", "cc") else MAX_HEADER]
+
+    def header_fetch_parse(self, name, value):
+        return value if isinstance(value, str) else str(value)
+
+
+_POLICY = _Policy()
+
+
 def _header(message, name: str) -> str:
-    """One header as text; a header the parser cannot read is shown as it arrived."""
+    """One header as it arrived, on one line; bytes outside ASCII are read as UTF-8."""
+    value = str(message.get(name) or "")
+    value = value.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    return _clean(re.sub(r"[\r\n]+[ \t]*", " ", value)).strip()
+
+
+def _decoded(value: str) -> str:
+    """Encoded words (=?utf-8?q?...?=) as text."""
+    if "=?" not in value:
+        return value
     try:
-        return _clean(str(message.get(name) or ""))
-    except Exception:  # noqa: BLE001 — hostile headers raise all sorts of things
-        raw = next((v for k, v in message.raw_items() if k.lower() == name.lower()), "")
-        return _clean(" ".join(str(raw).split()))
+        out = ""
+        for chunk, charset in decode_header(value):
+            if isinstance(chunk, str):
+                out += chunk
+                continue
+            try:
+                out += chunk.decode(charset or "ascii", "replace")
+            except LookupError:
+                out += chunk.decode("utf-8", "replace")
+        return _clean(" ".join(out.split()))
+    except Exception:  # noqa: BLE001 — shown as it arrived
+        return value
 
 
 def _people(message, header: str) -> list[dict]:
+    """The addresses are read first and the names decoded afterwards: an encoded name cannot add an address."""
+    raw = _header(message, header)
     try:
-        values = [str(v) for v in message.get_all(header, [])]
-        return [{"name": _clean(name)[:200], "email": _clean(addr)[:320]} for name, addr in getaddresses(values) if addr][:200]
+        return [{"name": _decoded(name)[:200], "email": addr[:320]} for name, addr in getaddresses([raw]) if addr][:200]
     except Exception:  # noqa: BLE001 — hostile headers raise all sorts of things
-        raw = _header(message, header)
         return [{"name": "", "email": raw[:320]}] if raw else []
 
 
 def _when(message) -> str | None:
     try:
-        when = parsedate_to_datetime(str(message.get("date")))
+        when = parsedate_to_datetime(_header(message, "date"))
         return (when if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc)).isoformat()
     except Exception:  # noqa: BLE001
         return None
 
 
-def summary(raw_headers: bytes) -> dict:
-    message = email.message_from_bytes(raw_headers, policy=email.policy.default)
-    return {"subject": _header(message, "subject")[:500], "from": _people(message, "from"),
+def _summary(message) -> dict:
+    return {"subject": _decoded(_header(message, "subject"))[:500], "from": _people(message, "from"),
             "to": _people(message, "to"), "cc": _people(message, "cc"), "date": _when(message),
-            "message_id": _header(message, "message-id")[:500]}
+            "message_id": _header(message, "message-id")[:1000]}
+
+
+def summary(raw_headers: bytes) -> dict:
+    return _summary(email.message_from_bytes(raw_headers, policy=_POLICY))
+
+
+def _read(raw: bytes):
+    """(message, readable). A structure built to exhaust the reader is not taken apart; its headers still show."""
+    lowered = raw.lower()
+    nested, parts_ = lowered.count(b"message/rfc822"), lowered.count(b"multipart/")
+    if nested <= MAX_NESTED and parts_ * raw.count(b"\n") <= MAX_WORK:
+        try:
+            return email.message_from_bytes(raw, policy=_POLICY), True
+        except RecursionError:
+            pass
+    head = re.split(rb"\r?\n\r?\n", raw[:1_000_000], maxsplit=1)[0]
+    return email.message_from_bytes(head + b"\r\n\r\n", policy=_POLICY), False
+
+
+def _kind(part) -> str:
+    return part.get_content_type()
+
+
+def _disposition(part) -> str:
+    return _header(part, "content-disposition").split(";")[0].strip().lower()
+
+
+def _filename(part) -> str:
+    try:
+        name = (part.get_filename() or "").encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+        return _decoded(name)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _leaves(message) -> list:
+    """Every part that is not a container, in order. A mail attached to a mail is one part."""
+    found, stack = [], [message]
+    while stack and len(found) < MAX_PARTS:
+        part = stack.pop()
+        if part.is_multipart() and _kind(part) != "message/rfc822":
+            stack.extend(reversed(part.get_payload()))
+        else:
+            found.append(part)
+    return found
+
+
+def _body(part, depth: int = 0) -> tuple[str, str] | None:
+    """(type, text) of what the sender wrote: plain text where both are offered."""
+    kind = _kind(part)
+    if depth > 50 or kind == "message/rfc822":
+        return None
+    if part.is_multipart():
+        choices = (_body(p, depth + 1) for p in part.get_payload())
+        if kind == "multipart/alternative":
+            offered = [c for c in choices if c]
+            return next((c for c in offered if c[0] == "text/plain"), offered[0] if offered else None)
+        return next((c for c in choices if c), None)
+    if kind not in ("text/plain", "text/html") or _disposition(part) == "attachment":
+        return None
+    data = part.get_payload(decode=True) or b""
+    try:
+        return kind, data.decode(part.get_content_charset() or "utf-8", "replace")
+    except (LookupError, ValueError, TypeError, AttributeError):
+        return kind, data.decode("utf-8", "replace")
+
+
+def _parts(message) -> list[tuple[str, str, bytes, str]]:
+    found = []
+    for index, part in enumerate(_leaves(message)):
+        kind, name = _kind(part), _filename(part)
+        if _disposition(part) != "attachment" and not name and kind in ("text/plain", "text/html"):
+            continue
+        try:
+            if kind == "message/rfc822" and part.is_multipart():
+                data, name = part.get_payload(0).as_bytes(policy=email.policy.compat32), name or f"mail-{index}.eml"
+            else:
+                data = part.get_payload(decode=True) or b""
+        except Exception:  # noqa: BLE001 — one broken part never hides the others
+            data = b""
+        name = re.sub(r"[\x00-\x1f/\\]+", "_", name or f"part-{index}.{kind.split('/')[-1]}").strip(" .")[:120]
+        found.append((name or f"part-{index}", kind, data, _header(part, "content-id").strip("<>")))
+    return found
 
 
 def parts(raw: bytes) -> list[tuple[str, str, bytes, str]]:
     """Every attachment: (file name, content type, bytes, content id)."""
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    found = []
-    for index, part in enumerate(message.walk()):
-        kind = part.get_content_type()
-        if part.is_multipart() and kind != "message/rfc822":
-            continue
-        disposition = part.get_content_disposition()
-        try:
-            name = part.get_filename()
-        except Exception:  # noqa: BLE001
-            name = None
-        if disposition != "attachment" and not name and kind in ("text/plain", "text/html"):
-            continue
-        if kind == "message/rfc822":  # a mail attached to a mail
-            data, name = part.get_payload(0).as_bytes(), name or f"mail-{index}.eml"
-        else:
-            data = part.get_payload(decode=True) or b""
-        name = name and _clean(name)
-        name = re.sub(r"[\x00-\x1f/\\]+", "_", name or f"part-{index}.{kind.split('/')[-1]}").strip(" .")[:120]
-        found.append((name or f"part-{index}", kind, data, str(part.get("content-id") or "").strip("<>")))
-    return found
+    return _parts(_read(raw)[0])
 
 
 def parse(raw: bytes) -> dict:
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    text = ""
+    message, readable = _read(raw)
+    text = "" if readable else "(this message is built in a way that cannot be read here; open it at your provider)"
     try:
-        body = message.get_body(preferencelist=("plain", "html"))
-        if body is not None:
-            try:
-                content = body.get_content()
-            except (LookupError, ValueError):
-                content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
-            text = html_to_text(content) if body.get_content_type() == "text/html" else content
+        body = _body(message) if readable else None
+        if body:
+            text = html_to_text(body[1]) if body[0] == "text/html" else body[1]
     except Exception:  # noqa: BLE001 — a broken structure must still open
         text = "(this message could not be decoded)"
-    result = summary(raw)
-    found = parts(raw)
+    result = _summary(message)
+    found = _parts(message) if readable else []
     result.update({
         "text": _clean(text).replace("\r\n", "\n")[:MAX_TEXT], "reply_to": _people(message, "reply-to"),
-        "references": _header(message, "references")[:2000],
+        "references": _header(message, "references")[-4000:],
         "attachments": [{"index": i, "name": n, "type": t, "size": len(d)} for i, (n, t, d, _) in enumerate(found)],
         "invite": next((d.decode("utf-8", "replace") for _, t, d, _ in found if t == "text/calendar"), None),
     })
     return result
+
+
+class _SendPolicy(email.policy.EmailPolicy):
+    """Message ids are written as they are: encoded, no mail program finds the conversation again."""
+
+    def _fold(self, name, value, refold_binary=False):
+        if name.lower() in ("in-reply-to", "references", "message-id"):
+            return f"{name}: " + f"{self.linesep} ".join(str(value).split()) + self.linesep
+        return super()._fold(name, value, refold_binary)
+
+
+def _ids(value: str) -> list[str]:
+    return re.findall(r"<[!-;=?-~]{1,900}>", value)
 
 
 def build(*, sender: tuple[str, str], to: list[str], cc: list[str], bcc: list[str], subject: str, body: str,
@@ -164,7 +278,7 @@ def build(*, sender: tuple[str, str], to: list[str], cc: list[str], bcc: list[st
             raise MailError("a header cannot contain a line break")
     if not (to or cc or bcc):
         raise MailError("there is no recipient")
-    message = EmailMessage(policy=email.policy.SMTP)
+    message = EmailMessage(policy=_SendPolicy(linesep="\r\n"))
     message["From"] = formataddr(sender)
     for header, values in (("To", to), ("Cc", cc), ("Bcc", bcc)):
         if values:
@@ -172,9 +286,10 @@ def build(*, sender: tuple[str, str], to: list[str], cc: list[str], bcc: list[st
     message["Subject"] = subject
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=sender[1].split("@")[-1])
-    if in_reply_to:
-        message["In-Reply-To"] = in_reply_to
-        message["References"] = f"{references} {in_reply_to}".strip()
+    answered = _ids(in_reply_to)[:1]
+    if answered:
+        message["In-Reply-To"] = answered[0]
+        message["References"] = " ".join(dict.fromkeys(_ids(references)[-20:] + answered))
     message.set_content(body or " ")
     ids = [make_msgid()[1:-1] for _ in inline]
     paragraphs = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in (body or "").split("\n\n") if p.strip())
@@ -188,6 +303,7 @@ def build(*, sender: tuple[str, str], to: list[str], cc: list[str], bcc: list[st
     if calendar:
         message.add_alternative(calendar[0], subtype="calendar", params={"method": calendar[1]})
     for name, kind, data in attachments:
-        main, _, sub = kind.split(";")[0].partition("/")
+        # A mail as an attachment travels as a plain file: as message/rfc822 it must not be base64 (RFC 2046).
+        main, _, sub = ("application/octet-stream" if kind.startswith("message/") else kind.split(";")[0]).partition("/")
         message.add_attachment(data, maintype=main or "application", subtype=sub or "octet-stream", filename=name)
     return message

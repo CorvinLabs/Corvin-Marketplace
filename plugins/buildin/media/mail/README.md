@@ -16,8 +16,10 @@ Mail and calendar in one console panel, with the agent beside them.
 3. It never sees passwords. Accounts are added in the panel; secrets live in the vault of the installation.
 4. Calendar entries it makes are proposals until you accept them.
 
-Limit: rule 1 covers the agent's tools. A program the worker writes and runs as the same operating-system user is not
-stopped by it.
+5. It attaches files of its own chat or from the storage. The release card names every file it added and where it came from.
+
+Limit: these rules cover the agent's tools, and CorvinOS refuses plain shell calls to the mail routes. A program the
+agent writes and runs as your operating-system user is not stopped by them.
 
 A mail is sent exactly as shown on the release card. If the connection breaks while sending, the draft says
 that the mail may already be out.
@@ -27,4 +29,4 @@ Enable the plugin in the Marketplace (it asks for your consent, because mail is 
 Calendar**, choose **Add account** and use an *app password* of your provider.
 
 ## Not supported yet
-OAuth sign-in (so no Microsoft 365 / Outlook.com), mails over 50 MB, CalDAV two-way sync, push, filter rules, scheduled sending.
+OAuth sign-in (so no Microsoft 365 / Outlook.com), mails over 50 MB, CalDAV two-way sync, repeat rules by week number or day of the year, push, filter rules, scheduled sending.
